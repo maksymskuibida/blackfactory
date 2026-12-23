@@ -13,7 +13,7 @@ fn light(fx: &Fx, args: &[&str]) -> Out {
 fn a_new_run_has_nothing_open_and_nothing_waiting() {
     let fx = Fx::new().light();
     let next = light(&fx, &["next", "--json"]).json();
-    let way = "how this gets built: not agreed and not waived";
+    let way = "how this gets built: not decided";
     assert_eq!(next["checklist"], serde_json::json!([way]), "{next}");
     assert!(light(&fx, &["waiting"]).stdout.contains("Nothing waits"));
     let status = light(&fx, &["status", "--json"]).json();

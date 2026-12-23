@@ -2,7 +2,7 @@
 //!
 //! The engine process sees no session or agent id of its own; only the guard sees them, in the payload of the
 //! hook. So the guard files a signed, one-use pass for a call of a command that must know who runs it
-//! (`bf verify start`, `bf verify record`, `bf verdict ask`, `bf verdict give`), and the command takes that pass. `bf verify run`
+//! (`bf verify start`, `bf verify record`, `bf verdict ask`, `bf verdict give`, `bf oldrun ask`, `bf oldrun read`, `bf oldrun clear`), and the command takes that pass. `bf verify run`
 //! looks for one too (`runner`), so that the receipt can say who ran it, and the guard files it for every
 //! line that holds the run. The commands of the lead's tools (`TOOLS`) and those that print a list for the human
 //! (`LISTS`) are filed the same way. The pass says
@@ -41,6 +41,9 @@ const CALLERS: &[(&str, &str)] = &[
     ("verify", "record"),
     ("verdict", "ask"),
     ("verdict", "give"),
+    ("oldrun", "ask"),
+    ("oldrun", "read"),
+    ("oldrun", "clear"),
 ];
 
 /// A verifier's run and the commands of the lead's tools, which count without a pass too: the one that looks for
@@ -361,12 +364,17 @@ pub fn ident_of(args: &Args) -> Option<String> {
     }
     let word = args.pos.first()?.as_str();
     let sub = args.pos.get(1)?.as_str();
-    CALLERS.contains(&(word, sub)).then(|| {
-        format!(
-            "{word} {sub} {}",
-            args.flag("token").map(str::trim).unwrap_or("")
-        )
-    })
+    let token = args.flag("token").map(str::trim).unwrap_or("");
+    // Several readers record with one token at once, each from a file of its own.
+    let file = match (word, sub) {
+        ("oldrun", "read") if !token.is_empty() => args.flag("file").unwrap_or(""),
+        _ => "",
+    };
+    let about = [token, file].join(" ");
+    let about = about.trim_end();
+    CALLERS
+        .contains(&(word, sub))
+        .then(|| format!("{word} {sub} {about}"))
 }
 
 /// The identity of a shell line that is exactly one engine call, read the way the guard reads a claim: no
@@ -496,7 +504,14 @@ fn needs_its_caller(ident: &str) -> bool {
 /// Whether the line does not show which call of its command this is: the token is missing, or only the shell knows it.
 fn unread(ident: &str) -> bool {
     let token = ident.splitn(3, ' ').nth(2).unwrap_or("");
-    let takes_a_token = is_one_of(&[("verify", "record"), ("verdict", "give")], ident);
+    let takes_a_token = is_one_of(
+        &[
+            ("verify", "record"),
+            ("verdict", "give"),
+            ("oldrun", "read"),
+        ],
+        ident,
+    );
     ident.contains(['$', '`'])
         || (needs_its_caller(ident) && !as_written(token, false))
         || (takes_a_token && token.is_empty())
@@ -1203,6 +1218,18 @@ mod tests {
             ident_of_line("bf verify record --token abc --file r.md 2>&1").as_deref(),
             Some("verify record abc")
         );
+        // Who asks for the reading of a moved run, and who reads.
+        assert_eq!(
+            ident_of_line("bf oldrun ask a/b --records dir").as_deref(),
+            Some("oldrun ask ")
+        );
+        let read = "bf oldrun read a/b --records dir --token abc --file v.md";
+        assert_eq!(ident_of_line(read).as_deref(), Some("oldrun read abc v.md"));
+        let none = "bf oldrun read a/b --records dir --file v.md";
+        assert!(unread(&ident_of_line(none).unwrap()));
+        assert!(idents_of_line(&format!("cd x && {read}")).is_empty());
+        assert!(unread("oldrun read ") && unread("oldrun read $T") && !unread("oldrun read abc"));
+        assert!(ident_of_line("bf oldrun check a/b --records dir").is_none());
         assert!(ident_of_line("bf verify show").is_none());
         assert!(ident_of_line("bf verify start | cat").is_none());
         assert!(ident_of_line("bf verify start && echo done").is_none());

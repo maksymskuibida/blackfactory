@@ -13,6 +13,7 @@ use crate::events::{
 };
 use crate::flow::page::ID_MAX;
 use crate::flowcmd::events as flow;
+use crate::oldrun::reading;
 use crate::reader::own::PREFIX;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -148,6 +149,8 @@ pub const TABLE: &[Row] = &[
     row("repo.sync.stopped", TURN),
     row("repo.sync.allowed", TURN),
     row("oldrun.started", NONE),
+    row(reading::ASKED, NONE),
+    row(reading::RECORDED, NONE),
     row("oldrun.done", NONE),
     row("oldrun.aside", NONE),
     row("cost.recorded", NONE),

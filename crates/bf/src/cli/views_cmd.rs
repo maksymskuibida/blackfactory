@@ -120,7 +120,10 @@ fn extra(p: &Project, events: &[Value]) -> Extra {
     let named = super::cleanup_cmd::named(p, &list);
     let sizes = super::cleanup_cmd::kept_sizes(p);
     Extra {
-        nobodys: super::cleanup_cmd::nobodys(p, &named),
+        nobodys: super::cleanup_cmd::nobodys(p, &named)
+            .iter()
+            .map(|(path, runs)| crate::around::cleanup::nobody_named(path, runs))
+            .collect(),
         cleanup_names: list
             .entries
             .iter()

@@ -13,6 +13,7 @@ The engine (`crates/bf`) is original code. It depends on the Rust crates below. 
 | toml | Records, config and policy files | MIT OR Apache-2.0 |
 | sha2 | Content hashes, receipt seals, the log's hash chain | MIT OR Apache-2.0 |
 | libc | System calls the standard library does not offer | MIT OR Apache-2.0 |
+| memchr | Search in the log of an old run | MIT |
 | tempfile (tests only) | Temporary git repositories in tests | MIT OR Apache-2.0 |
 
 ## Indirect dependencies
@@ -25,7 +26,6 @@ Pulled in by the crates above (from `Cargo.lock`):
 | equivalent, fastrand, indexmap | Apache-2.0 OR MIT |
 | hashbrown | MIT OR Apache-2.0 |
 | generic-array, winnow, zmij | MIT |
-| memchr | Unlicense OR MIT |
 | linux-raw-sys, rustix | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | r-efi | MIT OR Apache-2.0 OR LGPL-2.1-or-later (used under MIT or Apache-2.0) |
 | unicode-ident | (MIT OR Apache-2.0) AND Unicode-3.0 |

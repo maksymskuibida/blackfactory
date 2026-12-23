@@ -4,7 +4,7 @@
 //! function sorts them from the event this command records. Here are only the input checks: a decision needs
 //! its words, and an important one needs the way back and the cost of a redo too.
 
-use super::events::{decision_added, entry_redone, DECISION_ADDED, ENTRY_REDONE, OLD_RUN};
+use super::events::{decision_added, entry_redone, CLEARED, DECISION_ADDED, ENTRY_REDONE, OLD_RUN};
 use super::gather::{append, gather_any, Want};
 use super::numbered;
 use crate::flow::decide::decide;
@@ -57,10 +57,16 @@ pub fn add(cx: &mut Cx, d: NewDecision) -> R<String> {
 
 /// The same for the decision to set the run `run` of the old flow aside. The line names the run.
 pub fn add_of_run(cx: &mut Cx, d: NewDecision, run: &str) -> R<String> {
-    file(cx, d, Some(run))
+    file(cx, d, Some((OLD_RUN, run.into())))
 }
 
-fn file(cx: &mut Cx, d: NewDecision, run: Option<&str>) -> R<String> {
+/// The same for the decision that a reader's "fail" of an item of a moved run does not stand. The line says which one in
+/// the field `CLEARED`, so that the decision and its effect are one line.
+pub fn add_clearing(cx: &mut Cx, d: NewDecision, cleared: serde_json::Value) -> R<String> {
+    file(cx, d, Some((CLEARED, cleared)))
+}
+
+fn file(cx: &mut Cx, d: NewDecision, field: Option<(&str, serde_json::Value)>) -> R<String> {
     complete(&d)?;
     let mut payload = decision_added(
         "",
@@ -71,8 +77,8 @@ fn file(cx: &mut Cx, d: NewDecision, run: Option<&str>) -> R<String> {
         d.redo_cost.trim(),
         d.who.trim(),
     );
-    if let Some(run) = run {
-        payload[OLD_RUN] = run.into();
+    if let Some((name, value)) = field {
+        payload[name] = value;
     }
     numbered::append(cx, DECISION_ADDED, payload)
 }

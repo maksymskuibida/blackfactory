@@ -6,10 +6,18 @@ use crate::refusal::{from_key, Fail, R};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Every file of the folder and of its folders, as name and text. A file that is not text is left out.
-fn files_under(dir: &Path, root: &Path, found: &mut Vec<(String, String)>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
+/// Every file of the folder and of its folders, as name and text. Only `.md` files are records.
+/// A folder or a file of records that cannot be read stops the command: its promises would be missed in silence.
+fn files_under(dir: &Path, root: &Path, found: &mut Vec<(String, String)>) -> R<()> {
+    let bad = |path: &Path, e: std::io::Error| {
+        let (file, why) = (path.display().to_string(), e.to_string());
+        from_key("oldrun.bad_file", &[("file", &file), ("why", &why)])
+    };
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        // The folder that was named and is not there holds nothing, which the caller says.
+        Err(_) if dir == root && !dir.exists() => return Ok(()),
+        Err(e) => return Err(bad(dir, e)),
     };
     let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok()).map(|e| e.path()).collect();
     paths.sort();
@@ -20,15 +28,19 @@ fn files_under(dir: &Path, root: &Path, found: &mut Vec<(String, String)>) {
         if hidden {
             continue;
         }
+        // A link that leads nowhere, or in a circle, may stand for a folder of records.
+        if let Err(e) = fs::metadata(&path) {
+            return Err(bad(&path, e));
+        }
         if path.is_dir() {
-            files_under(&path, root, found);
+            files_under(&path, root, found)?;
         } else if path.extension().is_some_and(|x| x == "md") {
-            if let Ok(text) = fs::read_to_string(&path) {
-                let name = path.strip_prefix(root).unwrap_or(&path);
-                found.push((name.to_string_lossy().to_string(), text));
-            }
+            let text = fs::read_to_string(&path).map_err(|e| bad(&path, e))?;
+            let name = path.strip_prefix(root).unwrap_or(&path);
+            found.push((name.to_string_lossy().to_string(), text));
         }
     }
+    Ok(())
 }
 
 /// The ledger of an intent whose `records` folder is `dir`: it lies beside that folder, not in it. Any other
@@ -61,16 +73,23 @@ pub(super) fn new_files(args: &Args, run: &str) -> R<(String, Vec<(String, Strin
     let Some(named) = args.flag("records") else {
         return Err(from_key("oldrun.no_records", &[("run", run)]));
     };
-    let dir = PathBuf::from(named);
+    Ok((named.to_string(), texts_of(Path::new(named), run)?))
+}
+
+/// The same for a folder that is known already.
+pub(super) fn texts_of(dir: &Path, run: &str) -> R<Vec<(String, String)>> {
     let mut texts = Vec::new();
-    files_under(&dir, &dir, &mut texts);
+    files_under(dir, dir, &mut texts)?;
     if texts.is_empty() {
-        return Err(from_key("oldrun.no_files", &[("dir", named)]));
+        return Err(from_key(
+            "oldrun.no_files",
+            &[("dir", &dir.to_string_lossy()), ("run", run)],
+        ));
     }
-    if let Some(ledger) = ledger_beside(&dir) {
+    if let Some(ledger) = ledger_beside(dir) {
         let text = fs::read_to_string(&ledger)
             .map_err(|e| Fail::Error(format!("{}: {e}", ledger.display())))?;
         texts.push((BESIDE_LEDGER.to_string(), text));
     }
-    Ok((named.to_string(), texts))
+    Ok(texts)
 }

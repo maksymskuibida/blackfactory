@@ -237,12 +237,27 @@ pub fn still_there_note(size: Option<&Size>) -> String {
     t("around.cleanup.note.still_there", &[("size", &size)])
 }
 
-pub fn nobody_line(path: &str) -> String {
+/// The line of a worktree that no entry names. `runs` are the old runs it belongs to: the clean-up of another intent
+/// leaves it alone.
+pub fn nobody_line(path: &str, runs: &[String]) -> String {
     let shown = crate::remote::shown_dir(path.as_ref());
-    t(
-        "around.cleanup.nobody",
-        &[("path", path), ("shown", &shown)],
-    )
+    let key = match runs {
+        [] => "around.cleanup.nobody",
+        _ => "around.cleanup.nobody.of_run",
+    };
+    let runs = runs.join(", ");
+    t(key, &[("path", path), ("shown", &shown), ("runs", &runs)])
+}
+
+/// The same worktree in the one line of the checklist that names them all.
+pub fn nobody_named(path: &str, runs: &[String]) -> String {
+    match runs {
+        [] => path.to_string(),
+        _ => t(
+            "around.check.nobodys.of_run",
+            &[("path", path), ("runs", &runs.join(", "))],
+        ),
+    }
 }
 
 pub fn empty_line() -> String {
@@ -368,9 +383,11 @@ mod tests {
     #[test]
     fn the_notes_have_their_words_in_the_strings() {
         assert!(still_there_note(None).contains("size not measured"));
-        assert!(nobody_line("/w/x").contains("/w/x"));
+        assert!(nobody_line("/w/x", &[]).contains("/w/x"));
+        let other = nobody_line("/w/x", &["default/first".to_string()]);
+        assert!(other.contains("/w/x") && other.contains("default/first"));
         assert!(!empty_line().is_empty());
-        for s in [still_there_note(None), nobody_line("/p"), empty_line()] {
+        for s in [still_there_note(None), nobody_line("/p", &[]), empty_line()] {
             assert!(!s.contains('{'), "{s}");
         }
     }

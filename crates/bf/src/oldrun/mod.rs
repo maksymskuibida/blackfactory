@@ -1,14 +1,24 @@
 //! Runs of the old flow: what is read from them and what is remembered about them. Nothing here
 //! writes to an old run.
 
+pub mod answers;
 pub mod by_hand;
 pub mod check;
 pub mod detect;
 pub mod facts;
+pub mod idea;
+pub mod narrow;
+pub mod on_main;
+pub mod outside_git;
+pub mod places;
+pub mod questions;
 pub mod readback;
+pub mod reading;
 pub mod rules;
 pub mod state;
 
+use crate::events::{load_whole, Place};
+use crate::store::Project;
 use std::path::Path;
 
 /// Whether an intent is a run of the old flow, to which the shipped engine writes nothing.
@@ -39,6 +49,23 @@ pub fn old_runs(root: &Path) -> Vec<(String, std::path::PathBuf)> {
                 .then(|| (format!("{space}/{intent}"), log))
         })
         .collect()
+}
+
+/// The intent that the old run `run` moves to or moved to, by the workspace log, which every machine has, and else by what
+/// this machine kept.
+pub fn moves_to(p: &Project, run: &str) -> Option<String> {
+    // Without the key the log is taken as it reads.
+    let log = load_whole(p, Place::Workspace).ok();
+    let lines = log.map(|log| log.events).unwrap_or_default();
+    let mut mine = lines.iter().rev().filter(|l| l["run"] == run);
+    let last = mine.find(|l| l["kind"] == "oldrun.started" || l["kind"] == "oldrun.aside");
+    if let Some(line) = last {
+        return line["to"].as_str().map(str::to_string);
+    }
+    match state::entry(&p.state_dir(), run) {
+        Some(state::Entry::Started { to, .. }) => Some(to),
+        _ => None,
+    }
 }
 
 /// The old runs that still wait: neither marked moved nor set aside, not closed by the old engine, and holding

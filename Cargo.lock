@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "bf",
  "libc",
+ "memchr",
  "serde",
  "serde_json",
  "sha2",

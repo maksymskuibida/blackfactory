@@ -3,6 +3,7 @@
 //! engine started it.
 
 use crate::common;
+use crate::oldrun_reading::read_all;
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -60,6 +61,14 @@ fn ok(fx: &Fx, args: &[&str]) -> String {
     o.stdout
 }
 
+/// The output of a check that finds no gap and lacks nothing but the reading.
+fn no_gap(fx: &Fx, dir: &str) -> String {
+    let o = fx.bf(&["oldrun", "check", "default/first", "--records", dir]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.all().contains("leave no other gap"), "{}", o.all());
+    o.stdout
+}
+
 fn refused(fx: &Fx, args: &[&str]) -> String {
     let o = fx.bf(args);
     assert_eq!(o.code, 2, "{args:?}: {}", o.all());
@@ -93,6 +102,11 @@ fn a_run_is_listed_started_and_finished_and_each_is_recorded_and_its_old_log_unt
     assert!(tie.contains("\"next\""), "{tie}");
     ok(&fx, &["oldrun", "aside", "default/first", "--why", "kept"]);
     assert!(ok(&fx, &["oldrun", "list"]).contains("set aside"));
+    // Done is the last step, after every item of the new files was read.
+    let records = fx.root.join("factory/spaces/default/intents/next/records");
+    fs::create_dir_all(&records).unwrap();
+    fs::write(records.join("design.md"), "# D\n\n## Promises\n\n- N-1 | promise | One.\n  from: new\n- L-1 | note | U-1 is in flight.\n").unwrap();
+    read_all(&fx, "default/first", &records.to_string_lossy());
     ok(&fx, &["oldrun", "done", "default/first"]);
     assert!(ok(&fx, &["oldrun", "list"]).contains("moved"));
     assert_eq!(
@@ -117,7 +131,7 @@ fn facts_and_check_read_the_old_log_and_report_the_sum() {
     assert!(all.contains("R-1") && all.contains("U-1"), "{all}");
     assert!(ok(&fx, &["oldrun", "facts", "default/first"]).contains("2 approved ids"));
     let dir = records(&fx, COVERING);
-    let good = ok(&fx, &["oldrun", "check", "default/first", "--records", &dir]);
+    let good = no_gap(&fx, &dir);
     assert!(good.contains("accounts for 2 of 2"), "{good}");
     assert!(good.contains("bf oldrun readback default/first --records"), "{good}");
 }
@@ -143,7 +157,7 @@ fn the_records_folder_of_an_intent_is_checked_and_read_back_with_the_ledger_besi
     fs::write(intent.join("ledger.md"), &ledger).unwrap();
     for named in [dir.clone(), format!("{dir}/"), format!("{dir}/.")] {
         let with = check(&named);
-        assert_eq!(with.code, 0, "{named}: {}", with.all());
+        assert!(with.all().contains("leave no other gap"), "{named}: {}", with.all());
         assert!(with.stdout.contains("accounts for 2 of 2"), "{}", with.all());
     }
     let read = ok(&fx, &["oldrun", "readback", "default/first", "--records", &dir]);
@@ -152,9 +166,9 @@ fn the_records_folder_of_an_intent_is_checked_and_read_back_with_the_ledger_besi
     assert!(!read.contains("never approved"), "{read}");
     // The folder of the intent holds both, and each is read once.
     let whole = check(&intent.to_string_lossy());
-    assert_eq!(whole.code, 0, "{}", whole.all());
+    assert!(whole.all().contains("leave no other gap"), "{}", whole.all());
     // A folder of another name has no ledger beside it.
-    assert_eq!(check(&put("drafts")).code, 2);
+    assert!(check(&put("drafts")).all().contains("answer to Q-1 is in no item"));
 }
 
 #[test]
@@ -205,7 +219,7 @@ fn a_new_project_has_no_old_run_to_list() {
 fn a_state_file_that_cannot_be_written_stops_the_command_with_words() {
     let fx = project();
     fs::create_dir_all(fx.state_dir().join("old-runs.json")).unwrap();
-    let o = fx.bf(&["oldrun", "done", "default/first"]);
+    let o = fx.bf(&["oldrun", "aside", "default/first", "--why", "kept"]);
     assert_eq!(o.code, 1, "{}", o.all());
     assert!(o.all().contains("cannot be written"), "{}", o.all());
     assert!(workspace_kinds(&fx).is_empty());
@@ -268,7 +282,8 @@ fn every_reason_to_be_silent_prints_nothing() {
     // A run a command dealt with.
     let fx = project();
     tie(&fx, "first");
-    ok(&fx, &["oldrun", "done", "default/first"]);
+    let done = bf::oldrun::state::Entry::Done { at: 1 };
+    bf::oldrun::state::set(&fx.state_dir(), "default/first", done).unwrap();
     assert_eq!(stop(&fx, "stop", json!({})), "");
     // A run the old engine closed.
     let fx = project();
@@ -363,8 +378,11 @@ fn each_new_item_is_read_back_beside_the_approved_text_of_its_sources() {
     assert_eq!(one["items"][0]["sources"][0]["record"]["text"], "Never at night.", "{one}");
     let said = refused(&fx, &read(&["A-9"]));
     assert!(said.contains("read back A-9"), "{said}");
+    // A new promise is read back too, and only files with neither have nothing to read.
     records(&fx, &COVERING.replace("from: R-1", "from: new"));
-    assert!(ok(&fx, &read(&[])).contains("No item of these files"));
+    assert!(ok(&fx, &read(&[])).contains("It says that it is new."));
+    records(&fx, "# Ledger\n\n## Counts\n\n- M-1 | machinery | Units.\n  of: unit\n  count: 1\n");
+    assert!(ok(&fx, &read(&[])).contains("hold no promise"));
 }
 
 /// Run a command whose reader takes 200 bytes and goes away. Gives the exit code and the error text.
@@ -565,6 +583,8 @@ fn a_run_is_moved_in_its_own_chat_from_the_start_to_the_humans_yes_and_nothing_o
     fs::create_dir_all(q.records_dir()).unwrap();
     fs::write(q.records_dir().join("design.md"), COVERING).unwrap();
     let dir = q.records_dir().to_string_lossy().to_string();
+    // Somebody who did not write them reads them.
+    read_all(&fx, "default/first", &dir);
     run(&["oldrun", "check", "default/first", "--records", &dir]);
     run(&["gate", "open", "design", "--kind", "design"]);
     run(&["page", "set", "gate-design", "https://example.com/pages/design"]);
@@ -699,7 +719,7 @@ fn an_answer_whose_question_record_is_gone_is_said_wherever_it_is_read() {
     let read = || {
         [
             ok(&fx, &["oldrun", "facts", "default/first"]),
-            ok(&fx, &["oldrun", "check", "default/first", "--records", &dir]),
+            no_gap(&fx, &dir),
             ok(&fx, &["oldrun", "readback", "default/first", "--records", &dir]),
         ]
     };
@@ -736,7 +756,7 @@ fn a_promise_in_the_ledger_carries_no_old_id() {
         let said = refused(&fx, &check);
         assert!(said.contains("R-1 (requirement") && said.contains("1 gaps"), "{said}");
         design("R-1");
-        assert!(ok(&fx, &check).contains("accounts for 2 of 2"));
+        assert!(no_gap(&fx, &dir).contains("accounts for 2 of 2"));
     }
 }
 

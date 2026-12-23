@@ -43,7 +43,7 @@ impl ByHand {
             true => line,
             false => format!("{}: {line}", under.join(" > ")),
         };
-        let layer = file.trim_start_matches("rules/").trim_end_matches(".md");
+        let layer = layer_of(file);
         let hash = util::sha256_hex(text.as_bytes());
         ByHand {
             id: format!("{PREFIX}{layer}-{}", &hash[..8]),
@@ -200,6 +200,32 @@ pub fn read(sources: &[Source], logged: &[Rule]) -> Vec<ByHand> {
         }
     }
     out
+}
+
+/// The layers whose files hold this text by hand. What the engine put back never held there. Such a file counts only for a
+/// text that stood nowhere else, in no rule that was accepted and in no other file.
+pub fn layers_with(sources: &[Source], logged: &[Rule], text: &str) -> BTreeSet<String> {
+    let text = one_line(text);
+    let holds = |s: &&Source| {
+        let there = texts_in(&s.file, s.text.as_deref().unwrap_or(""), logged);
+        there.iter().any(|x| one_line(&x.text) == text)
+    };
+    let (gone_back, stood): (Vec<&Source>, Vec<&Source>) = sources
+        .iter()
+        .filter(holds)
+        .partition(|s| s.put_back.is_some());
+    let mut accepted = logged.iter().filter(|r| r.how == "accepted");
+    let files = match stood.is_empty() && !accepted.any(|r| one_line(&r.text) == text) {
+        true => gone_back,
+        false => stood,
+    };
+    files.iter().map(|s| layer_of(&s.file)).collect()
+}
+
+/// The name of the layer that a rule file holds.
+fn layer_of(file: &str) -> String {
+    let name = file.trim_start_matches("rules/");
+    name.trim_end_matches(".md").to_string()
 }
 
 /// The texts of one rule file. What stands between the marks of a rule is one text, unless it is what the log says of

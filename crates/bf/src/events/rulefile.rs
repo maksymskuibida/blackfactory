@@ -3,8 +3,9 @@
 
 use super::{load_whole, Place, RULEFILE_ACCEPTED, RULEFILE_CLOSED};
 use crate::refusal::R;
+use crate::rulefiles::layer;
 use crate::store::Project;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the newest accepted line of a path says.
@@ -31,6 +32,24 @@ pub fn knew(line: &Value, seq: u64) -> bool {
 
 /// The field of a line `rulefile.closed` with the texts that it left out of force: the path and the hash of each.
 pub const CLOSED_TEXTS: &str = "texts";
+/// In each of them the hash without the lines on the layer of a carried rule, where the text has such a line.
+const PLAIN: &str = "plain_sha256";
+
+/// One text that a word leaves out of force, for the field above. `text` is None where only its hash is known.
+pub fn closed_text(path: &str, sha: &str, text: Option<&str>) -> Value {
+    let mut out = json!({"path": path, "new_sha256": sha});
+    if let Some(plain) = text.and_then(plain_sha) {
+        out[PLAIN] = json!(plain);
+    }
+    out
+}
+
+/// The hash of a text without those lines, or None when it has none. Two machines write the same rule with another line
+/// when only one of them has the old run.
+fn plain_sha(text: &str) -> Option<String> {
+    let plain = layer::without(text);
+    (plain != text).then(|| crate::util::sha256_hex(plain.as_bytes()))
+}
 
 /// The lines that accepted a text on words of the human, while a later word closed the change to that same text on
 /// another machine. Neither line knew the other, so the time of the words decides, and of one second the line that
@@ -47,9 +66,19 @@ fn closed_later(events: &[Value]) -> Vec<&Value> {
     });
     let is_closed = |e: &&Value| {
         let hash = e["sha256"].as_str().unwrap_or("");
+        let plain = std::cell::OnceCell::new();
+        let plain = || {
+            plain.get_or_init(|| {
+                let without = e["text"].as_str().and_then(plain_sha);
+                without.unwrap_or_else(|| hash.to_string())
+            })
+        };
         let mut of_it = closings.iter().filter(|c| {
             let mut texts = c[CLOSED_TEXTS].as_array().into_iter().flatten();
-            texts.any(|x| x["path"] == e["path"] && x["new_sha256"] == hash)
+            texts.any(|x| {
+                let closed = x[PLAIN].as_str().or(x["new_sha256"].as_str());
+                x["path"] == e["path"] && (x["new_sha256"] == hash || closed == Some(plain()))
+            })
         });
         let said = e["message_at"].as_str();
         of_it.any(|c| match seq(c) > seq(e) {

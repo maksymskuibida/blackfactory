@@ -121,13 +121,14 @@ The head of the log (its length and last hash) is kept in the state folder, outs
 | `verdict.given` | the id, both fingerprints, `fix` or `change`, who gave it, one sentence of why |
 | `verdict.refused` | the ask it belongs to and why the judge's answer was refused. It uses the token up |
 | `change.filed` | the id, both fingerprints, how to take the change back, what a redo costs |
-| `decision.added` | the id, important or note, what, why, how to take it back, what a redo costs, and the run when it set one of the earlier flow aside |
+| `decision.added` | the id, important or note, what, why, how to take it back, what a redo costs, the run when it set one of the earlier flow aside, and in `reading_cleared` the run, the item, the fingerprint and the readings it answers when it cleared the fail of an item of a moved run |
 | `entry.redone` | the entry of the list that was redone and waits for the human again |
 | `reminder.given` | the human turn that ended the absence and was answered with the reminder to show the list |
 | `policy.noticed` | the hash of the accepted text of the policy when a read saw it differ from the one before |
 | `cleanup.added`, `cleanup.removed`, `cleanup.stays` | the key. An added entry has its kind, target, who made it and why, the machine that added it and `remote` as its place when the thing lives on the remote. A removed one has who closed it, and why when it had no seal or was of another machine. One that stays has the reason |
 | `verify.started` | the number, the asker, the token's hash, the content, the promise set, the judge mode |
 | `verify.recorded` | the number, the holder, the content, the promise set, and for each promise `pass`, the receipts' state and the sentence |
+| `oldrun.reading.asked`, `oldrun.reading.recorded` | the old run that moved into this intent, who asked for a reading of its new files, how many items there were and the hash of the token, or who read, and for each item the verdict, one sentence and the fingerprints of the texts that were read |
 | `verify.abandoned` | the number, why the verification was given up, and who did it |
 | `mode.set` | the judge mode |
 | `duty.added` | the name, whom it is for, what proves it, whether it is firm, the command of a check, why, and who set it |
@@ -142,7 +143,7 @@ The head of the log (its length and last hash) is kept in the state folder, outs
 | `head.accept` | the human turn and quote that took a log as it stands, what was wrong with it, and in `unsealed` what the lines said that the taking took out |
 | `scan.run` | the receipt of a `bf scan`, what it looked for and its exit code |
 | `log.joined` | the two sessions that both hold messages of the human after a sync joined two logs |
-| `rulefile.accepted`, `rulefile.proposed`, `rulefile.closed` | the path of a rule file with its accepted text, or a proposed change with both texts (and from `bf rule propose` the level, the reason, the words of the rule and those of the rule it changes or takes out, `replaces`), or its closing with the texts it leaves out of force (`texts`) |
+| `rulefile.accepted`, `rulefile.proposed`, `rulefile.closed` | the path of a rule file with its accepted text, or a proposed change with both texts (and from `bf rule propose` the level, the reason, the words of the rule and those of the rule it changes or takes out, `replaces`), or its closing with the texts it leaves out of force (`texts`, each with its hash and, where a rule of an old run stands in it, the hash without the line on its layer) |
 | `rulefile.asked`, `rulefile.judged` | who asked the judge about a rule change, with the quote, the hashes and the token's hash, and the answer |
 | `waiting.taken` | the name of a waiting branch that a sync took in, and the commit it stood at |
 | `log.taken_out` | nothing: it stands where a taking took out a line without a good seal, so that the others keep their numbers |
@@ -166,4 +167,4 @@ A decision is valid only when the replayed log accepts it. A `word.recorded` app
 
 ## Old runs
 
-A run started on an earlier engine has a log whose first line is not `intent.begun`. The new engine never replays it and never changes the log. A hook at the end of the main session's turn detects it, and the `migrator` agent writes the run in the new shape in a new intent of the same space, as described in [using.md](using.md). `bf oldrun list` names every old run with its state. The log and the receipts stay where they were, as history. A rule the human accepted in that run comes into force only when they ask for it again: it is proposed on their list with its old id, unless its text stands in a rule file in force already. Once a second reader has compared the new files with the old run, the migrator may remove the old record files, in one commit that holds only the removal, so one revert brings them back.
+A run started on an earlier engine has a log whose first line is not `intent.begun`. The new engine never replays it and never changes the log. A hook at the end of the main session's turn detects it, and the `migrator` agent writes the run in the new shape in a new intent of the same space, as described in [using.md](using.md). `bf oldrun list` names every old run with its state. The log and the receipts stay where they were, as history. A rule the human accepted in that run comes into force only when they ask for it again: it is proposed on their list with its old id, unless its text stands in a rule file in force already. A promise in the new files names the old ids it stands on in its `from:` part, or says `from: new`. A new word of the human adds `new` to that part and stands in a part `said:`. A promise that stands on more than three old ids says in a `keeps:` line for each what it keeps of it. Agents that did not write the new files read them against their sources. Once every item has passed and the run is marked as moved, the migrator may remove the old record files, in one commit that holds only the removal, so one revert brings them back.

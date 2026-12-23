@@ -69,7 +69,7 @@ pub(crate) fn norm(p: &Path) -> String {
 }
 
 /// The path with its links resolved, as far as it is on the disk; the rest as written.
-fn resolved(p: &Path) -> String {
+pub(crate) fn resolved(p: &Path) -> String {
     let p = PathBuf::from(norm(p));
     let there = p
         .ancestors()

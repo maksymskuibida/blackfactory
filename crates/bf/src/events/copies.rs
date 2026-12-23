@@ -272,7 +272,13 @@ fn write_old_runs(p: &Project, lines: &Lines) -> R<()> {
     }
     let was = old_runs::read(&p.state_dir());
     for (run, entry) in runs {
-        if was.get(&run).map(Entry::word) != Some(entry.word()) {
+        // A run that was started once more may move to another intent now.
+        let to = |e: &Entry| match e {
+            Entry::Started { to, .. } => Some(to.clone()),
+            _ => None,
+        };
+        let same = |old: &Entry| old.word() == entry.word() && to(old) == to(&entry);
+        if !was.get(&run).is_some_and(same) {
             old_runs::set(&p.state_dir(), &run, entry)?;
         }
     }

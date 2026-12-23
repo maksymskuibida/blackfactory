@@ -5,6 +5,7 @@
 use super::by_hand::ByHand;
 use super::facts::Rule;
 use crate::refusal::R;
+use crate::rulefiles::rule::Level;
 use crate::rulefiles::{propose, quick, rule, stands};
 use crate::store::Project;
 use crate::strings;
@@ -70,6 +71,12 @@ impl Standing {
             .map(|x| (x.id, x.path, x.step.rule, x.carried));
         let carried = sealed.chain(own).filter_map(|(id, path, words, from)| {
             let from = from?;
+            // One for another space covers nothing here. An older one for the whole factory does.
+            let level = Level::of_path(&q.prefix, &path);
+            let elsewhere = matches!((&level, space), (Level::Space(of), Some(s)) if of != s);
+            if elsewhere {
+                return None;
+            }
             Some(Carried {
                 waits: waits.contains(&id),
                 closed: q.closed.contains_key(&id),
@@ -77,7 +84,7 @@ impl Standing {
                 run: from.run,
                 old_id: from.rule,
                 text: words.unwrap_or_default(),
-                level: rule::Level::of_path(&q.prefix, &path).word().to_string(),
+                level: level.word().to_string(),
             })
         });
         Ok(Standing {

@@ -9,6 +9,7 @@ use super::*;
 use crate::flowcmd::events::{
     VERDICT_ASKED, VERDICT_REFUSED, VERIFY_ABANDONED, VERIFY_RECORDED, VERIFY_STARTED,
 };
+use crate::oldrun::reading;
 
 /// Which quick copy the lines of a kind are repeated in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -85,6 +86,9 @@ pub const KINDS: &[Kind] = &[
     kind(VERIFY_ABANDONED, In::Intent, Copy::None),
     kind(VERDICT_ASKED, In::Intent, Copy::None),
     kind(VERDICT_REFUSED, In::Intent, Copy::None),
+    // The readings of an old run that moved here.
+    kind(reading::ASKED, In::Intent, Copy::None),
+    kind(reading::RECORDED, In::Intent, Copy::None),
 ];
 
 /// The quick copy that repeats a line of this kind. A kind that is not in the list has none.

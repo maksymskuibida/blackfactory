@@ -616,10 +616,10 @@ fn cleanup_entries(p: &Project, raw: &[Value]) -> Vec<Entry> {
     crate::cli::cleanup_cmd::keep_targets(p, &list);
     let named = crate::cli::cleanup_cmd::named(p, &list);
     let nobodys = crate::cli::cleanup_cmd::nobodys(p, &named);
-    let nobodys = nobodys.iter().map(|path| Entry {
+    let nobodys = nobodys.iter().map(|(path, runs)| Entry {
         id: row_id("worktree", path),
         kind: "worktree".to_string(),
-        sentence: cleanup::nobody_line(path),
+        sentence: cleanup::nobody_line(path, runs),
         parts: Vec::new(),
     });
     list.entries

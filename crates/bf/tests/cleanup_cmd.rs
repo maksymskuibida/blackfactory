@@ -246,3 +246,39 @@ fn the_list_shows_the_size_of_an_entry_that_stays() {
     let said = fx.must(&["cleanup", "list"]).stdout;
     assert!(said.contains("stays: needed") && said.contains("2 MB"), "{said}");
 }
+
+#[test]
+fn one_call_puts_several_things_on_the_list_and_one_takes_them_off() {
+    let fx = Fx::new();
+    let v = fx
+        .must(&["cleanup", "add", "other", "b/1", "b/2", "b/3", "b/2", "--why", "left over", "--json"])
+        .json();
+    let keys: Vec<&str> = v["added"].as_array().unwrap().iter().map(|x| x["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["C-1", "C-2", "C-3"], "{v}");
+    let e = entries(&fx);
+    assert_eq!(e[2]["target"], "b/3", "{e:?}");
+    fx.must(&["cleanup", "stays", "C-1", "C-3", "--why", "still used"]);
+    // A key that is not there refuses the call before anything is written.
+    fx.refused(&["cleanup", "done", "C-2", "C-9"]);
+    assert_eq!(entries(&fx)[1]["state"], "left");
+    let said = fx.must(&["cleanup", "done", "C-2", "C-3"]).stdout;
+    assert!(said.contains("b/2") && said.contains("b/3"), "{said}");
+    let states: Vec<String> = entries(&fx).iter().map(|e| e["state"].as_str().unwrap().to_string()).collect();
+    assert_eq!(states, ["stays", "done", "done"]);
+}
+
+#[test]
+fn two_ways_to_write_one_path_are_one_entry() {
+    let fx = Fx::new();
+    fx.must(&["cleanup", "add", "worktree", "a", "./a", "b/../a/", "--why", "w"]);
+    assert_eq!(entries(&fx).len(), 1, "{:?}", entries(&fx));
+}
+
+#[test]
+fn a_call_with_one_bad_target_or_one_key_for_several_writes_nothing() {
+    let fx = Fx::new();
+    fx.refused(&["cleanup", "add", "other", "a", "", "--why", "w"]);
+    let o = fx.refused(&["cleanup", "add", "other", "a", "b", "--why", "w", "--key", "mine"]);
+    assert!(o.stderr.contains("mine"), "{}", o.stderr);
+    assert!(entries(&fx).is_empty());
+}

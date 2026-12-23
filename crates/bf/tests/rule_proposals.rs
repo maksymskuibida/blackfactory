@@ -294,16 +294,16 @@ fn a_reader_s_proposal_goes_to_its_own_file() {
 fn a_carried_rule_names_its_run_and_no_other_proposal_hides_it() {
     let r = rules();
     r.hook("prompt", SESSION, &[]);
-    propose(&r, "factory", RULE);
-    no(r.fx.bf(&[args("factory", RULE), vec!["--old-id", "P-1"]].concat()));
+    propose(&r, "space", RULE);
+    no(r.fx.bf(&[args("space", RULE), vec!["--old-id", "P-1"]].concat()));
     let carry = |id: &str| {
         let from = vec!["--from-run", "main/shop", "--old-id", id, "--json"];
-        r.fx.must(&[args("factory", RULE), from].concat()).json()
+        r.fx.must(&[args("space", RULE), from].concat()).json()
     };
     let made = carry("P-1");
     assert_eq!((&made["id"], &made["known"]), (&json!("RP-2"), &json!(false)));
     assert_eq!(carry("P-1")["known"], true);
-    assert_eq!(propose(&r, "factory", RULE)["known"], true);
+    assert_eq!(propose(&r, "space", RULE)["known"], true);
     let line = r.lines("rulefile.proposed").remove(1);
     assert_eq!(line["carried"], json!({"run": "main/shop", "rule": "P-1"}));
     let said = words_of(&r.row("RP-2").unwrap());

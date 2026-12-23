@@ -24,6 +24,10 @@ pub const PAGE_PUBLISHED: &str = "page.published";
 pub const DECISION_ADDED: &str = "decision.added";
 /// The field of a decision that says which run of the old flow it set aside.
 pub const OLD_RUN: &str = "oldrun";
+/// The field of a decision that says which failed readings of a moved run it clears: `run`, the `id` of the item, `fp`,
+/// the fingerprint of the texts that were read, and [`FAILS`], the names of the readings that failed it.
+pub const CLEARED: &str = "reading_cleared";
+pub const FAILS: &str = "fails";
 pub const POLICY_NOTICED: &str = "policy.noticed";
 pub const MODE_SET: &str = "mode.set";
 pub const ENTRY_REDONE: &str = "entry.redone";

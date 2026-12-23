@@ -11,6 +11,7 @@ use crate::around::worktrees;
 use crate::events;
 use crate::flowcmd::events::{list_shown, LIST_SHOWN};
 use crate::hook::MakeCx;
+use crate::oldrun::outside_git::Folder;
 use crate::reader::own::{self, CleanupList, PREFIX};
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::join::IDS_BEFORE;
@@ -43,14 +44,14 @@ pub(crate) fn cmd_cleanup(args: &Args, make_cx: &MakeCx) -> R<()> {
     match sub {
         "add" => add(args, &mut cx, &joined.entries, reader),
         "done" => {
-            done(args, &p, &joined, &log, reader)?;
-            // What was marked done names no worktree from here on.
+            let marked = done(args, &p, &joined, &log, reader);
+            // What was marked done names no worktree from here on, also when only some of it could be.
             refresh_targets(&p, &mut cx);
-            Ok(())
+            marked
         }
         "stays" => stays(args, &p, &joined, &log, reader),
         _ => {
-            list(args, &p, &joined, &lines)?;
+            list(args, &cx, &joined, &lines)?;
             note_read(args, &p, &log, reader);
             Ok(())
         }
@@ -91,59 +92,111 @@ fn who() -> String {
         .unwrap_or_default()
 }
 
+/// The words after the sub-command, from this place on. A call may name several things at once.
+fn several(args: &Args, from: usize) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for word in args.pos.iter().skip(from).map(String::as_str) {
+        if !out.contains(&word) {
+            out.push(word);
+        }
+    }
+    if out.is_empty() {
+        out.push("");
+    }
+    out
+}
+
+/// Say what was done to each. One thing keeps the form it always had, and several are a list under `word`. What was
+/// written before a failure is said all the same, so that nobody writes it twice.
+fn said(args: &Args, word: &str, done: Vec<(Value, String)>, failed: Option<Fail>) -> R<()> {
+    let (mut data, lines): (Vec<Value>, Vec<String>) = done.into_iter().unzip();
+    if !lines.is_empty() {
+        let one = data.len() == 1 && failed.is_none();
+        let data = if one {
+            data.remove(0)
+        } else {
+            json!({word: data})
+        };
+        out(args, &data, || lines.join("\n"));
+    }
+    failed.map_or(Ok(()), Err)
+}
+
 fn add(args: &Args, cx: &mut Cx, entries: &[Entry], reader: bool) -> R<()> {
     let p = &cx.project().clone();
     let kind = args.pos.get(2).map(|x| x.as_str()).unwrap_or("");
-    let target = args.pos.get(3).map(|x| x.as_str()).unwrap_or("");
+    let targets = several(args, 3);
     let why = args.flag("why").unwrap_or("");
     let given = args.flag("key").filter(|k| !k.trim().is_empty());
     if let Some(k) = given.filter(|k| k.starts_with(PREFIX)) {
         return Err(from_key("around.cleanup.refuse.key_taken", &[("key", k)]));
     }
-    // A path is stored whole, so that it names the same thing from any folder.
-    let whole = (cleanup::names_a_path(kind) && !target.is_empty() && !args.has("remote"))
-        .then(|| super::start_dir(args).join(target))
-        .map(|x| crate::around::worktrees::norm(&x));
-    let target = whole.as_deref().unwrap_or(target);
-    let by = by(p, args);
-    let (k, mut data) = cleanup::add_event(entries, kind, target, &who(), why, given)
-        .map_err(|e| input_error(e, kind, ""))?;
-    if kind == "session" && !reader {
-        data["by"] = json!(by);
+    if let Some(k) = given.filter(|_| targets.len() > 1) {
+        return Err(from_key("around.cleanup.refuse.one_key", &[("key", k)]));
     }
-    // A sealed entry says where its thing is, so that another machine with the key does not look for it here.
-    if !reader {
-        data["machine"] = json!(own::machine(p)?);
-        if args.has("remote") {
-            data["place"] = json!("remote");
+    // A path is stored whole, so that it names the same thing from any folder.
+    let whole = |target: &str| match cleanup::names_a_path(kind)
+        && !target.is_empty()
+        && !args.has("remote")
+    {
+        true => crate::around::worktrees::norm(&super::start_dir(args).join(target)),
+        false => target.to_string(),
+    };
+    let mut targets: Vec<String> = targets.into_iter().map(whole).collect();
+    // Two ways to write one path are one thing.
+    let mut seen = BTreeSet::new();
+    targets.retain(|x| seen.insert(x.clone()));
+    let by = by(p, args);
+    // Each is looked at before the first is written: a call is taken whole or not at all.
+    let mut events = Vec::new();
+    for target in &targets {
+        let (k, mut data) = cleanup::add_event(entries, kind, target, &who(), why, given)
+            .map_err(|e| input_error(e, kind, ""))?;
+        if kind == "session" && !reader {
+            data["by"] = json!(by);
+        }
+        // A sealed entry says where its thing is, so that another machine with the key does not look for it here.
+        if !reader {
+            data["machine"] = json!(own::machine(p)?);
+            if args.has("remote") {
+                data["place"] = json!("remote");
+            }
+        }
+        events.push((k, data));
+    }
+    let mut write = |k: &str, data: Value| -> R<String> {
+        if reader {
+            let mut line = data;
+            line["place"] = json!(match args.has("remote") {
+                true => "remote",
+                false => "machine",
+            });
+            return own::write(p, &speaker(args), k, line);
+        }
+        match given {
+            Some(key) => {
+                events::append(p, k, data)?;
+                Ok(key.to_string())
+            }
+            None => crate::flowcmd::numbered::append(cx, k, data),
+        }
+    };
+    let (mut done, mut failed) = (Vec::new(), None);
+    for (target, (k, data)) in targets.iter().zip(events) {
+        match write(&k, data) {
+            Ok(key) => {
+                let of = [("key", key.as_str()), ("kind", kind), ("target", target)];
+                let line = t("around.cleanup.added", &of);
+                done.push((json!({"key": key, "kind": kind, "target": target}), line));
+            }
+            Err(e) => {
+                failed = Some(e);
+                break;
+            }
         }
     }
-    let key = if reader {
-        let mut line = data.clone();
-        line["place"] = json!(if args.has("remote") {
-            "remote"
-        } else {
-            "machine"
-        });
-        own::write(p, &speaker(args), &k, line)?
-    } else if let Some(key) = given {
-        events::append(p, &k, data.clone())?;
-        key.to_string()
-    } else {
-        crate::flowcmd::numbered::append(cx, &k, data.clone())?
-    };
     refresh_targets(p, cx);
-    out(
-        args,
-        &json!({"key": key, "kind": kind, "target": target}),
-        || {
-            t(
-                "around.cleanup.added",
-                &[("key", &key), ("kind", kind), ("target", target)],
-            )
-        },
-    );
-    Ok(())
+    said(args, "added", done, failed)
 }
 
 fn path_of(e: &Entry) -> Option<PathBuf> {
@@ -217,20 +270,17 @@ fn note_read(args: &Args, p: &Project, log: &[Value], reader: bool) {
     let _ = events::append(p, LIST_SHOWN, line);
 }
 
-/// Record that an entry was closed. A reader writes only to close what its own session added without a seal;
-/// a sealed entry takes the key.
-fn close(
+/// Whether the caller may close an entry. A reader closes only what its own session added without a seal; a sealed entry
+/// takes the key.
+fn may_close(
     args: &Args,
     p: &Project,
     list: &CleanupList,
     key: &str,
     reader: bool,
-    event: (String, Value),
     word: &str,
 ) -> R<()> {
-    let (kind, data) = event;
     if !reader {
-        events::append(p, &kind, data)?;
         return Ok(());
     }
     let me = speaker(args);
@@ -242,17 +292,50 @@ fn close(
     if !list.entries.iter().any(mine) {
         return Err(crate::reader::sealed_no(p, &["cleanup", word].join(" ")));
     }
-    own::write(p, &me, &kind, data)?;
     Ok(())
 }
 
+/// Record that an entry was closed, after [`may_close`].
+fn close(args: &Args, p: &Project, reader: bool, (kind, data): (String, Value)) -> R<()> {
+    match reader {
+        true => own::write(p, &speaker(args), &kind, data).map(drop),
+        false => events::append(p, &kind, data).map(drop),
+    }
+}
+
 fn done(args: &Args, p: &Project, list: &CleanupList, log: &[Value], reader: bool) -> R<()> {
-    let entries = &list.entries;
-    let key = args.pos.get(2).map(|x| x.as_str()).unwrap_or("");
     let asker = Asker::of(p, args);
+    let each = several(args, 2).into_iter();
+    let ready: Vec<_> = each
+        .map(|key| Ok((key, done_ready(args, p, list, log, reader, &asker, key)?)))
+        .collect::<R<_>>()?;
+    let (mut lines, mut failed) = (Vec::new(), None);
+    for (key, event) in ready {
+        match close(args, p, reader, event) {
+            Ok(()) => lines.push(done_said(p, list, key)),
+            Err(e) => {
+                failed = Some(e);
+                break;
+            }
+        }
+    }
+    said(args, "done", lines, failed)
+}
+
+/// The event that takes one entry off, or the refusal.
+fn done_ready(
+    args: &Args,
+    p: &Project,
+    list: &CleanupList,
+    log: &[Value],
+    reader: bool,
+    asker: &Asker,
+    key: &str,
+) -> R<(String, Value)> {
+    let entries = &list.entries;
     let (k, mut data) = cleanup::done_event(entries, key).map_err(|e| input_error(e, "", key))?;
     if !reader {
-        knows_key(&asker, list, log, key)?;
+        knows_key(asker, list, log, key)?;
         data["by"] = json!(asker.by());
     }
     let entry = entries.iter().find(|e| e.key == key);
@@ -269,7 +352,14 @@ fn done(args: &Args, p: &Project, list: &CleanupList, log: &[Value], reader: boo
         }
         data["why"] = json!(why);
     }
-    close(args, p, list, key, reader, (k, data), "done")?;
+    may_close(args, p, list, key, reader, "done")?;
+    Ok((k, data))
+}
+
+/// What is said of an entry that was taken off.
+fn done_said(p: &Project, list: &CleanupList, key: &str) -> (Value, String) {
+    let entry = list.entries.iter().find(|e| e.key == key);
+    let another = entry.is_some_and(|e| elsewhere_word(p, list, e) == Some("machine"));
     // A path that is still there is not refused: the mark is recorded and the list shows it as still there.
     let still = entry
         .filter(|e| !own::elsewhere(p, list, e))
@@ -279,19 +369,13 @@ fn done(args: &Args, p: &Project, list: &CleanupList, log: &[Value], reader: boo
         let size = sizes::disk_use(&path, MEASURE_CAP);
         cleanup::still_there_note(size.as_ref())
     });
-    out(
-        args,
-        &json!({"key": key, "still_there": note.is_some()}),
-        || {
-            let mut lines = vec![t("around.cleanup.done", &named_in_words(key, entry))];
-            lines.extend(note.clone());
-            if another {
-                lines.push(t("reader.cleanup.done_there", &[]));
-            }
-            lines.join("\n")
-        },
-    );
-    Ok(())
+    let data = json!({"key": key, "still_there": note.is_some()});
+    let mut lines = vec![t("around.cleanup.done", &named_in_words(key, entry))];
+    lines.extend(note);
+    if another {
+        lines.push(t("reader.cleanup.done_there", &[]));
+    }
+    (data, lines.join("\n"))
 }
 
 /// The entry that a key stands for: a sync can give the key to the entry of another machine.
@@ -306,22 +390,31 @@ fn named_in_words<'a>(key: &'a str, entry: Option<&'a Entry>) -> [(&'a str, &'a 
 
 fn stays(args: &Args, p: &Project, list: &CleanupList, log: &[Value], reader: bool) -> R<()> {
     let entries = &list.entries;
-    let key = args.pos.get(2).map(|x| x.as_str()).unwrap_or("");
     let why = args.flag("why").unwrap_or("");
-    let (k, data) = cleanup::stays_event(entries, key, why).map_err(|e| input_error(e, "", key))?;
-    if !reader {
-        knows_key(&Asker::of(p, args), list, log, key)?;
-    }
-    let entry = entries.iter().find(|e| e.key == key);
-    close(args, p, list, key, reader, (k, data), "stays")?;
-    out(args, &json!({"key": key, "stays": true}), || {
-        let mut said = t("around.cleanup.stays_done", &named_in_words(key, entry));
-        if entry.is_some_and(|e| elsewhere_word(p, list, e) == Some("machine")) {
-            said = [said, t("around.cleanup.stays_there", &[])].join(" ");
+    let asker = Asker::of(p, args);
+    let mut ready = Vec::new();
+    for key in several(args, 2) {
+        let event = cleanup::stays_event(entries, key, why).map_err(|e| input_error(e, "", key))?;
+        if !reader {
+            knows_key(&asker, list, log, key)?;
         }
-        said
-    });
-    Ok(())
+        may_close(args, p, list, key, reader, "stays")?;
+        ready.push((key, event));
+    }
+    let (mut lines, mut failed) = (Vec::new(), None);
+    for (key, event) in ready {
+        if let Err(e) = close(args, p, reader, event) {
+            failed = Some(e);
+            break;
+        }
+        let entry = entries.iter().find(|e| e.key == key);
+        let mut line = t("around.cleanup.stays_done", &named_in_words(key, entry));
+        if entry.is_some_and(|e| elsewhere_word(p, list, e) == Some("machine")) {
+            line = [line, t("around.cleanup.stays_there", &[])].join(" ");
+        }
+        lines.push((json!({"key": key, "stays": true}), line));
+    }
+    said(args, "stays", lines, failed)
 }
 
 fn refresh_targets(p: &Project, cx: &mut Cx) {
@@ -349,6 +442,50 @@ pub(crate) fn named(p: &Project, list: &CleanupList) -> Vec<PathBuf> {
         .filter(|e| e.state != cleanup::State::Done && !own::elsewhere(p, list, e))
         .filter_map(path_of)
         .collect()
+}
+
+/// The folders and files on this machine that the list names. An entry of the kind `other` can name one too, and keeps
+/// its path as it was typed: one that is not whole is looked for in the project, unless a branch has that name.
+fn folders(p: &Project, list: &CleanupList) -> Vec<Folder> {
+    let here = list.entries.iter().filter(|e| !own::elsewhere(p, list, e));
+    // Branches are entries of this kind too, and a branch can have the name of a folder of the project.
+    let is_branch = |name: &str| {
+        let branch = ["refs/heads/", name].concat();
+        let args = ["show-ref", "--verify", "--quiet", &branch];
+        let mut asked = p
+            .repos
+            .iter()
+            .map(|r| crate::gitx::run(&r.path, &args, &[]));
+        !Path::new(name).is_absolute() && asked.any(|o| o.is_ok_and(|o| o.ok))
+    };
+    let path =
+        |e: &&Entry| cleanup::names_a_path(&e.kind) || (e.kind == "other" && !is_branch(&e.target));
+    here.filter(path)
+        .map(|e| Folder {
+            path: p.root.join(&e.target),
+            build: e.kind == "build",
+        })
+        .collect()
+}
+
+/// The folders that the list of the intent in hand names, and those that the lists of the other intents named when they
+/// were read last. A list that cannot be read is left out: the commands of an old run stop at no log but their own.
+pub(crate) fn listed_folders(cx: &mut Cx) -> Vec<Folder> {
+    let p = &cx.project().clone();
+    let mut all = match p.layout.has_intent() {
+        true => folders(
+            p,
+            &own::whole_cleanup(p, &cx.log_lines().unwrap_or_default()),
+        ),
+        false => Vec::new(),
+    };
+    for path in kept_targets(p).into_values().flatten().map(PathBuf::from) {
+        if !all.iter().any(|x| x.path == path) {
+            let build = path.ends_with("target") || path.ends_with("node_modules");
+            all.push(Folder { path, build });
+        }
+    }
+    all
 }
 
 /// Keeps what the list of the intent in hand names now. Every read of the list calls it, so that entries
@@ -412,7 +549,8 @@ fn keep_sizes(p: &Project, entries: &[Entry], measured: &[Option<Size>]) {
     let _ = crate::util::atomic_write(&sizes_file(p), text.as_bytes());
 }
 
-fn list(args: &Args, p: &Project, joined: &CleanupList, read: &own::Lines) -> R<()> {
+fn list(args: &Args, cx: &Cx, joined: &CleanupList, read: &own::Lines) -> R<()> {
+    let p = cx.project();
     let entries = &joined.entries;
     keep_targets(p, joined);
     let measure = !args.has("no-size");
@@ -470,7 +608,14 @@ fn list(args: &Args, p: &Project, joined: &CleanupList, read: &own::Lines) -> R<
         .iter()
         .map(|(key, who)| json!({"key": key, "who": who}))
         .collect();
-    let v = json!({"entries": rows, "nobodys": nobodys, "ignored": ignored, "skipped": read.skipped,
+    let outside = super::oldrun::outside_git(cx, &folders(p, joined));
+    let of_runs: Vec<Value> = nobodys
+        .iter()
+        .filter(|(_, runs)| !runs.is_empty())
+        .map(|(path, runs)| json!({"path": path, "runs": runs}))
+        .collect();
+    let paths: Vec<&String> = nobodys.iter().map(|(path, _)| path).collect();
+    let v = json!({"entries": rows, "nobodys": paths, "of_old_runs": of_runs, "outside_git": outside, "ignored": ignored, "skipped": read.skipped,
         "damaged": read.damaged,
         "checked": crate::reader::holds_key(p)});
     out(args, &v, || {
@@ -485,11 +630,13 @@ fn list(args: &Args, p: &Project, joined: &CleanupList, read: &own::Lines) -> R<
         if lines.is_empty() {
             lines.push(cleanup::empty_line());
         }
+        // Before the entries: whoever takes them off one by one reads this first.
+        lines.splice(0..0, outside.lines());
         for (key, who) in &joined.ignored {
             lines.push(t("reader.cleanup.ignored", &[("key", key), ("who", who)]));
         }
-        for n in &nobodys {
-            lines.push(cleanup::nobody_line(n));
+        for (path, runs) in &nobodys {
+            lines.push(cleanup::nobody_line(path, runs));
         }
         lines.extend(read.left_out());
         lines.join("\n")
@@ -533,12 +680,13 @@ pub(crate) fn left_lines(p: &Project, log: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// The worktrees of the project's repositories that no entry names. A repository git cannot list is skipped.
-pub(crate) fn nobodys(p: &Project, named: &[PathBuf]) -> Vec<String> {
+/// The worktrees of the project's repositories that no entry names, each with the old runs it belongs to. A repository
+/// git cannot list is skipped.
+pub(crate) fn nobodys(p: &Project, named: &[PathBuf]) -> Vec<(String, Vec<String>)> {
     let mut named = named.to_vec();
     named.extend(kept_targets(p).into_values().flatten().map(PathBuf::from));
     let named = named.as_slice();
-    let mut out = Vec::new();
+    let mut found = Vec::new();
     for repo in &p.repos {
         let Ok(listing) = crate::gitx::run(&repo.path, &["worktree", "list", "--porcelain"], &[])
         else {
@@ -549,11 +697,14 @@ pub(crate) fn nobodys(p: &Project, named: &[PathBuf]) -> Vec<String> {
         }
         let all = worktrees::parse_porcelain(&listing.stdout);
         let main: &Path = &repo.path;
-        for w in worktrees::nobodys(&all, named) {
-            if w.path != main {
-                out.push(w.path.to_string_lossy().to_string());
-            }
-        }
+        let of = worktrees::nobodys(&all, named).into_iter();
+        found.extend(of.filter(|w| w.path != main).cloned());
     }
-    out
+    let asked: Vec<&worktrees::Worktree> = found.iter().collect();
+    let mut runs = crate::oldrun::places::runs(&p.root, &p.state_dir(), &asked);
+    let one = |w: &worktrees::Worktree| {
+        let path = w.path.to_string_lossy().into_owned();
+        (path, runs.remove(&w.path).unwrap_or_default())
+    };
+    found.iter().map(one).collect()
 }

@@ -466,3 +466,69 @@ fn the_lead_is_told_to_own_the_flow_and_decide_how_heavy_the_checks_are() {
         assert!(builds.contains(part), "{part}: {builds}");
     }
 }
+
+/// What a move of an old run may not lose is said where it is written, and whose step the reading is, in every text
+/// that tells somebody about a move.
+#[test]
+fn the_texts_of_a_move_say_what_a_promise_keeps_and_who_reads_it() {
+    let read = |rel: &str| fs::read_to_string(repo(rel)).unwrap();
+    let migrator = read("harness/claude/agents/migrator.md");
+    for part in [
+        "keep each of them word for word",
+        "stays whole and stays closed",
+        "as few sources as say one thing",
+        "rests on more than three has under it one `keeps:` line for each source",
+        "keeps: R-3, ",
+        "something none of its named sources says",
+        "requirements, questions, decisions",
+        "`open`, `answered` (a fix took it and no review judged the fix) and `settled by judge` are still work",
+        "An id stands once in all the new files",
+        "contradict each other the later one holds",
+        "--kind requirement",
+        "bf -C PROJECT oldrun",
+        "leaves nothing but the reading",
+        "You do not judge your own files",
+        "A text approved by the judge never counts here",
+        "every other item that shares a source",
+        "a part `said:` with their words",
+        "what the readers are not given",
+        "What you compared by yourself",
+        "in another promise that names the same source",
+    ] {
+        assert!(migrator.contains(part), "the migrator's file lacks: {part}");
+    }
+    // The kinds that are counted are the ones the check counts, and each is named.
+    for kind in bf::oldrun::check::MACHINERY {
+        assert!(migrator.contains(&format!("`{kind}`")), "{kind}");
+    }
+    let main = read("harness/claude/skills/factory/SKILL.md");
+    let detector = bf::strings::t("oldrun.detect.reason", &[("run", "default/first")]);
+    for (name, text) in [("the skill", &main), ("the detector", &detector)] {
+        for part in [
+            "bf oldrun start",
+            "bf oldrun ask",
+            "bf oldrun clear",
+            "bf oldrun done",
+            "agents that wrote none of the files",
+            "nothing but the reading",
+            "read again",
+            "every promise, every id that is not carried, and the answers and rules that the ledger keeps",
+            "on the same source",
+            "only when",
+            "`request.md`",
+        ] {
+            assert!(text.contains(part), "{name} lacks: {part}");
+        }
+    }
+    // The human is asked before the gate, because a yes to it closes the proposals.
+    let at = |part: &str| detector.find(part).unwrap();
+    assert!(at("bf oldrun ask") < at("Ask the human") && at("Ask the human") < at("Open one design gate"));
+    // What the human picked stands only in the old record files, so they stay until nothing is read again.
+    for text in [&main, &detector] {
+        assert!(text.find("bf oldrun done").unwrap() < text.find("may the migrator remove").unwrap(), "{text}");
+    }
+    let table = read("harness/claude/skills/factory/commands.md");
+    for part in ["bf oldrun ask RUN", "bf oldrun read RUN", "bf oldrun clear RUN", "[--kind KIND]", "[--part N/M]"] {
+        assert!(table.contains(part), "the table of commands lacks: {part}");
+    }
+}

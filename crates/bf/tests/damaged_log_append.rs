@@ -313,6 +313,11 @@ fn an_old_run_is_started_finished_and_set_aside_only_on_a_whole_workspace_log() 
     grow(&fx);
     must(&fx, &["oldrun", "list"]);
     refused_then_done(&fx, &["oldrun", "start", "default/first", "--to", "next"]);
+    // A move is done once every item of the new files was read.
+    let records = fx.root.join("factory/spaces/default/intents/next/records");
+    fs::create_dir_all(&records).unwrap();
+    fs::write(records.join("design.md"), "# D\n\n## Promises\n\n- N-1 | promise | One.\n  from: new\n- L-1 | note | U-1 is in flight.\n").unwrap();
+    crate::oldrun_reading::read_all(&fx, "default/first", &records.to_string_lossy());
     refused_then_done(&fx, &["oldrun", "done", "default/first"]);
     refused_then_done(&fx, &["oldrun", "aside", "default/first", "--why", "Not needed."]);
 }

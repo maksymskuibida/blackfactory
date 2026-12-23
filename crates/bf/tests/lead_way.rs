@@ -5,7 +5,7 @@ use crate::common;
 use common::*;
 use std::fs;
 
-const LINE: &str = "how this gets built: not agreed and not waived";
+const LINE: &str = "how this gets built: not decided";
 const HEADING: &str = "## The way of building";
 
 fn policy(fx: &Fx, text: &str) {
@@ -54,11 +54,11 @@ fn way_line_shows_while_the_section_is_empty() {
 }
 
 #[test]
-fn way_line_leaves_on_an_agreement_or_a_reason() {
+fn way_line_leaves_once_the_section_is_written() {
     let fx = Fx::light_intent();
     for text in [
         "## The way of building\n\nOne worker, one branch, lands on main each evening.\n",
-        "## The way of building\nNobody was asked: one small change.\n",
+        "## The way of building\nOne small change, built directly.\n",
     ] {
         policy(&fx, text);
         assert_eq!(asked(&fx), 0, "{text}");

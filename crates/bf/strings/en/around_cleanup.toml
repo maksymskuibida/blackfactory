@@ -8,6 +8,7 @@
 "around.cleanup.state.stays" = "{key} {kind} {target} stays: {why}"
 "around.cleanup.state.removed" = "{key} {kind} {target} is taken off."
 "around.cleanup.nobody" = "{path} is a worktree that no entry names. Add it with `bf cleanup add worktree {shown} --why \"...\"` or remove it."
+"around.cleanup.nobody.of_run" = "{path} is a worktree of the old run {runs}, and no entry names it. Leave it to the intent that moves that run. When that is this one, add it with `bf cleanup add worktree {shown} --why \"...\"` or remove it."
 "around.cleanup.empty" = "The cleanup list is empty."
 "around.cleanup.size.unknown" = "size not measured"
 "around.cleanup.note.still_there" = "The path is still there ({size})."
@@ -48,6 +49,11 @@
 "around.cleanup.refuse.key.because" = "the list has no such key, or already has it"
 "around.cleanup.refuse.key.do_this.1" = "Run `bf cleanup list` for the keys in use."
 "around.cleanup.refuse.key.worked_when" = "The command names a key that is on the list (or a new key for `add`)."
+
+"around.cleanup.refuse.one_key.refused" = "give the one key `{key}` to several entries"
+"around.cleanup.refuse.one_key.because" = "each entry has a key of its own"
+"around.cleanup.refuse.one_key.do_this.1" = "Leave `--key` out, or name one target."
+"around.cleanup.refuse.one_key.worked_when" = "`bf cleanup add` prints a key for each target."
 
 "around.cleanup.refuse.why.refused" = "mark `{key}` as staying without a reason"
 "around.cleanup.refuse.why.because" = "a thing that stays on the disk needs a reason the human can read"

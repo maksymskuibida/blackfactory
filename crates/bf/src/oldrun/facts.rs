@@ -3,21 +3,26 @@
 //! The old log is JSON lines. This reader folds the few things a migration needs: what the human
 //! approved last for each id (the copy in the log, never the record file, which an open amendment edits
 //! in place), what the judge changed after that, the decisions with their quotes, the answers, the rules, the
-//! human's findings that are not settled, and which units landed. It is self-contained on purpose: it does not use the fold of the old engine,
-//! so the old engine's code can be deleted. It writes nothing, and a line it cannot read is counted and
+//! human's findings with what became of each, the steps that wait for the human, and which units landed. It is
+//! self-contained on purpose: it does not use the fold of the old engine, so the old engine's code can be deleted. It writes nothing, and a line it cannot read is counted and
 //! skipped, never a failure.
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::BufRead;
-use std::path::Path;
 
 /// How the old log marks an act of the judge.
 const JUDGE: &str = "judge";
 
+/// An approval that was the human's.
+const HUMAN: &str = "human";
+
 /// The hash of a record that did not exist when it was approved.
 const MISSING: &str = "missing";
+
+/// The id the old engine approved the file of the idea under. The log holds its hash and its title, no text.
+pub const IDEA_FILE: &str = "idea.md";
 
 /// The gate of one checkpoint's step, the only one that does not show its whole stage.
 const STEP_GATE: &str = "checkpoint-step";
@@ -45,8 +50,57 @@ pub struct LogInfo {
     pub kinds: BTreeMap<String, u64>,
 }
 
-/// What the human last approved for one id.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// One text of an id as it was approved, or that it was taken away.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Text {
+    /// `gate:<round>` or `amend:<id>`.
+    pub source: String,
+    /// `human` or `judge`.
+    pub by: String,
+    pub seq: u64,
+    pub at: String,
+    pub hash: String,
+    /// The approval left the id out or removed its record, so there is no text from here on.
+    pub removed: bool,
+    pub record: Option<Value>,
+}
+
+impl Text {
+    fn of(entry: &Approved, by: &str) -> Text {
+        Text {
+            source: entry.source.clone(),
+            by: by.into(),
+            seq: entry.seq,
+            at: entry.at.clone(),
+            hash: entry.hash.clone(),
+            removed: entry.hash == MISSING,
+            record: entry.record.clone(),
+        }
+    }
+
+    /// Whether both say the same. The hash depends on the order of the fields, so equal records are enough.
+    fn same(&self, other: &Text) -> bool {
+        self.removed == other.removed
+            && (self.removed
+                || (!self.hash.is_empty() && self.hash == other.hash)
+                || (self.record.is_some() && self.record == other.record))
+    }
+}
+
+/// An approval of the human that left the text as it was.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Confirmed {
+    pub source: String,
+    pub seq: u64,
+    pub at: String,
+    pub quote: String,
+    pub turn: Option<u64>,
+}
+
+/// What the human last approved for one id. `source`, `seq`, `at`, `quote` and `turn` are those of the approval
+/// that last changed the text the human approved. An amendment approves every record it was read with, also those
+/// it left as they were, so a later approval alone says nothing of a newer text.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Approved {
     pub id: String,
     pub kind: String,
@@ -60,11 +114,17 @@ pub struct Approved {
     pub hash: String,
     /// The record as the human approved it, from the log. Absent for an entry that is only a file hash.
     pub record: Option<Value>,
+    /// The last approval of the human since then that left the text as it was.
+    pub confirmed_by: Option<Confirmed>,
+    /// The id this checkpoint had before an amendment gave it another number. They are one checkpoint.
+    pub renumbered_from: String,
+    /// Every approved text of the id, oldest first, those of the judge too.
+    pub texts: Vec<Text>,
 }
 
 /// A change the judge approved while the human was away, to an id after the human last approved it, or to an
 /// id the human never approved. It is no word of the human, so it stands beside their entry.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct JudgedChange {
     pub id: String,
     pub kind: String,
@@ -79,18 +139,27 @@ pub struct JudgedChange {
     /// The human said later that they saw it. Seen is not approved.
     pub seen: bool,
     pub record: Option<Value>,
+    /// As in [`Approved`].
+    pub renumbered_from: String,
+    /// Every approved text of the id, oldest first.
+    pub texts: Vec<Text>,
 }
 
-/// An id that the human approved, and that a later approval left out: a later round of the same stage, or an
-/// amendment that removed it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// An approved id that a later approval of the human left out: a later round of the same stage, or an amendment
+/// that removed it. One that only the judge had approved is here too, and `approved_by` names that amendment.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Dropped {
     pub id: String,
+    pub kind: String,
     pub title: String,
     pub approved_by: String,
     /// The gate round, or `amend:<id>`.
     pub left_out_by: String,
     pub seq: u64,
+    /// The id under which this checkpoint goes on, when an amendment only gave it another number.
+    pub renumbered_to: String,
+    /// Every approved text of the id, oldest first. The last one says that it was taken away.
+    pub texts: Vec<Text>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -124,6 +193,8 @@ pub struct Amendment {
     pub opened_at: String,
     pub last_at: String,
     pub ids: Vec<String>,
+    /// Every id its approval covered, also those it left as they were.
+    pub covers: Vec<String>,
     /// The edits an open amendment has already put into the record files and the human has not approved.
     pub pending: Vec<Edit>,
 }
@@ -155,6 +226,8 @@ pub struct Answer {
     pub words: String,
     /// The question as it was asked.
     pub title: String,
+    /// What was told with the question.
+    pub context: String,
     /// The key or keys of the options picked, as the record holds them.
     pub choice: String,
     /// The text of each option picked.
@@ -198,7 +271,7 @@ pub struct Unrecorded {
     pub sealed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Finding {
     pub checkpoint: String,
     pub round: u64,
@@ -212,6 +285,17 @@ pub struct Finding {
     /// `open`, `resolved`, `settled`, `settled by judge`, `answered` or `fixed`. The rule is in `finding_state`.
     pub state: String,
     pub state_seq: Option<u64>,
+    /// `accepted` or `declined`, where the finding was settled.
+    pub fate: String,
+    /// Why it was settled or resolved, as the log has it.
+    pub reason: String,
+    /// Whether it still has to be dealt with: it is `open`, `answered` or `settled by judge`.
+    pub still_work: bool,
+}
+
+/// Whether a finding of the human in this state still has to be dealt with.
+pub fn still_work(state: &str) -> bool {
+    matches!(state, "open" | ANSWERED | SETTLED_BY_JUDGE)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -222,6 +306,18 @@ pub struct Unit {
     pub branch: String,
     pub path: String,
     pub merge: String,
+    /// The folder of `path` is not on this machine, so there is nothing of it to take away.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub path_gone: bool,
+    /// The commit its landing ended at.
+    pub tip: String,
+    /// Whether a main branch holds that commit: `yes`, `no` or `unknown`, and empty for a unit that has not
+    /// landed. To land is to be merged into the branch of a checkpoint, which may never have been merged itself.
+    /// A `no` can be wrong for work that was squashed or picked onto the main branch as another commit.
+    pub on_main: String,
+    /// What says so: the main branches that hold it, `git` when none does, or `log` when the old engine
+    /// recorded the merge and git does not know the commit here.
+    pub on_main_by: String,
     /// Why it was parked, while it is.
     pub reason: String,
     pub at: String,
@@ -241,6 +337,34 @@ pub struct Checkpoints {
     pub closed: Vec<String>,
     pub open: Vec<String>,
     pub not_started: Vec<String>,
+    /// Those the old engine merged into the main branch.
+    pub merged: Vec<String>,
+    /// What the checkpoints the human approved ask of them. A step that only the judge approved is in no such
+    /// record: it stands under `changed_by_judge`.
+    pub human_steps: Vec<HumanStep>,
+}
+
+/// A checkpoint at which the run stops for the human.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct HumanStep {
+    pub checkpoint: String,
+    pub title: String,
+    /// `closed`, `open` or `not_started`: the state of the checkpoint.
+    pub state: String,
+    /// What the human does there. Empty for a stop that names no step.
+    pub step: String,
+    /// Why the run stops there.
+    pub why: String,
+    /// The gate of this step, when the human approved its latest round and the step is still the one it showed.
+    /// Empty while a later round waits or was turned down.
+    pub approved_by: String,
+}
+
+impl HumanStep {
+    /// Whether it still waits for the human.
+    pub fn waits(&self) -> bool {
+        self.approved_by.is_empty() && self.state != "closed"
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -296,6 +420,9 @@ pub struct Facts {
     /// The spool ids of the messages the logs hold: such a message is no unrecorded one.
     #[serde(skip)]
     pub held: BTreeSet<String>,
+    /// The whole record of each answered question, by its id ([`super::questions`]).
+    #[serde(skip)]
+    pub questions: BTreeMap<String, Value>,
 }
 
 /// Something of the old run that cannot be read. An item of the new files that names it says that somebody looked.
@@ -384,7 +511,19 @@ pub fn read(
 struct Opened {
     stage: String,
     round: u64,
+    /// The event that opened it. What it shows is what was there then.
+    seq: u64,
+    /// The checkpoint, for the gate of its step.
+    about: String,
     snapshot: Vec<(String, String, Option<Value>, String)>, // id, hash, record, title
+}
+
+/// The latest gate of a checkpoint's step, and the checkpoint as it showed it.
+struct StepGate {
+    gate: String,
+    approved: bool,
+    hash: String,
+    record: Option<Value>,
 }
 
 struct HumanFinding {
@@ -406,6 +545,14 @@ struct Fix {
     confirm: bool,
 }
 
+/// The event that settled or resolved a finding.
+#[derive(Clone)]
+struct Settled {
+    seq: u64,
+    fate: String,
+    reason: String,
+}
+
 struct Folder {
     facts: Facts,
     turns: HashMap<u64, String>,
@@ -415,17 +562,30 @@ struct Folder {
     opened: BTreeMap<String, Opened>,
     // id -> what the human approved last
     approved: BTreeMap<String, Approved>,
+    // id -> every text approved for it, oldest first
+    texts: BTreeMap<String, Vec<Text>>,
+    // id -> the last event that says that its record was there
+    there: BTreeMap<String, u64>,
+    // checkpoint -> the latest gate of its step
+    steps: BTreeMap<String, StepGate>,
+    // the number of a checkpoint that is there -> the one it had before
+    number_before: BTreeMap<String, String>,
+    // the number of a checkpoint that is gone -> the one it goes on under
+    number_after: BTreeMap<String, String>,
     // id -> what the judge approved after that
     judged_changes: BTreeMap<String, JudgedChange>,
-    // ids an amendment approved before their record was written, with that approval
-    promised: BTreeMap<String, Approved>,
+    // ids an amendment approved before their record was written, with that approval and, when it was the judge's,
+    // its amendment
+    promised: BTreeMap<String, (Approved, Option<String>)>,
+    // the hash of a record -> the record, from every place of the log that has both
+    known: HashMap<String, Value>,
     // stage -> ids shown in any opened round of it
     shown: BTreeMap<String, BTreeSet<String>>,
     amends: BTreeMap<String, Amendment>,
     human: Vec<HumanFinding>,
-    resolved: HashMap<(String, u64, u64), u64>,
-    settled: HashMap<(String, u64, u64), u64>,
-    settled_by_judge: HashMap<(String, u64, u64), u64>,
+    resolved: HashMap<(String, u64, u64), Settled>,
+    settled: HashMap<(String, u64, u64), Settled>,
+    settled_by_judge: HashMap<(String, u64, u64), Settled>,
     fix: Option<Fix>,
     // a finding a fix took -> what became of it, and the event that says so
     fixed: HashMap<(String, u64, u64), (&'static str, u64)>,
@@ -433,6 +593,7 @@ struct Folder {
     unit_state: BTreeMap<String, &'static str>,
     ck_seen: BTreeSet<String>,
     ck_closed: BTreeSet<String>,
+    ck_merged: BTreeSet<String>,
     pages: BTreeMap<String, Page>,
 }
 
@@ -471,8 +632,14 @@ impl Folder {
             proposed: BTreeMap::new(),
             opened: BTreeMap::new(),
             approved: BTreeMap::new(),
+            texts: BTreeMap::new(),
+            there: BTreeMap::new(),
+            steps: BTreeMap::new(),
+            number_before: BTreeMap::new(),
+            number_after: BTreeMap::new(),
             judged_changes: BTreeMap::new(),
             promised: BTreeMap::new(),
+            known: HashMap::new(),
             shown: BTreeMap::new(),
             amends: BTreeMap::new(),
             human: Vec::new(),
@@ -485,6 +652,7 @@ impl Folder {
             unit_state: BTreeMap::new(),
             ck_seen: BTreeSet::new(),
             ck_closed: BTreeSet::new(),
+            ck_merged: BTreeSet::new(),
             pages: BTreeMap::new(),
         }
     }
@@ -624,6 +792,10 @@ impl Folder {
             "fate",
             "reason",
             "intent",
+            "record",
+            "check",
+            "checks",
+            "units",
         ] {
             if let Some(v) = ev.get(k) {
                 about.insert(k.to_string(), v.clone());
@@ -704,17 +876,24 @@ impl Folder {
                             w
                         }
                     };
-                    for h in &mut self.human {
-                        if h.checkpoint == c && h.round == r && h.index == i && !wording.is_empty()
-                        {
-                            h.wording = wording.clone();
+                    let severity = s(ev, "severity");
+                    let mut human = self.human.iter_mut();
+                    let same =
+                        |h: &&mut HumanFinding| (&h.checkpoint, h.round, h.index) == (&c, r, i);
+                    if let Some(h) = human.find(same) {
+                        if !wording.is_empty() {
+                            h.wording = wording;
+                        }
+                        if !severity.is_empty() {
+                            h.severity = severity;
                         }
                     }
                 }
             }
             "checkpoint.finding.resolve" => {
                 for (r, i) in keys_of(ev) {
-                    self.resolved.insert((s(ev, "checkpoint"), r, i), seq);
+                    let key = (s(ev, "checkpoint"), r, i);
+                    self.resolved.insert(key, settled(ev, seq));
                 }
             }
             // `checkpoint.fix.finding.settle` settles a finding of the fix's own review, which has numbers of
@@ -726,7 +905,7 @@ impl Folder {
                     &mut self.settled
                 };
                 for (r, i) in keys_of(ev) {
-                    map.insert((s(ev, "checkpoint"), r, i), seq);
+                    map.insert((s(ev, "checkpoint"), r, i), settled(ev, seq));
                 }
             }
             "checkpoint.fix.open" => {
@@ -761,7 +940,18 @@ impl Folder {
                 self.reviewed(ev, seq);
             }
             "checkpoint.close" => {
-                self.ck_closed.insert(s(ev, "checkpoint"));
+                let ck = s(ev, "checkpoint");
+                if ev.get("merged").and_then(Value::as_bool) == Some(true) {
+                    // The merge took what had landed by then. A unit that lands later is not in it.
+                    for (unit, u) in &mut self.unit_last {
+                        if u.checkpoint == ck && self.unit_state.get(unit) == Some(&"landed") {
+                            u.on_main = "yes".into();
+                            u.on_main_by = "log".into();
+                        }
+                    }
+                    self.ck_merged.insert(ck.clone());
+                }
+                self.ck_closed.insert(ck);
             }
             "unit.start" | "unit.land" | "unit.park" | "unit.release" => self.unit(ev, &kind),
             "page.published" => {
@@ -824,12 +1014,13 @@ impl Folder {
         if let Some(m) = ev.get("snapshot").and_then(Value::as_object) {
             for (id, e) in m {
                 let rec = e.get("rec").cloned();
+                self.know(&s(e, "h"), &rec);
                 let title = rec
                     .as_ref()
                     .map(|r| s(r, "title"))
                     .filter(|t| !t.is_empty())
                     .unwrap_or_else(|| s(e, "title"));
-                snapshot.push((id.clone(), s(e, "h"), rec, title));
+                snapshot.push((id_of(id, rec.is_none(), &stage), s(e, "h"), rec, title));
             }
         }
         self.shown
@@ -846,11 +1037,24 @@ impl Folder {
             quote: String::new(),
             items: snapshot.len(),
         });
+        let about = s(ev, "ref");
+        if stage == STEP_GATE && !about.is_empty() {
+            let shown = snapshot.iter().find(|x| x.0 == about);
+            let step = StepGate {
+                gate: gate.clone(),
+                approved: false,
+                hash: shown.map(|x| x.1.clone()).unwrap_or_default(),
+                record: shown.and_then(|x| x.2.clone()),
+            };
+            self.steps.insert(about.clone(), step);
+        }
         self.opened.insert(
             gate,
             Opened {
                 stage,
                 round: n(ev, "round").unwrap_or(0),
+                seq,
+                about,
                 snapshot,
             },
         );
@@ -886,37 +1090,46 @@ impl Folder {
             self.facts.simulated_approvals += 1;
             return;
         }
-        let Some(snapshot) = self.opened.get(&gate).map(|o| o.snapshot.clone()) else {
+        let Some((snapshot, about, opened)) = self
+            .opened
+            .get(&gate)
+            .map(|o| (o.snapshot.clone(), o.about.clone(), o.seq))
+        else {
             return;
         };
+        if let Some(step) = self.steps.get_mut(&about).filter(|step| step.gate == gate) {
+            step.approved = true;
+        }
         let quote = s(ev, "quote");
         let turn = n(ev, "turn");
         let at = s(ev, "at");
         let in_round: BTreeSet<&String> = snapshot.iter().map(|x| &x.0).collect();
-        // An id that an earlier round of this stage showed, that the human approved before, and that
-        // this approved round leaves out, is dropped by this approval. The gate of a checkpoint's step shows
-        // that checkpoint only, so what it does not show was not left out.
-        let shown = if stage == STEP_GATE {
-            BTreeSet::new()
-        } else {
-            self.shown.get(&stage).cloned().unwrap_or_default()
+        // A round shows every record of the kinds of its stage, so an approved one of such a kind that this round
+        // leaves out was gone, and this approval drops it. One of another kind was only shown beside them, as the
+        // gate of the screens shows some decisions. An older engine did not show every kind yet: a kind that no
+        // round of the stage showed before and that this one does not show either says nothing.
+        let own = kinds_of_stage(&stage);
+        let kind = |id: &str| match self.approved.get(id) {
+            Some(a) if !a.kind.is_empty() => a.kind.clone(),
+            _ => kind_of_prefix(id).to_string(),
         };
-        let gone: Vec<String> = self
+        let shown = self.shown.get(&stage);
+        let here: BTreeSet<String> = in_round.iter().map(|id| kind(id)).collect();
+        // A record that was approved after the round was opened came too late to be shown in it.
+        let late = |id: &str| self.there.get(id).is_some_and(|at| *at > opened);
+        let gone: BTreeSet<String> = self
             .approved
-            .iter()
-            .filter(|(id, a)| !in_round.contains(id) && shown.contains(*id) && a.seq < seq)
-            .map(|(id, _)| id.clone())
+            .keys()
+            .chain(self.judged_changes.keys())
+            .filter(|id| !in_round.contains(id) && !late(id))
+            .filter(|id| own.contains(&&*kind(id)))
+            .filter(|id| shown.is_some_and(|x| x.contains(*id)) || here.contains(&kind(id)))
+            .cloned()
             .collect();
         for id in gone {
-            if let Some(a) = self.approved.remove(&id) {
-                self.facts.dropped.push(Dropped {
-                    id,
-                    title: a.title,
-                    approved_by: a.source,
-                    left_out_by: gate.clone(),
-                    seq,
-                });
-            }
+            let source = format!("gate:{gate}");
+            let entry = approved_entry(&id, MISSING, None, "", source, seq, &at, &quote, turn);
+            self.let_go(&entry, &gate);
         }
         for (id, h, rec, title) in &snapshot {
             self.approve(approved_entry(
@@ -933,37 +1146,106 @@ impl Folder {
         }
     }
 
+    /// The human approved that an id is there no more, or was not there yet. An approved one is dropped by it,
+    /// also one that only the judge had approved.
+    fn let_go(&mut self, entry: &Approved, left_out_by: &str) {
+        self.number_before.remove(&entry.id);
+        let judged = self.judged_changes.remove(&entry.id);
+        let known = self.approved.remove(&entry.id);
+        let known = known.or(judged.map(|c| Approved {
+            id: c.id,
+            kind: c.kind,
+            title: c.title,
+            source: format!("amend:{}", c.amend),
+            ..Approved::default()
+        }));
+        let texts = texts_known(&mut self.texts, &self.known, &entry.id);
+        let theirs = texts.iter().rev().find(|t| t.by == HUMAN);
+        let unchanged =
+            texts.last().is_some_and(|t| t.removed) && theirs.is_some_and(|t| t.removed);
+        if texts.is_empty() || unchanged {
+            return;
+        }
+        texts.push(Text::of(entry, HUMAN));
+        let before = self.facts.dropped.iter_mut().find(|d| d.id == entry.id);
+        match (before, known) {
+            (Some(d), _) => {
+                d.left_out_by = left_out_by.to_string();
+                d.seq = entry.seq;
+            }
+            (None, Some(a)) => {
+                let d = dropped(a, left_out_by.to_string(), entry.seq);
+                self.facts.dropped.push(d);
+            }
+            (None, None) => {}
+        }
+    }
+
+    fn was_there(&mut self, entry: &Approved) {
+        let at = self.there.entry(entry.id.clone()).or_default();
+        *at = entry.seq.max(*at);
+        // When it is taken away later, that is no renumbering of before.
+        self.number_after.remove(&entry.id);
+    }
+
     /// The human approved this content: it is their last word on the id, over an earlier removal and over
     /// what the judge changed before it.
     fn approve(&mut self, entry: Approved) {
-        self.facts.dropped.retain(|d| d.id != entry.id);
-        self.judged_changes.remove(&entry.id);
         self.promised.remove(&entry.id);
         if entry.hash == MISSING {
-            // The record did not exist. Approved before, it is one the human let go; else it is one that was
-            // still to be written, and counts once it is.
-            match self.approved.remove(&entry.id) {
-                Some(a) => self.facts.dropped.push(Dropped {
-                    id: a.id,
-                    title: a.title,
-                    approved_by: a.source,
-                    left_out_by: entry.source,
-                    seq: entry.seq,
-                }),
-                None => {
-                    self.promised.insert(entry.id.clone(), entry);
-                }
+            // The record did not exist: it was let go, or it was still to be written. One that is written after
+            // this is what was approved, but a unit that was once there never comes back so.
+            self.let_go(&entry, &entry.source);
+            let texts = self.texts.get(&entry.id);
+            let was_there = texts.is_some_and(|x| x.iter().any(|t| !t.removed));
+            if !(was_there && kind_of_prefix(&entry.id) == "unit") {
+                self.promised.insert(entry.id.clone(), (entry, None));
             }
             return;
         }
+        self.judged_changes.remove(&entry.id);
+        self.was_there(&entry);
+        let text = Text::of(&entry, HUMAN);
+        let texts = texts_known(&mut self.texts, &self.known, &entry.id);
+        // The text stays as it was when it is the one in force and the one the human approved last. One that the
+        // judge wrote is new to the human, and so is their own after the judge had put another in its place.
+        let in_force = texts.last().is_some_and(|t| t.same(&text));
+        let theirs = texts.iter().rev().find(|t| t.by == HUMAN);
+        let unchanged = in_force && theirs.is_some_and(|t| t.same(&text));
+        self.facts.dropped.retain(|d| d.id != entry.id);
+        if let Some(a) = self.approved.get_mut(&entry.id).filter(|_| unchanged) {
+            a.confirmed_by = Some(Confirmed {
+                source: entry.source,
+                seq: entry.seq,
+                at: entry.at,
+                quote: entry.quote,
+                turn: entry.turn,
+            });
+            return;
+        }
+        texts.push(text);
         self.approved.insert(entry.id.clone(), entry);
     }
 
     /// A record that was approved before it was written is written now. The log holds its hash only.
     fn bind(&mut self, ev: &Value) {
-        if let Some(mut entry) = self.promised.remove(&s(ev, "id")) {
+        if let Some((mut entry, judged)) = self.promised.remove(&s(ev, "id")) {
             entry.hash = s(ev, "content_h");
-            self.approve(entry);
+            let written = n(ev, "seq").unwrap_or(0);
+            self.there.insert(entry.id.clone(), written);
+            match judged {
+                Some(amend) => self.judge_changed(entry, &amend),
+                None => self.approve(entry),
+            }
+        }
+    }
+
+    /// Keep a record under its hash: an approval of the same text may have the hash only.
+    fn know(&mut self, hash: &str, record: &Option<Value>) {
+        if let Some(r) = record.as_ref().filter(|_| !hash.is_empty()) {
+            if !self.known.contains_key(hash) {
+                self.known.insert(hash.to_string(), r.clone());
+            }
         }
     }
 
@@ -985,6 +1267,7 @@ impl Folder {
             opened_at: at.clone(),
             last_at: at.clone(),
             ids: Vec::new(),
+            covers: Vec::new(),
             pending: Vec::new(),
         });
         a.last_at = at.clone();
@@ -999,6 +1282,20 @@ impl Folder {
         }
         match kind {
             "amend.narrow" => {
+                for x in ev
+                    .get("changes")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    for r in ["record", "was"].iter().filter_map(|k| x.get(k)) {
+                        // The old engine made the hash of a record from this text.
+                        if r.is_object() {
+                            let hash = crate::util::sha256_hex(r.to_string().as_bytes());
+                            self.known.entry(hash).or_insert_with(|| r.clone());
+                        }
+                    }
+                }
                 a.pending = ev
                     .get("changes")
                     .and_then(Value::as_array)
@@ -1026,15 +1323,22 @@ impl Folder {
                 let source = format!("amend:{id}");
                 let judged = s(ev, "by") == JUDGE;
                 let content = ev.get("content").and_then(Value::as_object);
+                a.covers = content
+                    .into_iter()
+                    .flatten()
+                    .map(|(x, _)| x.clone())
+                    .collect();
+                self.renumber(ev);
                 for (rid, e) in content.into_iter().flatten() {
                     let rec = e.get("rec").cloned();
+                    self.know(&s(e, "h"), &rec);
                     let title = rec
                         .as_ref()
                         .map(|r| s(r, "title"))
                         .filter(|t| !t.is_empty())
                         .unwrap_or_else(|| s(e, "title"));
                     let entry = approved_entry(
-                        rid,
+                        &id_of(rid, rec.is_none(), ""),
                         &s(e, "h"),
                         rec,
                         &title,
@@ -1060,6 +1364,7 @@ impl Folder {
                 }
                 for k in strs(ev, "reopen_checkpoints") {
                     self.ck_closed.remove(&k);
+                    self.ck_merged.remove(&k);
                 }
             }
             "amend.split" => {}
@@ -1072,18 +1377,37 @@ impl Folder {
 
     /// The judge approved this content. The human's entry stays as it is.
     fn judge_changed(&mut self, entry: Approved, amend: &str) {
-        // An amendment covers records it left as they were: those changed nothing.
-        if self
-            .approved
-            .get(&entry.id)
-            .is_some_and(|a| a.hash == entry.hash)
-        {
-            self.judged_changes.remove(&entry.id);
+        if entry.hash != MISSING {
+            self.was_there(&entry);
+        } else if let Some((_, None)) = self.promised.get(&entry.id) {
+            // By the human's word it is not there yet, and what is written next is what they approved. The judge
+            // says nothing new, and does not take that over.
             return;
         }
         let known = self.approved.get(&entry.id);
-        let removed = entry.hash == MISSING;
+        let text = Text::of(&entry, JUDGE);
+        let removed = text.removed;
+        let texts = texts_known(&mut self.texts, &self.known, &entry.id);
+        self.promised.remove(&entry.id);
+        if removed && !(kind_of_prefix(&entry.id) == "unit" && texts.iter().any(|t| !t.removed)) {
+            let promise = (entry.clone(), Some(amend.to_string()));
+            self.promised.insert(entry.id.clone(), promise);
+        }
         if removed && known.is_none() && !self.judged_changes.contains_key(&entry.id) {
+            return;
+        }
+        let theirs = texts.iter().rev().find(|t| t.by == HUMAN);
+        let as_the_human_left_it = known.is_some() && theirs.is_some_and(|t| t.same(&text));
+        let in_force = texts.last().is_some_and(|t| t.same(&text));
+        if !in_force {
+            texts.push(text);
+        }
+        // An amendment covers records it left as they were: those changed nothing.
+        if as_the_human_left_it {
+            self.judged_changes.remove(&entry.id);
+            return;
+        }
+        if in_force && self.judged_changes.contains_key(&entry.id) {
             return;
         }
         let or = |x: String, y: Option<&String>| match y {
@@ -1101,6 +1425,7 @@ impl Folder {
             seen: false,
             record: entry.record,
             id: entry.id.clone(),
+            ..JudgedChange::default()
         };
         self.judged_changes.insert(entry.id, change);
     }
@@ -1161,6 +1486,11 @@ impl Folder {
             "unit.park" => s(ev, "reason"),
             _ => String::new(),
         };
+        if matches!(kind, "unit.start" | "unit.land") {
+            u.tip = s(ev, "tip");
+            u.on_main.clear();
+            u.on_main_by.clear();
+        }
         match kind {
             "unit.start" => {
                 u.merge.clear();
@@ -1186,17 +1516,57 @@ impl Folder {
     }
 
     fn finish(mut self) -> Facts {
-        // A record approved before it was written has no kind of its own in the log; the others with its prefix
-        // have.
+        // An entry that is only a hash has no kind, no title and no text. Another entry of the log may have the
+        // record with that hash; else the kind follows from the prefix of the id, or from the others with it.
+        for t in self.texts.values_mut().flatten() {
+            if t.record.is_none() && !t.removed {
+                t.record = self.known.get(&t.hash).cloned();
+            }
+        }
         let kinds: BTreeMap<String, String> = self
             .approved
             .values()
             .filter(|a| !a.kind.is_empty())
             .map(|a| (natural(&a.id).0, a.kind.clone()))
             .collect();
+        let texts = &self.texts;
+        let fill = |id: &str, kind: &mut String, title: &mut String, list: &mut Vec<Text>| {
+            *list = texts.get(id).cloned().unwrap_or_default();
+            let record = list.iter().rev().find_map(|t| t.record.as_ref());
+            if title.is_empty() {
+                *title = record.map(|r| s(r, "title")).unwrap_or_default();
+            }
+            if kind.is_empty() {
+                *kind = record.map(|r| s(r, "kind")).unwrap_or_default();
+            }
+            if kind.is_empty() {
+                *kind = kind_of_prefix(id).to_string();
+            }
+            if kind.is_empty() {
+                *kind = kinds.get(&natural(id).0).cloned().unwrap_or_default();
+            }
+        };
+        let before = |id: &str| self.number_before.get(id).cloned().unwrap_or_default();
         let mut approved: Vec<Approved> = self.approved.values().cloned().collect();
-        for a in approved.iter_mut().filter(|a| a.kind.is_empty()) {
-            a.kind = kinds.get(&natural(&a.id).0).cloned().unwrap_or_default();
+        for a in &mut approved {
+            fill(&a.id, &mut a.kind, &mut a.title, &mut a.texts);
+            a.renumbered_from = before(&a.id);
+            if a.record.is_none() {
+                a.record = self.known.get(&a.hash).cloned();
+            }
+        }
+        for d in &mut self.facts.dropped {
+            fill(&d.id, &mut d.kind, &mut d.title, &mut d.texts);
+            let after = self.number_after.get(&d.id);
+            d.renumbered_to = after.cloned().unwrap_or_default();
+        }
+        let mut changed: Vec<JudgedChange> = self.judged_changes.values().cloned().collect();
+        for c in &mut changed {
+            fill(&c.id, &mut c.kind, &mut c.title, &mut c.texts);
+            c.renumbered_from = before(&c.id);
+            if c.record.is_none() && !c.removed {
+                c.record = c.texts.last().and_then(|t| t.record.clone());
+            }
         }
         approved.sort_by_key(|a| natural(&a.id));
         let approved_units: BTreeSet<String> = approved
@@ -1212,7 +1582,13 @@ impl Folder {
 
         let mut units = Units::default();
         for (id, state) in &self.unit_state {
-            let u = self.unit_last[id].clone();
+            let mut u = self.unit_last[id].clone();
+            if *state != "landed" {
+                u.on_main.clear();
+                u.on_main_by.clear();
+            } else if u.on_main.is_empty() {
+                u.on_main = "unknown".into();
+            }
             match *state {
                 "landed" => units.landed.push(u),
                 "started" => units.started_not_landed.push(u),
@@ -1254,12 +1630,20 @@ impl Folder {
         cks.closed.sort_by_key(|k| natural(k));
         cks.open.sort_by_key(|k| natural(k));
         cks.not_started.sort_by_key(|k| natural(k));
+        cks.merged = self.ck_merged.iter().cloned().collect();
+        cks.merged.sort_by_key(|k| natural(k));
+        cks.human_steps = approved
+            .iter()
+            .filter(|a| a.kind == "checkpoint")
+            .filter_map(|a| self.human_step(a))
+            .collect();
 
         let findings: Vec<Finding> = self
             .human
             .iter()
             .map(|h| {
                 let (state, at) = self.finding_state(h);
+                let settled = self.settled_of(h);
                 Finding {
                     checkpoint: h.checkpoint.clone(),
                     round: h.round,
@@ -1271,6 +1655,9 @@ impl Folder {
                     turn: h.turn,
                     state: state.into(),
                     state_seq: at,
+                    fate: settled.map(|x| x.fate.clone()).unwrap_or_default(),
+                    reason: settled.map(|x| x.reason.clone()).unwrap_or_default(),
+                    still_work: still_work(state),
                 }
             })
             .collect();
@@ -1283,7 +1670,6 @@ impl Folder {
                 rules.push(rule);
             }
         }
-        let mut changed: Vec<JudgedChange> = self.judged_changes.values().cloned().collect();
         changed.sort_by_key(|c| natural(&c.id));
         self.facts.changed_by_judge = changed;
         self.facts.approved = approved;
@@ -1298,6 +1684,81 @@ impl Folder {
         self.facts
     }
 
+    /// An amendment gave checkpoints other numbers, all at once. A number that one of them left is free: a
+    /// checkpoint that has it from here on is another one, unless it was given this number by the same amendment.
+    fn renumber(&mut self, ev: &Value) {
+        let list = ev.get("renamed").and_then(Value::as_array);
+        let pairs: Vec<(String, String)> = list
+            .into_iter()
+            .flatten()
+            .filter_map(|pair| {
+                let id = |i: usize| pair.get(i).and_then(Value::as_str).map(str::to_string);
+                Some((id(0)?, id(1)?))
+            })
+            .collect();
+        for (old, _) in &pairs {
+            self.number_before.remove(old);
+        }
+        for (old, new) in pairs {
+            self.number_after.insert(old.clone(), new.clone());
+            self.number_before.insert(new, old);
+        }
+    }
+
+    /// What a checkpoint asks of the human, or nothing when the run does not stop there. The old engine stopped
+    /// at a checkpoint that says so and at one that has a step for the human.
+    fn human_step(&self, a: &Approved) -> Option<HumanStep> {
+        let rec = a.record.as_ref()?;
+        let step = s(rec, "human_step");
+        let stops = rec.get("stop").and_then(Value::as_bool) == Some(true);
+        if !stops && step.is_empty() && s(rec, "on_human_step").is_empty() {
+            return None;
+        }
+        let state = if self.ck_closed.contains(&a.id) {
+            "closed"
+        } else if self.ck_seen.contains(&a.id) {
+            "open"
+        } else {
+            "not_started"
+        };
+        Some(HumanStep {
+            checkpoint: a.id.clone(),
+            title: a.title.clone(),
+            state: state.into(),
+            step,
+            why: s(rec, "stop_why"),
+            approved_by: match self.steps.get(&a.id) {
+                Some(g) if g.approved && self.shows_step_of(g, a) => format!("gate:{}", g.gate),
+                _ => String::new(),
+            },
+        })
+    }
+
+    /// Whether a gate showed the step that the checkpoint has now. An amendment may have changed it since.
+    fn shows_step_of(&self, gate: &StepGate, a: &Approved) -> bool {
+        if !gate.hash.is_empty() && gate.hash == a.hash {
+            return true;
+        }
+        let shown = gate.record.as_ref().or_else(|| self.known.get(&gate.hash));
+        let (Some(shown), Some(now)) = (shown, a.record.as_ref()) else {
+            return false;
+        };
+        ["human_step", "stop_why"]
+            .iter()
+            .all(|field| s(shown, field) == s(now, field))
+    }
+
+    /// The event behind a state that says that the finding was settled or resolved.
+    fn settled_of(&self, h: &HumanFinding) -> Option<&Settled> {
+        let key = (h.checkpoint.clone(), h.round, h.index);
+        match self.finding_state(h).0 {
+            "resolved" => self.resolved.get(&key),
+            "settled" => self.settled.get(&key),
+            SETTLED_BY_JUDGE => self.settled_by_judge.get(&key),
+            _ => None,
+        }
+    }
+
     /// The state of a human finding, by one stated rule. `resolved`: a resolve event names it.
     /// `settled`: a settle event of the human names it. `fixed`: a fix that took it was done, was neither
     /// aborted nor sent back to the design, and no review had to confirm it, or one did. `answered`: such a fix
@@ -1306,20 +1767,100 @@ impl Folder {
     /// reader of a sample check this state.
     fn finding_state(&self, h: &HumanFinding) -> (&'static str, Option<u64>) {
         let key = (h.checkpoint.clone(), h.round, h.index);
-        if let Some(seq) = self.resolved.get(&key) {
-            return ("resolved", Some(*seq));
+        if let Some(x) = self.resolved.get(&key) {
+            return ("resolved", Some(x.seq));
         }
-        if let Some(seq) = self.settled.get(&key) {
-            return ("settled", Some(*seq));
+        if let Some(x) = self.settled.get(&key) {
+            return ("settled", Some(x.seq));
         }
         let judged = self.settled_by_judge.get(&key);
         match (self.fixed.get(&key), judged) {
             (Some(("fixed", seq)), _) => ("fixed", Some(*seq)),
-            (_, Some(seq)) => (SETTLED_BY_JUDGE, Some(*seq)),
+            (_, Some(x)) => (SETTLED_BY_JUDGE, Some(x.seq)),
             (Some((state, seq)), None) => (state, Some(*seq)),
             (None, None) => ("open", None),
         }
     }
+}
+
+fn settled(ev: &Value, seq: u64) -> Settled {
+    Settled {
+        seq,
+        fate: s(ev, "fate"),
+        reason: s(ev, "reason"),
+    }
+}
+
+/// An id the human approved and that this approval left out.
+fn dropped(a: Approved, left_out_by: String, seq: u64) -> Dropped {
+    Dropped {
+        id: a.id,
+        kind: a.kind,
+        title: a.title,
+        approved_by: a.source,
+        left_out_by,
+        seq,
+        ..Dropped::default()
+    }
+}
+
+/// The texts of an id so far. One that was only a hash gets its record as soon as the log holds it.
+fn texts_known<'a>(
+    texts: &'a mut BTreeMap<String, Vec<Text>>,
+    known: &HashMap<String, Value>,
+    id: &str,
+) -> &'a mut Vec<Text> {
+    let list = texts.entry(id.to_string()).or_default();
+    for t in list.iter_mut().filter(|t| t.record.is_none() && !t.removed) {
+        t.record = known.get(&t.hash).cloned();
+    }
+    list
+}
+
+/// The kind of a record by the prefix of its id, as the old engine named them, or empty for another prefix.
+fn kind_of_prefix(id: &str) -> &'static str {
+    if id == IDEA_FILE {
+        return "idea";
+    }
+    match natural(id).0.as_str() {
+        "R" => "requirement",
+        "C" => "component",
+        "S" => "screen",
+        "J" => "journey",
+        "T" => "target",
+        "TH" => "threat",
+        "D" => "decision",
+        "I" => "idea",
+        "U" => "unit",
+        "H" => "handoff",
+        "K" => "checkpoint",
+        "X" => "check",
+        "PL" => "plan_settings",
+        "F" => "finding",
+        "M" => "markets",
+        "L" => "legal",
+        "Q" => "question",
+        _ => "",
+    }
+}
+
+/// The kinds of which the gate of a stage shows every record.
+fn kinds_of_stage(stage: &str) -> &'static [&'static str] {
+    match stage {
+        "idea" => &["idea"],
+        "requirements" => &["requirement"],
+        "ui" => &["screen", "journey"],
+        "architecture" => &["component", "decision", "target", "threat", "markets"],
+        "plan" => &["unit", "handoff", "checkpoint", "check", "plan_settings"],
+        _ => &[],
+    }
+}
+
+/// The id of an entry of an approval. The file of the idea is no record, and an entry of its stage that has
+/// neither an id nor a record is that file.
+fn id_of(id: &str, no_record: bool, stage: &str) -> String {
+    let is_idea = id.trim().is_empty() && no_record && stage == "idea";
+    if is_idea { IDEA_FILE } else { id }.to_string()
 }
 
 /// The strings of a list field.
@@ -1389,7 +1930,11 @@ fn approved_entry(
     quote: &str,
     turn: Option<u64>,
 ) -> Approved {
-    let kind = rec.as_ref().map(|r| s(r, "kind")).unwrap_or_default();
+    let kind = match &rec {
+        Some(r) => s(r, "kind"),
+        None if id == IDEA_FILE => "idea".into(),
+        None => String::new(),
+    };
     Approved {
         id: id.to_string(),
         kind,
@@ -1401,65 +1946,7 @@ fn approved_entry(
         turn,
         hash: hash.to_string(),
         record: rec,
-    }
-}
-
-/// Put into each answer what the human picked, from the question's record file in `records`. A record
-/// that is missing or cannot be read leaves the answer as the log had it, and marks it.
-pub fn answers_from_records(f: &mut Facts, records: &Path) {
-    for a in &mut f.answers {
-        a.record_missing = true;
-        // The id names a file, so only an id of the engine's own shape is looked up.
-        if !a
-            .question
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-')
-        {
-            continue;
-        }
-        let Some(rec) = std::fs::read_to_string(records.join(format!("{}.toml", a.question)))
-            .ok()
-            .and_then(|t| t.parse::<toml::Table>().ok())
-        else {
-            continue;
-        };
-        a.record_missing = false;
-        let text = |v: Option<&toml::Value>| v.and_then(|v| v.as_str()).unwrap_or("").to_string();
-        a.title = text(rec.get("title"));
-        let given = rec.get("answer");
-        let answer = given.and_then(|v| v.as_table());
-        a.other = text(answer.and_then(|t| t.get("other")));
-        a.note = text(answer.and_then(|t| t.get("note")));
-        // A question with one answer has `choice`, one with several has the list `choices`.
-        let of = |k: &str| match answer.and_then(|t| t.get(k)) {
-            Some(toml::Value::String(s)) => vec![s.trim().to_string()],
-            Some(toml::Value::Array(v)) => v
-                .iter()
-                .filter_map(|k| k.as_str().map(str::to_string))
-                .collect(),
-            _ => Vec::new(),
-        };
-        let mut keys = of("choice");
-        keys.extend(of("choices"));
-        let options = rec.get("options").and_then(|v| v.as_array());
-        a.chosen = keys
-            .iter()
-            .filter_map(|k| {
-                let option = options?
-                    .iter()
-                    .find(|o| o.get("key").and_then(|v| v.as_str()) == Some(k))?;
-                Some(text(option.get("text")))
-            })
-            .collect();
-        a.choice = keys.join(", ");
-        // An answer of another shape is given as it stands: the words of the human are never left out.
-        if a.choice.is_empty() && a.other.is_empty() && a.note.is_empty() {
-            a.other = match given {
-                Some(toml::Value::String(words)) => words.clone(),
-                Some(shape) => shape.to_string(),
-                None => String::new(),
-            };
-        }
+        ..Approved::default()
     }
 }
 
@@ -1477,6 +1964,7 @@ pub fn to_json(f: &Facts) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use super::super::answers::answers_from_records;
     use super::*;
     use std::io::Cursor;
 
@@ -2146,6 +2634,149 @@ mod tests {
             (&*u2.id, &*u2.kind, &*u2.hash, &*u2.source),
             ("U-2", "unit", "now", "amend:A-1")
         );
+    }
+
+    /// The texts of an id as `by source words`, and `gone` for one that was taken away.
+    fn texts(list: &[Text]) -> Vec<String> {
+        let words = |t: &Text| match &t.record {
+            Some(r) => s(r, "text"),
+            None if t.removed => "gone".into(),
+            None => "no text".into(),
+        };
+        list.iter()
+            .map(|t| format!("{} {} {}", t.by, t.source, words(t)))
+            .collect()
+    }
+
+    fn worded(words: &str) -> Value {
+        json!({"D-1": {"h": format!("h {words}"),
+                       "rec": {"id": "D-1", "kind": "decision", "title": "T", "text": words}}})
+    }
+
+    #[test]
+    fn a_text_the_judge_put_back_is_no_newer_text_of_the_human() {
+        let mut events = vec![
+            amended("A-1", Value::Null, worded("one")),
+            amended("A-2", json!("judge"), worded("two")),
+            amended("A-3", json!("judge"), worded("one")),
+            amended("A-4", Value::Null, worded("one")),
+        ];
+        let f = read("x/y", log(&events), none(), "y");
+        let d = &f.approved[0];
+        assert_eq!((&*d.source, d.seq), ("amend:A-1", 1));
+        assert_eq!(d.confirmed_by.as_ref().unwrap().source, "amend:A-4");
+        assert!(f.changed_by_judge.is_empty());
+        assert_eq!(
+            texts(&d.texts),
+            [
+                "human amend:A-1 one",
+                "judge amend:A-2 two",
+                "judge amend:A-3 one"
+            ]
+        );
+        // The human put their own text back over the judge's: from then on it is in force again.
+        events.push(amended("A-5", json!("judge"), worded("three")));
+        events.push(amended("A-6", Value::Null, worded("one")));
+        let f = read("x/y", log(&events), none(), "y");
+        let d = &f.approved[0];
+        assert_eq!(d.source, "amend:A-6");
+        assert!(d.confirmed_by.is_none());
+        assert_eq!(texts(&d.texts).last().unwrap(), "human amend:A-6 one");
+    }
+
+    #[test]
+    fn a_second_verdict_on_the_same_text_leaves_the_change_with_the_first_amendment() {
+        let mut events = gate("D-1", "decision").to_vec();
+        events.push(amended("A-1", json!("judge"), worded("two")));
+        events.push(json!({"kind": "amend.judge.seen", "amend": "A-1"}));
+        events.push(amended("A-2", json!("judge"), worded("two")));
+        let f = read("x/y", log(&events), none(), "y");
+        let c = &f.changed_by_judge[0];
+        assert_eq!((&*c.amend, c.seen, c.texts.len()), ("A-1", true, 2));
+        // Another text is a change of its own, which nobody saw yet.
+        events.push(amended("A-3", json!("judge"), worded("three")));
+        let f = read("x/y", log(&events), none(), "y");
+        let c = &f.changed_by_judge[0];
+        assert_eq!((&*c.amend, c.seen, c.texts.len()), ("A-3", false, 3));
+    }
+
+    #[test]
+    fn what_was_left_out_and_approved_again_has_a_new_source_and_its_whole_history() {
+        let plan = |gate: &str, items: &[(&str, &str)]| {
+            [
+                json!({"kind": "gate.open", "gate": gate, "gate_kind": "plan", "snapshot": snap(items)}),
+                json!({"kind": "gate.approve", "gate": gate, "quote": "ok"}),
+            ]
+        };
+        let both = [("U-1", "unit"), ("U-2", "unit")];
+        let events = [plan("r1", &both), plan("r2", &both[..1]), plan("r3", &both)].concat();
+        let f = read("x/y", log(&events[..4]), none(), "y");
+        assert_eq!(f.dropped[0].kind, "unit");
+        assert_eq!(texts(&f.dropped[0].texts)[1], "human gate:r2 gone");
+        let f = read("x/y", log(&events), none(), "y");
+        assert!(f.dropped.is_empty());
+        let sources: Vec<&str> = f.approved.iter().map(|a| &*a.source).collect();
+        assert_eq!(sources, ["gate:r1", "gate:r3"]);
+        assert_eq!(f.approved[1].texts.len(), 3);
+    }
+
+    #[test]
+    fn a_removal_approved_twice_keeps_the_first_and_the_id_is_not_lost() {
+        let gone = json!({"D-1": {"h": "missing"}});
+        let mut events = gate("D-1", "decision").to_vec();
+        events.push(amended("A-1", Value::Null, gone.clone()));
+        events.push(amended("A-2", Value::Null, gone));
+        let f = read("x/y", log(&events), none(), "y");
+        assert_eq!(f.dropped.len(), 1);
+        assert_eq!(f.dropped[0].left_out_by, "amend:A-1");
+        assert_eq!(f.dropped[0].texts.len(), 2);
+    }
+
+    #[test]
+    fn a_hash_gets_its_record_from_a_later_approval_and_the_order_of_fields_is_no_change() {
+        let bound = json!({"kind": "amend.bind", "id": "D-1", "content_h": "h one"});
+        let other_order = r#"{"text": "one", "title": "T", "kind": "decision", "id": "D-1"}"#;
+        let other_order: Value = serde_json::from_str(other_order).unwrap();
+        let events = [
+            amended("A-1", Value::Null, json!({"D-1": {"h": "missing"}})),
+            bound,
+            amended("A-2", Value::Null, worded("one")),
+            amended(
+                "A-3",
+                Value::Null,
+                json!({"D-1": {"h": "x", "rec": other_order}}),
+            ),
+        ];
+        let f = read("x/y", log(&events), none(), "y");
+        let d = &f.approved[0];
+        assert_eq!(
+            (&*d.source, &*d.kind, &*d.title),
+            ("amend:A-1", "decision", "T")
+        );
+        assert_eq!(d.confirmed_by.as_ref().unwrap().source, "amend:A-3");
+        assert_eq!(texts(&d.texts), ["human amend:A-1 one"]);
+    }
+
+    #[test]
+    fn the_log_says_of_a_merge_only_what_had_landed_by_then() {
+        let land = |unit: &str| json!({"kind": "unit.land", "unit": unit, "checkpoint": "K-1", "tip": "t"});
+        let close = json!({"kind": "checkpoint.close", "checkpoint": "K-1", "merged": true});
+        let mut events = vec![land("U-1"), close, land("U-2")];
+        let on = |events: &[Value]| -> Vec<String> {
+            let f = read("x/y", log(events), none(), "y");
+            f.units.landed.iter().map(|u| u.on_main.clone()).collect()
+        };
+        assert_eq!(on(&events), ["yes", "unknown"]);
+        events.push(land("U-1"));
+        assert_eq!(on(&events), ["unknown", "unknown"], "landed anew since");
+        let mut f = read("x/y", log(&events), none(), "y");
+        assert_eq!(f.checkpoints.merged, ["K-1"]);
+        events.push(
+            json!({"kind": "amend.approve", "amend": "A-1", "content": {},
+                           "reopen_checkpoints": ["K-1"]}),
+        );
+        f = read("x/y", log(&events), none(), "y");
+        assert!(f.checkpoints.merged.is_empty());
     }
 
     #[test]

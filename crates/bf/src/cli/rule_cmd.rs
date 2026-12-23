@@ -62,6 +62,27 @@ fn space_of(args: &Args) -> R<String> {
     }
 }
 
+/// The space of the call for a rule of the old run `run`. Once the run was started to a new intent, its rules go to the
+/// space of that one.
+fn space_of_move(args: &Args, p: &Project, run: &str) -> R<String> {
+    let Some(to) = crate::oldrun::moves_to(p, run) else {
+        return space_of(args);
+    };
+    let space = to.split('/').next().unwrap_or("").to_string();
+    match words(args, "space").filter(|named| *named != space) {
+        Some(named) => {
+            let places = [
+                ("run", run),
+                ("to", &to),
+                ("space", &space),
+                ("named", &named),
+            ];
+            Err(from_key("rules.propose.carried_space", &places))
+        }
+        None => Ok(space),
+    }
+}
+
 /// What the call changes: one rule more, one in other words, one less, or the whole file.
 fn what_of(args: &Args, p: &Project) -> R<What> {
     let given = |flag: &str| args.flag(flag).is_some() || args.has(flag);
@@ -78,15 +99,16 @@ fn what_of(args: &Args, p: &Project) -> R<What> {
     let step = match which {
         [true, false, false, false] => Step {
             rule: rule_words(args, "text"),
-            replaces: None,
+            ..Step::default()
         },
         [true, true, false, false] => Step {
             rule: rule_words(args, "text"),
             replaces: rule_words(args, "change"),
+            ..Step::default()
         },
         [false, false, true, false] => Step {
-            rule: None,
             replaces: rule_words(args, "remove"),
+            ..Step::default()
         },
         [false, false, false, true] => {
             return match args.flag("new") {
@@ -111,9 +133,17 @@ fn propose_one(args: &Args, make_cx: &MakeCx) -> R<()> {
     let p = project_of(args, make_cx)?;
     // Who asks is taken first: a pass that a refused command leaves behind would name its caller to the next one.
     let asker = Asker::of(&p, args);
+    let from_run = words(args, "from-run");
     let level = match words(args, "level").as_deref() {
         None => return Err(from_key("rules.propose.no_level", &[])),
+        // Every rule of an earlier engine held for one space, and a move makes none of them wider.
+        Some("factory") if from_run.is_some() => {
+            return Err(from_key("rules.propose.carried_level", &[]))
+        }
         Some("factory") => Level::Factory,
+        Some("space") if from_run.is_some() => {
+            Level::Space(space_of_move(args, &p, from_run.as_deref().unwrap_or(""))?)
+        }
         Some("space") => Level::Space(space_of(args)?),
         Some("intent") => return set_one(args, make_cx, &asker),
         Some(word) => return Err(from_key("rules.propose.unknown_level", &[("given", word)])),
@@ -123,7 +153,7 @@ fn propose_one(args: &Args, make_cx: &MakeCx) -> R<()> {
     }
     let why = words(args, "why").ok_or_else(|| from_key("rules.propose.no_why", &[]))?;
     let what = what_of(args, &p)?;
-    let carried = match (words(args, "from-run"), words(args, "old-id")) {
+    let carried = match (from_run, words(args, "old-id")) {
         (None, None) => None,
         (Some(run), Some(rule)) => Some(Carried { run, rule }),
         _ => return Err(from_key("rules.propose.half_carried", &[])),
@@ -133,11 +163,14 @@ fn propose_one(args: &Args, make_cx: &MakeCx) -> R<()> {
             (Some(rule), None) => super::oldrun::found(&make_cx(&p), from, rule)?,
             _ => return Err(from_key("rules.propose.carried_step", &[])),
         },
+        // A whole text holds more than the one rule, and nothing says there which one was carried over.
+        (Some(_), What::Whole(_)) => return Err(from_key("rules.propose.carried_step", &[])),
         _ => None,
     };
     let new = New {
         spaces: make_cx(&p).registry()?.spaces.keys().cloned().collect(),
-        found,
+        found: found.as_ref().map(|(found, _)| *found),
+        layer: found.map(|(_, layer)| layer),
         level,
         file: words(args, "file"),
         what,

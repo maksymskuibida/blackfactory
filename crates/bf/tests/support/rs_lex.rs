@@ -93,7 +93,8 @@ pub fn mask(src: &str) -> String {
             i = (j + 1).min(n);
         } else if c == b'\'' {
             if i + 1 < n && b[i + 1] == b'\\' {
-                let mut j = i + 2;
+                // Past the escaped character, which may itself be a quote.
+                let mut j = i + 3;
                 while j < n && b[j] != b'\'' {
                     j += 1;
                 }

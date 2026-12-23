@@ -1,7 +1,7 @@
 # The ground of the lead's tools: the lines of the checklist on the way of building, the watch and the rules, and
 # the words of the hook table for a refusing entry, a path and the event of the watch.
 
-"around.check.way" = "how this gets built: not agreed and not waived"
+"around.check.way" = "how this gets built: not decided"
 "around.check.unwatched" = "a build runs with no watch"
 "around.check.rule.off_limits" = "Off limits by {id}{whom}: {what}. Why: {why}"
 "around.check.rule.duty" = "Show the duty {name} before you hand back{whom}. It is a reminder. Why: {why}"

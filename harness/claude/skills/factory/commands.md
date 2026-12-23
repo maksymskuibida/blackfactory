@@ -29,8 +29,8 @@ A session that works on no intent, such as a conductor's or a verifier's, adds `
 | `bf verify record --token T --file F --dir PATH` | Record the verifier's results, one `pass` or `fail` item with its proof for each promise. With several repositories give one `--dir NAME=PATH` for each | verifier |
 | `bf verify abandon V-n --why T` | Give up a verification that was started and will not be recorded; until then the final gate stays shut | main session or conductor |
 | `bf verify show [V-n]` | Read a verification: who, content, each promise's result | anyone |
-| `bf cleanup add KIND TARGET --why ..` | Put a thing on the list. KIND is `worktree`, `build`, `copy`, `clone`, `session`, `process` or `other`, which also takes a branch. `--key K` names the entry yourself. `--remote` says that the thing lives on the remote | anyone |
-| `bf cleanup done KEY` / `bf cleanup stays KEY --why ..` | Take an entry off, or mark that it stays, with a reason a human can read. `done` needs `--why` too for an entry of another machine, and for a key that starts with `from-` | anyone |
+| `bf cleanup add KIND TARGET [TARGET ..] --why ..` | Put a thing on the list, or several with one reason. KIND is `worktree`, `build`, `copy`, `clone`, `session`, `process` or `other`, which also takes a branch. `--key K` names the entry yourself. `--remote` says that the thing lives on the remote | anyone |
+| `bf cleanup done KEY [KEY ..]` / `bf cleanup stays KEY [KEY ..] --why ..` | Take an entry off, or mark that it stays, with a reason a human can read. `done` needs `--why` too for an entry of another machine, and for a key that starts with `from-` | anyone |
 | `bf cleanup list [--no-size]` | The list with sizes, and worktrees that no entry names | anyone |
 | `bf absent status` | Read the absent flag. Set or clear it through `bf word` | anyone |
 
@@ -60,10 +60,13 @@ A session that works on no intent, such as a conductor's or a verifier's, adds `
 | `bf hooks setter add\|drop SESSION` | Name one more session that may set rules for others, or take the name off. The main session only, and never for itself: it sets rules already |
 | `bf harness check` | Compare this folder's `.claude` with what the engine ships. Changes nothing |
 | `bf judge mode [normal\|strict] [--quote ".."]` | How strict the judge is. In `strict` mode every edit of a promise is a change at once and no judge is asked. Going back to `normal` needs the human's word |
-| `bf oldrun start RUN --to INTENT` / `done RUN` / `aside RUN --why ..` / `list` | Record that an old run began migrating, is migrated, or is set aside |
-| `bf oldrun facts RUN [--json]` | Read what an old run's human approved, read only (the migrator uses it) |
-| `bf oldrun check RUN --records DIR` | Whether the migrated files account for every approved id of the old run, and whether each rule accepted there is in force, proposed or declined since |
-| `bf oldrun readback RUN --records DIR [ITEM ..]` | Print each new item beside the approved text of its sources, for a second reader |
+| `bf oldrun start RUN --to INTENT` / `done RUN` / `aside RUN --why ..` / `list` | Record that an old run began migrating, is migrated, or is set aside. `done` refuses while the check names a gap or an item of the new files is unread or failed. From outside the project name its folder: `bf -C PROJECT oldrun list` |
+| `bf oldrun facts RUN [ID ..] [--kind KIND] [--json]` | Read what an old run's human approved, read only (the migrator uses it). Ids, a kind or both narrow it, because all of it can be megabytes |
+| `bf oldrun check RUN --records DIR` | Whether the migrated files account for every approved id of the old run, whether each rule accepted there is in force, proposed or declined since, and whether every item was read and passed. It ends without an error only when all of this holds |
+| `bf oldrun readback RUN --records DIR [ITEM ..] [--part N/M]` | Print each new item beside the approved text of its sources, with the mark that a verdict on it names. `--part` prints one of the M parts that `bf oldrun ask` names |
+| `bf oldrun ask RUN --records DIR` | Ask for the reading of the new files: a token, the number of items and of parts, and what to tell the readers. The main session runs it, alone on its line, and an agent is refused |
+| `bf oldrun read RUN --records DIR --token T --file F` | A reader's verdicts, one entry for each item: `- N-4 \| pass \| One sentence.` or `fail`, and under it `mark: MARK` from the read-back. Alone on its line. Refused for whoever asked and for the migrator |
+| `bf oldrun clear RUN ITEM --records DIR --why ..` | Let an item stand that a reader failed wrongly. It goes on the human's list with both reasons, and the item still needs a reader who passed it. When the human asks to redo that entry, the fail counts again. The main session only, alone on its line |
 | `bf log [--tail N]`, `bf log --whole N`, `bf log --verify [--all]`, `bf doctor [--perf]` | Read the engine's log or one event of it in full, check it, and check the engine's own health or its speed |
 | `bf head accept --quote ".."` | Take a log that does not match its head as it stands. Human's word |
 | `bf scan secrets\|licences` | Look for secrets in the files and the history, or check the licences of the dependencies |

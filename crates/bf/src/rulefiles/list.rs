@@ -9,7 +9,7 @@ use super::turn::{outside, watch_of};
 use super::watch::{shown, Watch};
 use super::{accepted_line, sha_of};
 use crate::around::intent_rules;
-use crate::events::rulefile::CLOSED_TEXTS;
+use crate::events::rulefile::{closed_text, CLOSED_TEXTS};
 use crate::events::{append_many_at, Place, RULEFILE_ACCEPTED, RULEFILE_CLOSED, RULEFILE_PROPOSED};
 use crate::flow::decide::{Open, Standing};
 use crate::flowcmd::events::EntryText;
@@ -124,22 +124,24 @@ fn proposed_words(w: &propose::Waiting, q: &Quick) -> String {
         (Some(_), None) => "rules.entry.remove",
         (None, None) => "rules.entry.text",
     };
+    let from_key = super::rule::from_key_of(w.carried_as.as_deref());
     let more = [
         (!under.is_empty(), "rules.entry.under"),
         (!w.why.is_empty(), "rules.entry.why"),
-        (
-            w.carried.is_some(),
-            super::rule::from_key_of(w.carried_as.as_deref()),
-        ),
+        (w.carried.is_some(), from_key),
         (!w.sealed, "rules.entry.unsealed"),
         (true, "rules.entry.how"),
     ];
     let mut out = vec![t(first, &places)];
-    out.extend(
-        more.iter()
-            .filter(|(on, _)| *on)
-            .map(|(_, key)| t(key, &places)),
-    );
+    for (on, key) in more {
+        if on {
+            out.push(t(key, &places));
+        }
+        // For whom it was written stands after where it comes from.
+        if key == from_key {
+            out.extend(w.step.layer.as_deref().map(super::layer::sentence));
+        }
+    }
     out.join(" ")
 }
 
@@ -493,11 +495,11 @@ pub struct Word<'a> {
     pub word: u64,
 }
 
-/// The hash of the text that one step would bring now. None for a step that changes nothing now, because the accepted
+/// The text that one step would bring now, with its hash. None for a step that changes nothing now, because the accepted
 /// text is not closed with it.
-fn step_sha(q: &Quick, path: &str, step: &Step) -> Option<String> {
+fn step_text(q: &Quick, path: &str, step: &Step) -> Option<(String, Option<String>)> {
     let new = step.is_one().then(|| text_now(q, path, step, None))?;
-    (new != q.accepted(path)).then(|| sha_of(new.as_deref()))
+    (new != q.accepted(path)).then(|| (sha_of(new.as_deref()), new))
 }
 
 pub fn settle_word(p: &Project, word: &Word) -> R<()> {
@@ -526,22 +528,29 @@ pub fn settle_word(p: &Project, word: &Word) -> R<()> {
     let mut texts: Vec<Value> = sealed
         .flat_map(|x| {
             // A rule comes into force with the accepted text of now, and not with the one it was proposed on.
-            let now = step_sha(&q, &x.path, &x.step);
-            let all = std::iter::once(x.new_sha.clone()).chain(now);
-            all.map(|new| json!({"path": x.path, "new_sha256": new}))
+            let now = step_text(&q, &x.path, &x.step);
+            let all = std::iter::once((x.new_sha.clone(), x.new.clone())).chain(now);
+            all.map(|(sha, text)| closed_text(&x.path, &sha, text.as_deref()))
         })
         .collect();
     let own = propose::own_proposals(p).into_iter().flat_map(|x| {
-        let now = step_sha(&q, &x.path, &x.step);
-        let all = std::iter::once(sha_of(x.new.as_deref())).chain(now);
-        all.map(move |new| (x.id.clone(), x.path.clone(), new))
+        let now = step_text(&q, &x.path, &x.step);
+        let all = std::iter::once((sha_of(x.new.as_deref()), x.new)).chain(now);
+        let all: Vec<_> = all.collect();
+        let of = move |(sha, text): (String, Option<String>)| {
+            (x.id.clone(), closed_text(&x.path, &sha, text.as_deref()))
+        };
+        all.into_iter().map(of)
     });
     let by_hand = w.iter().flat_map(|w| outside(p, w, &q));
     let by_hand = by_hand.filter(|c| !accept.contains(c));
-    let by_hand = by_hand.map(|c| (outside_id(&c), c.path.clone(), c.new_sha()));
-    for (id, path, new) in own.chain(by_hand) {
+    let by_hand = by_hand.map(|c| {
+        let text = closed_text(&c.path, &c.new_sha(), c.new.as_deref());
+        (outside_id(&c), text)
+    });
+    for (id, text) in own.chain(by_hand) {
         if mine.contains(&&id) {
-            texts.push(json!({"path": path, "new_sha256": new}));
+            texts.push(text);
         }
     }
     let mut items = vec![(

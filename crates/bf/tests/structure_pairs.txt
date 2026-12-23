@@ -1,0 +1,37 @@
+# Pairs of top-level modules that use each other. Only delete lines; see structure_ratchet.rs.
+around cli
+around events
+around evidence
+around flowcmd
+around hook
+around reader
+around remote
+around rulefiles
+cli flowcmd
+cli guard
+cli hook
+cli remote
+decisions events
+events flow
+events flowcmd
+events hook
+events lock
+events remote
+events session
+events statecache
+evidence statecache
+flow flowcmd
+flow remote
+flowcmd reader
+flowcmd remote
+flowcmd rulefiles
+flowcmd verify
+hook oldrun
+hook remote
+intents statecache
+policy store
+remote rulefiles
+statecache summary
+# entered with the migration landing, first to go in the refactor
+events oldrun
+events rulefiles

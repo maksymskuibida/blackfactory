@@ -307,6 +307,8 @@ fn kinds_named(text: &str) -> BTreeSet<String> {
 
 /// The fields of real lines that hold a whole number or a text like `D-1` and name no line and no counted id.
 const NO_LINE: &[(&str, &str)] = &[
+    // How many items there were to read.
+    ("oldrun.reading.asked", "items"),
     ("*", "seq"),
     ("*", "put_before[].from"),
     ("*", "put_before[].to"),
@@ -324,6 +326,8 @@ const NO_LINE: &[(&str, &str)] = &[
     ("space.edit.accepted", "sizes.*"),
     ("rulefile.accepted", "message_at"),
     ("rulefile.closed", "message_at"),
+    // An id of the run of an earlier engine, which no log here counts.
+    ("rulefile.proposed", "carried.rule"),
 ];
 
 /// Promises have ids that the records give: such a text names no counted entry here.
@@ -332,6 +336,8 @@ const OF_A_PROMISE: &[(&str, &str)] = &[
     ("gate.opened", "changes[].id"),
     ("list.shown", "changes[].id"),
     ("verify.recorded", "items[].id"),
+    ("oldrun.reading.recorded", "items[].id"),
+    ("decision.added", "reading_cleared.id"),
     ("verdict.asked", "items[].id"),
     ("verdict.given", "id"),
     ("verdict.refused", "ids[]"),

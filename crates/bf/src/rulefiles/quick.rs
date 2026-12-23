@@ -23,7 +23,7 @@ const FILE: &str = "rulefiles.json";
 /// Beside the copy, one small number: how often an accepted text changed on this machine.
 const VERSION_FILE: &str = "rulefiles.version";
 /// The format of the copy. A copy of another format is made again.
-const FORMAT: u64 = 10;
+const FORMAT: u64 = 11;
 
 /// When a recorded message was said. One that waited in the spool got into the log later than that.
 pub fn said_at(line: &Value) -> String {

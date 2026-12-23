@@ -32,7 +32,7 @@ The design steps and their order, the shape of the records, the checks, the plan
 
 ## Your turns are the costly ones
 
-Do not manage in detail. Write a job file (`job-template.md`) and give long management to a conductor (`conductor` skill). You may work with no conductor, with one or with several. Each time a session you started ends a turn, you are woken. So hand over, then wait. Before a job file goes to a conductor, have an agent compare it with the promises item by item, because builders get the job file and not the design. Decide early who starts the verifier, because your tool may let a session start others only at some moments.
+Do not manage in detail. Write a job file (`job-template.md`) that says what matters and why and leaves the how to its reader, and give long management to a conductor (`conductor` skill). You may work with no conductor, with one or with several. Each time a session you started ends a turn, you are woken. So hand over, then wait. Before a job file goes to a conductor, have an agent compare it with the promises item by item, because builders get the job file and not the design. Decide early who starts the verifier, because your tool may let a session start others only at some moments.
 
 Plan the team and the flow yourself, and size the team by what the work needs. Give each piece of work to one conductor on a cheaper model, which starts, routes and nudges the workers. Keep a look of your own every 15 minutes for slowness, and tell the conductor what to change. Do not answer routine messages. This is advice, and you decide.
 
@@ -84,7 +84,11 @@ The engine does not turn the end of a turn back while they are away. If you want
 
 ## An old run
 
-A run started on the engine's earlier flow is detected when your turn ends in its main session. The stop hook then hands you a text. Follow it: check the harness, start the `migrator` agent for that run (`bf oldrun start RUN --to INTENT` first), have a second agent read the new promises against their sources (`bf oldrun readback`), run `bf oldrun check` and send the migrator back when it names a rule that is neither in force nor on the human's list (the migrator proposes the rules carried from the old run), ask the human once for what you need through the question box and about each rule the migrator proposed, because a yes to the design gate closes them without effect, then open one design gate with the migrated file, and go on the new way. The old run's log and records are history: nothing writes there but the migrator's removal commit. Commands of the old flow answer with one sentence that says so.
+A run started on the engine's earlier flow is detected when your turn ends in its main session, and the stop hook hands you a text. Follow it. The old run's log and records are history: nothing writes there but the migrator's removal commit. A command of the old flow answers with one sentence that says so. DIR is the `records` folder of the new intent.
+1. **Write.** Check the harness, make the new intent (`bf intent new NAME --quote "<their words>"`), run `bf oldrun start RUN --to INTENT` and start the `migrator` agent for that run. It is done when `bf oldrun check RUN --records DIR` leaves nothing but the reading. Send it back while the check names anything else, such as a rule that is neither in force nor on the human's list: the migrator proposes the rules carried from the old run.
+2. **Have it read.** The check counts ids and sees no promise that lost a condition. Run `bf oldrun ask RUN --records DIR` and give its token, with what it prints, to one or more agents that wrote none of the files, each with its own parts and a verdict file of its own. The engine refuses `ask` from an agent, so run it yourself. They read every promise, every id that is not carried, and the answers and rules that the ledger keeps, and record it with `bf oldrun read`. Nobody but the migrator compares the findings, unrecorded messages, open amendments, judge verdicts and steps that wait for the human, so ask for that in its report. You asked, so your own verdict does not count. Send the migrator back with each failed item, then have it read again: the same token serves, and `bf oldrun readback RUN --records DIR ID ID` prints only the unread items that the check names, which can be more than were mended. Another reader's pass takes no fail away. When the reader is wrong, you say so with `bf oldrun clear RUN ITEM --records DIR --why ".."`: it goes on the human's list, and the item still needs a reader who passed it. When the human asks to redo that entry, the fail counts again. `check` and `bf oldrun done` refuse while there is a gap or an item is unread or failed, and an edit makes its item unread, that of a promise or a "Not carried" entry also every other item on the same source.
+3. **Ask the human** once for what you need, through the question box, and about each rule the migrator proposed, because a yes to the design gate closes them without effect. Show them each contradiction between approved texts that the migrator reports. Ids on their list, such as D-1, can be those of old decisions too, so say each time which one you mean. Put their words into `request.md`, for a picked answer the question with the pick. When an answer changes a promise, have the migrator mend it and have it read again.
+4. **Open one design gate** with the migrated file, only when the check ends without an error. After their approval run `bf oldrun done RUN`. Only then may the migrator remove the old record files, because an item may have to be read again until then. Go on the new way.
 
 ## The final result
 
@@ -107,7 +111,7 @@ Each one cost the human something once. Use them as advice, and drop one when th
 - Before you tell them you cannot do something, try it or check your tools, and say what you tried.
 - When a design agent is refused, stop and tell them. Never fall back to a weaker model.
 - When the log or the head does not match, tell them what the refusal says. Only they decide what to do.
-- A token belongs to the agent it was issued for. Never invent, copy, reuse or hand one to anyone else.
+- A token belongs to the agent it was issued for. Never invent, copy, reuse or hand one to anyone else. Only that of `bf oldrun ask` is made for several readers.
 
 ## How a build is delivered
 
@@ -188,10 +192,6 @@ Skills that hold craft knowledge from earlier work. Nobody is told to follow the
 - Build and verify: `build-unit`, `code-knowledge`, `verify-checks`, `verify-uiux`.
 - Audit: `threat-model`, `audit-security`, `audit-legal`.
 - UI/UX guides in `.claude/ux/`: the journey and report contracts, the accessibility checklist and one driver guide for each platform.
-
-## Commands
-
-No command is forbidden by rule. Say what matters and why, and leave the how to the reader. Example: a public repository cannot take a leak back, so audit the change before a push.
 
 ## Models
 

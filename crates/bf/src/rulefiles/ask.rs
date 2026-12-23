@@ -2,6 +2,7 @@
 //! promise with another question, through the same pass of the guard, the same role file and a one-use token. The
 //! token itself is written nowhere: the line of the ask holds its hash.
 
+use super::layer;
 use super::list::{newly_named, settings_changed};
 use super::propose::{other_form, own_proposals, put_in, state, Change};
 use super::quick::{self, Ask, Message, Pair, Quick};
@@ -186,7 +187,11 @@ fn proposal(
 /// change as it stood in the file outside a turn. One rule is the same text whatever else the file holds by now.
 fn closed_by(p: &Project, q: &Quick, c: &Change) -> Vec<Message> {
     let new = c.new_sha();
-    let brings = |step: &Step| step.is_one() && text_now(q, &c.path, step, None) == c.new;
+    // Without the lines on the layer: the same rule has another one where the old run is not known.
+    let plain = |text: Option<&str>| text.map(layer::without);
+    let mine = plain(c.new.as_deref());
+    let brings =
+        |step: &Step| step.is_one() && plain(text_now(q, &c.path, step, None).as_deref()) == mine;
     let sealed = q
         .proposals
         .iter()

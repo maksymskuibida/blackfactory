@@ -12,6 +12,7 @@
 //! - [`propose`] writes a change down and puts the text back that stood there.
 //! - [`rule`] is `bf rule propose`: a proposal that no edit of the file made.
 //! - [`list`] puts what waits on the list for the human, and does what their word says of it.
+//! - [`layer`] is the line under a rule that comes from a run of an earlier engine.
 //! - [`ask`] is the judge's part: `bf verdict ask --rule` and its answer.
 //! - [`carry`] is the sync's part.
 //! - [`stands`] says whether the text of a rule stands in a file.
@@ -19,6 +20,7 @@
 
 pub mod ask;
 pub mod carry;
+pub mod layer;
 pub mod list;
 pub mod propose;
 pub mod quick;

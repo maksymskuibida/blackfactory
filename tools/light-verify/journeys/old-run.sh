@@ -165,6 +165,31 @@ expect_refused
 carry "Names of units are lower case." "$HAND"
 expect_exit 0
 RULE_TWO=$(grep -oE 'RP-[0-9]+' "$LAST_ALL" | head -1)
+# Nothing but the reading is left. A reader that wrote nothing passes the items; the asker and the migrator cannot.
+bfx oldrun check default/unitconv --records "$NEW_DIR/records"
+expect_refused
+expect_out 'leave no other gap'
+expect_out '5 are unread'
+bfx oldrun "done" default/unitconv
+expect_refused
+as_agent migrator-1 migrator oldrun ask default/unitconv --records "$NEW_DIR/records"
+expect_refused
+bfx oldrun ask default/unitconv --records "$NEW_DIR/records"
+expect_exit 0
+READ_TOKEN=$(sed -n 's/^Token: //p' "$LAST_ALL" | head -1)
+bfx oldrun readback default/unitconv --records "$NEW_DIR/records" --json
+expect_exit 0
+python3 -I -c '
+import sys, json
+t = open(sys.argv[1]).read()
+for i in json.JSONDecoder().raw_decode(t[t.find("{"):])[0]["items"]:
+    print("- %s | pass | Compared with its sources.\n  mark: %s" % (i["id"], i["mark"]))' "$LAST_ALL" >"$WORK/readings.md"
+as_agent migrator-1 migrator oldrun read default/unitconv --records "$NEW_DIR/records" --token "$READ_TOKEN" --file "$WORK/readings.md"
+expect_refused
+bfx oldrun read default/unitconv --records "$NEW_DIR/records" --token "$READ_TOKEN" --file "$WORK/readings.md"
+expect_refused
+as_agent reader-1 reviewer oldrun read default/unitconv --records "$NEW_DIR/records" --token "$READ_TOKEN" --file "$WORK/readings.md"
+expect_exit 0
 bfx oldrun check default/unitconv --records "$NEW_DIR/records"
 expect_exit 0
 expect_out_i 'proposed'

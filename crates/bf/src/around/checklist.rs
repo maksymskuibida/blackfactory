@@ -9,7 +9,7 @@ use crate::strings::t;
 /// Facts the standing does not hold.
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
-    /// Worktrees that no cleanup entry names.
+    /// Worktrees that no cleanup entry names, each with the old run it belongs to, in words.
     pub nobodys: Vec<String>,
     /// What each cleanup key stands for, for the line that names what is left.
     pub cleanup_names: std::collections::BTreeMap<String, String>,
@@ -654,7 +654,7 @@ mod tests {
         assert_eq!(
             said[1..],
             [
-                "how this gets built: not agreed and not waived",
+                "how this gets built: not decided",
                 "a build runs with no watch",
                 "Off limits by H-3: writes to crates/bf. Why: It is being moved.",
                 "Show the duty review before you hand back. It is firm. Why: Two people read each change.",

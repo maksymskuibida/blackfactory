@@ -1,9 +1,11 @@
-//! `bf oldrun start|done|aside|list|facts|check|readback`: the runs started on the old flow. The old run's log is
+//! `bf oldrun start|done|aside|list|facts|check|readback|ask|read|clear`: the runs started on the old flow. The old run's log is
 //! read and never written; what the engine keeps about it is the state folder and the workspace log.
 
 use super::{project_unchecked, Args};
 use crate::hook::{shape, MakeCx};
-use crate::oldrun::{by_hand, detect, facts, state};
+use crate::oldrun::{
+    answers, by_hand, detect, facts, idea, outside_git as outside_files, questions, state,
+};
 use crate::refusal::{from_key, Fail, R};
 use crate::statecache::Cx;
 use crate::store::Project;
@@ -16,10 +18,13 @@ mod check_cmd;
 mod facts_cmd;
 mod files;
 mod list_cmd;
+mod outside;
 mod readback_cmd;
+mod reading_cmd;
 mod state_cmd;
 
 pub(crate) use carried::found;
+pub(super) use outside::outside_git;
 pub(crate) use state_cmd::{file_waiting_asides, takes_entries};
 
 /// The commands of old runs name their run themselves, so none needs the session to be tied to an intent:
@@ -35,6 +40,9 @@ pub(crate) fn cmd_oldrun(args: &Args, make_cx: &MakeCx) -> R<()> {
         Some("facts") => facts_cmd::cmd_facts(args, cx),
         Some("check") => check_cmd::cmd_check(args, cx),
         Some("readback") => readback_cmd::cmd_readback(args, cx),
+        Some("ask") => reading_cmd::cmd_ask(args, cx),
+        Some("read") => reading_cmd::cmd_read(args, cx),
+        Some("clear") => reading_cmd::cmd_clear(args, cx),
         Some(other) => Err(from_key("oldrun.no_command", &[("command", other)])),
     }
 }
@@ -64,14 +72,17 @@ fn facts_of(cx: &Cx, run: &str, space: &str, intent: &str, log: &Path) -> R<fact
         .filter(|_| p.workspace_log_path() != log)
         .map(BufReader::new);
     let mut f = facts::read(run, intent_log, workspace, intent);
-    // The question records lie beside the log: `<intent>/records` for `<intent>/log/events.jsonl`.
+    // The question records and the file of the idea lie beside the log: `<intent>/records` for `<intent>/log/events.jsonl`.
     if let Some(dir) = log.parent().and_then(Path::parent) {
-        facts::answers_from_records(&mut f, &dir.join("records"));
+        answers::answers_from_records(&mut f, &dir.join("records"));
+        questions::fill(&mut f, &dir.join("records"));
+        idea::fill(&mut f, dir);
     }
     let sources = by_hand::sources(cx, space, &f.rules)?;
     f.by_hand = by_hand::read(&sources, &f.rules);
     let gone = sources.iter().filter(|x| x.gone || x.text.is_none());
     f.unread.extend(gone.map(facts::Unread::source));
+    outside_files::mark_gone(&mut f);
     // A drain that was stopped after its write leaves a message in both places.
     f.unrecorded = crate::turn_spool::old_run_messages(p, space, intent);
     f.unrecorded.retain(|m| !f.held.contains(&m.spool));

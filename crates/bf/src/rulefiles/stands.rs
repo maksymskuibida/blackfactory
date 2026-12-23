@@ -3,6 +3,7 @@
 //! "do not use tabs", and neither does an item below a line such as "Do not do these:" without that line. What a
 //! comment holds is no rule.
 
+use super::layer;
 use super::quick::Quick;
 use super::watch::{advice_path, stands_for_other};
 use crate::store::Project;
@@ -22,6 +23,9 @@ pub struct Unit {
     pub heading: bool,
     /// Its first and its last line in the text, counted from nothing.
     pub lines: (usize, usize),
+    /// The line of the engine under it that says for whom the rule was written in an earlier run. It is no part of the
+    /// text, and it goes with the piece.
+    pub layer_line: Option<usize>,
 }
 
 /// Where a rule stands in a text: the headings above it, the highest first. `None` when it does not stand there as a
@@ -132,6 +136,11 @@ pub fn swapped(text: &str, old: &str, new: Option<&str>) -> Result<String, Stuck
             let end = &lines[last][lines[last].trim_end_matches(['\r', '\n']).len()..];
             out.push_str(&line[..mark]);
             out.push_str(new);
+            // Other words change nothing of where the rule comes from.
+            if let Some(at) = unit.layer_line {
+                out.push('\n');
+                out.push_str(lines[at].trim_end_matches(['\r', '\n']));
+            }
             out.push_str(end);
             wanted[at].1.clone_from(new);
         }
@@ -285,6 +294,16 @@ pub fn units(text: &str) -> Vec<Unit> {
             (open, unfinished) = (false, false);
             continue;
         }
+        let set_in = line.starts_with([' ', '\t']);
+        if open && set_in && !fenced && layer::is_sentence(words) {
+            let above = out
+                .last_mut()
+                .filter(|u| !u.heading && u.layer_line.is_none());
+            if let Some(unit) = above {
+                (unit.lines.1, unit.layer_line) = (at, Some(at));
+                continue;
+            }
+        }
         let next = lines.peek().map_or("", |(_, l)| l.trim());
         let alone = !open && (next.is_empty() || mark_of(next) > 0);
         if let Some((level, name)) = heading_of(words, alone).filter(|_| !fenced) {
@@ -294,13 +313,13 @@ pub fn units(text: &str) -> Vec<Unit> {
                 text: line.to_string(),
                 heading: true,
                 lines: (at, at),
+                layer_line: None,
             });
             chain.push((level, name));
             (open, led, unfinished, after_colon) = (false, false, false, false);
             continue;
         }
         let item = mark_of(words) > 0;
-        let set_in = line.starts_with([' ', '\t']);
         let brought = item && !set_in && (after_colon || unfinished);
         let goes_on =
             fenced || set_in || after_colon || brought || (open && !item) || (led && item);
@@ -316,6 +335,7 @@ pub fn units(text: &str) -> Vec<Unit> {
                 text: line.to_string(),
                 heading: false,
                 lines: (at, at),
+                layer_line: None,
             }),
         }
         let is_code = fenced || is_fence(words);
@@ -405,6 +425,40 @@ mod tests {
 
     fn stands_in(rule: &str, text: &str) -> bool {
         find_in(rule, text).is_some()
+    }
+
+    /// The engine's line on the layer of a carried rule is no part of the rule and goes with it. Anywhere else, and in any
+    /// other words, a line is the text that it is.
+    #[test]
+    fn the_line_on_the_layer_is_passed_over_and_goes_with_its_rule() {
+        let line = layer::sentence("build");
+        let text = format!("# Rules\n\n- Use tabs\n  {line}\n- Be kind.\n");
+        for rule in ["Use tabs", "Be kind."] {
+            assert!(find_in(rule, &text).is_some(), "{rule}");
+            assert!(has_piece(&text, rule), "{rule}");
+        }
+        assert_eq!(find_in(&line, &text), None);
+        let changed = swapped(&text, "Use tabs", Some("Use blanks")).unwrap();
+        assert_eq!(changed, text.replace("tabs", "blanks"));
+        assert_eq!(
+            swapped(&text, "Use tabs", None).unwrap(),
+            "# Rules\n\n- Be kind.\n"
+        );
+        let last = format!("- Use tabs\n  {line}");
+        let changed = swapped(&last, "Use tabs", Some("Use blanks")).unwrap();
+        assert_eq!(changed, last.replace("tabs", "blanks"));
+        for other in [
+            format!("- Use tabs\n  {line} Never do it.\n"),
+            format!("- Use tabs\n\n  {line}\n"),
+            format!("- Use tabs\n{line}\n"),
+            format!("- Use tabs\n  {line}\n  {line}\n"),
+        ] {
+            assert!(!has_piece(&other, "Use tabs"), "{other}");
+        }
+        // What a person writes below the line still belongs to the rule.
+        let more = format!("- Use tabs\n  {line}\n  but not in tables.\n");
+        assert!(!has_piece(&more, "Use tabs"));
+        assert_eq!(find_in("Use tabs", &more), None);
     }
 
     #[test]

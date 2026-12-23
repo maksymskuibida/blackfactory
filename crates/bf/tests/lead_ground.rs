@@ -65,7 +65,7 @@ fn a_project_without_rules_behaves_as_before() {
     }
     let next = fx.must(&["next", "--json"]).json();
     // One new line: nobody said yet how this gets built. The other two are about the first sight of the rule files.
-    let way = "how this gets built: not agreed and not waived";
+    let way = "how this gets built: not decided";
     let lines = next["checklist"].as_array().unwrap().iter();
     let lines: Vec<&str> = lines.filter_map(|l| l.as_str()).collect();
     assert_eq!(lines.len(), 3, "{next}");

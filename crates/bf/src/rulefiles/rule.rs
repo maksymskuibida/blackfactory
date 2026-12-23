@@ -6,6 +6,7 @@
 //! accepted text can change while the proposal waits, and the step is then made in the text of that moment, so that no
 //! other rule is lost with it.
 
+use super::layer;
 use super::propose::{next_number, own_proposals, payload, settle, Change, ACT};
 use super::quick::{self, Quick};
 use super::sha_of;
@@ -61,6 +62,9 @@ pub struct Step {
     pub rule: Option<String>,
     /// The rule that stands there, which it changes, or takes out when it brings none.
     pub replaces: Option<String>,
+    /// For a rule of an earlier run the layer it stood in there, which the engine writes under it.
+    #[serde(default)]
+    pub layer: Option<String>,
 }
 
 impl Step {
@@ -69,6 +73,12 @@ impl Step {
         Step {
             rule: of("rule"),
             replaces: of("replaces"),
+            // A line without a seal can hold any words there. An older engine wrote none of a carried rule.
+            layer: match of("layer") {
+                Some(layer) => Some(layer::name_of(&layer)),
+                None => (line["carried"].is_object() && line["rule"].is_string())
+                    .then(|| layer::UNKNOWN.to_string()),
+            },
         }
     }
 
@@ -80,7 +90,7 @@ impl Step {
     pub fn made_in(&self, text: Option<&str>) -> Result<String, Stuck> {
         match (&self.replaces, &self.rule) {
             (Some(old), new) => stands::swapped(text.unwrap_or(""), old, new.as_deref()),
-            (None, Some(rule)) => Ok(with_rule(text, rule)),
+            (None, Some(rule)) => Ok(with_carried(text, rule, self.layer.as_deref())),
             (None, None) => Ok(text.unwrap_or("").to_string()),
         }
     }
@@ -214,6 +224,8 @@ pub struct New {
     pub carried: Option<Carried>,
     /// What the old run says of it. None where this machine does not have the run.
     pub found: Option<Found>,
+    /// The layer it stood in there, where the run says it.
+    pub layer: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -305,6 +317,16 @@ pub fn with_rule(text: Option<&str>, rule: &str) -> String {
     format!("{before}{gap}{signs} {own}\n\n- {rule}\n")
 }
 
+/// The same for a rule of an earlier run, with the engine's own line on its layer under it.
+fn with_carried(text: Option<&str>, rule: &str, layer: Option<&str>) -> String {
+    let out = with_rule(text, rule);
+    match layer {
+        // A rule that stands there already stays as it is. A new one is the last line.
+        Some(layer) if Some(&*out) != text => format!("{out}  {}\n", layer::sentence(layer)),
+        _ => out,
+    }
+}
+
 /// The text that a proposal is to bring: for one step the accepted text of now with the step made, and else the text
 /// that was written down. A step that can no longer be made leaves the accepted text.
 pub fn text_now(q: &Quick, path: &str, step: &Step, written: Option<String>) -> Option<String> {
@@ -391,6 +413,10 @@ pub fn propose(p: &Project, session: &str, new: &New) -> R<Proposed> {
         What::One(step) => Step {
             rule: step.rule.as_deref().map(one_line),
             replaces: step.replaces.as_deref().map(stands::bare),
+            layer: new.carried.as_ref().map(|_| {
+                let layer = new.layer.as_deref().unwrap_or("");
+                layer::name_of(layer)
+            }),
         },
         What::Whole(_) => Step::default(),
     };
@@ -415,7 +441,11 @@ pub fn propose(p: &Project, session: &str, new: &New) -> R<Proposed> {
     let mut line = payload(p, &change, session);
     line["level"] = json!(level.word());
     line["why"] = json!(new.why);
-    for (name, words) in [("rule", &step.rule), ("replaces", &step.replaces)] {
+    for (name, words) in [
+        ("rule", &step.rule),
+        ("replaces", &step.replaces),
+        ("layer", &step.layer),
+    ] {
         if let Some(words) = words {
             line[name] = json!(words);
         }
@@ -478,7 +508,9 @@ fn stepped(q: &Quick, path: &str, old: Option<&str>, step: &Step) -> R<String> {
 /// Whether two proposals for one file say the same: the same step, or the same two texts.
 pub(super) fn same(a: (&Step, &str, &str), b: (&Step, &str, &str)) -> bool {
     let texts = a.1 == b.1 && a.2 == b.2;
-    texts || (a.0.is_one() && a.0 == b.0)
+    // Only a machine that has the old run knows the layer of its rules, so that makes no other step.
+    let step = a.0.rule == b.0.rule && a.0.replaces == b.0.replaces;
+    texts || (a.0.is_one() && step)
 }
 
 type Written = (String, bool, bool);

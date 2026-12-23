@@ -15,6 +15,7 @@
 "around.check.gate.nolink" = "The page of the gate {gate} has no recorded link."
 "around.check.cleanup" = "On the cleanup list, not yet gone and not marked as staying: {keys}."
 "around.check.nobodys" = "Worktrees that no cleanup entry names: {paths}."
+"around.check.nobodys.of_run" = "{path} (of the old run {runs})"
 "around.check.oldrun" = "The old run {run} is neither migrated nor set aside."
 "around.check.oldrun.started" = "The migration of the old run {run} was started at {at} and is not finished."
 "around.check.policy" = "The policy file changed since it was last noted."

@@ -222,15 +222,21 @@ bf oldrun list
 bf oldrun start RUN --to INTENT
   Say that a run is being moved to an intent.
 bf oldrun done RUN
-  Say that a run is moved.
+  Say that a run is moved. Every item of the new files has to be read and passed first.
 bf oldrun aside RUN --why TEXT
   Say that a run is not moved.
-bf oldrun facts RUN [--json]
-  What the human approved in the run.
+bf oldrun facts RUN [ID ...] [--kind KIND] [--json]
+  What the human approved in the run: all of it, or only what has one of these ids and this kind.
 bf oldrun check RUN --records DIR
-  Whether the new files account for every approved id of the run.
-bf oldrun readback RUN --records DIR [ITEM ...]
-  Each new item beside the approved text it stands on: all of them, or those named."""
+  Whether the new files account for every approved id of the run, and whether every item was read and passed.
+bf oldrun readback RUN --records DIR [ITEM ...] [--part N/M]
+  Each new item beside the approved text it stands on: all of them, those named, or one of M parts.
+bf oldrun ask RUN --records DIR
+  Ask for a reading of the new files. It gives the token for the readers.
+bf oldrun read RUN --records DIR --token TOKEN --file FILE
+  Record a reader's verdicts. FILE holds `- ID | pass | SENTENCE` or `fail` for each item, and under it `mark: MARK`.
+bf oldrun clear RUN ITEM --records DIR --why TEXT
+  Let an item stand that a reader failed. It goes on the list for the human."""
 
 "help.of.judge" = """
 bf judge mode

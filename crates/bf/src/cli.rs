@@ -96,6 +96,7 @@ const VALUE_FLAGS: &[&str] = &[
     "repo",
     "to",
     "records",
+    "part",
     "tool",
     "match",
     "reminder",

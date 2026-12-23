@@ -2,7 +2,7 @@
 //! and the entry of a run set aside on the human's list.
 
 use super::super::{out, Args};
-use super::run_of;
+use super::{reading_cmd, run_of};
 use crate::events::{self, Event, Scope};
 use crate::flowcmd::decision::{self, NewDecision};
 use crate::hook::shape;
@@ -196,6 +196,7 @@ pub(super) fn cmd_start(args: &Args, cx: &mut Cx) -> R<()> {
 pub(super) fn cmd_done(args: &Args, cx: &mut Cx) -> R<()> {
     let p = &cx.project().clone();
     let (run, ..) = run_of(args, p)?;
+    reading_cmd::all_read(args, cx)?;
     record(
         cx,
         &run,
