@@ -91,7 +91,10 @@ fn the_facts_the_check_and_the_cleanup_list_name_an_approved_file_that_lies_untr
     assert!(warned.is_some() && warned < entries, "the warning stands first: {list}");
     let v = in_next(&fx, &["cleanup", "list", "--no-size", "--json"]).json();
     assert_eq!(v["outside_git"]["copies"][0]["named"][0]["git"], "untracked", "{v}");
-    let v = fx.bf(&["oldrun", "check", RUN, "--records", &new, "--json"]).json();
+    // The report comes first, and the refusal after it.
+    let said = fx.bf(&["oldrun", "check", RUN, "--records", &new, "--json"]).stdout;
+    let mut said = serde_json::Deserializer::from_str(&said).into_iter::<Value>();
+    let v = said.next().unwrap().unwrap();
     assert_eq!(v["outside_git"]["copies"][0]["others"], 2, "{v}");
 }
 
