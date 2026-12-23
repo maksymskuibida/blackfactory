@@ -42,7 +42,6 @@ mod log;
 mod oldrun;
 mod page;
 mod pulse_cmd;
-mod record;
 mod repo;
 mod rule_cmd;
 mod status;

@@ -2,20 +2,27 @@
 //! writes to an old run.
 
 pub mod answers;
+pub mod blind;
 pub mod by_hand;
 pub mod check;
+pub mod coverage;
 pub mod detect;
 pub mod facts;
+pub mod gatepage;
 pub mod idea;
+mod keeping;
 pub mod narrow;
 pub mod on_main;
 pub mod outside_git;
+pub mod pairs;
 pub mod places;
 pub mod questions;
 pub mod readback;
 pub mod reading;
 pub mod rules;
+pub mod sentences;
 pub mod state;
+pub mod units;
 
 use crate::events::{load_whole, Place};
 use crate::store::Project;
@@ -66,6 +73,31 @@ pub fn moves_to(p: &Project, run: &str) -> Option<String> {
         Some(state::Entry::Started { to, .. }) => Some(to),
         _ => None,
     }
+}
+
+/// The old runs that are being moved into the intent `p` is open on: started to it, and since then neither done nor set aside.
+pub fn moving_here(p: &Project) -> Vec<String> {
+    let runs = old_runs(&p.root);
+    if runs.is_empty() || !p.layout.has_intent() {
+        return Vec::new();
+    }
+    let here = format!("{}/{}", p.space(), p.intent());
+    let log = load_whole(p, Place::Workspace).ok();
+    let lines = log.map(|log| log.events).unwrap_or_default();
+    let of_a_move = |l: &&serde_json::Value| {
+        let kind = l["kind"].as_str().unwrap_or("");
+        matches!(kind, "oldrun.started" | "oldrun.done" | "oldrun.aside")
+    };
+    let is_here = |run: &String| {
+        let mut mine = lines.iter().rev().filter(|l| l["run"] == *run);
+        match mine.find(of_a_move) {
+            Some(last) => last["kind"] == "oldrun.started" && last["to"] == here,
+            None => matches!(state::entry(&p.state_dir(), run),
+                Some(state::Entry::Started { to, .. }) if to == here),
+        }
+    };
+    let runs = runs.into_iter().map(|(run, _)| run);
+    runs.filter(is_here).collect()
 }
 
 /// The old runs that still wait: neither marked moved nor set aside, not closed by the old engine, and holding

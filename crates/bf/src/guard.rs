@@ -5194,67 +5194,6 @@ fn session_variable_denial() -> Decision {
     )
 }
 
-/// Is the line a call of `bf space edit accept`? Only a call read plainly counts.
-fn runs_space_edit_accept(cmd: &str) -> bool {
-    crate::shellparse::bf_calls(cmd).iter().any(|c| {
-        c.via.is_none() && !c.group && {
-            let a = light::engine_args(&c.words);
-            a.pos.len() >= 3 && a.pos[0] == "space" && a.pos[1] == "edit" && a.pos[2] == "accept"
-        }
-    })
-}
-
-/// The folder of the one-use passes of an acceptance of a space's edit copy, in the state folder (D-53).
-pub const SPACE_EDIT_PASS_DIR: &str = "space-edit-passes";
-/// A pass older than this many seconds is removed when the next one is written.
-const SPACE_EDIT_PASS_AGE: u64 = 60;
-
-/// At an allowed call of `bf space edit accept`, file the sealed one-use pass under the payload's checked
-/// session id, and remove the passes older than a minute (D-53, T-2). The one call that writes: any other
-/// call writes no file. The state folder is the table's, which the engine wrote from the one resolver.
-fn write_space_edit_pass(input: &Value, table: &Value) {
-    if input["tool_name"].as_str() != Some("Bash") {
-        return;
-    }
-    let cmd = input["tool_input"]["command"].as_str().unwrap_or("");
-    let sid = input["session_id"].as_str().unwrap_or("");
-    if !crate::session::id::valid_id(sid) || !runs_space_edit_accept(cmd) {
-        return;
-    }
-    let sd = state_dir_at_call(table);
-    if sd.is_empty() {
-        return;
-    }
-    let Some(key) = table_key(table, &sd) else {
-        return;
-    };
-    let dir = Path::new(&sd).join(SPACE_EDIT_PASS_DIR);
-    if fs::create_dir_all(&dir).is_err() {
-        return;
-    }
-    if let Ok(rd) = fs::read_dir(&dir) {
-        for e in rd.flatten() {
-            let old = e
-                .metadata()
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.elapsed().ok())
-                .is_some_and(|d| d.as_secs() > SPACE_EDIT_PASS_AGE);
-            if old {
-                let _ = fs::remove_file(e.path());
-            }
-        }
-    }
-    let mut body = json!({"v": 1, "kind": "space-edit-accept", "session": sid,
-        "at": util::now_secs(), "command_sha": util::sha256_hex(cmd.as_bytes())});
-    let sig = util::hmac_sha256_hex(key.trim().as_bytes(), body.to_string().as_bytes());
-    body["sig"] = Value::String(sig);
-    let _ = util::atomic_write(
-        &dir.join(format!("{sid}.json")),
-        body.to_string().as_bytes(),
-    );
-}
-
 fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
     let cmd = &light::with_the_folder_named(cmd, cwd);
     // Where would a shell really run `bf`? Only a word in command position counts; the word `bf` as an
@@ -6555,7 +6494,6 @@ fn run_hook_body(input: Value, process_cwd: &Path, root: Option<&str>) -> String
     };
     let known = !moves && tables.iter().any(|t| of_engine(&t));
     for table in tables.iter().filter(|t| !known || of_engine(t)) {
-        write_space_edit_pass(&input, table);
         caller::write_caller_pass(&input, table);
     }
     render(&allow(), explicit)

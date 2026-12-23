@@ -4,7 +4,7 @@
 //! log, and every machine lists those lines with the sealed entries (`reader::own`).
 
 use super::{checked, out, Args};
-use crate::around::cleanup::{self, Entry, Input, Presence};
+use crate::around::cleanup::{self, Entry, Input, OldRuns, Presence};
 use crate::around::setters::Asker;
 use crate::around::sizes::{self, Size};
 use crate::around::worktrees;
@@ -12,6 +12,7 @@ use crate::events;
 use crate::flowcmd::events::{list_shown, LIST_SHOWN};
 use crate::hook::MakeCx;
 use crate::oldrun::outside_git::Folder;
+use crate::oldrun::state::Entry as RunState;
 use crate::reader::own::{self, CleanupList, PREFIX};
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::join::IDS_BEFORE;
@@ -608,13 +609,18 @@ fn list(args: &Args, cx: &Cx, joined: &CleanupList, read: &own::Lines) -> R<()> 
         .iter()
         .map(|(key, who)| json!({"key": key, "who": who}))
         .collect();
-    let outside = super::oldrun::outside_git(cx, &folders(p, joined));
+    let mut outside = super::oldrun::outside_git(cx, &folders(p, joined));
+    outside.first_few();
     let of_runs: Vec<Value> = nobodys
         .iter()
-        .filter(|(_, runs)| !runs.is_empty())
-        .map(|(path, runs)| json!({"path": path, "runs": runs}))
+        .filter(|x| !x.runs.is_empty())
+        .map(|x| {
+            let waits = x.old == OldRuns::Waiting;
+            let set_aside = x.old == OldRuns::SetAside;
+            json!({"path": x.path, "runs": x.runs, "waits": waits, "set_aside": set_aside})
+        })
         .collect();
-    let paths: Vec<&String> = nobodys.iter().map(|(path, _)| path).collect();
+    let paths: Vec<&String> = nobodys.iter().map(|x| &x.path).collect();
     let v = json!({"entries": rows, "nobodys": paths, "of_old_runs": of_runs, "outside_git": outside, "ignored": ignored, "skipped": read.skipped,
         "damaged": read.damaged,
         "checked": crate::reader::holds_key(p)});
@@ -631,12 +637,12 @@ fn list(args: &Args, cx: &Cx, joined: &CleanupList, read: &own::Lines) -> R<()> 
             lines.push(cleanup::empty_line());
         }
         // Before the entries: whoever takes them off one by one reads this first.
-        lines.splice(0..0, outside.lines());
+        lines.splice(0..0, outside.lines(false, &super::oldrun::all_of(None)));
         for (key, who) in &joined.ignored {
             lines.push(t("reader.cleanup.ignored", &[("key", key), ("who", who)]));
         }
-        for (path, runs) in &nobodys {
-            lines.push(cleanup::nobody_line(path, runs));
+        for x in &nobodys {
+            lines.push(cleanup::nobody_line(&x.path, &x.runs, x.old));
         }
         lines.extend(read.left_out());
         lines.join("\n")
@@ -680,9 +686,17 @@ pub(crate) fn left_lines(p: &Project, log: &[Value]) -> Vec<String> {
         .collect()
 }
 
+/// A worktree that no entry names.
+pub(crate) struct Nobodys {
+    pub path: String,
+    /// The old runs it belongs to.
+    pub runs: Vec<String>,
+    pub old: OldRuns,
+}
+
 /// The worktrees of the project's repositories that no entry names, each with the old runs it belongs to. A repository
 /// git cannot list is skipped.
-pub(crate) fn nobodys(p: &Project, named: &[PathBuf]) -> Vec<(String, Vec<String>)> {
+pub(crate) fn nobodys(p: &Project, named: &[PathBuf]) -> Vec<Nobodys> {
     let mut named = named.to_vec();
     named.extend(kept_targets(p).into_values().flatten().map(PathBuf::from));
     let named = named.as_slice();
@@ -702,9 +716,26 @@ pub(crate) fn nobodys(p: &Project, named: &[PathBuf]) -> Vec<(String, Vec<String
     }
     let asked: Vec<&worktrees::Worktree> = found.iter().collect();
     let mut runs = crate::oldrun::places::runs(&p.root, &p.state_dir(), &asked);
+    let waiting = match runs.is_empty() {
+        true => Vec::new(),
+        false => crate::oldrun::unhandled(&p.root, &p.state_dir()),
+    };
+    let states = crate::oldrun::state::read(&p.state_dir());
+    let aside = |run: &String| matches!(states.get(run), Some(RunState::Aside { .. }));
     let one = |w: &worktrees::Worktree| {
-        let path = w.path.to_string_lossy().into_owned();
-        (path, runs.remove(&w.path).unwrap_or_default())
+        let runs: Vec<String> = runs.remove(&w.path).unwrap_or_default();
+        let old = if runs.iter().any(|run| waiting.contains(run)) {
+            OldRuns::Waiting
+        } else if runs.iter().any(aside) {
+            OldRuns::SetAside
+        } else {
+            OldRuns::Past
+        };
+        Nobodys {
+            path: w.path.to_string_lossy().into_owned(),
+            old,
+            runs,
+        }
     };
     found.iter().map(one).collect()
 }

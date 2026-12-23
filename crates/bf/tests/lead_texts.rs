@@ -474,29 +474,34 @@ fn the_texts_of_a_move_say_what_a_promise_keeps_and_who_reads_it() {
     let read = |rel: &str| fs::read_to_string(repo(rel)).unwrap();
     let migrator = read("harness/claude/agents/migrator.md");
     for part in [
-        "keep each of them word for word",
+        "rewritten to fit the project, and nothing is carried word for word as a promise",
+        "One promise for each old claim record",
+        "`bf oldrun units RUN ID`",
+        "[R-12 field acceptance]",
         "stays whole and stays closed",
-        "as few sources as say one thing",
-        "rests on more than three has under it one `keeps:` line for each source",
-        "keeps: R-3, ",
+        "Each unit of an approved text is named",
+        "gives one true reason in the same line as the units",
+        "\"Carried elsewhere\" is no reason",
+        "No promise takes its meaning from another",
+        "- W-1 | contradiction |",
         "something none of its named sources says",
-        "requirements, questions, decisions",
+        "questions, markets statements, legal findings",
         "`open`, `answered` (a fix took it and no review judged the fix) and `settled by judge` are still work",
         "An id stands once in all the new files",
-        "contradict each other the later one holds",
         "--kind requirement",
         "bf -C PROJECT oldrun",
         "leaves nothing but the reading",
         "You do not judge your own files",
         "A text approved by the judge never counts here",
-        "every other item that shares a source",
+        "An edit makes its item unread again, and no other",
         "a part `said:` with their words",
         "what the readers are not given",
         "What you compared by yourself",
-        "in another promise that names the same source",
     ] {
         assert!(migrator.contains(part), "the migrator's file lacks: {part}");
     }
+    // What is still open or cannot be read is kept by an item of its own kind.
+    assert!(migrator.contains("kind `finding`, `amendment`, `judged`, `unit` or `unread`"));
     // The kinds that are counted are the ones the check counts, and each is named.
     for kind in bf::oldrun::check::MACHINERY {
         assert!(migrator.contains(&format!("`{kind}`")), "{kind}");
@@ -512,8 +517,8 @@ fn the_texts_of_a_move_say_what_a_promise_keeps_and_who_reads_it() {
             "agents that wrote none of the files",
             "nothing but the reading",
             "read again",
-            "every promise, every id that is not carried, and the answers and rules that the ledger keeps",
-            "on the same source",
+            "every promise, every entry that is not carried, and the answers and rules that the ledger keeps",
+            "two readers",
             "only when",
             "`request.md`",
         ] {
@@ -528,7 +533,7 @@ fn the_texts_of_a_move_say_what_a_promise_keeps_and_who_reads_it() {
         assert!(text.find("bf oldrun done").unwrap() < text.find("may the migrator remove").unwrap(), "{text}");
     }
     let table = read("harness/claude/skills/factory/commands.md");
-    for part in ["bf oldrun ask RUN", "bf oldrun read RUN", "bf oldrun clear RUN", "[--kind KIND]", "[--part N/M]"] {
+    for part in ["bf oldrun units RUN", "bf oldrun ask RUN", "bf oldrun read RUN", "bf oldrun clear RUN", "[--kind KIND]", "[--part N/M]"] {
         assert!(table.contains(part), "the table of commands lacks: {part}");
     }
 }

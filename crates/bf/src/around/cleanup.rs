@@ -237,13 +237,29 @@ pub fn still_there_note(size: Option<&Size>) -> String {
     t("around.cleanup.note.still_there", &[("size", &size)])
 }
 
-/// The line of a worktree that no entry names. `runs` are the old runs it belongs to: the clean-up of another intent
-/// leaves it alone.
-pub fn nobody_line(path: &str, runs: &[String]) -> String {
+/// Where the old runs of a worktree stand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OldRuns {
+    /// One of them is still to be moved to a new intent.
+    Waiting,
+    /// None waits, and one was set aside: it can still be moved.
+    SetAside,
+    /// They are moved or closed.
+    Past,
+}
+
+/// The line of a worktree that no entry names. `runs` are the old runs it belongs to. The clean-up of another intent
+/// leaves it alone while one of them waits to be moved or was set aside; of a run that is moved or closed nobody else
+/// takes it away.
+pub fn nobody_line(path: &str, runs: &[String], old: OldRuns) -> String {
     let shown = crate::remote::shown_dir(path.as_ref());
     let key = match runs {
         [] => "around.cleanup.nobody",
-        _ => "around.cleanup.nobody.of_run",
+        _ => match old {
+            OldRuns::Waiting => "around.cleanup.nobody.of_run",
+            OldRuns::SetAside => "around.cleanup.nobody.of_aside_run",
+            OldRuns::Past => "around.cleanup.nobody.of_past_run",
+        },
     };
     let runs = runs.join(", ");
     t(key, &[("path", path), ("shown", &shown), ("runs", &runs)])
@@ -383,11 +399,15 @@ mod tests {
     #[test]
     fn the_notes_have_their_words_in_the_strings() {
         assert!(still_there_note(None).contains("size not measured"));
-        assert!(nobody_line("/w/x", &[]).contains("/w/x"));
-        let other = nobody_line("/w/x", &["default/first".to_string()]);
+        assert!(nobody_line("/w/x", &[], OldRuns::Past).contains("/w/x"));
+        let other = nobody_line("/w/x", &["default/first".to_string()], OldRuns::Waiting);
         assert!(other.contains("/w/x") && other.contains("default/first"));
         assert!(!empty_line().is_empty());
-        for s in [still_there_note(None), nobody_line("/p", &[]), empty_line()] {
+        for s in [
+            still_there_note(None),
+            nobody_line("/p", &[], OldRuns::Past),
+            empty_line(),
+        ] {
             assert!(!s.contains('{'), "{s}");
         }
     }

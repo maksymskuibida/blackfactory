@@ -13,11 +13,12 @@ use super::gather::{
     Want,
 };
 use super::listing::shown_of;
+use super::moved::{proposed_rules, texts_of, Arrange, Moved};
 use super::openlist::lists;
 use super::pagedata::{group_of, render, render_json, set_apart, slug, Entry, GateData};
 use super::reasons::refusal;
 use super::said::{self, Said};
-use super::snapshot::take;
+use super::snapshot::{also, also_json, take};
 use crate::flow::decide::{answer, decide, Answer, GateKind, Outdated, Try};
 use crate::flow::page::Page;
 use crate::refusal::{from_key, R};
@@ -69,6 +70,18 @@ pub fn open_at(
     files: Option<&[PathBuf]>,
     dirs: &[String],
 ) -> R<OpenedGate> {
+    open_with(cx, name, kind, files, dirs, None)
+}
+
+/// `open_at`, with who puts the records of a moved run in order for the page.
+pub fn open_with(
+    cx: &mut Cx,
+    name: &str,
+    kind: &str,
+    files: Option<&[PathBuf]>,
+    dirs: &[String],
+    arrange: Option<Arrange>,
+) -> R<OpenedGate> {
     if !name_ok(name) {
         return Err(from_key("flowcmd.gate.name", &[("name", name)]));
     }
@@ -107,7 +120,7 @@ pub fn open_at(
     let mut g = g;
     crate::reader::own::join(cx, &mut g, &mut standing)?;
     let mut lists = lists(&g, &standing);
-    let (records, mut pages) = match files {
+    let (mut records, mut pages) = match files {
         Some(f) => {
             let records = read_records(cx.project(), Some(f))?;
             let (pages, _) = parse_records(&records)?;
@@ -116,23 +129,28 @@ pub fn open_at(
         None => (g.records.clone(), g.pages.clone()),
     };
     let snapshot = take(&pages).map_err(|e| parse_refusal(&e))?;
+    let others = also_json(&also(&pages));
     let round = g.log.opened.iter().filter(|o| o.gate == name).count() as u64 + 1;
-    let (caution, mut extra) = if is_final {
+    let (mut caution, mut extra) = if is_final {
         crate::verify::summary::final_parts(cx, &g, &standing)?
     } else {
         (String::new(), Vec::new())
     };
-    let left_out = crate::reader::own::read(cx.project()).left_out();
-    if !left_out.is_empty() {
-        let line = left_out.join(" ");
-        lists.open.push(Entry {
-            id: "lines-skipped".into(),
-            kind: "note".into(),
-            sentence: line,
-            parts: Vec::new(),
-        });
-    }
+    lists.open.extend(skipped_lines(cx.project()));
+    // An id that stands twice is refused on the records as they are, before any item is moved to another section.
     let mut used = ids_of_records(&pages)?;
+    let mut moved = Moved::default();
+    if let Some(arrange) = arrange {
+        moved = arrange(&pages);
+        moved.first.extend(proposed_rules(&mut lists.open));
+        pages = std::mem::take(&mut moved.pages);
+        used = ids_of_records(&pages)?;
+        records = texts_of(&pages);
+        caution = std::mem::take(&mut moved.caution);
+    }
+    for s in &mut moved.first {
+        set_apart(&mut used, "row", &mut s.entries);
+    }
     set_apart(&mut used, "list", &mut lists.open);
     for s in &mut extra {
         set_apart(&mut used, "row", &mut s.entries);
@@ -149,6 +167,8 @@ pub fn open_at(
         notes: &lists.notes,
         promises: &promises,
         extra: &extra,
+        first: &moved.first,
+        labels: &moved.labels,
     };
     let md = render(&data);
     let dir = data_dir(cx.project());
@@ -171,6 +191,7 @@ pub fn open_at(
             .collect::<Vec<_>>(),
         &util::sha256_hex(json_form.as_bytes()),
     );
+    payload["also"] = others;
     if is_final {
         // What the human approves with a final gate, so that a later merge can be compared with it.
         payload["content"] = content_json(&g.content);
@@ -192,6 +213,17 @@ pub fn open_at(
         data_md,
         data_json,
         records: cx.project().records_dir(),
+    })
+}
+
+/// The entry of the open list that names the lines the engine left out, when there are any.
+fn skipped_lines(p: &Project) -> Option<Entry> {
+    let left_out = crate::reader::own::read(p).left_out();
+    (!left_out.is_empty()).then(|| Entry {
+        id: "lines-skipped".into(),
+        kind: "note".into(),
+        sentence: left_out.join(" "),
+        parts: Vec::new(),
     })
 }
 

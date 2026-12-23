@@ -1,13 +1,13 @@
 //! `bf oldrun facts`: what the human approved and said in an old run.
 
 use super::super::{out, Args};
-use super::outside::outside_git_of;
+use super::outside::not_looked;
 use super::{facts_of, run_of};
-use crate::oldrun::{check, facts, narrow, on_main, outside_git};
+use crate::oldrun::{check, facts, idea, narrow, on_main, outside_git};
 use crate::refusal::R;
 use crate::statecache::Cx;
 use crate::strings::t;
-use serde_json::json;
+use std::path::Path;
 
 /// Print the facts: all of them, or those of the ids and the kind named.
 pub(super) fn cmd_facts(args: &Args, cx: &mut Cx) -> R<()> {
@@ -20,13 +20,13 @@ pub(super) fn cmd_facts(args: &Args, cx: &mut Cx) -> R<()> {
     };
     if asked.all() {
         on_main::fill(&mut f.units.landed, &p.repos);
-        let outside = outside_git_of(cx, &f, &log);
+        let (outside, where_to_look) = not_looked(&run);
         let mut v = facts::to_json(&f);
-        v["outside_git"] = json!(outside);
+        v["outside_git"] = outside;
         out(args, &v, || {
-            let mut said = overview(&run, &f);
+            let mut said = overview(&run, &f, &log);
             said.extend(outside_git::gone_line(&f));
-            said.extend(outside.lines());
+            said.push(where_to_look);
             said.join("\n")
         });
         return Ok(());
@@ -40,6 +40,7 @@ pub(super) fn cmd_facts(args: &Args, cx: &mut Cx) -> R<()> {
         &narrow::to_json(&some, &asked, &missing, &no_kind),
         || {
             let mut said = narrowed(&some);
+            said.extend(idea::lost(&some, &log));
             said.extend(not_found(&run, &f, &asked, &missing, narrow::empty(&some)));
             if !no_kind.is_empty() {
                 let ids = no_kind.join(", ");
@@ -53,7 +54,7 @@ pub(super) fn cmd_facts(args: &Args, cx: &mut Cx) -> R<()> {
 }
 
 /// The sums, and what a person has to know before they read on.
-fn overview(run: &str, f: &facts::Facts) -> Vec<String> {
+fn overview(run: &str, f: &facts::Facts, log: &Path) -> Vec<String> {
     let mut said = vec![t(
         "oldrun.facts.said",
         &[
@@ -91,6 +92,7 @@ fn overview(run: &str, f: &facts::Facts) -> Vec<String> {
             )
         });
     }
+    said.extend(idea::lost(f, log));
     said.extend(unread(f));
     said.extend(f.by_hand.iter().map(check::by_hand_line));
     let questions = facts::questions_without_record(f);

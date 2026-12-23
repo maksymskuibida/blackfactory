@@ -527,9 +527,9 @@ impl Runs {
 }
 
 const LINES: [&str; 3] = [
-    "T=TOKEN; bf verify run --token \"$T\" x -- true",
+    "env X=1 bf verify run --token TOKEN x -- true",
     "for f in a b c; do bf verify run --token TOKEN $f -- true; done",
-    "t() { bf verify run --token $1 x -- true; }; t TOKEN; t TOKEN",
+    "cd . && sh -c 'bf verify run --token TOKEN x -- true' && timeout 60 bf verify run --token TOKEN x -- true",
 ];
 
 #[test]
@@ -556,6 +556,20 @@ fn the_asker_is_refused_in_every_run_of_its_line() {
             r.is_refused();
         }
         r.after(&id, "");
+    }
+    // Forms whose token only the shell knows, or that end the loop.
+    for line in [
+        "T=TOKEN; bf verify run --token \"$T\" x -- true",
+        "t() { bf verify run --token $1 x -- true; }; t TOKEN; t TOKEN",
+        "while read t; do bf verify run --token $t x -- true; done < tokens.txt",
+        "bf verify run --token $(cat token.txt) x -- true",
+        "for f in a b; do bf verify run --token TOKEN $f -- true && break; done",
+    ] {
+        r.before("u", "", line);
+        for _ in 0..2 {
+            r.is_refused();
+        }
+        r.after("u", "");
     }
     // The line of a verifier that is under way lends the asker no name.
     r.before("v", "a1", LINES[1]);
@@ -588,7 +602,11 @@ fn age_passes(r: &Runs, secs: u64) {
         let mut v: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(f.path()).unwrap()).unwrap();
         v.as_object_mut().unwrap().remove("sig");
-        v["at"] = serde_json::json!(v["at"].as_u64().unwrap() - secs);
+        for time in ["at", "over"] {
+            if let Some(at) = v[time].as_u64() {
+                v[time] = serde_json::json!(at - secs);
+            }
+        }
         let sig = bf::util::hmac_sha256_hex(key.trim().as_bytes(), v.to_string().as_bytes());
         v["sig"] = serde_json::json!(sig);
         fs::write(f.path(), v.to_string()).unwrap();

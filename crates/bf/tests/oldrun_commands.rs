@@ -3,7 +3,7 @@
 //! engine started it.
 
 use crate::common;
-use crate::oldrun_reading::read_all;
+use crate::oldrun_reading::{approve_design, ask_for_files, pinned, read_all};
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -46,12 +46,12 @@ fn approved_log(fx: &Fx) {
     );
 }
 
-const COVERING: &str = "# Design\n\n## Promises\n\n- A-1 | promise | One thing.\n  from: R-1\n\n## Ledger\n\n- M-1 | machinery | Units.\n  of: unit\n  count: 1\n- L-1 | note | The answer to Q-1 stands.\n";
+const COVERING: &str = "# Design\n\n## Promises\n\n- A-1 | promise | One thing. [R-1 all]\n  pins: R-1 @R-1\n\n## Ledger\n\n- M-1 | machinery | Units.\n  of: unit\n  count: 1\n- L-1 | answer | Yes, it stands.\n  from: Q-1\n";
 
 fn records(fx: &Fx, text: &str) -> String {
     let dir = fx.root.join("new-records");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("design.md"), text).unwrap();
+    fs::write(dir.join("design.md"), pinned(fx, "default/first", text)).unwrap();
     dir.to_string_lossy().to_string()
 }
 
@@ -105,15 +105,44 @@ fn a_run_is_listed_started_and_finished_and_each_is_recorded_and_its_old_log_unt
     // Done is the last step, after every item of the new files was read.
     let records = fx.root.join("factory/spaces/default/intents/next/records");
     fs::create_dir_all(&records).unwrap();
-    fs::write(records.join("design.md"), "# D\n\n## Promises\n\n- N-1 | promise | One.\n  from: new\n- L-1 | note | U-1 is in flight.\n").unwrap();
+    fs::write(records.join("design.md"), "# D\n\n## Promises\n\n- N-1 | promise | One.\n  from: new\n- L-1 | unit | In flight.\n  from: U-1\n").unwrap();
     read_all(&fx, "default/first", &records.to_string_lossy());
+    // The run that was set aside is taken up again, and the human approves the design.
+    approve_design(&fx, "default/first", "next");
     ok(&fx, &["oldrun", "done", "default/first"]);
     assert!(ok(&fx, &["oldrun", "list"]).contains("moved"));
     assert_eq!(
         workspace_kinds(&fx),
-        ["oldrun.started", "oldrun.aside", "oldrun.done"]
+        ["oldrun.started", "oldrun.aside", "oldrun.started", "oldrun.done"]
     );
     assert_eq!(fs::read(fx.project().log_path()).unwrap(), before);
+}
+
+#[test]
+fn a_new_intent_counts_from_above_the_numbers_of_the_old_run() {
+    let fx = project();
+    let rec = |id: &str| json!({"h": id, "rec": {"id": id, "kind": "decision", "title": id}});
+    old_log(
+        &fx,
+        &[
+            json!({"kind": "project.init", "seq": 1}),
+            json!({"kind": "gate.open", "seq": 2, "gate": "idea-r1", "gate_kind": "idea", "round": 1, "snapshot": {"D-7": rec("D-7"), "C-3": rec("C-3")}}),
+            json!({"kind": "gate.approve", "seq": 3, "gate": "idea-r1", "quote": "approve", "turn": 1}),
+        ],
+    );
+    let log = fx.root.join("factory/spaces/default/intents/next/log/events.jsonl");
+    let starts = || -> Vec<Value> {
+        let text = fs::read_to_string(&log).unwrap();
+        let lines = text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap());
+        lines.filter(|v| v["kind"] == "numbers.start").collect()
+    };
+    ok(&fx, &["oldrun", "start", "default/first", "--to", "next"]);
+    assert_eq!(starts()[0]["above"], json!({"D": 7, "C": 3}));
+    // A second start has nothing to add.
+    ok(&fx, &["oldrun", "start", "default/first", "--to", "next"]);
+    assert_eq!(starts().len(), 1);
+    let args = ["decision", "add", "--note", "--what", "x", "--why", "y", "--undo", "z", "--redo-cost", "none", "--intent", "next"];
+    assert!(ok(&fx, &args).contains("D-8"));
 }
 
 #[test]
@@ -141,12 +170,12 @@ fn the_records_folder_of_an_intent_is_checked_and_read_back_with_the_ledger_besi
     let fx = project();
     approved_log(&fx);
     let (design, ledger) = COVERING.split_once("## Ledger").unwrap();
-    let ledger = format!("# Ledger\n\n## Kept{ledger}  from: Q-1\n");
+    let ledger = format!("# Ledger\n\n## Kept{ledger}");
     let intent = fx.root.join("factory/spaces/default/intents/next");
     let put = |folder: &str| -> String {
         let dir = intent.join(folder);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("design.md"), design).unwrap();
+        fs::write(dir.join("design.md"), pinned(&fx, "default/first", design)).unwrap();
         dir.to_string_lossy().to_string()
     };
     let dir = put("records");
@@ -175,7 +204,7 @@ fn the_records_folder_of_an_intent_is_checked_and_read_back_with_the_ledger_besi
 fn a_check_with_a_gap_prints_it_and_refuses() {
     let fx = project();
     approved_log(&fx);
-    let dir = records(&fx, &COVERING.replace("from: R-1", "from: new"));
+    let dir = records(&fx, &COVERING.replace(" [R-1 all]\n  pins: R-1 @R-1", "\n  from: new"));
     let said = refused(&fx, &["oldrun", "check", "default/first", "--records", &dir]);
     assert!(said.contains("R-1 (requirement") && said.contains("1 gaps"), "{said}");
 }
@@ -228,7 +257,7 @@ fn a_state_file_that_cannot_be_written_stops_the_command_with_words() {
 // ---- the stop hook ---------------------------------------------------------------------------------
 
 /// Mark `SESSION` as a main session and tie it to an intent, as the old engine left them.
-fn tie(fx: &Fx, intent: &str) {
+pub fn tie(fx: &Fx, intent: &str) {
     let state = fx.state_dir();
     fs::create_dir_all(state.join("sessions")).unwrap();
     fs::write(state.join("marked.json"), r#"{"ids":["sess-1"]}"#).unwrap();
@@ -373,13 +402,13 @@ fn each_new_item_is_read_back_beside_the_approved_text_of_its_sources() {
         [&run[..], more, &["--records", dir.as_str()]].concat()
     };
     let all = ok(&fx, &read(&[]));
-    assert!(all.contains("A-1 (design.md, line 5): One thing.") && all.contains("text: Never at night."), "{all}");
+    assert!(all.contains("A-1 (design.md, line 5): One thing.") && all.contains("2 [text] Never at night."), "{all}");
     let one: Value = serde_json::from_str(&ok(&fx, &[&read(&["A-1"])[..], &["--json"]].concat())).unwrap();
-    assert_eq!(one["items"][0]["sources"][0]["record"]["text"], "Never at night.", "{one}");
+    assert_eq!(one["items"][0]["sources"][0]["units"][1]["text"], "Never at night.", "{one}");
     let said = refused(&fx, &read(&["A-9"]));
     assert!(said.contains("read back A-9"), "{said}");
     // A new promise is read back too, and only files with neither have nothing to read.
-    records(&fx, &COVERING.replace("from: R-1", "from: new"));
+    records(&fx, &COVERING.replace(" [R-1 all]\n  pins: R-1 @R-1", "\n  from: new"));
     assert!(ok(&fx, &read(&[])).contains("It says that it is new."));
     records(&fx, "# Ledger\n\n## Counts\n\n- M-1 | machinery | Units.\n  of: unit\n  count: 1\n");
     assert!(ok(&fx, &read(&[])).contains("hold no promise"));
@@ -581,11 +610,14 @@ fn a_run_is_moved_in_its_own_chat_from_the_start_to_the_humans_yes_and_nothing_o
     assert!(new_log().contains("Go on with the design."));
     // The migrator writes the files and checks them, and the gate opens on them.
     fs::create_dir_all(q.records_dir()).unwrap();
-    fs::write(q.records_dir().join("design.md"), COVERING).unwrap();
+    fs::write(q.records_dir().join("design.md"), pinned(&fx, "default/first", COVERING)).unwrap();
     let dir = q.records_dir().to_string_lossy().to_string();
     // Somebody who did not write them reads them.
     read_all(&fx, "default/first", &dir);
     run(&["oldrun", "check", "default/first", "--records", &dir]);
+    // The record of Q-1 is gone, so nobody knows which files it names. The gate shows that, and the yes answers it.
+    let asked = ask_for_files(&fx);
+    assert!(asked.code == 0 && asked.stdout.contains("as D-1"), "{}", asked.all());
     run(&["gate", "open", "design", "--kind", "design"]);
     run(&["page", "set", "gate-design", "https://example.com/pages/design"]);
     say("Yes, I approve the design.");
@@ -714,7 +746,7 @@ fn an_answer_whose_question_record_is_gone_is_said_wherever_it_is_read() {
     fs::create_dir_all(question.parent().unwrap()).unwrap();
     let record = "title = \"How many decimals?\"\n[answer]\nchoice = \"b\"\n[[options]]\nkey = \"b\"\ntext = \"Three\"\n";
     fs::write(&question, record).unwrap();
-    let text = COVERING.replace("- L-1 | note | The answer to Q-1 stands.", "- L-1 | answer | Three.\n  from: Q-1");
+    let text = COVERING.replace("Yes, it stands.", "Three.");
     let dir = records(&fx, &text);
     let read = || {
         [
@@ -742,20 +774,20 @@ fn a_promise_in_the_ledger_carries_no_old_id() {
     let intent = fx.root.join("factory/spaces/default/intents/next");
     let records = intent.join("records");
     fs::create_dir_all(&records).unwrap();
-    let ledger = "# Ledger\n\n## Kept\n\n- L-2 | promise | One thing.\n  from: R-1\n- M-1 | machinery | Units.\n  of: unit\n  count: 1\n- L-1 | answer | Yes, to Q-1.\n";
-    fs::write(intent.join("ledger.md"), ledger).unwrap();
+    let ledger = "# Ledger\n\n## Kept\n\n- L-2 | promise | One thing. [R-1 all]\n  pins: R-1 @R-1\n- M-1 | machinery | Units.\n  of: unit\n  count: 1\n- L-1 | answer | Yes.\n  from: Q-1\n";
+    fs::write(intent.join("ledger.md"), pinned(&fx, "default/first", ledger)).unwrap();
     let design = |from: &str| {
-        let text = format!("# Design\n\n## Promises\n\n- N-1 | promise | One thing.\n  from: {from}\n");
-        fs::write(records.join("design.md"), text).unwrap();
+        let text = format!("# Design\n\n## Promises\n\n- N-1 | promise | One thing.{from}\n");
+        fs::write(records.join("design.md"), pinned(&fx, "default/first", &text)).unwrap();
     };
     // The records folder, and the folder of the intent that holds both.
     for dir in [&records, &intent] {
         let dir = dir.to_string_lossy().to_string();
         let check = ["oldrun", "check", "default/first", "--records", &dir];
-        design("new");
+        design("\n  from: new");
         let said = refused(&fx, &check);
         assert!(said.contains("R-1 (requirement") && said.contains("1 gaps"), "{said}");
-        design("R-1");
+        design(" [R-1 all]\n  pins: R-1 @R-1");
         assert!(no_gap(&fx, &dir).contains("accounts for 2 of 2"));
     }
 }

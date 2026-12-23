@@ -716,7 +716,7 @@ guard_absent::accepting_a_policy_that_changes_the_tool_lists_says_to_run_the_ins
 guard_alias::ordinary_variables_and_aliases_that_file_nothing_stay_free -> kept -> the guard of the session variables
 guard_harness_folders::intent_use_and_space_use_are_denied_from_a_working_copy_and_to_a_subagent -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
 guard_harness_folders::a_spaces_edit_copy_is_free_to_a_session_tied_to_no_intent_and_closed_to_a_tied_one -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
-guard_harness_folders::an_accept_call_files_one_sealed_pass_under_the_session_id_and_removes_the_old_ones -> kept -> the pass of an acceptance
+guard_harness_folders::an_accept_call_files_one_sealed_pass_under_the_session_id_and_removes_the_old_ones -> ported -> guard_harness_folders::an_accept_call_files_one_sealed_pass_that_names_the_session (without the removal of the passes older than a minute: the acceptance has the ordinary pass, which ends with its tool call)
 guard_light::the_table_of_the_one_flow_closes_the_signed_folder_and_nothing_of_the_old_flow -> kept -> the places of the engine
 guard_light::the_engines_logs_receipts_and_evidence_are_closed -> kept -> the places of the engine
 guard_light::the_state_folder_and_the_signed_table_are_closed -> kept -> the places of the engine

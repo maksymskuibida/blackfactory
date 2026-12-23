@@ -1,4 +1,4 @@
-//! `bf oldrun start|done|aside|list|facts|check|readback|ask|read|clear`: the runs started on the old flow. The old run's log is
+//! `bf oldrun start|done|aside|list|facts|check|units|outside|outside-ask|readback|ask|read|clear`: the runs started on the old flow. The old run's log is
 //! read and never written; what the engine keeps about it is the state folder and the workspace log.
 
 use super::{project_unchecked, Args};
@@ -17,14 +17,18 @@ mod carried;
 mod check_cmd;
 mod facts_cmd;
 mod files;
+mod gate_page;
 mod list_cmd;
 mod outside;
 mod readback_cmd;
 mod reading_cmd;
 mod state_cmd;
+mod units_cmd;
+mod waits;
 
 pub(crate) use carried::found;
-pub(super) use outside::outside_git;
+pub(super) use gate_page::Move;
+pub(super) use outside::{all_of, outside_git};
 pub(crate) use state_cmd::{file_waiting_asides, takes_entries};
 
 /// The commands of old runs name their run themselves, so none needs the session to be tied to an intent:
@@ -39,6 +43,9 @@ pub(crate) fn cmd_oldrun(args: &Args, make_cx: &MakeCx) -> R<()> {
         Some("list") | None => list_cmd::cmd_list(args, &p),
         Some("facts") => facts_cmd::cmd_facts(args, cx),
         Some("check") => check_cmd::cmd_check(args, cx),
+        Some("outside") => outside::cmd_outside(args, cx),
+        Some("outside-ask") => outside::cmd_outside_ask(args, cx),
+        Some("units") => units_cmd::cmd_units(args, cx),
         Some("readback") => readback_cmd::cmd_readback(args, cx),
         Some("ask") => reading_cmd::cmd_ask(args, cx),
         Some("read") => reading_cmd::cmd_read(args, cx),

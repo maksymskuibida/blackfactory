@@ -212,6 +212,19 @@ fn a_list_that_only_an_agent_read_was_not_shown_to_the_human() {
     assert!(st.open_changes.is_empty() && st.open_list.is_empty(), "{:?}", st.open_list);
 }
 
+/// A `&` in a text of an agent's line puts nothing in the background: when its call is over, the list counts.
+#[test]
+fn a_list_after_an_agents_line_with_a_quoted_sign_counts() {
+    let fx = Fx::light_intent();
+    decision(&fx, "D-1");
+    let mut call = fx.call_under_way("r-1", &["next"], "; echo 'a=1&b=2'");
+    call["hook_event_name"] = json!("PostToolUse");
+    assert_eq!(fx.bf_stdin(&fx.root, &["hook", "post-tool"], &call.to_string()).code, 0);
+    let said = ok(&fx, &["next"]);
+    assert!(!said.contains("does not count"), "{said}");
+    assert!(!lines(&fx, "list.shown").is_empty());
+}
+
 /// An agent's line goes on beside the list of the main session. The list says that it does not count, before the human
 /// is asked, and what it says to do works.
 #[test]
@@ -242,21 +255,6 @@ fn a_list_beside_an_agents_line_says_that_it_does_not_count() {
     ok(&fx, &["word", "--quote", "Now I saw the list", "--seen"]);
     // With nothing new on the list there is nothing to say.
     assert!(!fx.bf(&["next"]).stdout.contains("does not count"));
-}
-
-/// An agent that starts the engine through cargo gets no pass, and the pass of the main session does not serve it.
-#[test]
-fn a_list_that_an_agent_starts_through_cargo_does_not_take_the_pass_of_the_main_session() {
-    let fx = Fx::light_intent();
-    decision(&fx, "D-1");
-    fx.call_under_way("", &["next"], "");
-    let call = json!({"session_id": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab", "cwd": fx.root.to_string_lossy(),
-        "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "t-2", "agent_id": "r-1",
-        "agent_type": "reviewer", "tool_input": {"command": "cargo run -q -- next"}});
-    let o = fx.bf_stdin(&fx.root, &["guard"], &call.to_string());
-    assert!(!o.stdout.contains("\"deny\""), "{}", o.all());
-    fx.bf(&["next"]);
-    assert!(lines(&fx, "list.shown").is_empty());
 }
 
 /// Of an edit of the policy the other lists say only that there is one.

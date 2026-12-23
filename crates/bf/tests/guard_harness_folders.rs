@@ -416,8 +416,10 @@ fn a_bf_call_that_assigns_exports_or_unsets_a_session_variable_is_refused() {
 
 // ------------------------------------------------------------------ the pass of an acceptance
 
-fn pass_dir(w: &World) -> PathBuf {
-    state_dir(&w.fx).join("space-edit-passes")
+/// The passes of a call in a state folder.
+fn passes(dir: &Path) -> Vec<PathBuf> {
+    let all = names(dir).into_iter();
+    all.filter(|n| n.starts_with("caller-pass-")).map(|n| dir.join(n)).collect()
 }
 
 fn names(dir: &Path) -> Vec<String> {
@@ -429,37 +431,29 @@ fn names(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn an_accept_call_files_one_sealed_pass_under_the_session_id_and_removes_the_old_ones() {
+fn an_accept_call_files_one_sealed_pass_that_names_the_session() {
     let w = world();
-    let dir = pass_dir(&w);
-    fs::create_dir_all(&dir).unwrap();
-    // 20 passes, 19 of them older than a minute.
-    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    for i in 0..19 {
-        let f = fs::File::create(dir.join(format!("old-{i}.json"))).unwrap();
-        f.set_modified(old).unwrap();
-    }
-    fs::write(dir.join("fresh.json"), "{}").unwrap();
+    let sd = state_dir(&w.fx);
     let (d, why) = shell_call(&w, &w.fx.root, "bf space edit accept --quote hi");
     assert_ne!(d, "deny", "{why}");
-    assert_eq!(names(&dir), vec!["fresh.json".to_string(), "s-main.json".to_string()]);
-    let text = fs::read_to_string(dir.join("s-main.json")).unwrap();
+    let filed = passes(&sd);
+    assert_eq!(filed.len(), 1, "{filed:?}");
+    let text = fs::read_to_string(&filed[0]).unwrap();
     assert!(text.len() < 1024, "{}", text.len());
     let mut v: Value = serde_json::from_str(&text).unwrap();
     let sig = v.as_object_mut().unwrap().remove("sig").unwrap();
-    let key = fs::read_to_string(state_dir(&w.fx).join("key")).unwrap();
+    let key = fs::read_to_string(sd.join("key")).unwrap();
     assert_eq!(
         sig,
         bf::util::hmac_sha256_hex(key.trim().as_bytes(), v.to_string().as_bytes())
     );
-    assert_eq!(v["session"], "s-main");
+    assert_eq!((&v["session"], &v["call"]), (&json!("s-main"), &json!("space edit")));
 }
 
 #[test]
 fn every_other_call_writes_no_file() {
     let w = world();
     // `bf status` as a text prints a list for the human, so the guard names its caller. The data form has none.
-    let dir = pass_dir(&w);
     let before = names(&state_dir(&w.fx));
     for cmd in [
         "bf status --json",
@@ -467,13 +461,13 @@ fn every_other_call_writes_no_file() {
         "ls",
         "bf space edit status",
         "echo bf space edit accept",
+        "bf space edit diff",
     ] {
         let (d, why) = shell_call(&w, &w.fx.root, cmd);
         assert_ne!(d, "deny", "{cmd}: {why}");
     }
     let (d, _) = write_call(&w, &w.fx.root, &s(&w.home.join("plain/n.txt")));
     assert_ne!(d, "deny");
-    assert!(!dir.exists(), "{:?}", names(&dir));
     assert_eq!(names(&state_dir(&w.fx)), before);
     // A session id that fails the name rule files no pass.
     let (d, _) = ask(
@@ -482,7 +476,7 @@ fn every_other_call_writes_no_file() {
             "tool_input": {"command": "bf space edit accept --quote hi"}, "cwd": s(&w.fx.root)}),
     );
     let _ = d;
-    assert!(!dir.exists() || names(&dir).is_empty());
+    assert_eq!(names(&state_dir(&w.fx)), before);
 }
 
 // ------------------------------------------------------------------ what the hook reads and looks up
@@ -574,10 +568,7 @@ fn with_a_state_variable_the_whole_hook_makes_no_lookup_and_opens_only_the_table
     }
     assert_eq!(bf::session::home::lookup_count(), before);
     let sd = state_dir(&w.fx);
-    assert!(
-        sd.join("space-edit-passes/s-main.json").is_file(),
-        "the accept call files its pass in the state folder"
-    );
+    assert_eq!(passes(&sd).len(), 1, "the accept call files its pass in the state folder");
     let opened = bf::guard::opened_files();
     assert!(!opened.is_empty());
     for f in &opened {
@@ -609,8 +600,8 @@ fn with_no_state_variable_the_whole_hook_makes_one_lookup_and_files_the_pass_und
         assert!(*name == "accept" || o.contains("harness"), "{name}: {o}");
     }
     assert_eq!(bf::session::home::lookup_count(), 1);
-    assert!(under_home.join("space-edit-passes/s-main.json").is_file());
-    assert!(!state_dir(&w.fx).join("space-edit-passes").exists());
+    assert_eq!(passes(&under_home).len(), 1);
+    assert!(passes(&state_dir(&w.fx)).is_empty());
     for f in bf::guard::opened_files() {
         let ok = f == w.fx.root.join(".bf/guard.json") || f.starts_with(&under_home);
         assert!(ok, "the hook opened {f:?}");

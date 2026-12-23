@@ -3,6 +3,12 @@
 
     python3 tools/frozen-code/check.py <repository> [<commit>] [--main <ref>]
 
+The list belongs to one run: a run that must leave some code alone adds `tools/frozen-code/list.toml`, and takes it
+out when it ends. No list lies here now, and without one this script says that it cannot check and exits 1. A list
+has `files = ["a/file.rs", "a/folder/"]` and one `[[function]]` table with `name` and `file` for each function:
+`plan::load` is the free function `load` of plan.rs, `store::Project::get` is the method `get` of an `impl` of
+`Project` in store.rs.
+
 Reads `tools/frozen-code/list.toml` at the commit (the head by default), finds the merge base of the commit and the
 main branch (`main`, else `origin/main`, unless --main names another ref), and reads each listed file, folder and
 function at both with git. It prints one line and fails (exit 1) for every entry that differs, or that it cannot

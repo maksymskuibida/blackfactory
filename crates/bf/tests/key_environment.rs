@@ -112,6 +112,11 @@ impl Cloud {
         fs::write(log.join("events.jsonl"), "{\"kind\":\"project.init\",\"seq\":1}\n").unwrap();
         self.bf(&["oldrun", "start", "default/before", "--to", "first"]);
         self.design(&DESIGN.replace("a second", "one second").replace("second.\n", "second.\n  from: new\n"));
+        // The judge calls the edit a fix, so the human's word still covers the promise.
+        let ask = self.seen(None, &["verdict", "ask", "--json", "--intent", "first"], "");
+        let token = ask.json()["token"].as_str().unwrap().to_string();
+        let give = ["verdict", "give", "--token", &token, "--file", "-", "--intent", "first"];
+        self.seen(Some(("judge-2", "judge")), &give, "- N-1 | fix | It says that it is new.");
         let dir = self.fx.project().records_dir().to_string_lossy().to_string();
         let of_run = ["default/before", "--records", &dir];
         let ask = self.seen(None, &[&["oldrun", "ask"], &of_run[..], &["--json"]].concat(), "");
@@ -137,6 +142,14 @@ impl Cloud {
         }
         fs::write(&file, verdicts("pass")).unwrap();
         self.seen(reader, &read, "");
+        // A promise needs a second reader, and the design and the cleared fail need the human's word.
+        self.seen(Some(("reader-2", "reviewer")), &read, "");
+        self.seen(None, &["oldrun", "outside-ask", "default/before"], "");
+        self.bf(&["judge", "mode", "strict", "--intent", "first"]);
+        self.bf(&["gate", "open", "plan", "--kind", "design", "--intent", "first"]);
+        self.bf(&["page", "set", "gate-plan", "https://example.com/x", "--intent", "first"]);
+        self.human("Yes, I approve the plan of the move.");
+        self.bf(&["word", "--quote", "I approve the plan of the move", "--gate", "plan", "--intent", "first"]);
         self.bf(&["oldrun", "done", "default/before"]);
     }
 

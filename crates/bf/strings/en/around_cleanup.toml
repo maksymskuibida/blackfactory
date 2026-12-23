@@ -9,6 +9,8 @@
 "around.cleanup.state.removed" = "{key} {kind} {target} is taken off."
 "around.cleanup.nobody" = "{path} is a worktree that no entry names. Add it with `bf cleanup add worktree {shown} --why \"...\"` or remove it."
 "around.cleanup.nobody.of_run" = "{path} is a worktree of the old run {runs}, and no entry names it. Leave it to the intent that moves that run. When that is this one, add it with `bf cleanup add worktree {shown} --why \"...\"` or remove it."
+"around.cleanup.nobody.of_aside_run" = "{path} is a worktree of the old run {runs}, and no entry names it. That run was set aside and can still be moved, so leave the worktree where it is."
+"around.cleanup.nobody.of_past_run" = "{path} is a worktree of the old run {runs}, and no entry names it. That run is not waiting to be moved, so no other intent takes it away. Add it with `bf cleanup add worktree {shown} --why \"...\"` or remove it."
 "around.cleanup.empty" = "The cleanup list is empty."
 "around.cleanup.size.unknown" = "size not measured"
 "around.cleanup.note.still_there" = "The path is still there ({size})."

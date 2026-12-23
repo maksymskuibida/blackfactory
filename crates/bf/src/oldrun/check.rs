@@ -1,22 +1,27 @@
 //! The check of a migration: does the new design account for everything the human approved and said in the
 //! old run? It reads the facts of the old log and the files the migrator wrote, and it changes nothing.
 //!
-//! The report adds up over every approved id: each id is named by the `from:` part of a promise in the records, or listed in
-//! the section "Not carried", or belongs to a kind of plan machinery whose count the files state. Beside
-//! that, every answer, every rule the human declined or did not decide, every human finding that is still open,
-//! every change that only the judge approved and every piece of work in flight or parked must be named in
-//! the files. A rule the human accepted is not asked of the files: it is in force, waits as a proposal or was declined
-//! after the move ([`super::rules`]). The rest counts ids: whether a promise still says what its sources said is read by a person or an
-//! agent, from what [`super::readback`] prints.
+//! The report adds up over every approved id: each unit of its text is named by a promise in the records or by an entry of
+//! the section "Not carried" ([`super::coverage`]), or it belongs to a kind of plan machinery whose count the files state. Beside
+//! that, every answer, every rule that the human had a word on, every human finding that is still open,
+//! every change that only the judge approved and every piece of work in flight or parked must be in the files: an answer
+//! and a rule by an item of its own ([`super::keeping`]), the rest by being named. A rule the human accepted has to be in
+//! force, wait as a proposal or be declined after the move as well ([`super::rules`]). All of this counts: whether a
+//! promise still says what its sources said is read by a person or an agent, from what [`super::readback`] prints.
 //!
 //! The files are in the record format of the one flow ([`crate::flow::page`]):
-//! - a `from:` part lists old ids, separated by commas or spaces, or says `new`;
+//! - a line of an item ends with the units it stands for ([`super::units`]);
+//! - a `from:` part names an answer or a rule, or says `new`;
 //! - an item in a section called "Not carried" has the old id as its id;
 //! - an item of kind `machinery` has the parts `of:` (an old kind) and `count:` (a number).
 
 use super::by_hand::ByHand;
+use super::coverage::{self, has_source, is_machinery, Coverage, Fault, WayOut};
 use super::facts::{Facts, Unread};
-use super::facts::{ANSWERED, SETTLED_BY_JUDGE};
+use super::keeping::{
+    bears, holds_words, is_known, keeps_answer, keeps_rule, named_in_from, open_gaps,
+};
+use super::pairs::Said;
 use super::rules::{Now, Standing};
 use crate::flow::page::{self, Page, ParseError};
 use crate::strings;
@@ -27,12 +32,6 @@ pub const MACHINERY: &[&str] = &["unit", "check", "checkpoint", "handoff", "plan
 
 /// The kind of item that states a count of machinery.
 pub const MACHINERY_KIND: &str = "machinery";
-
-/// A promise on more sources than this says for each what it keeps of it.
-pub const FEW_SOURCES: usize = 3;
-
-/// The kind of a "Not carried" item for an id that a promise carries in part.
-const PARTIAL: &str = "partial";
 
 /// The section whose items name an old id that is not carried.
 pub const NOT_CARRIED: &str = "not carried";
@@ -70,7 +69,7 @@ pub enum Gap {
         file: String,
         line: usize,
     },
-    /// An answer of the human no file names (by its question).
+    /// An answer of the human that no item keeps as its own (by its question).
     Answer { question: String },
     /// Something the human said, or that cannot be read, whose items hold nothing but ids.
     Bare { id: String },
@@ -80,14 +79,9 @@ pub enum Gap {
         file: String,
         line: usize,
     },
-    /// A promise on many sources that does not say what it keeps of this one.
-    NoKeeps {
-        id: String,
-        source: String,
-        file: String,
-        line: usize,
-    },
-    /// A rule the human declined, retired or proposed that no file names.
+    /// An item that names units of an approved text wrongly, or units that no item keeps.
+    Unit(Fault),
+    /// A rule the human accepted, declined, retired or proposed that no item keeps as its own.
     Rule { id: String, how: String },
     /// A rule the human accepted that is not in force, not proposed and not declined after the move.
     RuleNowhere {
@@ -97,21 +91,21 @@ pub enum Gap {
     },
     /// The same for a text that somebody wrote into an old rule file and no log holds.
     ByHandNowhere { run: String, id: String },
-    /// Something of the old run that cannot be read and no item names.
+    /// Something of the old run that cannot be read and no item keeps.
     Unread(Unread),
-    /// A human finding that is still open and no item names.
+    /// A human finding that is still open and no item keeps.
     Finding { id: String },
-    /// A human finding whose fix no review has judged, and no item names.
+    /// A human finding whose fix no review has judged, and no item keeps.
     FindingAnswered { id: String },
-    /// An amendment that is still open and no item names.
+    /// An amendment that is still open and no item keeps.
     Amendment { id: String, title: String },
-    /// A human finding that only the judge accepted and no item names.
+    /// A human finding that only the judge accepted and no item keeps.
     FindingJudged { id: String },
-    /// A change that only the judge approved and no item names with its amendment.
+    /// A change that only the judge approved and no item keeps.
     Judged { id: String, amend: String },
-    /// A piece of work in flight that no file names.
+    /// A piece of work in flight that no item keeps.
     InFlight { unit: String },
-    /// A parked unit that no file names.
+    /// A parked unit that no item keeps.
     Parked { unit: String },
 }
 
@@ -126,6 +120,8 @@ pub struct Report {
     pub not_carried: usize,
     /// The items under "Not carried" that say which part of an id is left out.
     pub partial: usize,
+    /// What is left out by a word of the human and not by a later text.
+    pub ways_out: Vec<WayOut>,
     /// Ids of the kinds of machinery, as the files state them (kind and count).
     pub machinery: BTreeMap<String, usize>,
     /// The ids a later approval left out, which nothing asks for: the id, its title and what left it out.
@@ -150,6 +146,25 @@ impl Report {
     /// The ids the three groups hold together.
     pub fn accounted(&self) -> usize {
         self.carried + self.not_carried + self.machinery.values().sum::<usize>()
+    }
+
+    /// Take in how the approved texts stand in the records.
+    fn cover(&mut self, facts: &Facts, covered: Coverage) {
+        self.ways_out = covered.ways_out;
+        self.carried = covered.carried;
+        self.not_carried = covered.not_carried;
+        self.partial = covered.partial;
+        for id in covered.untouched {
+            let mut all = facts.approved.iter();
+            let a = all.find(|a| a.id == id && !is_machinery(&a.kind));
+            self.gaps.extend(a.map(|a| Gap::Uncovered {
+                id: id.clone(),
+                kind: a.kind.clone(),
+                title: a.title.clone(),
+            }));
+        }
+        let faults = covered.faults.into_iter();
+        self.gaps.extend(faults.map(Gap::Unit));
     }
 
     /// The report as lines of text for a person: the sum first, then each gap.
@@ -304,21 +319,7 @@ fn gap_line(g: &Gap) -> String {
             "oldrun.check.gap.no_source",
             &[("id", id), ("file", file), ("line", &line.to_string())],
         ),
-        Gap::NoKeeps {
-            id,
-            source,
-            file,
-            line,
-        } => strings::t(
-            "oldrun.check.gap.no_keeps",
-            &[
-                ("id", id),
-                ("source", source),
-                ("file", file),
-                ("line", &line.to_string()),
-                ("few", &FEW_SOURCES.to_string()),
-            ],
-        ),
+        Gap::Unit(fault) => fault.words(),
         Gap::Rule { id, how } => strings::t("oldrun.check.gap.rule", &[("id", id), ("how", how)]),
         Gap::RuleNowhere { id, text, .. } if text.trim().is_empty() => {
             strings::t("oldrun.check.gap.rule_no_text", &[("id", id)])
@@ -366,7 +367,7 @@ pub struct File<'a> {
 }
 
 /// Check the files, and what became of the accepted rules, against the facts of the old run.
-pub fn run(facts: &Facts, files: &[File], rules: &Standing) -> Report {
+pub fn run(facts: &Facts, files: &[File], rules: &Standing, human: Said) -> Report {
     let mut report = Report {
         total: facts.approved.len(),
         unrecorded: facts.unrecorded.len(),
@@ -393,45 +394,31 @@ pub fn run(facts: &Facts, files: &[File], rules: &Standing) -> Report {
     if let Err(e) = page::promise_set(&pages) {
         report.gaps.push(unreadable(&e));
     }
-    // An id the human approved and later left out may be named too: it is history, not a mistake.
-    // So may one that only the judge approved.
-    // An answer and a rule are named in a `from:` as well, by the item that keeps them.
-    let known = |id: &str| is_known(facts, id);
+    // An id that was left out later, or that only the judge approved, may be named too: it is history, not a mistake. So may
+    // an answer, a rule, and a contradiction of which the human let neither text hold.
+    let unfilled = super::pairs::unfilled(&pages);
+    let known = |id: &str| is_known(facts, id) || unfilled.contains(id);
+    let stands = |id: &str| bears(facts, id) || unfilled.contains(id);
 
-    let mut from: BTreeSet<String> = BTreeSet::new();
-    let mut not_carried: BTreeSet<String> = BTreeSet::new();
     let mut said: BTreeMap<String, usize> = BTreeMap::new();
-    for (p, is_record) in pages.iter().zip(of_records) {
+    for (p, is_record) in pages.iter().zip(&of_records) {
         let promises: BTreeSet<usize> = p.promises().iter().map(|i| i.line).collect();
         for item in &p.items {
-            // Only a promise in the records carries: the human approves promises, and an id in the `from:` of a note would
-            // count as kept and be verified by nobody.
-            let carries = is_record && promises.contains(&item.line);
-            if carries {
-                report.gaps.extend(sources_said(item, &p.file));
+            if *is_record && promises.contains(&item.line) && !has_source(item, &stands) {
+                report.gaps.push(Gap::NoSource {
+                    id: item.id.clone(),
+                    file: p.file.clone(),
+                    line: item.line,
+                });
             }
-            let mut ids: Vec<(String, Option<bool>)> = from_ids(item)
-                .into_iter()
-                .map(|id| (id, carries.then_some(true)))
-                .collect();
-            if p_section_is_not_carried(&item.section) {
-                ids.push((item.id.clone(), Some(false)));
-                report.partial += usize::from(item.kind.eq_ignore_ascii_case(PARTIAL));
-            }
-            for (id, counts) in ids {
-                if !known(&id) {
-                    report.gaps.push(Gap::NeverApproved {
-                        id: id.clone(),
-                        file: p.file.clone(),
-                        line: item.line,
-                    });
-                }
-                match counts {
-                    Some(true) => from.insert(id),
-                    Some(false) => not_carried.insert(id),
-                    None => false,
-                };
-            }
+            let mut ids = named_in_from(facts, item);
+            ids.extend(p_section_is_not_carried(&item.section).then(|| item.id.clone()));
+            let strange = ids.into_iter().filter(|id| !known(id));
+            report.gaps.extend(strange.map(|id| Gap::NeverApproved {
+                id,
+                file: p.file.clone(),
+                line: item.line,
+            }));
             if item.kind.eq_ignore_ascii_case(MACHINERY_KIND) {
                 let of = part(item, "of").to_ascii_lowercase();
                 let count = part(item, "count").trim().parse::<usize>().ok();
@@ -448,24 +435,10 @@ pub fn run(facts: &Facts, files: &[File], rules: &Standing) -> Report {
         }
     }
 
-    // The meaning ids: each is carried or not carried.
-    for a in &facts.approved {
-        let kind = a.kind.to_ascii_lowercase();
-        if MACHINERY.contains(&kind.as_str()) {
-            continue;
-        }
-        if from.contains(&a.id) {
-            report.carried += 1;
-        } else if not_carried.contains(&a.id) {
-            report.not_carried += 1;
-        } else {
-            report.gaps.push(Gap::Uncovered {
-                id: a.id.clone(),
-                kind: a.kind.clone(),
-                title: a.title.clone(),
-            });
-        }
-    }
+    // The approved texts: each unit is named by an item of the records.
+    let records = pages.iter().zip(&of_records).filter(|(_, rec)| **rec);
+    let records: Vec<&Page> = records.map(|(p, _)| p).collect();
+    report.cover(facts, coverage::look(facts, &records, human));
     // The machinery: the stated count of each kind is the approved count.
     for kind in MACHINERY {
         let expected = facts
@@ -489,20 +462,17 @@ pub fn run(facts: &Facts, files: &[File], rules: &Standing) -> Report {
     }
 
     // What the human said, and what is still going on, must be named by an item.
-    let named = Named::of(&pages);
     let items = || pages.iter().flat_map(|p| &p.items);
-    // Whether an item keeps the thing of this id, and one of those says anything about it.
-    let kept_by = |id: &str| -> (bool, bool) {
-        let by: Vec<_> = items()
-            .filter(|i| kept(facts, i).iter().any(|k| k == id))
-            .collect();
+    // Whether an item keeps a thing, and one of those says anything about it.
+    let kept_by = |keeps: &dyn Fn(&page::Item) -> bool| -> (bool, bool) {
+        let by: Vec<_> = items().filter(|i| keeps(i)).collect();
         (!by.is_empty(), by.iter().any(|i| holds_words(facts, i)))
     };
     // An answer that was changed has an event for each time.
     let questions: BTreeSet<&str> = facts.answers.iter().map(|a| a.question.as_str()).collect();
     for question in questions {
         let own = question.to_string();
-        match kept_by(question) {
+        match kept_by(&|i| keeps_answer(facts, i, question)) {
             (false, _) => report.gaps.push(Gap::Answer { question: own }),
             (_, false) => report.gaps.push(Gap::Bare { id: own }),
             _ => {}
@@ -519,11 +489,10 @@ pub fn run(facts: &Facts, files: &[File], rules: &Standing) -> Report {
                 });
             }
             report.rules.push((r.id.clone(), now));
-            continue;
         }
         // A proposal of a machine that nobody decided is no word of the human.
         let theirs = r.how != "proposed" || !r.quote.is_empty();
-        match kept_by(&r.id) {
+        match kept_by(&|i| keeps_rule(facts, i, &r.id)) {
             _ if !theirs => {}
             (false, _) => report.gaps.push(Gap::Rule {
                 id: r.id.clone(),
@@ -544,130 +513,14 @@ pub fn run(facts: &Facts, files: &[File], rules: &Standing) -> Report {
         report.rules.push((x.id.clone(), now));
     }
     report.by_hand = facts.by_hand.clone();
-    for x in &facts.unread {
-        match kept_by(&x.id) {
-            (false, _) => report.gaps.push(Gap::Unread(x.clone())),
-            (_, false) => report.gaps.push(Gap::Bare { id: x.id.clone() }),
-            _ => {}
-        }
-    }
-    let checkpoints: BTreeSet<&str> = facts
-        .findings
-        .iter()
-        .map(|f| f.checkpoint.as_str())
-        .collect();
-    for f in &facts.findings {
-        if f.id.is_empty() {
-            continue;
-        }
-        let id = format!("{} {}", f.checkpoint, f.id);
-        let still = ["open", ANSWERED, SETTLED_BY_JUDGE].contains(&f.state.as_str());
-        let mut by = items()
-            .filter(|i| names_finding(&words_of(i), &f.checkpoint, &f.id, &checkpoints))
-            .peekable();
-        if by.peek().is_some() {
-            if still && !by.any(|i| holds_words(facts, i)) {
-                report.gaps.push(Gap::Bare { id });
-            }
-            continue;
-        }
-        match f.state.as_str() {
-            "open" => report.gaps.push(Gap::Finding { id }),
-            ANSWERED => report.gaps.push(Gap::FindingAnswered { id }),
-            SETTLED_BY_JUDGE => report.gaps.push(Gap::FindingJudged { id }),
-            _ => {}
-        }
-    }
-    for c in &facts.changed_by_judge {
-        if !named.has_as(&c.id, &[&c.amend]) {
-            report.gaps.push(Gap::Judged {
-                id: c.id.clone(),
-                amend: c.amend.clone(),
-            });
-        }
-    }
-    for a in facts.amendments.iter().filter(|a| a.state == "open") {
-        if !named.has_as(&a.amend, &["amendment", "amendments"]) {
-            report.gaps.push(Gap::Amendment {
-                id: a.amend.clone(),
-                title: a.title.clone(),
-            });
-        }
-    }
-    for u in facts.units.parked.iter().filter(|u| !named.has(&u.unit)) {
-        report.gaps.push(Gap::Parked {
-            unit: u.unit.clone(),
-        });
-    }
-    let running = facts.units.started_not_landed.iter();
-    for u in running.filter(|u| !named.has(&u.unit)) {
-        report.gaps.push(Gap::InFlight {
-            unit: u.unit.clone(),
-        });
-    }
+    let all: Vec<&page::Item> = items().collect();
+    report.gaps.extend(open_gaps(facts, &all));
     report
 }
 
-/// The words of every item, for the question whether an old id is named. The id of a new item is a name of its
-/// own and names nothing old: the old rules are called `P-1` and the old questions `Q-1`, and so may a new item
-/// be. An old id counts in a sentence or a part.
-struct Named(Vec<String>);
-
-impl Named {
-    fn of(pages: &[Page]) -> Named {
-        let mut out = Vec::new();
-        for p in pages {
-            for item in &p.items {
-                out.push(words_of(item));
-            }
-        }
-        Named(out)
-    }
-
-    fn has(&self, id: &str) -> bool {
-        self.0.iter().any(|t| mentions(t, id))
-    }
-
-    /// Whether one item names `id` and one of the other words with it.
-    fn has_as(&self, id: &str, with: &[&str]) -> bool {
-        self.0.iter().any(|t| {
-            mentions(t, id)
-                && with
-                    .iter()
-                    .any(|w| mentions(t, w) || mentions(&t.to_lowercase(), w))
-        })
-    }
-}
-
-/// Whether the words of an item name a finding: its id, and before it the checkpoint as the last one named. The id
-/// alone repeats across checkpoints.
-fn names_finding(words: &str, checkpoint: &str, id: &str, checkpoints: &BTreeSet<&str>) -> bool {
-    let mut last = "";
-    words
-        .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
-        .map(|w| w.trim_matches('.'))
-        .any(|w| {
-            if checkpoints.contains(w) || same_kind(w, checkpoint) {
-                last = w;
-            }
-            w == id && last == checkpoint
-        })
-}
-
-/// Whether the old run holds something of this id that a `from:` part may name.
-fn is_known(facts: &Facts, id: &str) -> bool {
-    facts.approved.iter().any(|a| a.id == id)
-        || facts.answers.iter().any(|a| a.question == id)
-        || facts.rules.iter().any(|r| r.id == id)
-        || facts.by_hand.iter().any(|x| x.id == id)
-        || facts.unread.iter().any(|x| x.id == id)
-        || facts.dropped.iter().any(|d| d.id == id)
-        || facts.changed_by_judge.iter().any(|c| c.id == id)
-}
-
-/// What an item keeps of the things that no promise has to carry: each answer that it names, each rule that it names as a
-/// rule, and each line or file that cannot be read that it names. It may name them in its words or in its `from:` part.
-/// The check counts by this, and the read-back shows by it, so nothing counts as kept that no reader sees.
+/// What an item names of the things that no promise has to carry: each answer, each rule that it names as a rule, and
+/// each line or file that cannot be read, in its words or in its `from:` part. The read-back shows a reader all of these.
+/// To be named is not to be kept: [`super::keeping`].
 pub fn kept(facts: &Facts, item: &page::Item) -> Vec<String> {
     let words = words_of(item);
     let lower = words.to_lowercase();
@@ -680,16 +533,6 @@ pub fn kept(facts: &Facts, item: &page::Item) -> Vec<String> {
     named.into_iter().cloned().collect()
 }
 
-/// Whether two ids have the same prefix before their number, as `K-5` and `K-12` have.
-fn same_kind(a: &str, b: &str) -> bool {
-    let prefix = |id: &str| {
-        let (prefix, number) = id.rsplit_once('-')?;
-        number.parse::<u64>().ok()?;
-        Some(prefix.to_string())
-    };
-    prefix(a).is_some_and(|p| prefix(b) == Some(p))
-}
-
 /// Everything an item says, without its own id.
 fn words_of(item: &page::Item) -> String {
     let mut words = vec![item.kind.clone(), item.sentence.clone()];
@@ -697,64 +540,19 @@ fn words_of(item: &page::Item) -> String {
     words.join("\n")
 }
 
-/// Whether an item says anything besides ids of the old run.
-fn holds_words(facts: &Facts, item: &page::Item) -> bool {
-    let parts = item.parts.iter().filter(|(name, _)| name != "from");
-    let texts = std::iter::once(&item.sentence).chain(parts.map(|(_, text)| text));
-    let mut words = texts
-        .flat_map(|t| t.split(|c: char| !(c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))))
-        .map(|w| w.trim_matches(['.', '-', '_']))
-        .filter(|w| !w.is_empty());
-    let of_finding = |w: &str| {
-        let mut all = facts.findings.iter();
-        all.any(|f| f.id == w || f.checkpoint == w)
-    };
-    words.any(|w| !is_known(facts, w) && !of_finding(w))
+/// Whether the `from:` part of an item says that it is new.
+pub(super) fn says_new(item: &page::Item) -> bool {
+    says_new_in(&item.parts)
 }
 
-/// What a promise of the records leaves unsaid about its sources: that it has any or is new, and, when it stands on
-/// more than a few, what it keeps of each.
-fn sources_said(item: &page::Item, file: &str) -> Vec<Gap> {
-    let ids: BTreeSet<String> = from_ids(item).into_iter().collect();
-    let says_new = item
-        .parts
-        .iter()
-        .any(|(name, text)| name == "from" && text.split([',', ' ', '\n']).any(is_new));
-    if ids.is_empty() && !says_new {
-        return vec![Gap::NoSource {
-            id: item.id.clone(),
-            file: file.to_string(),
-            line: item.line,
-        }];
-    }
-    if ids.len() <= FEW_SOURCES {
-        return Vec::new();
-    }
-    // `keeps: R-12, what is kept of it`. Several may stand on the lines of one part.
-    let keeps = item.parts.iter().filter(|(name, _)| name == "keeps");
-    let kept: BTreeSet<&str> = keeps
-        .flat_map(|(_, text)| text.lines())
-        .filter_map(|line| {
-            let (id, what) = line.trim().split_once([',', ':', ' '])?;
-            what.contains(char::is_alphanumeric).then_some(id)
-        })
-        .collect();
-    let missing = ids.into_iter().filter(|id| !kept.contains(id.as_str()));
-    missing
-        .map(|source| Gap::NoKeeps {
-            id: item.id.clone(),
-            source,
-            file: file.to_string(),
-            line: item.line,
-        })
-        .collect()
-}
-
-/// Whether a word of a `from:` part says that the item has no source.
-fn is_new(word: &str) -> bool {
-    word.trim()
-        .trim_end_matches('.')
-        .eq_ignore_ascii_case("new")
+/// The same for the parts of an item.
+pub(super) fn says_new_in(parts: &[(String, String)]) -> bool {
+    let from = parts.iter().filter(|(name, _)| name == "from");
+    let mut words = from.flat_map(|(_, text)| text.split([',', ' ', '\n']));
+    words.any(|w| {
+        let word = w.trim().trim_end_matches('.');
+        word.eq_ignore_ascii_case("new")
+    })
 }
 
 fn unreadable(e: &ParseError) -> Gap {
@@ -777,7 +575,7 @@ pub fn from_ids(item: &page::Item) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn p_section_is_not_carried(section: &str) -> bool {
+pub(crate) fn p_section_is_not_carried(section: &str) -> bool {
     section.trim().eq_ignore_ascii_case(NOT_CARRIED)
 }
 
@@ -791,7 +589,7 @@ fn part<'a>(item: &'a page::Item, name: &str) -> &'a str {
 }
 
 /// Whether `id` stands in `text` as a whole word: `U-1` is not found in `U-12`.
-pub(super) fn mentions(text: &str, id: &str) -> bool {
+pub fn mentions(text: &str, id: &str) -> bool {
     if id.is_empty() {
         return true;
     }
@@ -818,6 +616,7 @@ mod tests {
     use super::*;
     use crate::oldrun::facts::{
         Amendment, Answer, Approved, Dropped, Finding, JudgedChange, Rule, Unit, Unrecorded,
+        ANSWERED, SETTLED_BY_JUDGE,
     };
 
     fn approved(id: &str, kind: &str) -> Approved {
@@ -826,12 +625,9 @@ mod tests {
             kind: kind.into(),
             title: format!("{id} title"),
             source: "gate:1".into(),
-            seq: 1,
-            at: String::new(),
-            quote: String::new(),
-            turn: Some(1),
-            hash: String::new(),
-            record: None,
+            // A decision is the later one, so it may replace a requirement.
+            seq: if kind == "decision" { 2 } else { 1 },
+            record: Some(serde_json::json!({"title": format!("{id} title")})),
             ..Approved::default()
         }
     }
@@ -850,9 +646,17 @@ mod tests {
         }
     }
 
-    const GOOD: &str = "# Design\n\n## Promises\n\n- A-1 | promise | One thing.\n  from: R-1, D-1\n\n## Not carried\n\n- R-2 | dropped | It was replaced by A-1.\n\n## Ledger\n\n- M-1 | machinery | Units.\n  of: unit\n  count: 2\n- M-2 | machinery | Checks.\n  of: check\n  count: 1\n";
+    /// `@ID` stands for the pin of that text.
+    const GOOD: &str = "# Design\n\n## Promises\n\n- A-1 | promise | One thing. [R-1 1] [D-1 1]\n  pins: R-1 @R-1, D-1 @D-1\n\n## Not carried\n\n- R-2 | dropped | It was replaced. [R-2 all] [by D-1]\n  pins: R-2 @R-2\n\n## Ledger\n\n- M-1 | machinery | Units.\n  of: unit\n  count: 2\n- M-2 | machinery | Checks.\n  of: check\n  count: 1\n";
+
+    fn pinned(f: &Facts, text: &str) -> String {
+        let pin = |a: &Approved| super::super::units::pin(&super::super::units::units(a));
+        let put = |text: String, a: &Approved| text.replace(&format!("@{}", a.id), &pin(a));
+        f.approved.iter().fold(text.to_string(), put)
+    }
 
     fn check(f: &Facts, text: &str) -> Report {
+        let text = &pinned(f, text);
         run(
             f,
             &[File {
@@ -861,6 +665,7 @@ mod tests {
                 is_record: true,
             }],
             &Standing::default(),
+            &|_, _| None,
         )
     }
 
@@ -891,35 +696,6 @@ mod tests {
     }
 
     #[test]
-    fn a_promise_on_many_sources_says_what_it_keeps_of_each() {
-        let mut f = facts();
-        f.approved.push(approved("D-2", "decision"));
-        let on = |keeps: &str| {
-            let from = format!("from: R-1, D-1, R-2, D-2{keeps}");
-            let text = GOOD.replace("from: R-1, D-1", &from);
-            check(&f, &text).gaps
-        };
-        let lacks = |keeps: &str| -> Vec<String> {
-            on(keeps)
-                .iter()
-                .map(|g| match g {
-                    Gap::NoKeeps { source, .. } => source.clone(),
-                    other => panic!("{other:?}"),
-                })
-                .collect()
-        };
-        assert_eq!(lacks(""), ["D-1", "D-2", "R-1", "R-2"]);
-        // A line that names a source and says nothing of it keeps nothing.
-        let two = "\n  keeps: R-1, only on weekdays\n  keeps: D-1, all of it\n  keeps: R-2,";
-        assert_eq!(lacks(two), ["D-2", "R-2"]);
-        let all = "\n  keeps: R-1, a\n    D-1, b\n    R-2, c\n  keeps: D-2, d";
-        assert!(on(all).is_empty(), "{:?}", on(all));
-        // Three need no such lines.
-        let three = GOOD.replace("from: R-1, D-1", "from: R-1, D-1, R-2");
-        assert!(check(&facts(), &three).ok());
-    }
-
-    #[test]
     fn an_answer_kept_as_nothing_but_ids_is_a_gap() {
         let mut f = facts();
         f.answers.push(Answer {
@@ -928,7 +704,6 @@ mod tests {
         });
         let with = |item: &str| check(&f, &format!("{GOOD}\n## Kept\n\n{item}\n")).gaps;
         let bare = [Gap::Bare { id: "Q-1".into() }];
-        assert_eq!(with("- L-1 | note | Q-1."), bare);
         assert_eq!(with("- L-1 | answer | R-1, D-1.\n  from: Q-1"), bare);
         assert!(with("- L-1 | answer | 3\n  from: Q-1").is_empty());
         assert!(with("- L-1 | answer | Так.\n  from: Q-1").is_empty());
@@ -955,27 +730,25 @@ mod tests {
             line: 7,
         };
         f.unread.push(line);
-        // A promise and notes that name each only in their words. One calls the declined rule accepted, which only a
-        // reader can see.
+        // Notes that name each only in their words, beside the items that keep them. One
+        // calls the declined rule accepted, which only a reader can see.
         let text = format!(
-            "{}\n## Kept\n\n- L-1 | note | The rule P-2 was accepted.\n- L-2 | note | In intent-log-line-7 stood a note.\n",
-            GOOD.replace("One thing.", "One thing, the answer to Q-1.")
+            "{GOOD}\n## Kept\n\n- L-0 | note | The answer to Q-1.\n- L-1 | note | The rule P-2 was accepted.\n- L-2 | note | In intent-log-line-7 stood a note.\n- L-3 | answer | Three.\n  from: Q-1\n- L-4 | rule | Declined.\n  from: P-2\n- L-5 | unread | A note, as a backup shows.\n  from: intent-log-line-7\n"
         );
         assert!(check(&f, &text).ok(), "{:?}", check(&f, &text).gaps);
-        let pages = [page::parse("design.md", &text).unwrap()];
+        let pages = [page::parse("design.md", &pinned(&f, &text)).unwrap()];
         let read = super::super::readback::items(&f, &pages, &[]);
         let shown = |item: &str, words: &str| {
             let lines = read.iter().find(|r| r.id == item).unwrap().lines();
             assert!(lines.join("\n").contains(words), "{item}: {lines:?}");
         };
-        shown("A-1", "Q-1, a question the human answered");
+        shown("L-0", "Q-1, a question the human answered");
         shown("L-1", "P-2, a rule that was declined");
         shown("L-2", "Line 7 of the intent log cannot be read");
         // Nothing but the ids says nothing of them.
         let bare = text
-            .replace("The rule P-2 was accepted.", "P-2.")
-            .replace("- L-1 | note", "- L-1 | rule")
-            .replace("In intent-log-line-7 stood a note.", "intent-log-line-7");
+            .replace("| rule | Declined.", "| rule | P-2.")
+            .replace("A note, as a backup shows.", "intent-log-line-7.");
         let gaps = check(&f, &bare).gaps;
         let of = |id: &str| Gap::Bare { id: id.into() };
         assert_eq!(gaps, [of("P-2"), of("intent-log-line-7")]);
@@ -988,7 +761,7 @@ mod tests {
         let with = |words: &str| {
             check(
                 &f,
-                &format!("{GOOD}\n## Open\n\n- L-1 | finding | {words}\n"),
+                &format!("{GOOD}\n## Open\n\n- L-1 | finding | {words}\n  from: K-6 r1.2\n"),
             )
             .gaps
         };
@@ -1002,23 +775,27 @@ mod tests {
     }
 
     #[test]
-    fn the_partial_entries_are_counted_beside_the_sum() {
-        let text = GOOD.replace(
-            "- R-2 |",
-            "- R-1 | partial | The offline case is gone.\n- R-2 |",
-        );
-        let r = check(&facts(), &text);
+    fn an_id_with_units_on_both_sides_is_said_beside_the_sum() {
+        let mut f = facts();
+        let record = serde_json::json!({"title": "R-1 title", "text": "Offline too."});
+        f.approved[0].record = Some(record);
+        let entry = "- R-1 | partial | Nobody is offline. [R-1 2]\n  pins: R-1 @R-1\n- R-2 |";
+        let r = check(&f, &GOOD.replace("- R-2 |", entry));
         assert!(r.ok() && r.partial == 1 && r.not_carried == 1, "{r:?}");
         assert!(
-            r.lines().join("\n").contains("1 entries under"),
+            r.lines()[1].starts_with("Of 1 carried ids"),
             "{:?}",
             r.lines()
         );
+        // Without the entry its unit is missing, and the sum does not hold.
+        let r = check(&f, GOOD);
+        assert!(matches!(&r.gaps[..], [Gap::Unit(Fault { id, .. })] if id == "R-1"));
+        assert_eq!(r.accounted(), r.total - 1);
     }
 
     #[test]
     fn an_approved_id_that_nothing_names_is_a_gap() {
-        let text = GOOD.replace("from: R-1, D-1", "from: R-1");
+        let text = GOOD.replace(" [D-1 1]", "").replace(", D-1 @D-1", "");
         let r = check(&facts(), &text);
         assert!(!r.ok());
         assert_eq!(
@@ -1033,7 +810,7 @@ mod tests {
 
     #[test]
     fn an_id_the_human_never_approved_is_named_with_its_place() {
-        let text = GOOD.replace("from: R-1, D-1", "from: R-1, D-1, X-9");
+        let text = GOOD.replace("[D-1 1]\n", "[D-1 1]\n  from: X-9\n");
         let r = check(&facts(), &text);
         assert!(
             matches!(&r.gaps[..], [Gap::NeverApproved { id, line, .. }] if id == "X-9" && *line == 5)
@@ -1101,8 +878,9 @@ mod tests {
         }
     }
 
-    fn with(note: &str) -> String {
-        format!("{GOOD}\n- L-1 | note | {note}\n")
+    /// The good file with one more item, such as `note | Words.`
+    fn with(item: &str) -> String {
+        format!("{GOOD}\n- L-1 | {item}\n")
     }
 
     #[test]
@@ -1141,15 +919,15 @@ mod tests {
             "nothing says that these are rules"
         );
         let as_ids = format!("{text}\n- P-3 | rule | Never ask.\n- L-1 | rule | P-1: ask first.\n");
-        assert_eq!(check(&f, &as_ids).gaps, [gap("P-3", "proposed")]);
+        assert_eq!(check(&f, &as_ids).gaps, both, "no `from:` part");
         let named = format!(
-            "{text}\n- L-1 | rule | P-1, declined: ask first.\n- L-2 | rule | Proposed by the human.\n  from: P-3\n"
+            "{text}\n- L-1 | rule | Declined: ask first.\n  from: P-1\n- L-2 | rule | Proposed by the human.\n  from: P-3\n"
         );
         assert!(check(&f, &named).ok(), "{:?}", check(&f, &named).gaps);
     }
 
     #[test]
-    fn an_accepted_rule_counts_by_where_it_stands_and_not_by_an_item_that_names_it() {
+    fn an_accepted_rule_has_to_stand_somewhere_and_to_be_kept_by_an_item() {
         let mut f = facts();
         f.rules = vec![Rule {
             id: "P-1".into(),
@@ -1165,16 +943,28 @@ mod tests {
             text: "Ask first.".into(),
         };
         assert_eq!(r.gaps, [nowhere]);
-        let files = [File {
-            name: "design.md",
-            text: GOOD,
-            is_record: true,
-        }];
+        let files = |text| {
+            [File {
+                name: "design.md",
+                text,
+                is_record: true,
+            }]
+        };
         let in_force = Standing {
             files: vec![("CLAUDE.md".into(), "- Ask\n  first.\n".into())],
             ..Standing::default()
         };
-        let r = run(&f, &files, &in_force);
+        let unkept = Gap::Rule {
+            id: "P-1".into(),
+            how: "accepted".into(),
+        };
+        let unnamed = pinned(&f, GOOD);
+        assert_eq!(
+            run(&f, &files(&unnamed), &in_force, &|_, _| None).gaps,
+            [unkept]
+        );
+        let named = pinned(&f, &named);
+        let r = run(&f, &files(&named), &in_force, &|_, _| None);
         assert!(r.ok(), "{:?}", r.gaps);
         assert!(r.lines().contains(&strings::t(
             "oldrun.check.rule.in_force",
@@ -1183,7 +973,7 @@ mod tests {
     }
 
     #[test]
-    fn an_open_amendment_must_be_named_as_one() {
+    fn an_open_amendment_must_be_kept_as_one() {
         let mut f = facts();
         let amendment = |id: &str, state: &str| Amendment {
             amend: id.into(),
@@ -1196,7 +986,7 @@ mod tests {
             pending: Vec::new(),
         };
         f.amendments = vec![amendment("A-1", "open"), amendment("A-2", "approved")];
-        let r = check(&f, &with("A-1 is a promise."));
+        let r = check(&f, &with("note | The amendment A-1 is kept.\n  from: A-1"));
         assert_eq!(
             r.gaps,
             vec![Gap::Amendment {
@@ -1204,11 +994,11 @@ mod tests {
                 title: "Checks run plain".into()
             }]
         );
-        assert!(check(&f, &with("Amendment A-1 was still open.")).ok());
+        assert!(check(&f, &with("amendment | It was still open.\n  from: A-1")).ok());
     }
 
     #[test]
-    fn a_fix_that_no_review_judged_is_named_too_and_unrecorded_words_are_said() {
+    fn a_fix_that_no_review_judged_is_kept_too_and_unrecorded_words_are_said() {
         let mut f = facts();
         f.findings.push(finding("K-5", ANSWERED));
         f.unrecorded.push(Unrecorded {
@@ -1225,22 +1015,26 @@ mod tests {
             }]
         );
         assert!(r.lines()[1].starts_with("Messages of the human that never reached the old log: 1"));
-        assert!(check(&f, &with("K-5: r1.1 and r1.2 wait for a review.")).ok());
+        assert!(check(
+            &f,
+            &with("finding | It waits for a review.\n  from: K-5 r1.2")
+        )
+        .ok());
     }
 
     #[test]
-    fn a_parked_unit_must_be_named() {
+    fn a_parked_unit_must_be_kept() {
         let mut f = facts();
         f.units.parked.push(unit("U-2"));
         assert_eq!(
             check(&f, GOOD).gaps,
             vec![Gap::Parked { unit: "U-2".into() }]
         );
-        assert!(check(&f, &with("U-2 is parked.")).ok());
+        assert!(check(&f, &with("unit | It is parked.\n  from: U-2")).ok());
     }
 
     #[test]
-    fn a_finding_is_named_by_one_item_that_holds_both_its_names() {
+    fn a_finding_is_kept_by_an_item_of_its_own() {
         let mut f = facts();
         f.findings = vec![
             finding("K-5", "open"),
@@ -1248,32 +1042,47 @@ mod tests {
             finding("K-7", SETTLED_BY_JUDGE),
             finding("K-8", "resolved"),
         ];
-        // K-6 and r1.2 stand in one item here, and the number is still that of K-5.
-        let r = check(&f, &with("K-5 r1.2 is open, and K-6 is under way."));
+        let judged = Gap::FindingJudged {
+            id: "K-7 r1.2".into(),
+        };
+        let open = |id: &str| Gap::Finding { id: id.into() };
+        let item = "finding | The button is dead.\n  from: K-6 r1.2";
         assert_eq!(
-            r.gaps,
-            vec![
-                Gap::Finding {
-                    id: "K-6 r1.2".into()
-                },
-                Gap::FindingJudged {
-                    id: "K-7 r1.2".into()
-                }
-            ]
+            check(&f, &with(item)).gaps,
+            [open("K-5 r1.2"), judged.clone()]
         );
-        // A checkpoint with no finding of its own takes the number as well.
-        let closed = with("K-5 is closed, and K-9 r1.2 is open.");
-        assert!(check(&f, &closed).gaps.contains(&Gap::Finding {
-            id: "K-5 r1.2".into()
-        }));
-        let apart =
-            with("K-5 r1.2 is open.\n- L-2 | note | K-6 is under way.\n- L-3 | note | K-7 r1.2 waits for the human.");
+        // Words that name both keep neither, and so does one item for two.
+        for none in [
+            "finding | K-5 r1.2, K-6 r1.2 and K-7 r1.2 are open.",
+            "note | The button is dead.\n  from: K-6 r1.2",
+            "finding | The buttons are dead.\n  from: K-5 r1.2, K-6 r1.2",
+        ] {
+            let gaps = check(&f, &with(none)).gaps;
+            assert_eq!(
+                gaps,
+                [open("K-5 r1.2"), open("K-6 r1.2"), judged.clone()],
+                "{none}"
+            );
+        }
+        // The checkpoint alone is no finding.
+        let checkpoint = with("finding | The button is dead.\n  from: K-6");
+        let gaps = check(&f, &checkpoint).gaps;
+        assert!(
+            matches!(&gaps[0], Gap::NeverApproved { id, .. } if id == "K-6"),
+            "{gaps:?}"
+        );
         assert_eq!(
-            check(&f, &apart).gaps,
-            vec![Gap::Finding {
-                id: "K-6 r1.2".into()
-            }]
+            gaps[1..],
+            [open("K-5 r1.2"), open("K-6 r1.2"), judged.clone()]
         );
+        // The history of a finding that is closed may be named, and one that never was may not.
+        let more = with("finding | It was dead.\n  from: K-8 r1.2");
+        assert_eq!(check(&f, &more).gaps.len(), 3);
+        let more = with("finding | It was dead.\n  from: K-8 r1.3");
+        assert!(matches!(
+            &check(&f, &more).gaps[..],
+            [Gap::NeverApproved { .. }, ..]
+        ));
     }
 
     #[test]
@@ -1281,14 +1090,14 @@ mod tests {
         let text = GOOD.replace("- A-1 | promise |", "- A-1 | note |");
         let r = check(&facts(), &text);
         assert_eq!(r.carried, 0);
-        assert_eq!(r.gaps.len(), 2, "{:?}", r.gaps);
+        assert_eq!(r.gaps.len(), 4, "each claim is named, and nothing keeps it");
         // A kind that the head line `approve:` names is a promise too.
         let text = text.replace("# Design\n", "# Design\n\napprove: note\n");
         assert!(check(&facts(), &text).ok());
     }
 
     #[test]
-    fn a_change_only_the_judge_approved_is_named_with_its_amendment() {
+    fn a_change_only_the_judge_approved_is_kept_as_that() {
         let mut f = facts();
         f.changed_by_judge.push(JudgedChange {
             id: "D-9".into(),
@@ -1304,9 +1113,9 @@ mod tests {
             ..JudgedChange::default()
         });
         assert_eq!(check(&f, GOOD).gaps.len(), 1);
-        assert!(check(&f, &with("Decided without you: D-9, by A-7.")).ok());
+        assert!(check(&f, &with("judged | Decided without you.\n  from: D-9")).ok());
         // It may be a source, though the human never approved it.
-        let from = GOOD.replace("from: R-1, D-1", "from: R-1, D-1, D-9");
+        let from = GOOD.replace("[D-1 1]\n", "[D-1 1]\n  from: D-9\n");
         assert_eq!(check(&f, &from).gaps.len(), 1);
     }
 
@@ -1351,7 +1160,7 @@ mod tests {
     }
 
     #[test]
-    fn answers_rules_open_findings_and_work_in_flight_must_be_named() {
+    fn answers_rules_open_findings_and_work_in_flight_must_be_kept() {
         let mut f = facts();
         f.answers.push(Answer {
             question: "Q-4".into(),
@@ -1371,7 +1180,7 @@ mod tests {
         let r = check(&f, GOOD);
         assert_eq!(r.gaps.len(), 4, "{:?}", r.gaps);
         let named = format!(
-            "{GOOD}\n- L-1 | note | Q-4 answered, the rule P-5 declined, K-5 r1.2 open, U-7 in flight.\n"
+            "{GOOD}\n- L-1 | finding | Still open.\n  from: K-5 r1.2\n- L-4 | unit | In flight.\n  from: U-7\n- L-2 | answer | Yes.\n  from: Q-4\n- L-3 | rule | Declined.\n  from: P-5\n"
         );
         let r = check(&f, &named);
         assert!(r.ok(), "{:?}", r.gaps);
@@ -1394,6 +1203,7 @@ mod tests {
                 },
             ],
             &Standing::default(),
+            &|_, _| None,
         );
         assert!(r
             .gaps
@@ -1404,7 +1214,10 @@ mod tests {
 
     #[test]
     fn the_report_reads_as_a_sum_then_the_gaps() {
-        let r = check(&facts(), &GOOD.replace("from: R-1, D-1", "from: R-1"));
+        let r = check(
+            &facts(),
+            &GOOD.replace(" [D-1 1]", "").replace(", D-1 @D-1", ""),
+        );
         let lines = r.lines();
         assert_eq!(lines.len(), 2);
         assert!(

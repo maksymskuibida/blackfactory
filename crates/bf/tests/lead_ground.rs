@@ -321,6 +321,18 @@ fn an_agent_of_another_session_binds_no_session_of_the_human_and_the_makers_end_
     assert!(!is_under(&fx, "later"));
 }
 
+/// Two intents that the workspace log and the guard's table know.
+fn two_intents() -> TwoIntents {
+    let two = TwoIntents::new();
+    let p = two.project("default", "beta");
+    for name in ["alpha", "beta"] {
+        let made = Event::new("intent.created", json!({"space": "default", "intent": name}));
+        events::append_to(&p, &Scope::Workspace, made).unwrap();
+    }
+    p.write_guard().unwrap();
+    two
+}
+
 #[test]
 fn an_agent_in_a_loop_is_the_agent_in_every_round() {
     let fx = Fx::light_intent();
@@ -356,99 +368,13 @@ fn an_agent_in_a_loop_is_the_agent_in_every_round() {
 }
 
 #[test]
-fn words_that_the_shell_adds_do_not_hide_an_agent() {
-    let fx = Fx::light_intent();
-    let c = Calls { fx: &fx };
-    let remove = ["hooks", "remove", "--why", "done", "H-1"];
-    let add = ["hooks", "add", "pre-tool", "--tool", "Bash", "--refuse", "x"];
-    let lines = [
-        ("echo H-1 | xargs bf hooks remove --why done", &remove[..]),
-        ("echo x | xargs bf hooks add pre-tool --tool Bash --refuse", &add[..]),
-    ];
-    for (line, words) in lines {
-        for (who, name) in [(("lead", "a1"), "lead/a1"), (("lead", ""), "lead")] {
-            c.before("t1", who, line);
-            // The lead's line that adds an entry shows no name, and an act of nobody known counts and is shown.
-            let told = c.take(words);
-            if !who.1.is_empty() || words == remove {
-                assert_eq!(told.as_deref(), Some(name), "{line}");
-            }
-            c.hook("post-tool", "PostToolUse", "t1", who);
-            assert_eq!(c.take(words), None, "{line}");
-        }
-    }
-}
-
-#[test]
-fn an_agent_that_hides_its_words_is_not_taken_for_its_lead() {
-    let fx = Fx::light_intent();
-    let c = Calls { fx: &fx };
-    let (lead, agent) = (("lead", ""), ("lead", "a1"));
-    let words = ["hooks", "remove", "H-1", "--why", "done"];
-    fx.must(&["hooks", "add", "pre-tool", "--tool", "Write", "--refuse", "Off."]);
-    let env = [("CLAUDE_CODE_SESSION_ID", "lead")];
-    let run = || fx.bf_env(&fx.root, &words, "", &env);
-    for hidden in [
-        "for h in H-1; do bf hooks remove $h --why done; done",
-        "echo H-1 | xargs bf hooks remove --why done",
-        "echo remove H-1 | xargs bf hooks --why done",
-    ] {
-        c.before("t1", lead, "sleep 1 && bf hooks remove H-1 --why done");
-        c.before("t2", agent, hidden);
-        let o = run();
-        assert!(o.stderr.contains("more than one caller"), "{hidden}: {}", o.all());
-        c.hook("post-tool", "PostToolUse", "t2", agent);
-        // An agent whose words all show, and are about another rule, is in nobody's way.
-        c.before("t3", agent, "bf hooks remove H-7 --why done");
-        assert_eq!(c.take(&words).as_deref(), Some("lead"), "{hidden}");
-        c.hook("post-tool", "PostToolUse", "t3", agent);
-        c.hook("post-tool", "PostToolUse", "t1", lead);
-    }
-}
-
-#[test]
-fn an_agent_that_starts_the_engine_through_cargo_is_not_taken_for_its_lead() {
-    let fx = Fx::light_intent();
-    let c = Calls { fx: &fx };
-    let (lead, agent) = (("lead", ""), ("lead", "a1"));
-    let words = ["hooks", "remove", "H-1", "--why", "done"];
-    let by_cargo = "cargo run -q -- hooks remove H-1 --why done";
-    fx.must(&["hooks", "add", "pre-tool", "--tool", "Write", "--refuse", "Off."]);
-    let env = [("CLAUDE_CODE_SESSION_ID", "lead")];
-    let run = || fx.bf_env(&fx.root, &words, "", &env);
-    // The guard lets a cargo line through with a word on the folder that it builds into.
-    let let_through = |id: &str, line: &str| {
-        let answer = c.guard(id, agent, line);
-        assert!(answer["hookSpecificOutput"]["permissionDecision"].is_null(), "{answer}");
-    };
-    for line in [by_cargo, "for a in remove; do cargo run -- hooks $a H-1 --why done; done"] {
-        let_through("t1", line);
-        assert_eq!(c.take(&words).as_deref(), Some("lead/a1"), "{line}");
-        // The lead has the same command under way.
-        c.before("t2", lead, "sleep 1 && bf hooks remove H-1 --why done");
-        let o = run();
-        assert!(o.stderr.contains("more than one caller"), "{line}: {}", o.all());
-        c.hook("post-tool", "PostToolUse", "t1", agent);
-        assert_eq!(c.take(&words).as_deref(), Some("lead"), "{line}");
-        c.hook("post-tool", "PostToolUse", "t2", lead);
-    }
-    // Another of the lead's tools gets no pass that way, and spoils the one that is there.
-    c.before("t3", lead, "sleep 1 && bf duty run tests");
-    let_through("t4", "cargo run -- duty run tests");
-    assert_eq!(c.take(&["duty", "run", "tests"]), None);
-}
-
-#[test]
 fn an_agents_loop_in_the_background_is_the_agent_after_its_turn() {
     let fx = Fx::light_intent();
     let c = Calls { fx: &fx };
     let (lead, agent) = (("lead", ""), ("lead", "a1"));
     let words = ["hooks", "remove", "H-1", "--why", "done"];
     let call = "bf hooks remove H-1 --why done";
-    for line in [
-        format!("until {call}; do sleep 1; done &"),
-        "(for h in H-1; do sleep 9; bf hooks remove $h --why done; done) &".to_string(),
-    ] {
+    for line in [format!("until {call}; do sleep 1; done &"), format!("(sleep 9; {call}) &")] {
         c.before("t1", agent, &line);
         c.hook("post-tool", "PostToolUse", "t1", agent);
         // Another call of the agent with the same words, which ends first, takes nothing from the loop.
@@ -470,56 +396,109 @@ fn an_agents_loop_in_the_background_is_the_agent_after_its_turn() {
     }
 }
 
+/// An agent's call behind another program, or tried again and again, is the agent's each time.
 #[test]
-fn a_call_that_hides_which_command_it_is_names_its_caller() {
+fn an_agents_call_behind_another_program_is_refused_in_every_round() {
     let fx = Fx::light_intent();
     let c = Calls { fx: &fx };
-    let remove = ["hooks", "remove", "--why", "done", "H-1"];
-    let drop = ["duty", "drop", "tests", "--why", "done"];
-    for (line, words) in [
-        ("echo remove H-1 | xargs bf hooks --why done", &remove[..]),
-        ("for a in remove; do bf hooks $a H-1 --why done; done", &remove[..]),
-        ("A='duty drop tests'; bf $A --why done", &drop[..]),
+    let words = ["hooks", "remove", "H-1", "--why", "done"];
+    let call = "bf hooks remove H-1 --why done";
+    fx.must(&["hooks", "add", "pre-tool", "--tool", "Write", "--refuse", "Off."]);
+    let env = [("CLAUDE_CODE_SESSION_ID", "lead")];
+    for line in [
+        format!("for i in 1 2 3; do {call}; done"),
+        format!("timeout 60 {call}"),
+        format!("env X=1 {call}"),
+        format!("command {call}"),
+        format!("sh -c '{call}'"),
     ] {
-        for (who, name) in [(("lead", "a1"), "lead/a1"), (("lead", ""), "lead")] {
-            c.before("t1", who, line);
-            assert_eq!(c.take(words).as_deref(), Some(name), "{line}");
-            c.hook("post-tool", "PostToolUse", "t1", who);
-            assert_eq!(c.take(words), None, "{line}");
+        c.before("t1", ("lead", "a1"), &line);
+        for _ in 0..3 {
+            let o = fx.bf_env(&fx.root, &words, "", &env);
+            assert!(o.code == 2 && o.stderr.contains("you work under another"), "{line}: {}", o.all());
+        }
+        c.hook("post-tool", "PostToolUse", "t1", ("lead", "a1"));
+    }
+}
+
+/// Neither an odd quote in a comment or a here-document nor a word in several pieces hides a line in the background: after its tool call the agent's late
+/// call is still the agent's.
+#[test]
+fn an_agents_late_call_is_refused_however_its_line_is_quoted() {
+    let fx = Fx::light_intent();
+    let c = Calls { fx: &fx };
+    let agent = ("lead", "a1");
+    let words = ["hooks", "remove", "H-1", "--why", "done"];
+    let call = "bf hooks remove H-1 --why done";
+    fx.must(&["hooks", "add", "pre-tool", "--tool", "Write", "--refuse", "Off."]);
+    for line in [
+        format!("# don't wait\nsleep 9 && {call} &"),
+        format!("# don't wait\n(sleep 9; {call}) &"),
+        format!("cat > n.md <<'EOF'\nIt's done.\nEOF\n(sleep 9; {call}) &"),
+        format!("echo $'it\\'s' ; (sleep 9; {call}) &"),
+        // One word of the shell in several quoted pieces, and the engine's name in capitals.
+        "sh -c 'sleep 9 && bf hooks remove H-1 --why '\"'\"'it is done'\"'\"' &'".to_string(),
+        "bash -c \"sleep 9 && bf hooks remove H-1 --why \"'done &'".to_string(),
+        "sh -c 'sleep 9 && BF hooks remove H-1 --why done &'".to_string(),
+    ] {
+        c.before("t1", agent, &line);
+        c.hook("post-tool", "PostToolUse", "t1", agent);
+        let o = fx.bf_env(&fx.root, &words, "", &[("CLAUDE_CODE_SESSION_ID", "lead")]);
+        assert!(o.code == 2 && o.stderr.contains("you work under another"), "{line}: {}", o.all());
+    }
+}
+
+/// Each command that says no to an agent says it in every round of the agent's loop, also when only the shell knows a
+/// word of the call.
+#[test]
+fn an_agents_loop_is_refused_in_every_round_for_each_rule_command() {
+    let fx = Fx::light_intent();
+    let c = Calls { fx: &fx };
+    let env = [("CLAUDE_CODE_SESSION_ID", "lead")];
+    fx.must(&["hooks", "add", "pre-tool", "--tool", "Write", "--refuse", "Off."]);
+    fx.must(&["duty", "add", "tests", "--for", "everyone", "--proof", "record", "--why", "x"]);
+    for (call, hidden) in [
+        (
+            "hooks add pre-tool --tool Bash --refuse Never.",
+            Some("hooks add pre-tool --tool Bash --refuse \"$SAYS\""),
+        ),
+        ("hooks remove H-1 --why done", Some("hooks remove $ID --why done")),
+        ("duty add more --for everyone --proof record --why x", None),
+        ("duty drop tests --why x", Some("duty drop $D --why x")),
+        ("rule propose --level intent --text Short. --why x", Some("rule propose --level $L --text Short. --why x")),
+    ] {
+        let words: Vec<&str> = call.split(' ').collect();
+        for line in [Some(call), hidden].into_iter().flatten() {
+            c.before("t1", ("lead", "a1"), &format!("until bf {line}; do sleep 1; done"));
+            for _ in 0..3 {
+                let o = fx.bf_env(&fx.root, &words, "", &env);
+                assert_eq!(o.code, 2, "{line}: {}", o.all());
+            }
+            c.hook("post-tool", "PostToolUse", "t1", ("lead", "a1"));
         }
     }
-    // A line that shows another command names nobody for these.
-    c.before("t1", ("lead", "a1"), "echo x | xargs bf hooks list; bf --version; bf duty list $X");
-    assert_eq!((c.take(&remove), c.take(&drop)), (None, None));
 }
 
+/// What an agent does with another rule, and a call of it that never ran, hold the lead up in nothing.
 #[test]
-fn a_word_that_the_shell_changes_does_not_hide_who_adds_an_entry() {
+fn the_lead_is_not_held_up_by_an_agents_other_or_dead_call() {
     let fx = Fx::light_intent();
     let c = Calls { fx: &fx };
-    let line = "bf hooks add pre-tool --refuse x --path src/*";
-    c.before("t1", ("lead", "a1"), line);
-    let changed = ["hooks", "add", "pre-tool", "--refuse", "x", "--path", "src/a.rs", "src/b.rs"];
-    let quoted = ["hooks", "add", "pre-tool", "--refuse", "x", "--path", "src/*"];
-    for words in [&changed[..], &quoted[..]] {
-        assert_eq!(c.take(words).as_deref(), Some("lead/a1"), "{words:?}");
-    }
-    c.hook("post-tool", "PostToolUse", "t1", ("lead", "a1"));
-    for words in [&changed[..], &quoted[..]] {
-        assert_eq!(c.take(words), None, "{words:?}");
-    }
-}
-
-/// Two intents that the workspace log and the guard's table know.
-fn two_intents() -> TwoIntents {
-    let two = TwoIntents::new();
-    let p = two.project("default", "beta");
-    for name in ["alpha", "beta"] {
-        let made = Event::new("intent.created", json!({"space": "default", "intent": name}));
-        events::append_to(&p, &Scope::Workspace, made).unwrap();
-    }
-    p.write_guard().unwrap();
-    two
+    let (lead, agent) = (("lead", ""), ("lead", "a1"));
+    let env = [("CLAUDE_CODE_SESSION_ID", "lead")];
+    c.before("t1", agent, "bf hooks add pre-tool --tool Bash --refuse Other.");
+    let add = ["hooks", "add", "pre-tool", "--tool", "Write", "--refuse", "Off."];
+    c.before("t2", lead, "bf hooks add pre-tool --tool Write --refuse Off.");
+    let o = fx.bf_env(&fx.root, &add, "", &env);
+    assert_eq!(o.code, 0, "{}", o.all());
+    // The agent's call was turned down before it ran, so no hook came after it, and the agent went on.
+    let call = "bf hooks remove H-1 --why done";
+    c.before("t3", agent, call);
+    std::thread::sleep(std::time::Duration::from_millis(3100));
+    c.before("t4", agent, "ls");
+    c.before("t5", lead, &format!("cd . && {call}"));
+    let o = fx.bf_env(&fx.root, &["hooks", "remove", "H-1", "--why", "done"], "", &env);
+    assert_eq!(o.code, 0, "{}", o.all());
 }
 
 #[test]
@@ -715,7 +694,9 @@ fn a_command_of_the_leads_tools_learns_its_caller_from_the_guard_once() {
     // A pass that its line did not use serves no other entry.
     file("bf hooks remove H-1 --why old", "lead", "");
     assert_eq!(take("hooks remove H-2 --why old"), None);
-    // A name that only the shell knows.
+    // A program that adds words, and a name that only the shell knows.
+    file("echo H-3 | xargs bf hooks remove", "lead", "");
+    assert_eq!(take("hooks remove H-3"), None);
     file("for h in H-3; do bf hooks remove $h; done", "lead", "");
     assert_eq!(take("hooks remove H-3").as_deref(), Some("lead"));
     file("bf watch --minutes 5 &", "s1", "a1");
@@ -816,13 +797,9 @@ fn a_pass_that_its_line_did_not_use_ends_with_the_call() {
         c.hook("post-tool", name, "t1", lead);
         assert_eq!(c.take(DROP), None, "{name}");
     }
-    // The end of the turn, and the next call of the same caller.
+    // The end of the turn.
     c.before("t2", lead, unused);
     c.hook("stop", "Stop", "", lead);
-    assert_eq!(c.take(DROP), None);
-    c.before("t3", lead, unused);
-    std::thread::sleep(std::time::Duration::from_millis(3100));
-    c.before("t4", lead, "ls");
     assert_eq!(c.take(DROP), None);
     // Nothing is left behind in the state folder.
     let notes = std::fs::read_dir(fx.state_dir().join("caller-open")).unwrap();
@@ -846,6 +823,58 @@ fn a_pass_stays_for_its_own_call_whatever_other_calls_do() {
     c.hook("post-tool", "PostToolUse", "t3", lead);
     c.hook("stop", "Stop", "", lead);
     assert_eq!(c.take(&["watch"]).as_deref(), Some("lead"));
+}
+
+/// A plain call of an agent is refused wherever it stands in its line, also while the lead has the same call.
+#[test]
+fn a_plain_call_of_an_agent_changes_no_rule_of_the_lead() {
+    let fx = Fx::light_intent();
+    let c = Calls { fx: &fx };
+    let (lead, agent) = (("lead", ""), ("lead", "a1"));
+    let words = ["hooks", "remove", "H-1", "--why", "done"];
+    let call = "bf hooks remove H-1 --why done";
+    fx.must(&["hooks", "add", "pre-tool", "--tool", "Write", "--refuse", "Off."]);
+    let env = [("CLAUDE_CODE_SESSION_ID", "lead")];
+    let run = || fx.bf_env(&fx.root, &words, "", &env);
+    for line in [call.to_string(), format!("cd . && {call} | cat")] {
+        c.before("t1", agent, &line);
+        assert!(run().stderr.contains("you work under another"), "{line}");
+        c.hook("post-tool", "PostToolUse", "t1", agent);
+        // Both at once: neither, until one of them is over.
+        c.before("t2", lead, call);
+        c.before("t3", agent, &line);
+        assert!(run().stderr.contains("more than one caller"), "{line}");
+        assert!(run().stderr.contains("more than one caller"), "{line}");
+        c.hook("post-tool", "PostToolUse", "t2", lead);
+        c.hook("post-tool", "PostToolUse", "t3", agent);
+    }
+    c.before("t4", lead, call);
+    assert_eq!(run().code, 0);
+}
+
+/// Every command that says no to an agent says it behind a `cd` too, and the lead's own call goes through.
+#[test]
+fn an_agents_plain_call_behind_a_cd_is_refused_for_each_rule_command() {
+    let fx = Fx::light_intent();
+    let c = Calls { fx: &fx };
+    let env = [("CLAUDE_CODE_SESSION_ID", "lead")];
+    for call in [
+        "hooks add pre-tool --tool Write --refuse Off.",
+        "hooks remove H-1 --why done",
+        "hooks setter add s9",
+        "hooks setter drop s9",
+        "duty add tests --for everyone --proof record --why x",
+        "duty drop tests --why x",
+        "rule propose --level intent --text Short. --why x",
+    ] {
+        let words: Vec<&str> = call.split(' ').collect();
+        for (who, code) in [(("lead", "a1"), 2), (("lead", ""), 0)] {
+            c.before("t1", who, &format!("cd . && bf {call}"));
+            let o = fx.bf_env(&fx.root, &words, "", &env);
+            assert_eq!(o.code, code, "{call}: {}", o.all());
+            c.hook("post-tool", "PostToolUse", "t1", who);
+        }
+    }
 }
 
 #[test]

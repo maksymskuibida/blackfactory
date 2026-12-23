@@ -1532,7 +1532,7 @@ impl Folder {
         let texts = &self.texts;
         let fill = |id: &str, kind: &mut String, title: &mut String, list: &mut Vec<Text>| {
             *list = texts.get(id).cloned().unwrap_or_default();
-            let record = list.iter().rev().find_map(|t| t.record.as_ref());
+            let record = super::narrow::their_record(list);
             if title.is_empty() {
                 *title = record.map(|r| s(r, "title")).unwrap_or_default();
             }

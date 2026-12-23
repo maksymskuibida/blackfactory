@@ -221,19 +221,18 @@ fn a_repository_is_brought_in_only_on_a_whole_workspace_log() {
     assert_eq!(git(&code, &["rev-parse", "main"]), ahead);
 }
 
-/// The guard's pass for a call of the acceptance, as the hook writes it.
+/// The guard's pass for a call of the acceptance, as the hook files it.
 fn pass(fx: &Fx) -> PathBuf {
     let p = fx.project();
-    let key = p.read_key().unwrap();
-    let mut body = json!({"v": 1, "kind": "space-edit-accept", "session": S,
-        "at": bf::util::now_secs(), "command_sha": "x"});
-    let sig = bf::util::hmac_sha256_hex(key.trim().as_bytes(), body.to_string().as_bytes());
-    body["sig"] = json!(sig);
-    let dir = p.state_dir().join(bf::guard::SPACE_EDIT_PASS_DIR);
-    fs::create_dir_all(&dir).unwrap();
-    let file = dir.join(format!("{S}.json"));
-    fs::write(&file, body.to_string()).unwrap();
-    file
+    let by = bf::guard::caller::Caller {
+        session: S.into(),
+        agent: String::new(),
+        agent_type: String::new(),
+    };
+    let dir = p.state_dir();
+    bf::guard::caller::write_pass_in(&p.read_key().unwrap(), &dir, "space edit ", &by).unwrap();
+    let mut files = fs::read_dir(dir).unwrap().flatten().map(|e| e.path());
+    files.find(|f| f.file_name().unwrap().to_string_lossy().starts_with("caller-pass-")).unwrap()
 }
 
 /// A session in the space and in no intent, with an edit copy that brings one new rule.
@@ -313,11 +312,12 @@ fn an_old_run_is_started_finished_and_set_aside_only_on_a_whole_workspace_log() 
     grow(&fx);
     must(&fx, &["oldrun", "list"]);
     refused_then_done(&fx, &["oldrun", "start", "default/first", "--to", "next"]);
-    // A move is done once every item of the new files was read.
+    // A move is done once every item of the new files was read and the design is approved.
     let records = fx.root.join("factory/spaces/default/intents/next/records");
     fs::create_dir_all(&records).unwrap();
-    fs::write(records.join("design.md"), "# D\n\n## Promises\n\n- N-1 | promise | One.\n  from: new\n- L-1 | note | U-1 is in flight.\n").unwrap();
+    fs::write(records.join("design.md"), "# D\n\n## Promises\n\n- N-1 | promise | One.\n  from: new\n- L-1 | unit | In flight.\n  from: U-1\n").unwrap();
     crate::oldrun_reading::read_all(&fx, "default/first", &records.to_string_lossy());
+    crate::oldrun_reading::approve_design(&fx, "default/first", "next");
     refused_then_done(&fx, &["oldrun", "done", "default/first"]);
     refused_then_done(&fx, &["oldrun", "aside", "default/first", "--why", "Not needed."]);
 }

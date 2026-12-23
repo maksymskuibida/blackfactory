@@ -40,10 +40,11 @@ pub fn old_run(root: &Path) {
     let new = root.join("new-records");
     fs::create_dir_all(&new).unwrap();
     // The files name both rules, which is enough for the declined one only.
-    let design = "# Design\n\n## Promises\n\n- A-1 | promise | One thing.\n  from: R-1\n\n## Ledger\n\n\
+    let one = bf::oldrun::units::Unit { n: 1, field: "title".into(), under: Vec::new(), text: "One".into() };
+    let design = "# Design\n\n## Promises\n\n- A-1 | promise | One thing. [R-1 all]\n  pins: R-1 PIN\n\n## Ledger\n\n\
         - L-1 | rule | Accepted: run the tests before each push, never on a Friday.\n  from: P-1\n\
         - L-2 | rule | Declined: never ask.\n  from: P-2\n";
-    fs::write(new.join("design.md"), design).unwrap();
+    fs::write(new.join("design.md"), design.replace("PIN", &bf::oldrun::units::pin(&[one]))).unwrap();
 }
 
 const CHECK: [&str; 5] = ["oldrun", "check", RUN, "--records", "new-records"];
@@ -118,6 +119,22 @@ fn a_carried_rule_that_is_not_in_force_is_named_by_the_check_until_it_is_propose
     fs::create_dir_all(&records).unwrap();
     fs::copy(r.path("new-records/design.md"), records.join("design.md")).unwrap();
     read_all(&r.fx, RUN, &records.to_string_lossy());
+    // The proposal waits for the human, and the run is not moved before they answered it.
+    let o = r.fx.bf(&["oldrun", "done", RUN]);
+    let waits = format!("the human has not answered these rules on their list: {id} (the old rule P-1)");
+    assert!(o.code == 2 && o.all().contains(&waits), "{}", o.all());
+    assert!(!o.all().contains("Not carried\" as they stand"), "{}", o.all());
+    // A yes to a gate would close the proposal without effect, so none opens before the answer.
+    let gate = r.fx.bf(&["gate", "open", "design", "--kind", "design"]);
+    assert!(gate.code == 2 && gate.all().contains("would close them without effect") && gate.all().contains(&id), "{}", gate.all());
+    r.shows_the_list();
+    assert_eq!(r.word(&format!("Keep {id}."), &["--keep", &id]).code, 0);
+    let o = r.fx.bf(&["oldrun", "done", RUN]);
+    assert!(o.code == 2 && o.all().contains("no design gate") && !o.all().contains(&waits), "{}", o.all());
+    r.fx.must(&["gate", "open", "design", "--kind", "design"]);
+    r.fx.must(&["page", "set", "gate-design", "https://example.com/x"]);
+    let yes = "Yes, I approve the design.";
+    assert_eq!(r.word(yes, &["--gate", "design"]).code, 0);
     r.fx.must(&["oldrun", "done", RUN]);
     assert_eq!(r.read("CLAUDE.md"), before);
     assert_eq!(r.accepted("CLAUDE.md"), Some(before));
@@ -333,7 +350,7 @@ fn a_text_that_the_engine_put_back_is_still_named() {
 }
 
 #[test]
-fn a_line_of_a_log_that_cannot_be_read_is_a_gap_until_an_item_names_it() {
+fn a_line_of_a_log_that_cannot_be_read_is_a_gap_until_an_item_keeps_it() {
     let r = rules();
     r.starts();
     old_run(&r.fx.root);
@@ -343,7 +360,11 @@ fn a_line_of_a_log_that_cannot_be_read_is_a_gap_until_an_item_names_it() {
     fs::write(&log, format!("{text}{{\"kind\": \"rule.accepted\", \"ru\n")).unwrap();
     names(&r, &["Line 8 of the intent log cannot be read (intent-log-line-8).", "found 1 gaps"]);
     let new = r.read("new-records/design.md");
-    let noted = "- L-3 | note | Nothing was lost with intent-log-line-8, as a backup shows.\n";
+    let noted = "- L-3 | unread | Nothing was lost with it, as a backup shows.\n  from: intent-log-line-8\n";
+    // A mention in passing says nothing of what was found.
+    let named = "- L-3 | note | The line intent-log-line-8 is broken.\n";
+    r.write("new-records/design.md", &format!("{new}{named}"));
+    names(&r, &["found 1 gaps"]);
     r.write("new-records/design.md", &format!("{new}{noted}"));
     passes(&r, "P-1 is proposed");
 }
@@ -462,7 +483,7 @@ fn a_rule_file_of_the_old_run_that_is_gone_is_named_by_the_check() {
     names(&r, &[gone, team, "\"Never push at night.\"", "found 3 gaps"]);
     // An item that says what somebody found closes the gap of the file, and not the one of the text.
     let new = r.read("new-records/design.md");
-    let noted = "- L-3 | note | Looked up: rule-file-project came from a backup, rule-file-team from git.\n";
+    let noted = "- L-3 | unread | It came from a backup.\n  from: rule-file-project\n- L-4 | unread | It came from git.\n  from: rule-file-team\n";
     r.write("new-records/design.md", &format!("{new}{noted}"));
     names(&r, &["\"Never push at night.\"", "found 1 gaps"]);
 }

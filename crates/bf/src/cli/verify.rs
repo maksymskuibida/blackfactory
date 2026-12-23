@@ -93,12 +93,9 @@ fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
         Some(n) => start::started_as(cx, n)?,
         None => None,
     };
-    // The guard files a pass for each line that holds a run. Without one nobody can say who runs it, and the
+    // The guard files a pass for each run that a line writes out. Without one nobody can say who runs it, and the
     // receipt says that.
-    let asker = started.as_ref().map_or("", |(asker, _)| asker.as_str());
-    let by = crate::guard::caller::runner(&p, args, asker)
-        .map(|c| c.who())
-        .unwrap_or_default();
+    let by = crate::guard::caller::take(&p, args).map_or_else(|_| String::new(), |c| c.who());
     if started.as_ref().is_some_and(|(asker, _)| *asker == by) {
         return Err(from_key("verify.run.by_asker", &[]));
     }

@@ -1,8 +1,10 @@
 //! The text of the idea file of an old run. The human approved the file, and the log holds its hash and its title
-//! only. A text counts as the approved one when its hash is the approved one, so nothing here is a guess.
+//! only. A text counts as the approved one when its hash is the approved one, so nothing here is a guess. It is looked
+//! for in the file beside the log and in every `idea.md` of the history of that repository, wherever it lay.
 
 use super::facts::{Facts, Text, IDEA_FILE};
 use crate::gitx;
+use crate::strings::t;
 use crate::util::sha256_hex;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,7 +29,7 @@ pub fn fill(f: &mut Facts, dir: &Path) {
     if wanted.is_empty() {
         return;
     }
-    let found = texts(dir, &wanted);
+    let (found, _) = texts(dir, &wanted);
     for t in lists.iter_mut().flat_map(|list| list.iter_mut()) {
         if t.record.is_none() {
             t.record = found.get(&t.hash).cloned();
@@ -44,8 +46,34 @@ pub fn fill(f: &mut Facts, dir: &Path) {
     }
 }
 
-/// The record of each wanted hash that some text of the file has.
-fn texts(dir: &Path, wanted: &BTreeSet<String>) -> BTreeMap<String, Value> {
+/// What to say when the human approved a text of the idea file that these facts do not hold, and nothing when they do.
+/// `log` is the log of the old run, which the folder of the file lies above.
+pub fn lost(f: &Facts, log: &Path) -> Option<String> {
+    let (hash, readable) = sought(f, log)?;
+    let hash = [("hash", hash)];
+    Some(if readable {
+        t("oldrun.idea.lost", &hash)
+    } else {
+        t("oldrun.idea.git_unread", &hash)
+    })
+}
+
+/// Whether git could not be read for the approved text of the idea file, so that nobody knows whether it has it.
+pub fn unread_by_git(f: &Facts, log: &Path) -> bool {
+    sought(f, log).is_some_and(|(_, readable)| !readable)
+}
+
+/// The hash of an approved text of the idea file that these facts do not hold, and whether git could be read for it.
+fn sought<'a>(f: &'a Facts, log: &Path) -> Option<(&'a str, bool)> {
+    let mut approved = f.approved.iter();
+    let idea = approved.find(|a| a.id == IDEA_FILE && a.record.is_none())?;
+    let dir = log.parent().and_then(Path::parent)?;
+    let (_, readable) = texts(dir, &BTreeSet::from([idea.hash.clone()]));
+    Some((&idea.hash, readable))
+}
+
+/// The record of each wanted hash that some text of the file has, and whether git could be read for them.
+fn texts(dir: &Path, wanted: &BTreeSet<String>) -> (BTreeMap<String, Value>, bool) {
     let mut found = BTreeMap::new();
     let mut take = |text: &str| {
         let hash = sha256_hex(text.as_bytes());
@@ -55,29 +83,44 @@ fn texts(dir: &Path, wanted: &BTreeSet<String>) -> BTreeMap<String, Value> {
         found.len() == wanted.len()
     };
     if std::fs::read_to_string(dir.join(IDEA_FILE)).is_ok_and(|text| take(&text)) {
-        return found;
+        return (found, true);
     }
+    // The hash is that of every byte, so the text is taken with the blank space at its ends.
+    let how = gitx::How {
+        whole: true,
+        ..Default::default()
+    };
+    let every = [":(top,glob)**/", IDEA_FILE].concat();
     let args = [
         "log",
         "--all",
         "--full-history",
-        "--format=%H",
+        "-m",
+        "--raw",
+        "--no-abbrev",
+        "--no-renames",
+        "--format=",
         "--",
-        IDEA_FILE,
+        &every,
     ];
-    let commits = gitx::must(dir, &args).unwrap_or_default();
-    for commit in commits.lines() {
-        // The hash is that of every byte, so the text is taken with the blank space at its ends.
-        let how = gitx::How {
-            whole: true,
-            ..Default::default()
-        };
-        let shown = gitx::run_how(dir, &["show", &format!("{commit}:./{IDEA_FILE}")], how);
-        if shown.is_ok_and(|o| o.ok && take(&o.stdout)) {
-            break;
+    let Ok(changes) = gitx::must(dir, &args) else {
+        return (found, false);
+    };
+    // A line is `:mode mode blob blob status<TAB>path`, and the second blob is what the commit put there.
+    let blobs = changes.lines().filter_map(|l| l.split(' ').nth(3));
+    let blobs: BTreeSet<&str> = blobs.filter(|x| x.chars().any(|c| c != '0')).collect();
+    let mut readable = true;
+    for blob in blobs {
+        match gitx::run_how(dir, &["cat-file", "blob", blob], how) {
+            Ok(o) if o.ok => {
+                if take(&o.stdout) {
+                    break;
+                }
+            }
+            _ => readable = false,
         }
     }
-    found
+    (found, readable)
 }
 
 fn record(text: &str) -> Value {

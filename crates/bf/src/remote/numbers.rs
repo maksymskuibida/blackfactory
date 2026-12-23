@@ -5,6 +5,7 @@
 //! A kind that is not in the table is never moved: the sync says "no" and names it, so nothing in a log points at
 //! the wrong line. A new kind of line gets its row here.
 
+use crate::events::kinds::NUMBERS_START;
 use crate::events::{
     DUTY_ADDED, DUTY_DROPPED, DUTY_PROVED, HANDED_BACK, HOOK_ADDED, HOOK_REMOVED, INTENT_BEGUN,
     INTENT_LINES, LINE_TAKEN_OUT, LOG_JOINED, REMOTE_CHECK, RULEFILE_ACCEPTED, RULEFILE_ASKED,
@@ -149,6 +150,7 @@ pub const TABLE: &[Row] = &[
     row("repo.sync.stopped", TURN),
     row("repo.sync.allowed", TURN),
     row("oldrun.started", NONE),
+    row(NUMBERS_START, NONE),
     row(reading::ASKED, NONE),
     row(reading::RECORDED, NONE),
     row("oldrun.done", NONE),

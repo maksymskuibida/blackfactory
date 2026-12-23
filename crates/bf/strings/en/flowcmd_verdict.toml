@@ -72,5 +72,5 @@
 "flowcmd.verdict.pass.bad_signature" = "the guard's pass for this call is not signed with the project's key"
 "flowcmd.verdict.pass.none" = "the guard wrote no pass for this call, so the engine cannot tell who made it"
 "flowcmd.verdict.pass.not_judge" = "the call did not come from a bound judge agent"
-"flowcmd.verdict.pass.contested" = "somebody else made the same call at about the same time, or has a line under way that may make it, so the guard's pass cannot say who this is"
+"flowcmd.verdict.pass.contested" = "somebody else made the same call at about the same time, or has a longer line under way that holds it, so the guard's pass cannot say who this is"
 "flowcmd.verdict.pass.stale" = "the guard's pass for this call is too old"

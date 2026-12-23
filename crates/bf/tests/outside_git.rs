@@ -1,4 +1,4 @@
-//! What the human approved in an old run and git does not keep: the facts, the check and the cleanup list name it, so
+//! What the human approved in an old run and git does not keep: `bf oldrun outside` and the cleanup list name it, so
 //! that nobody takes the only copy away with a worktree.
 
 use crate::common;
@@ -50,7 +50,7 @@ fn in_next(fx: &Fx, args: &[&str]) -> Out {
 }
 
 fn outside(fx: &Fx) -> Value {
-    let v = fx.must(&["oldrun", "facts", RUN, "--json"]).json();
+    let v = fx.must(&["oldrun", "outside", RUN, "--json"]).json();
     v["outside_git"].clone()
 }
 
@@ -65,23 +65,29 @@ fn named(fx: &Fx) -> Vec<String> {
 }
 
 #[test]
-fn the_facts_the_check_and_the_cleanup_list_name_an_approved_file_that_lies_untracked_in_a_worktree() {
+fn the_look_and_the_cleanup_list_name_an_approved_file_that_lies_untracked_and_the_facts_and_the_check_say_where() {
     let fx = run_with(&[screen("S-1", "Looks like `design/mockups/home.html`.")], &[]);
     let dir = worktree(&fx, "look");
     put(&dir.join("design/mockups/home.html"), "<p>home</p>");
     put(&dir.join("notes.txt"), "a");
     put(&dir.join("more/b.txt"), "b");
     let new = fx.root.join("new-records");
-    put(&new.join("design.md"), "# Design\n\n## Promises\n\n- A-1 | promise | One.\n  from: S-1\n");
+    put(&new.join("design.md"), &crate::oldrun_reading::pinned(&fx, RUN, "# Design\n\n## Promises\n\n- A-1 | promise | One. [S-1 all]\n  pins: S-1 @S-1\n"));
     let new = new.to_string_lossy().to_string();
     let facts = fx.must(&["oldrun", "facts", RUN]).stdout;
     // The files are whole, and the check stops at the reading that nobody has done yet.
     let check = fx.bf(&["oldrun", "check", RUN, "--records", &new]);
     assert!(check.code == 2 && !check.stderr.contains("gaps"), "{}", check.all());
     let check = check.stdout;
+    for said in [&facts, &check] {
+        assert!(said.contains(&format!("`bf oldrun outside {RUN}` looks for them")), "{said}");
+        assert!(!said.contains("home.html in"), "{said}");
+    }
+    let look = fx.must(&["oldrun", "outside", RUN]).stdout;
+    let of_all_runs = fx.must(&["oldrun", "outside"]).stdout;
     let list = in_next(&fx, &["cleanup", "list", "--no-size"]).stdout;
     let at = dir.to_string_lossy();
-    for said in [&facts, &check, &list] {
+    for said in [&look, &of_all_runs, &list] {
         let file = format!("design/mockups/home.html in {at}, named by default/first S-1");
         assert!(said.contains(&file), "{said}");
         assert!(said.contains(&format!("uncommitted files in {at}: 2")), "{said}");
@@ -95,7 +101,8 @@ fn the_facts_the_check_and_the_cleanup_list_name_an_approved_file_that_lies_untr
     let said = fx.bf(&["oldrun", "check", RUN, "--records", &new, "--json"]).stdout;
     let mut said = serde_json::Deserializer::from_str(&said).into_iter::<Value>();
     let v = said.next().unwrap().unwrap();
-    assert_eq!(v["outside_git"]["copies"][0]["others"], 2, "{v}");
+    assert_eq!(v["outside_git"], json!({"looked": false, "command": "bf oldrun outside default/first"}), "{v}");
+    assert_eq!(outside(&fx)["copies"][0]["others"], 2);
 }
 
 #[test]
@@ -111,7 +118,7 @@ fn an_attached_mockup_is_found_by_its_content_whatever_its_name() {
     assert_eq!(v["copies"][0]["named"][0]["path"], "out/canvas of today.json", "{v}");
     assert_eq!(v["copies"][0]["named"][0]["mockup"], true, "{v}");
     assert_eq!(v["copies"][0]["others"], 1, "{v}");
-    let said = fx.must(&["oldrun", "facts", RUN]).stdout;
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
     assert!(said.contains("the mockup out/canvas of today.json"), "{said}");
 }
 
@@ -200,7 +207,7 @@ fn a_worktree_that_git_cannot_read_is_said_and_never_passed_over() {
     let dir = worktree(&fx, "look");
     put(&dir.join("looks/a.html"), "a");
     fs::write(dir.join(".git"), "gitdir: /nowhere\n").unwrap();
-    let said = fx.must(&["oldrun", "facts", RUN]).stdout;
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
     let line = format!("Not all of {} could be read", dir.display());
     assert!(said.contains(&line), "{said}");
 }
@@ -382,7 +389,7 @@ fn one_file_on_many_branches_is_one_line_and_the_files_of_the_plan_are_none() {
     let all = v["committed"].as_array().unwrap();
     assert_eq!(all.len(), 1, "{v}");
     assert_eq!(all[0]["places"].as_array().unwrap().len(), 8, "{v}");
-    let said = fx.must(&["oldrun", "facts", RUN]).stdout;
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
     assert!(said.contains("and 3 more"), "{said}");
 }
 
@@ -507,7 +514,7 @@ fn an_ignored_file_that_a_record_names_without_its_folder_is_said() {
     put(&dir.join("out/deep/other.html"), "o");
     let v = outside(&fx);
     assert_eq!(v["copies"][0]["same_name"], 1, "{v}");
-    let said = fx.must(&["oldrun", "facts", RUN]).stdout;
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
     assert!(said.contains("out/deep/home.html"), "{said}");
 }
 
@@ -716,7 +723,7 @@ fn a_commit_whose_contents_git_cannot_give_is_said() {
     let (folder, file) = hash.trim().split_at(2);
     let common = git(&dir, &["rev-parse", "--path-format=absolute", "--git-common-dir"]);
     fs::remove_file(Path::new(common.trim()).join("objects").join(folder).join(file)).unwrap();
-    let said = fx.must(&["oldrun", "facts", RUN]).stdout;
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
     assert!(said.contains("could be read, so an approved file there may be missing"), "{said}");
 }
 
@@ -805,7 +812,32 @@ fn the_idea_names_a_file_as_a_record_does_also_after_it_was_removed() {
     let fx = run_with(&[screen("S-1", "Nothing.")], &[]);
     let log = fx.project().log_path();
     let text = fs::read_to_string(&log).unwrap();
-    let idea = r#""idea.md":{"h":"x","title":"Idea"},"S-1""#;
+    let words = "# Idea\n\nLike looks/a.html.\n";
+    let hash = bf::util::sha256_hex(words.as_bytes());
+    let idea = format!(r#""idea.md":{{"h":"{hash}","title":"Idea"}},"S-1""#);
+    fs::write(&log, text.replacen(r#""S-1""#, &idea, 1)).unwrap();
+    let file = fx.root.join("factory/idea.md");
+    put(&file, words);
+    fx.commit_all("idea");
+    let dir = worktree(&fx, "look");
+    put(&dir.join("looks/a.html"), "a");
+    for step in ["there", "removed"] {
+        let said = listed(&fx, &[]);
+        assert!(said.contains("named by default/first idea.md"), "{step}: {said}");
+        assert!(!said.contains("gone here and in git"), "{step}: {said}");
+        if step == "there" {
+            fs::remove_file(&file).unwrap();
+            fx.commit_all("remove");
+        }
+    }
+}
+
+#[test]
+fn another_text_of_the_idea_than_the_approved_one_names_nothing_and_is_said_to_be_missing() {
+    let fx = run_with(&[screen("S-1", "Nothing.")], &[]);
+    let log = fx.project().log_path();
+    let text = fs::read_to_string(&log).unwrap();
+    let idea = r#""idea.md":{"h":"0000","title":"Idea"},"S-1""#;
     fs::write(&log, text.replacen(r#""S-1""#, idea, 1)).unwrap();
     let file = fx.root.join("factory/idea.md");
     put(&file, "# Idea\n\nLike looks/a.html.\n");
@@ -814,8 +846,8 @@ fn the_idea_names_a_file_as_a_record_does_also_after_it_was_removed() {
     put(&dir.join("looks/a.html"), "a");
     for step in ["there", "removed"] {
         let said = listed(&fx, &[]);
-        assert!(said.contains("named by default/first idea.md"), "{step}: {said}");
-        assert!(!said.contains("gone here and in git"), "{step}: {said}");
+        assert!(!said.contains("named by default/first idea.md"), "{step}: {said}");
+        assert!(said.contains("gone here and in git: default/first idea.md"), "{step}: {said}");
         if step == "there" {
             fs::remove_file(&file).unwrap();
             fx.commit_all("remove");
@@ -844,7 +876,7 @@ fn the_context_of_a_question_the_words_of_an_approval_and_a_finding_name_files()
 }
 
 #[test]
-fn the_facts_look_at_a_folder_that_only_a_cleanup_list_names() {
+fn the_look_covers_a_folder_that_only_a_cleanup_list_names() {
     let fx = run_with(&[screen("S-1", LOOKS)], &[]);
     let copy = beside(&fx, "a-copy");
     put(&copy.join("looks/a.html"), "a");
@@ -946,6 +978,22 @@ fn a_tag_of_a_tag_in_a_clone_is_looked_into() {
 }
 
 #[test]
+fn a_tag_of_a_tag_is_looked_into_when_a_branch_has_its_name() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let clone = beside(&fx, "tried");
+    git(&fx.root, &["clone", "-q", ".", clone.to_str().unwrap()]);
+    known_to(&clone);
+    commit(&clone, "looks/a.html", "a");
+    git(&clone, &["tag", "-a", "-m", "1", "one"]);
+    git(&clone, &["tag", "-a", "-m", "2", "two", "one"]);
+    git(&clone, &["tag", "-d", "one"]);
+    git(&clone, &["reset", "-q", "--hard", "HEAD~1"]);
+    git(&clone, &["branch", "two", "HEAD"]);
+    let said = listed(&fx, &[("clone", &clone)]);
+    assert!(said.contains(&format!("looks/a.html, committed only in the clone {}", clone.display())), "{said}");
+}
+
+#[test]
 fn a_later_approval_that_changed_no_text_names_a_file_with_its_words() {
     let snapshot = json!({"S-1": {"h": "h", "rec": screen("S-1", "Nothing.")}});
     let fx = run_with(&[screen("S-1", "Nothing.")], &[
@@ -957,7 +1005,8 @@ fn a_later_approval_that_changed_no_text_names_a_file_with_its_words() {
     put(&dir.join("looks/a.html"), "a");
     let v = fx.must(&["oldrun", "facts", RUN, "--json"]).json();
     assert_eq!(v["approved"][0]["confirmed_by"]["source"], "gate:ui-r2", "{v}");
-    let of = &v["outside_git"]["copies"][0]["named"][0];
+    let v = outside(&fx);
+    let of = &v["copies"][0]["named"][0];
     assert_eq!((&of["path"], &of["by"]), (&json!("looks/a.html"), &json!(["default/first gate:ui-r2"])), "{v}");
 }
 
@@ -980,5 +1029,471 @@ fn the_idea_names_what_its_text_names_and_not_every_file_of_its_own_name() {
     let idea = approved.iter().find(|a| a["id"] == "idea.md").unwrap();
     assert!(idea["record"]["text"].as_str().unwrap().contains("looks/a.html"), "{idea}");
     assert_eq!(named(&fx), ["looks/a.html"], "{v}");
-    assert_eq!(v["outside_git"]["copies"][0]["others"], 1, "{v}");
+    assert_eq!(outside(&fx)["copies"][0]["others"], 1);
+}
+
+#[test]
+fn a_mirror_on_the_list_is_read_for_its_commits_only() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let clone = beside(&fx, "tried");
+    git(&fx.root, &["clone", "-q", ".", clone.to_str().unwrap()]);
+    known_to(&clone);
+    commit(&clone, "looks/a.html", "a");
+    let mirror = beside(&fx, "mirror.git");
+    git(&fx.root, &["clone", "-q", "--mirror", clone.to_str().unwrap(), mirror.to_str().unwrap()]);
+    let said = listed(&fx, &[("clone", &mirror)]);
+    assert!(said.contains(&format!("looks/a.html, committed only in the clone {}", mirror.display())), "{said}");
+    assert!(!said.contains("Other uncommitted files") && !said.contains("could be read"), "{said}");
+}
+
+#[test]
+fn a_file_at_the_root_of_a_worktree_is_named_with_the_name_of_the_repository() {
+    let fx = run_with(&[screen("S-1", "Like proj/home.html.")], &[]);
+    assert!(fx.root.ends_with("proj"), "{}", fx.root.display());
+    let dir = worktree(&fx, "look");
+    put(&dir.join("home.html"), "h");
+    assert_eq!(named(&fx), ["home.html"]);
+}
+
+#[test]
+fn a_worktree_of_a_run_that_waits_no_more_is_left_to_nobody() {
+    let start = json!({"kind": "unit.start", "seq": 4, "unit": "U-1", "branch": "bf/U-1"});
+    let fx = run_with(&[screen("S-1", "Nothing.")], &[start]);
+    let dir = fx.root.join("wt/u");
+    git(&fx.root, &["worktree", "add", "-q", "-b", "bf/U-1", dir.to_str().unwrap()]);
+    let leave = "Leave it to the intent that moves that run";
+    assert!(listed(&fx, &[]).contains(leave), "{}", listed(&fx, &[]));
+    fx.must(&["oldrun", "aside", RUN, "--why", "kept", "--intent", "next"]);
+    let said = listed(&fx, &[]);
+    assert!(!said.contains(leave) && said.contains("of the old run default/first"), "{said}");
+    assert!(said.contains("set aside and can still be moved") && !said.contains("or remove it"), "{said}");
+    fx.must(&["oldrun", "start", RUN, "--to", "next"]);
+    assert!(listed(&fx, &[]).contains(leave), "{}", listed(&fx, &[]));
+}
+
+#[test]
+fn a_worktree_of_a_run_that_the_old_engine_closed_is_left_to_nobody() {
+    let start = json!({"kind": "unit.start", "seq": 4, "unit": "U-1", "branch": "bf/U-1"});
+    let stop = json!({"kind": "run.stop", "seq": 5});
+    let fx = run_with(&[screen("S-1", "Nothing.")], &[start, stop]);
+    let dir = fx.root.join("wt/u");
+    git(&fx.root, &["worktree", "add", "-q", "-b", "bf/U-1", dir.to_str().unwrap()]);
+    let said = listed(&fx, &[]);
+    assert!(said.contains("no other intent takes it away") && said.contains("or remove it"), "{said}");
+}
+
+/// A clone with one more commit than the project, which has `looks/a.html`.
+fn tried(fx: &Fx) -> PathBuf {
+    let clone = beside(fx, "tried");
+    git(&fx.root, &["clone", "-q", ".", clone.to_str().unwrap()]);
+    known_to(&clone);
+    commit(&clone, "looks/a.html", "a");
+    clone
+}
+
+fn mirror_of(fx: &Fx, clone: &Path) -> PathBuf {
+    let mirror = beside(fx, "mirror.git");
+    git(&fx.root, &["clone", "-q", "--mirror", clone.to_str().unwrap(), mirror.to_str().unwrap()]);
+    mirror
+}
+
+/// The branches of the mirror lose the last commit.
+fn drop_last(mirror: &Path) {
+    let branch = git(mirror, &["symbolic-ref", "HEAD"]);
+    let before = git(mirror, &["rev-parse", "HEAD~1"]);
+    git(mirror, &["update-ref", branch.trim(), before.trim()]);
+}
+
+fn not_all(dir: &Path) -> String {
+    format!("Not all of {} could be read", dir.display())
+}
+
+#[test]
+fn a_file_that_lies_loose_in_the_folder_of_a_mirror_is_named() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let mirror = mirror_of(&fx, &tried(&fx));
+    put(&mirror.join("looks/b.html"), "b");
+    let said = listed(&fx, &[("clone", &mirror)]);
+    assert!(said.contains(&format!("looks/b.html in {}", mirror.display())), "{said}");
+    assert!(!said.contains("could be read"), "{said}");
+}
+
+#[test]
+fn a_plain_folder_that_looks_like_a_mirror_is_looked_into_and_said_not_read_whole() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let dir = beside(&fx, "plain");
+    put(&dir.join("HEAD"), "notes");
+    put(&dir.join("objects/looks/a.html"), "a");
+    put(&dir.join("looks/b.html"), "b");
+    let said = listed(&fx, &[("copy", &dir)]);
+    assert!(said.contains("looks/b.html in") && said.contains("looks/a.html in"), "{said}");
+    assert!(said.contains(&not_all(&dir)), "{said}");
+}
+
+#[test]
+fn a_mirror_that_git_cannot_read_is_said_not_read_whole() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let mirror = mirror_of(&fx, &tried(&fx));
+    fs::write(mirror.join("config"), "[broken\n").unwrap();
+    let said = listed(&fx, &[("clone", &mirror)]);
+    assert!(said.contains(&not_all(&mirror)), "{said}");
+}
+
+#[test]
+fn a_mirror_with_a_broken_ref_is_said_not_read_whole() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let mirror = mirror_of(&fx, &tried(&fx));
+    put(&mirror.join("refs/heads/gone"), &format!("{}\n", "1".repeat(40)));
+    let said = listed(&fx, &[("clone", &mirror)]);
+    assert!(said.contains(&not_all(&mirror)), "{said}");
+}
+
+#[test]
+fn a_file_that_a_mirror_has_only_for_a_pull_request_is_named() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let mirror = mirror_of(&fx, &tried(&fx));
+    let last = git(&mirror, &["rev-parse", "HEAD"]);
+    git(&mirror, &["update-ref", "refs/pull/1/head", last.trim()]);
+    drop_last(&mirror);
+    let said = listed(&fx, &[("clone", &mirror)]);
+    assert!(said.contains("looks/a.html, committed only in the clone"), "{said}");
+}
+
+#[test]
+fn a_file_that_a_mirror_has_only_in_its_stash_is_named() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let clone = tried(&fx);
+    put(&clone.join("looks/b.html"), "b");
+    git(&clone, &["stash", "push", "-q", "--include-untracked"]);
+    let mirror = mirror_of(&fx, &clone);
+    let said = listed(&fx, &[("clone", &mirror)]);
+    let stash = format!("looks/b.html, committed only in a stash of the clone {}", mirror.display());
+    assert!(said.contains(&stash), "{said}");
+}
+
+/// A worktree with installed packages, a built folder and the ignore rules for them.
+fn with_dependencies(fx: &Fx, more: &str) -> PathBuf {
+    put(&fx.root.join(".gitignore"), &format!(".bf/\n.claude/\nnode_modules/\ndist/\n{more}"));
+    fx.commit_all("ignore");
+    let dir = worktree(fx, "look");
+    for n in 0..30 {
+        for file in ["src/index.js", "looks/home.html", "package.json"] {
+            put(&dir.join(format!("web/node_modules/p{n}/{file}")), "{}");
+        }
+    }
+    for n in 0..10 {
+        put(&dir.join(format!("web/dist/{n}.js")), "x");
+    }
+    dir
+}
+
+#[test]
+fn ignored_files_in_a_named_folder_are_counted_by_folder_and_not_listed() {
+    let fx = run_with(&[screen("S-1", "The work is in web/ and all of it is approved.")], &[]);
+    let dir = with_dependencies(&fx, "*.sketch\n");
+    for n in 0..7 {
+        put(&dir.join(format!("web/pages/{n}.html")), "p");
+    }
+    put(&dir.join("web/one.sketch"), "s");
+    let v = outside(&fx);
+    let copy = &v["copies"][0];
+    assert_eq!(copy["named"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!((&copy["named"][0]["path"], &copy["named"][0]["files"]), (&json!("web/"), &json!(7)), "{v}");
+    let first: Vec<String> = (0..5).map(|n| format!("web/pages/{n}.html")).collect();
+    assert_eq!(copy["named"][0]["such_as"], json!(first), "{v}");
+    let ignored = &copy["ignored_in_named"][0];
+    assert_eq!((&ignored["path"], &ignored["files"]), (&json!("web/"), &json!(101)), "{v}");
+    let groups = ignored["groups"].as_array().unwrap().iter();
+    let groups: Vec<(&str, u64)> = groups.map(|g| (g["name"].as_str().unwrap(), g["files"].as_u64().unwrap())).collect();
+    assert_eq!(groups, [("*.sketch", 1), ("dist/", 10), ("node_modules/", 90)], "{v}");
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
+    assert!(said.contains("web/pages/4.html and 2 more"), "{said}");
+    assert!(said.contains("*.sketch (1, such as web/one.sketch), dist/ (10, such as web/dist/0.js, web/dist/1.js)"), "{said}");
+    assert!(!said.contains("web/pages/5.html"), "{said}");
+    assert!(said.lines().count() < 10, "{said}");
+    let all = fx.must(&["oldrun", "outside", RUN, "--all"]).stdout;
+    for file in ["web/pages/6.html", "web/dist/9.js", "web/node_modules/p29/package.json"] {
+        assert!(all.lines().any(|l| l == format!("  {file}")), "{file}: {all}");
+    }
+}
+
+#[test]
+fn an_ignored_file_that_a_record_names_by_its_own_path_is_listed_among_many_of_that_name() {
+    let text = "See web/dist/look/home.html. Pages look like looks/home.html and start in src/index.js.";
+    let fx = run_with(&[screen("S-1", text)], &[]);
+    let dir = with_dependencies(&fx, "drafts/\n");
+    put(&dir.join("web/dist/look/home.html"), "h");
+    put(&dir.join("drafts/looks/home.html"), "d");
+    let v = outside(&fx);
+    assert_eq!(named(&fx), ["web/dist/look/home.html"], "{v}");
+    // The end of the path alone names each installed package too. Those are counted, and the draft stands first.
+    let copy = &v["copies"][0];
+    assert_eq!(copy["same_name"], 61, "{v}");
+    assert_eq!(copy["same_name_in"][0], json!({"name": "drafts/", "files": 1, "such_as": ["drafts/looks/home.html"], "by": ["default/first S-1"]}), "{v}");
+    assert_eq!(copy["same_name_in"][1]["files"], 60, "{v}");
+    assert_eq!(copy["ignored"], 40, "{v}");
+}
+
+#[test]
+fn an_ignored_folder_that_a_record_names_is_said_with_its_first_files() {
+    let fx = run_with(&[screen("S-1", "All of design/looks/ is approved.")], &[]);
+    let dir = with_dependencies(&fx, "design/\n");
+    for n in 0..3 {
+        put(&dir.join(format!("design/looks/{n}.png")), "x");
+    }
+    let said = listed(&fx, &[]);
+    let line = format!("3 files that git ignores or a build made, in design/looks/ of {}, a folder that default/first S-1 names: design/ (3, such as design/looks/0.png, design/looks/1.png)", dir.display());
+    assert!(said.contains(&line), "{said}");
+    let all = fx.must(&["oldrun", "outside", "--all"]).stdout;
+    assert!(all.lines().any(|l| l == "  design/looks/2.png"), "{all}");
+}
+
+#[test]
+fn a_main_checkout_is_named_when_a_record_names_a_folder_with_ignored_files_in_it() {
+    let fx = run_with(&[screen("S-1", "All of design/looks/ is approved.")], &[]);
+    put(&fx.root.join(".gitignore"), ".bf/\n.claude/\ndesign/\n");
+    fx.commit_all("ignore");
+    put(&fx.root.join("design/looks/a.png"), "x");
+    let v = outside(&fx);
+    assert_eq!(v["copies"][0]["ignored_in_named"][0]["files"], 1, "{v}");
+}
+
+#[test]
+fn a_repository_inside_an_ignored_folder_is_looked_into_and_a_broken_one_is_said() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let dir = with_dependencies(&fx, "kept/\n");
+    for name in ["kept/deep/whole", "kept/broken"] {
+        let inner = dir.join(name);
+        fs::create_dir_all(&inner).unwrap();
+        git(&inner, &["init", "-q"]);
+        put(&inner.join("looks/a.html"), "a");
+    }
+    fs::remove_file(dir.join("kept/broken/.git/HEAD")).unwrap();
+    assert_eq!(named(&fx), ["looks/a.html", "looks/a.html"]);
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
+    assert!(said.contains(&not_all(&dir.join("kept/broken"))), "{said}");
+    assert!(!said.contains(&not_all(&dir.join("kept/deep/whole"))), "{said}");
+}
+
+#[test]
+fn a_run_with_nothing_to_lose_says_so() {
+    let fx = run_with(&[screen("S-1", "Nothing.")], &[]);
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
+    assert!(said.contains("No approved file was found"), "{said}");
+}
+
+#[test]
+fn a_copy_that_brings_its_ignore_rules_is_not_drowned_by_its_packages() {
+    let text = "Like looks/home.html, web/dist/look.html and src/index.js. All of web/ is approved.";
+    let fx = run_with(&[screen("S-1", text)], &[]);
+    let dir = with_dependencies(&fx, "*.sketch\n");
+    put(&dir.join("web/dist/look.html"), "l");
+    put(&dir.join("web/looks/home.html"), "h");
+    put(&dir.join("one.sketch"), "s");
+    put(&dir.join("only/dist/a.js"), "a");
+    // One copy has lost its repository, and one points to a repository that is not there.
+    let copy = beside(&fx, "a-copy");
+    fs::rename(&dir, &copy).unwrap();
+    let broken = beside(&fx, "a-broken-copy");
+    let copied = std::process::Command::new("cp").arg("-R").arg(&copy).arg(&broken).status().unwrap();
+    assert!(copied.success());
+    fs::remove_file(copy.join(".git")).unwrap();
+    fs::write(broken.join(".git"), "gitdir: /nowhere\n").unwrap();
+    listed(&fx, &[("copy", &copy), ("copy", &broken)]);
+    let v = outside(&fx);
+    for at in [&copy, &broken] {
+        let copies = v["copies"].as_array().unwrap();
+        let of = copies.iter().find(|c| c["path"] == json!(at.to_str().unwrap())).unwrap();
+        let named: Vec<&str> = of["named"].as_array().unwrap().iter().map(|x| x["path"].as_str().unwrap()).collect();
+        assert_eq!(named, ["web/dist/look.html", "web/looks/home.html"], "{v}");
+        assert_eq!(of["ignored_in_named"][0]["files"], 100, "{v}");
+        assert_eq!(of["ignored"], 2, "{v}");
+    }
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
+    assert!(said.contains(&not_all(&broken)) && !said.contains(&not_all(&copy)), "{said}");
+}
+
+#[test]
+fn a_broken_ref_of_a_remote_hides_no_file_of_the_other_ones_and_is_said() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let before = git(&fx.root, &["rev-parse", "HEAD"]);
+    commit(&fx.root, "looks/a.html", "a");
+    git(&fx.root, &["update-ref", "refs/remotes/origin/kept", "HEAD"]);
+    // Not a hard reset: the log of the old run is not committed.
+    git(&fx.root, &["reset", "-q", "--soft", before.trim()]);
+    git(&fx.root, &["rm", "-q", "-f", "looks/a.html"]);
+    put(&fx.root.join(".git/refs/remotes/origin/gone"), "");
+    let said = listed(&fx, &[]);
+    assert!(said.contains("looks/a.html, committed only"), "{said}");
+    assert!(said.contains(&not_all(&fx.root.canonicalize().unwrap())), "{said}");
+}
+
+#[test]
+fn a_broken_branch_of_a_clone_hides_no_file_of_the_other_ones_and_is_said() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let clone = tried(&fx);
+    put(&clone.join(".git/refs/heads/gone"), &format!("{}\n", "1".repeat(40)));
+    let said = listed(&fx, &[("clone", &clone)]);
+    assert!(said.contains("looks/a.html, committed only in the clone"), "{said}");
+    assert!(said.contains(&not_all(&clone)), "{said}");
+}
+
+#[test]
+fn a_file_that_a_clone_has_only_for_a_pull_request_is_named() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let clone = tried(&fx);
+    git(&clone, &["update-ref", "refs/pull/1/head", "HEAD"]);
+    git(&clone, &["reset", "-q", "--hard", "HEAD~1"]);
+    let said = listed(&fx, &[("clone", &clone)]);
+    assert!(said.contains("looks/a.html, committed only in the clone"), "{said}");
+}
+
+#[test]
+fn a_ref_of_a_clone_that_ends_at_no_commit_is_said() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    for (name, object) in [("to-a-tree", "HEAD^{tree}"), ("to-a-file", "HEAD:looks/a.html")] {
+        let clone = beside(&fx, name);
+        git(&fx.root, &["clone", "-q", ".", clone.to_str().unwrap()]);
+        known_to(&clone);
+        commit(&clone, "looks/a.html", "a");
+        git(&clone, &["tag", "kept", object]);
+        let said = listed(&fx, &[("clone", &clone)]);
+        assert!(said.contains(&not_all(&clone)), "{said}");
+    }
+}
+
+/// A worktree whose folder `build/` git ignores, with this many files of one common name in it.
+fn with_builds(fx: &Fx, n: usize) -> PathBuf {
+    put(&fx.root.join(".gitignore"), ".bf/\n.claude/\nbuild/\nout*/\n");
+    fx.commit_all("ignore");
+    let dir = worktree(fx, "look");
+    for n in 0..n {
+        put(&dir.join(format!("build/p{n}/index.html")), "i");
+    }
+    dir
+}
+
+#[test]
+fn an_ignored_file_that_fits_the_end_of_a_path_is_listed_when_few_fit_it() {
+    let unit = json!({"id": "U-1", "kind": "unit", "title": "Build", "files": ["looks/plan.html", "x/"]});
+    let fx = run_with(&[screen("S-1", "See looks/home.html, index.html and parts/deep/."), unit], &[]);
+    let dir = with_builds(&fx, 50);
+    for file in ["build/x/looks/home.html", "build/x/looks/plan.html", "build/x/parts/deep/one.png"] {
+        put(&dir.join(file), file);
+    }
+    let v = outside(&fx);
+    let of: Vec<(&str, &str)> = v["copies"][0]["named"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| (x["path"].as_str().unwrap(), x["by"][0].as_str().unwrap()))
+        .collect();
+    let by = |file, id| (file, id);
+    assert_eq!(of, [
+        by("build/x/looks/home.html", "default/first S-1"),
+        by("build/x/looks/plan.html", "default/first U-1"),
+        by("build/x/parts/deep/one.png", "default/first S-1"),
+    ], "{v}");
+    assert_eq!(v["copies"][0]["same_name"], 50, "{v}");
+}
+
+#[test]
+fn ignored_files_that_fit_the_end_of_a_path_with_many_others_stand_first_with_the_record() {
+    let fx = run_with(&[screen("S-1", "See looks/home.html and index.html.")], &[]);
+    let dir = with_builds(&fx, 9);
+    for n in 0..6 {
+        put(&dir.join(format!("build/z/{n}/looks/home.html")), "h");
+    }
+    for n in 0..14 {
+        put(&dir.join(format!("out{n:02}/index.html")), "i");
+    }
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
+    let first = "build/ (15, such as build/z/0/looks/home.html, build/z/1/looks/home.html, with the end of a path that default/first S-1 gives), out00/";
+    assert!(said.contains(first), "{said}");
+    assert!(said.contains("and 3 more."), "{said}");
+    assert!(said.contains("`bf oldrun outside default/first --all` names each"), "{said}");
+    let all = fx.must(&["oldrun", "outside", RUN, "--all"]).stdout;
+    assert!(all.contains("out13/ (1, such as out13/index.html)") && !all.contains(" more"), "{all}");
+}
+
+#[test]
+fn a_damaged_repository_inside_another_is_walked_and_said() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let dir = with_builds(&fx, 0);
+    let clone = dir.join("build/tried");
+    fs::create_dir_all(dir.join("build")).unwrap();
+    git(&fx.root, &["clone", "-q", ".", clone.to_str().unwrap()]);
+    put(&clone.join("looks/a.html"), "a");
+    fs::remove_dir_all(clone.join(".git/objects")).unwrap();
+    let lost = worktree(&fx, "lost");
+    put(&lost.join("looks/b.html"), "b");
+    fs::remove_file(lost.join(".git")).unwrap();
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
+    for (file, at) in [("a", &clone), ("b", &lost)] {
+        assert!(said.contains(&format!("looks/{file}.html in {}, named by", at.display())), "{said}");
+        assert!(said.contains(&not_all(at)), "{said}");
+    }
+}
+
+#[test]
+fn all_leaves_out_no_branch_and_no_place() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let dir = worktree(&fx, "look");
+    commit(&dir, "looks/a.html", "a");
+    commit(&dir, "rest.txt", "r");
+    let clone = tried(&fx);
+    for n in 0..8 {
+        git(&dir, &["branch", "-q", &format!("bf/U-{n}")]);
+        git(&clone, &["checkout", "-q", "-b", &format!("own-{n}")]);
+        commit(&clone, &format!("{n}.txt"), &n.to_string());
+    }
+    listed(&fx, &[("clone", &clone)]);
+    let said = fx.must(&["oldrun", "outside"]).stdout;
+    assert!(said.contains(" more"), "{said}");
+    let all = fx.must(&["oldrun", "outside", "--all"]).stdout;
+    assert!(!all.contains(" more"), "{all}");
+    for n in 0..8 {
+        assert!(all.contains(&format!("bf/U-{n} (1)")) && all.contains(&format!("own-{n}")), "{all}");
+    }
+    let v = fx.must(&["oldrun", "outside", "--all", "--json"]).json();
+    let others = v["outside_git"]["committed_others"].as_array().unwrap().iter();
+    let of_clone = others.filter_map(|x| x["branches"].as_array()).next().unwrap();
+    assert!(of_clone.len() >= 8, "{v}");
+}
+
+#[test]
+fn the_commits_of_a_clone_that_git_cannot_list_are_looked_into() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    put(&fx.root.join(".gitignore"), ".bf/\n.claude/\n");
+    fx.commit_all("ignore");
+    let clones = ["index", "bare", "tree"].map(|name| {
+        let clone = fx.root.join(".claude").join(name);
+        git(&fx.root, &["clone", "-q", ".", clone.to_str().unwrap()]);
+        let main = git(&clone, &["branch", "--show-current"]);
+        git(&clone, &["checkout", "-q", "-b", "own"]);
+        commit(&clone, "looks/a.html", name);
+        git(&clone, &["checkout", "-q", &main]);
+        put(&clone.join("looks/b.html"), "b");
+        clone.canonicalize().unwrap()
+    });
+    fs::write(clones[0].join(".git/index"), "junk").unwrap();
+    git(&clones[1], &["config", "core.bare", "true"]);
+    git(&clones[2], &["config", "core.worktree", "/nonexistent"]);
+    let said = fx.must(&["oldrun", "outside", RUN]).stdout;
+    for clone in &clones {
+        let at = clone.display();
+        assert!(said.contains(&format!("looks/a.html, committed only in the clone {at} on own")), "{said}");
+        assert!(said.contains(&format!("looks/b.html in {at}, named by")), "{said}");
+        assert!(said.contains(&not_all(clone)), "{said}");
+    }
+}
+
+#[test]
+fn a_branch_of_a_clone_whose_name_ends_in_head_is_looked_into() {
+    let fx = run_with(&[screen("S-1", LOOKS)], &[]);
+    let clone = tried(&fx);
+    git(&clone, &["branch", "feature/HEAD"]);
+    git(&clone, &["reset", "-q", "--hard", "HEAD~1"]);
+    let said = listed(&fx, &[("clone", &clone)]);
+    assert!(said.contains("looks/a.html, committed only in the clone"), "{said}");
 }

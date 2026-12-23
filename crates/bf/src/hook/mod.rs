@@ -44,8 +44,7 @@ pub(crate) fn run(args: &Args, make_cx: &MakeCx, warm: &MakeCx) -> R<()> {
     Ok(())
 }
 
-/// Takes away the callers' passes that nobody used: those of this tool call, or all of a caller whose turn ends. The end
-/// of a session ends what its lines may still call.
+/// Takes away the callers' passes that nobody used: those of this tool call, or all of a caller whose turn or session ends.
 fn end_passes(dir: &std::path::Path, event: &str, payload: &Value) {
     let root = crate::store::layout::project_root(dir);
     let found = root.and_then(|root| Some((Project::state_dir_of_root(&root)?, root)));

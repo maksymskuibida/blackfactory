@@ -222,14 +222,22 @@ bf oldrun list
 bf oldrun start RUN --to INTENT
   Say that a run is being moved to an intent.
 bf oldrun done RUN
-  Say that a run is moved. Every item of the new files has to be read and passed first.
+  Say that a run is moved. First every item of the new files has to be read and passed, every proposed rule answered
+  by the human, and every entry under "Not carried" approved by them on a gate.
 bf oldrun aside RUN --why TEXT
   Say that a run is not moved.
 bf oldrun facts RUN [ID ...] [--kind KIND] [--json]
   What the human approved in the run: all of it, or only what has one of these ids and this kind.
 bf oldrun check RUN --records DIR
   Whether the new files account for every approved id of the run, and whether every item was read and passed.
-bf oldrun readback RUN --records DIR [ITEM ...] [--part N/M]
+bf oldrun units RUN [ID ...] [--json]
+  The numbered sentences and list entries of each approved text, with the pin that a new record names them by.
+bf oldrun outside [RUN] [--all] [--json]
+  The approved files that no main branch holds: of RUN, or of every old run. It reads every working copy whole.
+  --all names each file of a folder, also the ignored ones.
+bf oldrun outside-ask RUN
+  Put those that no branch of the project has on the list for the human. `done` waits for the answer.
+bf oldrun readback RUN --records DIR [ITEM ...] [--part N/M] [--blind]
   Each new item beside the approved text it stands on: all of them, those named, or one of M parts.
 bf oldrun ask RUN --records DIR
   Ask for a reading of the new files. It gives the token for the readers.

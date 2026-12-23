@@ -1,11 +1,14 @@
-//! The new files read back: each item of a migration beside the text the human approved for every old id it
-//! stands on. The check of a migration counts ids, so it passes a promise that lost half of its source. Whether
-//! the words still say the same is for a reader to judge, and this puts both texts in one place for them. It
-//! decides nothing and changes nothing. The items it gives are the ones a reader has to judge ([`super::reading`]):
-//! every promise, every id that is not carried, and every other item that stands on something of the old run.
+//! The new files read back: each item of a move beside the words of the old run that it stands on. The check sees that every
+//! unit of an approved text is named somewhere. Whether the words beside it still say the same is for a reader to
+//! judge, and this puts both in one place for them. It decides nothing and changes nothing. The items it gives are the
+//! ones a reader has to judge ([`super::reading`]): every promise, every id that is not carried, and every other item
+//! that stands on something of the old run. An item is read by itself: what another one says is no part of it.
 
-use super::check::{from_ids, kept, p_section_is_not_carried};
-use super::facts::Facts;
+use super::check::{kept, p_section_is_not_carried};
+use super::facts::{Facts, IDEA_FILE};
+use super::keeping::{finding_id, named_in_from};
+use super::pairs::{Said, Texts};
+use super::units::{self, lines_of, Unit};
 use crate::flow::page::{Item, Page};
 use crate::strings::{clean, t};
 use serde::Serialize;
@@ -33,8 +36,12 @@ pub struct Source {
     /// The record of an answered question is gone, so what was asked and picked is not in `record`.
     pub record_missing: bool,
     /// The record as approved, or what the human said in an answer or of a rule. Absent where the log holds
-    /// none.
+    /// none, and where `units` says which part of it the item names.
     pub record: Option<Value>,
+    /// The units of the approved text that the item names. Empty for a source that is given whole.
+    pub units: Vec<Unit>,
+    /// The other units of the same fields. They are shown and not judged, so no mark depends on them.
+    pub beside: Vec<Unit>,
 }
 
 /// A new item and what it stands on.
@@ -55,80 +62,147 @@ pub struct Read {
     pub reading: String,
     pub sources_count: usize,
     pub sources: Vec<Source>,
-    /// The other promises and the entries under "Not carried" that stand on one of the same ids. A condition that this
-    /// item leaves out may stand there, so its reading rests on their texts too.
-    pub beside: Vec<Beside>,
+    /// Its sentence and its numbered lines, each with the units of the approved texts that it keeps.
+    pub conditions: Vec<Condition>,
+    /// The picks of the human that went against the text this promise was written to, in words.
+    pub overruled: Vec<String>,
+    /// Where the reader who did not see the brackets gave other units to a line than they name, in words. Empty until
+    /// somebody looked.
+    pub elsewhere: Vec<String>,
+    /// The whole messages of the human that let the claim of this entry go.
+    pub messages: Vec<String>,
 }
 
-/// Another item that stands on an id of this one.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Beside {
-    pub id: String,
-    pub kind: String,
-    pub sentence: String,
-    pub parts: Vec<(String, String)>,
-    pub not_carried: bool,
-    /// The ids both stand on.
-    pub on: Vec<String>,
+/// A line of an item with the units it names: the old id and the number.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Condition {
+    pub words: String,
+    pub units: BTreeSet<(String, usize)>,
+}
+
+/// The lines of an item with the units they name. A name that the old run does not have is a gap of the check and is none here.
+fn conditions(texts: &Texts, item: &Item) -> Vec<Condition> {
+    let units_of = |named: &units::Named| {
+        let old = texts.get(&named.id);
+        let numbers = old.and_then(|old| named.numbers(&old.units));
+        let numbers = numbers.unwrap_or_default().into_iter();
+        numbers.map(|n| (named.id.clone(), n)).collect::<Vec<_>>()
+    };
+    let lines = units::lines_of(item).into_iter();
+    lines
+        .map(|line| Condition {
+            units: line.named.iter().flat_map(units_of).collect(),
+            words: line.words,
+        })
+        .collect()
 }
 
 /// The promises and the items that stand on something of the old run, in the order of the files. `only` names the items to give, or none for all.
+/// What the human said is left out, so this is for whoever has no log of the new intent.
 pub fn items(facts: &Facts, pages: &[Page], only: &[String]) -> Vec<Read> {
-    let mut all: Vec<(Read, Vec<String>)> = Vec::new();
+    items_told(facts, pages, only, &|_, _| None)
+}
+
+/// The same with the whole messages of the human that a pick or a claim that goes rests on.
+pub fn items_told(facts: &Facts, pages: &[Page], only: &[String], said: Said) -> Vec<Read> {
+    let texts = super::pairs::approved_texts(facts);
+    let all: Vec<&Page> = pages.iter().collect();
+    let overruled = super::pairs::overruled(&texts, &all, said);
+    let ways_out = super::coverage::look(facts, &all, said).ways_out;
+    let mut out = Vec::new();
     for p in pages {
         let promises: BTreeSet<usize> = p.promises().iter().map(|i| i.line).collect();
-        let items = p.items.iter();
-        all.extend(items.filter_map(|i| read(facts, p, i, promises.contains(&i.line))));
-    }
-    let mut by_id: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for (at, (item, ids)) in all.iter().enumerate() {
-        // Nobody approves an item of the ledger, so what stands only there is lost all the same.
-        if item.promise || item.not_carried {
-            ids.iter()
-                .for_each(|id| by_id.entry(id).or_default().push(at));
-        }
-    }
-    let beside: Vec<Vec<Beside>> = all
-        .iter()
-        .enumerate()
-        .map(|(own, (_, ids))| {
-            let mut on: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-            for id in ids {
-                let others = by_id.get(id.as_str()).into_iter().flatten();
-                for at in others.filter(|at| **at != own) {
-                    on.entry(*at).or_default().push(id.clone());
-                }
+        let asked = p.items.iter();
+        for i in asked.filter(|i| only.is_empty() || only.contains(&i.id)) {
+            let Some(mut item) = read(facts, p, i, promises.contains(&i.line)) else {
+                continue;
+            };
+            item.conditions = conditions(&texts, i);
+            if item.promise {
+                // A text that the item names no units of, and that it is given whole, counts with each unit.
+                let named = item.units();
+                let whole = |id: &str| {
+                    item.sources
+                        .iter()
+                        .any(|s| s.id == id && s.units.is_empty())
+                };
+                let of = overruled.iter();
+                let of = of.filter(|(unit, _)| named.contains(unit) || whole(&unit.0));
+                let picks: BTreeSet<String> = of.flat_map(|(_, picks)| picks).cloned().collect();
+                item.overruled = picks.into_iter().collect();
+                // The entry of a contradiction is told above, and it is no id of the old run.
+                item.sources
+                    .retain(|s| !overruled.contains_key(&(s.id.clone(), 0)));
+                let ids: BTreeSet<&String> = item.sources.iter().map(|s| &s.id).collect();
+                item.sources_count = ids.len();
             }
-            on.into_iter()
-                .map(|(at, on)| all[at].0.as_beside(on))
-                .collect()
-        })
-        .collect();
-    let mut out = Vec::new();
-    for ((mut item, _), beside) in all.into_iter().zip(beside) {
-        if only.is_empty() || only.contains(&item.id) {
-            item.beside = beside;
-            item.mark = super::reading::mark(&item);
+            if item.not_carried {
+                let theirs = ways_out.iter().filter(|w| w.id == item.id);
+                let messages: BTreeSet<&String> = theirs.map(|w| &w.message).collect();
+                item.messages = messages.into_iter().cloned().collect();
+            }
             out.push(item);
         }
+    }
+    for item in &mut out {
+        item.mark = super::reading::mark(item);
     }
     out
 }
 
-/// An item with what it stands on, and the ids of that.
-fn read(facts: &Facts, page: &Page, item: &Item, promise: bool) -> Option<(Read, Vec<String>)> {
+/// The units that an item names, each approved text once with all of them in the order of the text. What cannot be read of
+/// it, the check says.
+fn named_units(facts: &Facts, item: &Item) -> Vec<Source> {
+    let lines = lines_of(item);
+    let mut out: Vec<(&super::facts::Approved, Vec<Unit>, BTreeSet<usize>)> = Vec::new();
+    for named in lines.iter().flat_map(|l| &l.named) {
+        let at = out.iter().position(|(a, ..)| a.id == named.id);
+        let at = at.or_else(|| {
+            let a = facts.approved.iter().find(|a| a.id == named.id)?;
+            out.push((a, units::units(a), BTreeSet::new()));
+            Some(out.len() - 1)
+        });
+        if let Some((_, units, numbers)) = at.map(|at| &mut out[at]) {
+            numbers.extend(named.numbers(units).unwrap_or_default());
+        }
+    }
+    let source = |(a, units, numbers): (&super::facts::Approved, Vec<Unit>, BTreeSet<usize>)| {
+        let shown = units::in_fields(&units, &numbers).into_iter().cloned();
+        let (units, beside): (Vec<Unit>, Vec<Unit>) = shown.partition(|u| numbers.contains(&u.n));
+        (!units.is_empty()).then(|| Source {
+            record: None,
+            units,
+            beside,
+            ..approved(a)
+        })
+    };
+    out.into_iter().filter_map(source).collect()
+}
+
+/// An item with what it stands on.
+fn read(facts: &Facts, page: &Page, item: &Item, promise: bool) -> Option<Read> {
     let not_carried = p_section_is_not_carried(&item.section);
-    let mut ids = from_ids(item);
+    let mut ids = named_in_from(facts, item);
     if not_carried {
         ids.insert(0, item.id.clone());
     }
     ids.extend(kept(facts, item));
+    // The text that replaced one is given whole, or nobody could judge that reason.
+    ids.extend(lines_of(item).into_iter().flat_map(|l| l.by));
+    let named = named_units(facts, item);
     let mut seen = BTreeSet::new();
     ids.retain(|id| seen.insert(id.clone()));
-    if ids.is_empty() && !promise {
+    if ids.is_empty() && named.is_empty() && !promise {
         return None;
     }
-    let mut sources: Vec<Source> = ids.iter().flat_map(|id| sources(facts, id)).collect();
+    // An approved text of which the item names units is not given whole too. What else the old run has of that id stays: the
+    // human's answer to an approved question has the id of the question.
+    let in_units = |id: &String| named.iter().any(|s| s.id == *id);
+    let sources_count = named.len() + ids.iter().filter(|id| !in_units(id)).count();
+    let whole = ids.iter().flat_map(|id| sources(facts, id));
+    let whole = whole.filter(|s| !(s.approved == "human" && in_units(&s.id)));
+    let whole: Vec<Source> = whole.collect();
+    let mut sources: Vec<Source> = named.into_iter().chain(whole).collect();
     // In the order in which the old run got them, so that of two that contradict each other the later one is the lower
     // one. The lines of the old log are counted. A rule may lie in another log, so its time says where it goes. What has
     // neither comes last.
@@ -149,11 +223,53 @@ fn read(facts: &Facts, page: &Page, item: &Item, promise: bool) -> Option<(Read,
         not_carried,
         mark: String::new(),
         reading: String::new(),
-        sources_count: ids.len(),
+        sources_count,
         sources,
+        conditions: Vec::new(),
+        overruled: Vec::new(),
+        elsewhere: Vec::new(),
+        messages: Vec::new(),
+    };
+    Some(read)
+}
+
+/// What is still open in the old run under this id: a finding of the human, an amendment, or a unit in flight or parked.
+fn open(facts: &Facts, id: &str) -> Vec<Source> {
+    let source = |approved: &str, title: &str, by: &str, at: &str, record: Value| Source {
+        id: id.to_string(),
+        kind: String::new(),
+        title: title.to_string(),
+        approved: approved.to_string(),
+        by: by.to_string(),
+        seq: 0,
+        at: at.to_string(),
+        removed: false,
+        record_missing: false,
+        record: said(record),
+        units: Vec::new(),
         beside: Vec::new(),
     };
-    Some((read, ids))
+    let findings = facts.findings.iter().filter(|f| finding_id(f) == id);
+    let findings = findings.map(|f| {
+        let record = json!({"wording": f.wording, "quote": f.quote, "severity": f.severity, "reason": f.reason});
+        source("finding", "", &f.state, "", record)
+    });
+    let open = facts.amendments.iter().filter(|a| a.amend == id);
+    let open = open.map(|a| {
+        let record = json!({"ids": a.ids, "pending": a.pending});
+        source("amendment", &a.title, &a.state, &a.opened_at, record)
+    });
+    let units = |all: &[super::facts::Unit], state: &str| -> Vec<Source> {
+        let of = all.iter().filter(|u| u.unit == id);
+        let of = of.map(|u| {
+            let record = json!({"checkpoint": u.checkpoint, "repo": u.repo, "branch": u.branch, "path": u.path, "reason": u.reason});
+            source(state, "", "", &u.at, record)
+        });
+        of.collect()
+    };
+    let parked = units(&facts.units.parked, "parked");
+    let running = units(&facts.units.started_not_landed, "in_flight");
+    findings.chain(open).chain(parked).chain(running).collect()
 }
 
 /// The last line of the old log that these facts know from before this time.
@@ -177,24 +293,29 @@ pub fn damaged(facts: &Facts) -> Vec<String> {
         .collect()
 }
 
+/// The text of an id as the human approved it last.
+fn approved(a: &super::facts::Approved) -> Source {
+    Source {
+        id: a.id.clone(),
+        kind: a.kind.clone(),
+        title: a.title.clone(),
+        approved: "human".into(),
+        by: a.source.clone(),
+        seq: a.seq,
+        at: a.at.clone(),
+        removed: false,
+        record_missing: false,
+        record: a.record.clone(),
+        units: Vec::new(),
+        beside: Vec::new(),
+    }
+}
+
 /// What the old run holds of an id: the human's entry, and beside it a later change of the judge, each answer
 /// to a question of that id and each rule of that id.
 fn sources(facts: &Facts, id: &str) -> Vec<Source> {
     let mut out = Vec::new();
-    if let Some(a) = facts.approved.iter().find(|a| a.id == id) {
-        out.push(Source {
-            id: a.id.clone(),
-            kind: a.kind.clone(),
-            title: a.title.clone(),
-            approved: "human".into(),
-            by: a.source.clone(),
-            seq: a.seq,
-            at: a.at.clone(),
-            removed: false,
-            record_missing: false,
-            record: a.record.clone(),
-        });
-    }
+    out.extend(facts.approved.iter().find(|a| a.id == id).map(approved));
     if let Some(d) = facts.dropped.iter().find(|d| d.id == id) {
         out.push(Source {
             id: d.id.clone(),
@@ -207,6 +328,8 @@ fn sources(facts: &Facts, id: &str) -> Vec<Source> {
             removed: false,
             record_missing: false,
             record: None,
+            units: Vec::new(),
+            beside: Vec::new(),
         });
     }
     if let Some(c) = facts.changed_by_judge.iter().find(|c| c.id == id) {
@@ -221,6 +344,8 @@ fn sources(facts: &Facts, id: &str) -> Vec<Source> {
             removed: c.removed,
             record_missing: false,
             record: c.record.clone(),
+            units: Vec::new(),
+            beside: Vec::new(),
         });
     }
     for a in facts.answers.iter().filter(|a| a.question == id) {
@@ -236,6 +361,8 @@ fn sources(facts: &Facts, id: &str) -> Vec<Source> {
             removed: false,
             record_missing: a.record_missing,
             record: (!shown.is_empty()).then_some(Value::Object(shown)),
+            units: Vec::new(),
+            beside: Vec::new(),
         });
     }
     for r in facts.rules.iter().filter(|r| r.id == id) {
@@ -251,6 +378,8 @@ fn sources(facts: &Facts, id: &str) -> Vec<Source> {
             record_missing: false,
             record: said(json!({"text": r.text, "quote": r.quote, "words": r.words,
                                 "from_quote": r.from_quote, "from_words": r.from_words})),
+            units: Vec::new(),
+            beside: Vec::new(),
         });
     }
     for x in facts.by_hand.iter().filter(|x| x.id == id) {
@@ -265,6 +394,8 @@ fn sources(facts: &Facts, id: &str) -> Vec<Source> {
             removed: false,
             record_missing: false,
             record: said(json!({"under": x.under.join(" > "), "text": x.words})),
+            units: Vec::new(),
+            beside: Vec::new(),
         });
     }
     for x in facts.unread.iter().filter(|x| x.id == id) {
@@ -279,8 +410,11 @@ fn sources(facts: &Facts, id: &str) -> Vec<Source> {
             removed: false,
             record_missing: false,
             record: None,
+            units: Vec::new(),
+            beside: Vec::new(),
         });
     }
+    out.extend(open(facts, id));
     if out.is_empty() {
         out.push(Source {
             id: id.to_string(),
@@ -293,6 +427,8 @@ fn sources(facts: &Facts, id: &str) -> Vec<Source> {
             removed: false,
             record_missing: false,
             record: None,
+            units: Vec::new(),
+            beside: Vec::new(),
         });
     }
     out
@@ -307,14 +443,14 @@ fn said(mut fields: Value) -> Option<Value> {
 
 /// The items as text. The sources of an id are printed once, and an item further down says where they stand.
 pub fn text(items: &[Read]) -> String {
-    let here: BTreeSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
     let mut shown = BTreeMap::new();
     let texts: Vec<String> = items
         .iter()
         .map(|i| {
-            let lines = i.lines_after(&shown, &here);
-            for s in &i.sources {
-                shown.entry(s.id.clone()).or_insert_with(|| i.id.clone());
+            let lines = i.lines_after(&shown);
+            for s in i.sources.iter().filter(|s| s.units.is_empty()) {
+                let source = (s.id.clone(), s.approved.clone());
+                shown.entry(source).or_insert_with(|| i.id.clone());
             }
             lines.join("\n")
         })
@@ -323,11 +459,16 @@ pub fn text(items: &[Read]) -> String {
 }
 
 /// The most text that one part holds, in bytes, unless one item alone is longer: what an agent reads in one go.
-const PART: usize = 90_000;
+const PART: usize = 30_000;
 
 /// The items split for their readers, whole and in their order: each part takes items until the next one would make it
 /// too long. A source that items of two parts share is printed in both.
 pub fn split(items: Vec<Read>) -> Vec<Vec<Read>> {
+    split_by(items, &text)
+}
+
+/// The same for items that are printed another way.
+pub fn split_by(items: Vec<Read>, text: &dyn Fn(&[Read]) -> String) -> Vec<Vec<Read>> {
     let mut out: Vec<Vec<Read>> = vec![Vec::new()];
     for item in items {
         let part = out.last_mut().expect("there is a first part");
@@ -341,25 +482,20 @@ pub fn split(items: Vec<Read>) -> Vec<Vec<Read>> {
 }
 
 impl Read {
+    /// The units of the approved texts that the item names.
+    pub fn units(&self) -> BTreeSet<&(String, usize)> {
+        self.conditions.iter().flat_map(|c| &c.units).collect()
+    }
+
     /// The item as lines of text: its own words, then those of each source.
     pub fn lines(&self) -> Vec<String> {
-        self.lines_after(&BTreeMap::new(), &BTreeSet::new())
+        self.lines_after(&BTreeMap::new())
     }
 
-    fn as_beside(&self, on: Vec<String>) -> Beside {
-        Beside {
-            id: self.id.clone(),
-            kind: self.kind.clone(),
-            sentence: self.sentence.clone(),
-            parts: self.parts.clone(),
-            not_carried: self.not_carried,
-            on,
-        }
-    }
-
-    /// The same, with one line for the sources that an item above has shown: the id, and that item. `here` are the items
-    /// that are printed with this one.
-    fn lines_after(&self, shown: &BTreeMap<String, String>, here: &BTreeSet<&str>) -> Vec<String> {
+    /// The same, with one line for the sources that an item above has shown: the id, and that item. The units of
+    /// a text are always printed, because two items name others of them. One id can be two sources, such as a question and
+    /// its answer, so each is told by its kind too.
+    fn lines_after(&self, shown: &BTreeMap<(String, String), String>) -> Vec<String> {
         let head = if self.not_carried {
             "oldrun.readback.item.not_carried"
         } else {
@@ -385,40 +521,38 @@ impl Read {
                 .collect();
             let new = from.iter().any(|w| w.eq_ignore_ascii_case("new"));
             match (new, from.len()) {
+                (_, 0) if !self.sources.is_empty() => {}
                 (_, 0) => out.push(t("oldrun.readback.no_from", &[])),
                 (true, 1) => out.push(t("oldrun.readback.from_new", &[])),
                 (true, _) => out.push(t("oldrun.readback.new_too", &[])),
                 (false, _) => {}
             }
+            let old = !self.units().is_empty();
+            let added = self.conditions.iter();
+            let added = added.filter(|c| new && old && c.units.is_empty());
+            for c in added {
+                out.push(t("oldrun.readback.added", &[("words", &c.words)]));
+            }
         }
+        // The check lets a sentence name no unit, because the lines below it may say all of it.
+        let bare = self.conditions.first().is_some_and(|c| c.units.is_empty());
+        if self.promise && bare && !self.units().is_empty() {
+            out.push(t("oldrun.readback.bare", &[]));
+        }
+        out.extend(self.elsewhere.iter().cloned());
+        out.extend(self.overruled.iter().cloned());
+        let whole = |m: &String| t("oldrun.readback.message", &[("message", m)]);
+        out.extend(self.messages.iter().map(whole));
         let mut above = BTreeSet::new();
         for s in &self.sources {
-            match shown.get(&s.id) {
+            let source = (s.id.clone(), s.approved.clone());
+            match shown.get(&source).filter(|_| s.units.is_empty()) {
                 None => out.extend(s.lines()),
-                Some(item) if above.insert(&s.id) => out.push(t(
+                Some(item) if above.insert((s.id.clone(), item)) => out.push(t(
                     "oldrun.readback.source.above",
                     &[("id", &s.id), ("item", item)],
                 )),
                 Some(_) => {}
-            }
-        }
-        for other in &self.beside {
-            let printed = here.contains(other.id.as_str());
-            let key = match (other.not_carried, printed) {
-                (true, true) => "oldrun.readback.beside.not_carried.here",
-                (true, false) => "oldrun.readback.beside.not_carried",
-                (false, true) => "oldrun.readback.beside.here",
-                (false, false) => "oldrun.readback.beside",
-            };
-            let on = other.on.join(", ");
-            let of = [
-                ("id", other.id.as_str()),
-                ("on", &on),
-                ("sentence", &other.sentence),
-            ];
-            out.push(t(key, &of));
-            if !printed {
-                out.extend(part_lines(&other.parts, "       "));
             }
         }
         out
@@ -459,6 +593,10 @@ impl Source {
             "rule" => "oldrun.readback.source.rule",
             "by_hand" => "oldrun.readback.source.by_hand",
             "unread" => "oldrun.readback.source.unread",
+            "finding" => "oldrun.readback.source.finding",
+            "amendment" => "oldrun.readback.source.amendment",
+            "parked" => "oldrun.readback.source.parked",
+            "in_flight" => "oldrun.readback.source.in_flight",
             _ => "oldrun.readback.source.unknown",
         };
         let at = match self.at.is_empty() {
@@ -475,7 +613,23 @@ impl Source {
                 ("at", &at),
             ],
         )];
+        let named = self.units.iter().map(|u| (u, "oldrun.readback.unit"));
+        let beside = self
+            .beside
+            .iter()
+            .map(|u| (u, "oldrun.readback.unit.beside"));
+        let mut all: Vec<(&Unit, &str)> = named.chain(beside).collect();
+        all.sort_by_key(|(u, _)| u.n);
+        if !self.beside.is_empty() {
+            out.push(t("oldrun.readback.unit.told_apart", &[]));
+        }
+        for (u, key) in all {
+            let n = u.n.to_string();
+            let of = [("n", n.as_str()), ("field", &u.field), ("text", &u.words())];
+            out.push(t(key, &of));
+        }
         match &self.record {
+            _ if !self.units.is_empty() => {}
             // The id, the kind and the title stand in the line above.
             Some(Value::Object(record)) => {
                 for (name, value) in record {
@@ -486,6 +640,13 @@ impl Source {
                 }
             }
             Some(other) => field(&mut out, "record", other),
+            // Git may hold only other texts of the idea file, so nobody is sent to read it "as it was then".
+            None if self.id == IDEA_FILE && self.approved == "human" && !self.at.is_empty() => {
+                out.push(t("oldrun.readback.source.no_idea", &[]))
+            }
+            None if self.id == IDEA_FILE && self.approved == "judge" && !self.removed => {
+                out.push(t("oldrun.readback.source.no_idea_judged", &[]))
+            }
             None if self.approved == "human" || (self.approved == "judge" && !self.removed) => {
                 out.push(t("oldrun.readback.source.no_text", &[("at", &self.at)]))
             }
@@ -613,38 +774,108 @@ mod tests {
     }
 
     #[test]
-    fn an_item_stands_with_the_other_ones_on_its_sources_but_not_with_those_of_the_ledger() {
-        let text = "# D\n\n## Promises\n\n- N-1 | promise | One.\n  from: R-1, R-2\n- N-2 | promise | Two.\n  from: R-2\n  more: Never at night.\n\n\
-            ## Not carried\n\n- R-1 | partial | The rest is gone.\n\n## Kept\n\n- L-1 | note | Three.\n  from: R-1\n";
-        let read =
-            |text: &str| items(&old(), &[parse("d.md", text).unwrap()], &["N-1".into()]).remove(0);
-        let one = read(text);
-        let beside: Vec<(&str, Vec<&str>)> = one
-            .beside
-            .iter()
-            .map(|b| (b.id.as_str(), b.on.iter().map(String::as_str).collect()))
-            .collect();
-        assert_eq!(beside, [("N-2", vec!["R-2"]), ("R-1", vec!["R-1"])]);
+    fn an_item_stands_beside_the_units_it_names_and_no_other_item_changes_its_mark() {
+        let text = "# D\n\n## Promises\n\n- N-1 | promise | On weekdays. [R-1 4]\n  1. Three a day. [R-1 2]\n  pins: R-1 0\n  see: N-2\n- N-2 | promise | Two.\n  from: R-2\n\n\
+            ## Not carried\n\n- R-1 | partial | Gone. [R-1 3, 5] [by R-2]\n";
+        let read = |f: &Facts, text: &str, id: &str| {
+            items(f, &[parse("d.md", text).unwrap()], &[id.into()]).remove(0)
+        };
+        let f = old();
+        let one = read(&f, text, "N-1");
+        let numbers: Vec<usize> = one.sources[0].units.iter().map(|u| u.n).collect();
+        assert_eq!((one.sources.len(), numbers), (1, vec![2, 4]));
         let said = one.lines().join("\n");
-        assert!(
-            said.contains("Never at night.") && said.contains("The rest is gone."),
-            "{said}"
-        );
-        // An edit, a removal or another item on one of its sources makes it another reading, and the ledger does not.
-        for other in [
-            text.replace("Never at night.", "Never."),
-            text.replace(
-                "- N-2 | promise | Two.\n  from: R-2\n  more: Never at night.\n",
-                "",
-            ),
-            text.replace(
-                "## Not carried",
-                "- N-3 | promise | Four.\n  from: R-1\n\n## Not carried",
-            ),
+        for part in [
+            "2 [limits] 1. at most 3 a day",
+            "4 [text] Only on weekdays.",
+            "approved by gate:g1",
         ] {
-            assert_ne!(read(&other).mark, one.mark, "{other}");
+            assert!(said.contains(part), "{part}: {said}");
         }
-        assert_eq!(read(&text.replace("Three.", "Five.")).mark, one.mark);
+        assert!(!said.contains("only the hash"), "{said}");
+        // The others of the same fields stand beside them, told apart.
+        for part in [
+            "     > 4 [text] Only on weekdays.",
+            "\n       5 [text] Not on a holiday.",
+        ] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
+        // What replaced a text is shown whole beside the units that go.
+        let gone = read(&f, text, "R-1").lines().join("\n");
+        assert!(
+            gone.contains("5 [text] Not on a holiday.") && gone.contains("Two, judged"),
+            "{gone}"
+        );
+        for other in [
+            text.replace("Two.", "Three."),
+            text.replace("- N-2 | promise | Two.\n  from: R-2\n", ""),
+            text.replace("## Not", "- N-3 | promise | Four. [R-1 2]\n\n## Not"),
+            text.replace("  see: N-2\n", ""),
+            text.replace("R-1 0", "R-1 1"),
+        ] {
+            assert_ne!(other, text);
+            assert_eq!(read(&f, &other, "N-1").mark, one.mark, "{other}");
+        }
+        for other in [
+            text.replace("On weekdays", "On most days"),
+            text.replace("Three a day", "Four a day"),
+            text.replace("[R-1 2]", "[R-1 2, 5]"),
+        ] {
+            assert_ne!(read(&f, &other, "N-1").mark, one.mark, "{other}");
+        }
+        // Another word in a unit that it names counts, and one in another unit does not.
+        for (from, to, same) in [
+            ("never at night", "seldom", true),
+            ("at most 3", "at most 4", false),
+        ] {
+            let mut f = old();
+            let record = f.approved[0].record.as_ref().unwrap().to_string();
+            f.approved[0].record = Some(serde_json::from_str(&record.replace(from, to)).unwrap());
+            assert_eq!(read(&f, text, "N-1").mark == one.mark, same, "{to}");
+        }
+    }
+
+    #[test]
+    fn only_a_source_that_was_printed_whole_is_said_to_stand_above() {
+        let mut f = old();
+        f.changed_by_judge.retain(|c| c.id != "R-1");
+        let answer = facts::Answer {
+            question: "R-1".into(),
+            words: "yes".into(),
+            ..Default::default()
+        };
+        f.answers.push(answer);
+        // The first item has units of the text and the whole answer, the second has both whole, and the third repeats it.
+        let page = "# D\n\n## P\n\n- N-1 | promise | One. [R-1 2]\n- N-2 | note | Two.\n  from: R-1\n- N-3 | note | Three.\n  from: R-1\n";
+        let mut read = items(&f, &[parse("d.md", page).unwrap()], &[]);
+        let whole = |at: usize| {
+            let mut item = items(
+                &f,
+                &[parse("d.md", &page.replace("| note |", "| promise |")).unwrap()],
+                &[],
+            )[at]
+                .clone();
+            item.sources.iter_mut().for_each(|s| s.units.clear());
+            item
+        };
+        read[0].sources.extend(
+            whole(1)
+                .sources
+                .into_iter()
+                .filter(|s| s.approved == "answer"),
+        );
+        read.truncate(1);
+        read.extend([whole(1), whole(2)]);
+        let said = text(&read);
+        let of = |id: &str| {
+            said.split("\n\n")
+                .find(|x| x.contains(&format!("{id} (")))
+                .unwrap()
+        };
+        assert!(of("N-2").contains("Not on a holiday"), "{said}");
+        assert!(of("N-2").contains("R-1: printed above, with N-1"), "{said}");
+        assert_eq!(of("N-3").matches("printed above").count(), 2, "{said}");
+        assert!(!of("N-3").contains("Not on a holiday"), "{said}");
     }
 
     #[test]
@@ -762,5 +993,54 @@ mod tests {
         let text = read[0].lines().join("\n");
         assert!(text.contains("removed by the judge in amend:A-2"), "{text}");
         assert!(!text.contains("only the hash"), "{text}");
+    }
+
+    #[test]
+    fn an_approved_source_takes_no_title_from_the_judge() {
+        let rec = json!({"id": "R-1", "kind": "requirement", "text": "Never at night."});
+        let judged = json!({"id": "R-1", "kind": "requirement", "title": "Judged title", "text": "Now and then."});
+        let events = [
+            json!({"kind": "gate.open", "gate": "g1", "gate_kind": "requirements", "snapshot": {"R-1": {"h": "a", "rec": rec}}}),
+            json!({"kind": "gate.approve", "gate": "g1", "quote": "ok"}),
+            json!({"kind": "amend.approve", "amend": "A-1", "by": "judge", "content": {"R-1": {"h": "j", "rec": judged}}}),
+        ];
+        let text: String = events.iter().map(|e| format!("{e}\n")).collect();
+        let facts = facts::read("x/y", Cursor::new(text), None::<Cursor<Vec<u8>>>, "y");
+        let page = parse(
+            "d.md",
+            "# D\n\n## Promises\n\n- N-1 | promise | One.\n  from: R-1\n",
+        )
+        .unwrap();
+        let said = items(&facts, &[page], &[]).remove(0).lines().join("\n");
+        let theirs = said
+            .lines()
+            .find(|l| l.contains("approved by gate:g1"))
+            .expect(&said);
+        assert!(!theirs.contains("Judged title"), "{said}");
+    }
+
+    #[test]
+    fn an_answer_stands_beside_the_units_of_its_approved_question() {
+        let mut f = old();
+        f.approved[0].id = "Q-2".into();
+        f.answers.push(facts::Answer {
+            question: "Q-2".into(),
+            words: "always".into(),
+            ..Default::default()
+        });
+        let text = "# L\n\n## K\n\n- L-1 | answer | They picked always. [Q-2 1]\n  from: Q-2\n";
+        let read = |f: &Facts| items(f, &[parse("l.md", text).unwrap()], &[]).remove(0);
+        let one = read(&f);
+        let said = one.lines().join("\n");
+        assert!(
+            said.contains("1 [title] Send the letter") && said.contains("words: always"),
+            "{said}"
+        );
+        assert!(
+            !said.contains("Only on weekdays") && one.sources_count == 1,
+            "{said}"
+        );
+        f.answers[0].words = "never".into();
+        assert_ne!(read(&f).mark, one.mark);
     }
 }

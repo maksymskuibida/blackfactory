@@ -122,7 +122,7 @@ fn extra(p: &Project, events: &[Value]) -> Extra {
     Extra {
         nobodys: super::cleanup_cmd::nobodys(p, &named)
             .iter()
-            .map(|(path, runs)| crate::around::cleanup::nobody_named(path, runs))
+            .map(|x| crate::around::cleanup::nobody_named(&x.path, &x.runs))
             .collect(),
         cleanup_names: list
             .entries

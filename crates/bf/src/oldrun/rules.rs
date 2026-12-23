@@ -10,6 +10,7 @@ use crate::rulefiles::{propose, quick, rule, stands};
 use crate::store::Project;
 use crate::strings;
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 /// Where an accepted rule of the old run stands now.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -91,6 +92,18 @@ impl Standing {
             carried: carried.collect(),
             files: stands::in_force(p, &q, space),
         })
+    }
+
+    /// The proposals that carry a rule of this run and wait for the human's answer, each with the old id: those made for
+    /// the run, and those that `rules`, what the check found of each rule, rests on.
+    pub fn waiting(&self, run: &str, rules: &[(String, Now)]) -> BTreeMap<String, String> {
+        let of_run = self.carried.iter().filter(|c| c.waits && c.run == run);
+        let found = rules.iter().filter_map(|(id, now)| match now {
+            Now::Proposed { proposal, .. } => Some((proposal.clone(), id.clone())),
+            _ => None,
+        });
+        let made = of_run.map(|c| (c.proposal.clone(), c.old_id.clone()));
+        made.chain(found).collect()
     }
 
     /// Where a text stands that was written by hand into an old rule file. Its own words count in a file in force only
@@ -216,6 +229,30 @@ mod tests {
             now(&[], &[proposal("RP-1", false, false)], &ask),
             Now::Nowhere
         );
+    }
+
+    #[test]
+    fn every_open_proposal_of_the_run_waits_and_so_does_one_that_a_rule_rests_on() {
+        let mut other = proposal("RP-3", true, false);
+        other.run = "x/three".into();
+        let all = Standing {
+            files: Vec::new(),
+            carried: vec![
+                proposal("RP-1", true, false),
+                proposal("RP-2", false, true),
+                other,
+            ],
+        };
+        let ids = |rules: &[(String, Now)]| -> Vec<String> {
+            all.waiting("x/one", rules).into_keys().collect()
+        };
+        assert_eq!(ids(&[]), ["RP-1"]);
+        let on = Now::Proposed {
+            proposal: "RP-3".into(),
+            level: "space".into(),
+        };
+        let rules = [("P-1".to_string(), on), ("P-2".to_string(), Now::Nowhere)];
+        assert_eq!(ids(&rules), ["RP-1", "RP-3"]);
     }
 
     #[test]

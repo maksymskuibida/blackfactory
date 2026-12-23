@@ -66,17 +66,27 @@ fn because(key: &str, values: &[(&str, &str)]) -> String {
     bf::strings::t(&format!("{key}.because"), values)
 }
 
-/// The guard's pass for a call of the acceptance, as the hook writes it.
+/// The guard's pass for a call of the acceptance, as the hook files it, and no other.
 fn pass(fx: &Fx, sid: &str, age: u64) {
     let p = fx.project();
     let key = p.read_key().unwrap();
-    let mut body = json!({"v": 1, "kind": "space-edit-accept", "session": sid,
-        "at": bf::util::now_secs() - age, "command_sha": "x"});
+    let passes = || {
+        let all = fs::read_dir(p.state_dir()).unwrap().flatten();
+        all.map(|e| e.path())
+            .filter(|f| f.file_name().unwrap().to_string_lossy().starts_with("caller-pass-"))
+    };
+    passes().for_each(|old| fs::remove_file(old).unwrap());
+    let call = json!({"tool_name": "Bash", "session_id": sid, "cwd": fx.root, "tool_use_id": "t1",
+        "tool_input": {"command": "bf space edit accept --quote 'Yes.'"}});
+    let o = fx.bf_stdin(&fx.root, &["guard"], &call.to_string());
+    assert!(o.code == 0 && !o.stdout.contains("\"deny\""), "{}", o.all());
+    let file = passes().next().unwrap();
+    let mut body: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    body.as_object_mut().unwrap().remove("sig");
+    body["at"] = json!(bf::util::now_secs() - age);
     let sig = bf::util::hmac_sha256_hex(key.trim().as_bytes(), body.to_string().as_bytes());
     body["sig"] = json!(sig);
-    let dir = p.state_dir().join(bf::guard::SPACE_EDIT_PASS_DIR);
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join(format!("{sid}.json")), body.to_string()).unwrap();
+    fs::write(file, body.to_string()).unwrap();
 }
 
 fn put_in_force(fx: &Fx, rel: &str, text: &str) {
@@ -341,16 +351,16 @@ fn space_edit_accept_needs_a_pass_a_fresh_one_the_listed_hash_and_words_of_this_
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(
         o.stderr
-            .contains(&because("cli.refusal.space_edit.no_pass", &[])),
+            .contains(&because("verify.caller.no_pass", &[])),
         "{}",
         o.stderr
     );
-    // A pass older than a minute.
-    pass(&fx, A, 120);
+    // A pass older than ten minutes.
+    pass(&fx, A, 620);
     let o = bfs(&fx, A, &["space", "edit", "accept", "--quote", words]);
     assert!(
         o.stderr
-            .contains(&because("cli.refusal.space_edit.pass_expired", &[])),
+            .contains(&because("verify.caller.stale", &[])),
         "{}",
         o.stderr
     );
@@ -359,7 +369,7 @@ fn space_edit_accept_needs_a_pass_a_fresh_one_the_listed_hash_and_words_of_this_
     let o = bfs(&fx, A, &["space", "edit", "accept", "--quote", words]);
     assert!(
         o.stderr
-            .contains(&because("cli.refusal.space_edit.no_pass", &[])),
+            .contains(&because("verify.caller.other_call", &[])),
         "{}",
         o.stderr
     );
@@ -395,6 +405,25 @@ fn space_edit_accept_needs_a_pass_a_fresh_one_the_listed_hash_and_words_of_this_
         fs::read_to_string(in_force(&fx, "rules/team.md")).unwrap(),
         "Team.\n"
     );
+}
+
+/// The acceptance stands behind a `cd` and before a pipe too.
+#[test]
+fn space_edit_accept_is_taken_in_a_longer_line() {
+    let fx = Fx::new();
+    ready(&fx);
+    fs::create_dir_all(copy_dir(&fx).join("rules")).unwrap();
+    fs::write(copy_dir(&fx).join("rules/team.md"), "Team.\n").unwrap();
+    assert_eq!(bfs(&fx, A, &["space", "edit", "diff"]).code, 0);
+    let words = "Yes, approved: accept the change of the space default.";
+    hook(&fx, A, words);
+    let line = format!("cd . && bf space edit accept --quote '{words}' | tail -3");
+    let call = json!({"tool_name": "Bash", "session_id": A, "cwd": fx.root, "tool_use_id": "t1",
+        "tool_input": {"command": line}});
+    assert_eq!(fx.bf_stdin(&fx.root, &["guard"], &call.to_string()).code, 0);
+    let o = bfs(&fx, A, &["space", "edit", "accept", "--quote", words]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(fs::read_to_string(in_force(&fx, "rules/team.md")).unwrap(), "Team.\n");
 }
 
 #[test]
@@ -770,14 +799,14 @@ fn space_edit_accept_is_refused_for_a_made_up_or_a_borrowed_id_and_taken_in_the_
             "{why}"
         );
     };
-    let no_pass = because("cli.refusal.space_edit.no_pass", &[]);
+    let not_its = because("verify.caller.other_call", &[]);
     // A made-up id and a real session's id, each by a variable.
     let o = fx.bf_env(&fx.root, &args, "", &[("BF_SESSION", "sess-made")]);
     assert_eq!(o.code, 2, "{}", o.all());
     untouched("made-up variable");
     let o = fx.bf_env(&fx.root, &args, "", &[("BF_SESSION", A)]);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains(&no_pass), "{}", o.stderr);
+    assert!(o.stderr.contains(&not_its), "{}", o.stderr);
     untouched("borrowed variable");
     // The same, each by a harness session file at the pid of a process above the command.
     let made = harness_home("sess-made");
@@ -789,7 +818,7 @@ fn space_edit_accept_is_refused_for_a_made_up_or_a_borrowed_id_and_taken_in_the_
     let acct = borrowed.path().to_str().unwrap().to_string();
     let o = fx.bf_env(&fx.root, &args, "", &[("BF_TEST_ACCOUNT_HOME", &acct)]);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains(&no_pass), "{}", o.stderr);
+    assert!(o.stderr.contains(&not_its), "{}", o.stderr);
     untouched("borrowed file");
     // A variable that disagrees with the file found is refused too.
     let o = fx.bf_env(

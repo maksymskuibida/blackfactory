@@ -6,12 +6,21 @@
 //! The old log holds the hash of an attached mockup, so such a file is found by its content. Every other file is only
 //! named in the text of an approved record or of an answer, so it is found by its path. A file that a record speaks
 //! of in other words is not found, and for that the number of all other uncommitted files stands beside the names.
+//!
+//! The look walks every working copy whole, so it runs only when somebody asks for it: `bf oldrun outside` and the
+//! cleanup list. The facts and the check of a run name the command and do not walk.
 
+mod bare;
 mod commits;
+mod ends;
+mod ignored;
 mod names;
+mod settle;
 
-pub use commits::{Committed, Place, Unnamed};
+pub use commits::{Committed, Going, Place, Unnamed};
+pub use ignored::{Group, InNamed};
 pub use names::Sought;
+pub use settle::Matter;
 
 use super::facts::{Facts, Unit};
 use crate::around::worktrees::{self, resolved};
@@ -19,6 +28,7 @@ use crate::gitx::{self, How};
 use crate::store::Project;
 use crate::strings::t;
 use commits::{OfMain, Tip};
+use ignored::Ignored;
 use names::{parts, Among, LastFolder, Mentions, Parts};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -56,6 +66,9 @@ pub struct Named {
     /// Its path in the working copy. The path of a folder ends with a slash.
     pub path: String,
     pub files: usize,
+    /// The first files of a folder.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub such_as: Vec<String>,
     pub git: InGit,
     /// It has the content of an attached mockup.
     pub mockup: bool,
@@ -70,18 +83,22 @@ pub struct CopyOf {
     pub named: Vec<Named>,
     /// The other files that it has not committed. The ones git is told to pass over are not counted.
     pub others: usize,
-    /// The files git is told to pass over that have a name an approved record gives without a folder.
+    /// The folders that a record names and that hold files git is told to pass over. Such files are only counted.
+    pub ignored_in_named: Vec<InNamed>,
+    /// The files git is told to pass over that have a name, the end of a path or a folder an approved record gives.
     pub same_name: usize,
-    /// The files that git is told to pass over, or that a build made, and that are not named.
+    pub same_name_in: Vec<Group>,
+    /// The other files that git is told to pass over, or that a build made.
     pub ignored: usize,
-    /// The first of them.
-    pub same_name_such_as: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct OutsideGit {
     pub copies: Vec<CopyOf>,
     pub committed: Vec<Committed>,
+    /// Those of them that no branch of the project has, file by file.
+    #[serde(skip)]
+    pub going: Vec<Going>,
     /// The worktrees on no branch, clones and stashes that have other files in a commit.
     pub committed_others: Vec<Unnamed>,
     /// The worktrees that git lists and whose folder is not there. Somebody may have moved one by hand.
@@ -90,6 +107,8 @@ pub struct OutsideGit {
     pub not_read: Vec<String>,
     /// Records whose text is gone here and in git, so that nobody knows which files they name.
     pub records_not_read: Vec<String>,
+    /// The records of which git could not say whether it has the text.
+    pub records_unknown: Vec<String>,
     /// The old runs whose facts cannot be had, so that nobody knows what they approved.
     pub runs_not_read: Vec<String>,
 }
@@ -130,8 +149,13 @@ pub fn mark_gone(f: &mut Facts) {
 }
 
 /// How many units name a folder that is not here.
+pub fn gone_units(f: &Facts) -> usize {
+    units(f).filter(|u| u.path_gone).count()
+}
+
+/// The same as a line of the facts.
 pub fn gone_line(f: &Facts) -> Option<String> {
-    let n = units(f).filter(|u| u.path_gone).count();
+    let n = gone_units(f);
     (n > 0).then(|| t("oldrun.facts.gone", &[("n", &n.to_string())]))
 }
 
@@ -154,6 +178,8 @@ fn git_whole(dir: &Path, args: &[&str]) -> Option<String> {
 struct Loose {
     path: String,
     git: InGit,
+    /// How much of the path is the folder that git ignores, with its slash. Nothing for a file it ignores alone.
+    under: usize,
     /// The index holds a text of it that the folder does not.
     two_texts: bool,
 }
@@ -193,8 +219,7 @@ impl Look {
 
 /// Whether the folder is a repository of its own, or a worktree of one.
 fn has_git(path: &Path) -> bool {
-    let bare = path.join("HEAD").is_file() && path.join("objects").is_dir();
-    bare || path.join(".git").exists()
+    path.join(".git").exists() || bare::looks(path)
 }
 
 fn list_copy(copy: &Path) -> Option<Listed> {
@@ -204,7 +229,8 @@ fn list_copy(copy: &Path) -> Option<Listed> {
         "--porcelain=v1",
         "-z",
         "--untracked-files=all",
-        "--ignored=traditional",
+        // Git names an ignored folder and does not look into it. That is done here, and much faster.
+        "--ignored=matching",
         "--no-renames",
         "--ignore-submodules=all",
     ];
@@ -234,13 +260,16 @@ fn list_copy(copy: &Path) -> Option<Listed> {
             // A file that is only gone: nothing of it lies here.
             _ => continue,
         };
-        if path.ends_with('/') {
+        if path.ends_with('/') && git == InGit::Ignored {
+            walk_into(copy, path, &mut l, &Rules::default());
+        } else if path.ends_with('/') {
             l.nested.push(Look::copy(copy.join(path)));
         } else {
             let two_texts = matches!(state, "AM" | "AD" | "AT" | "MM" | "MD" | "MT");
             l.files.push(Loose {
                 path: path.to_string(),
                 git,
+                under: 0,
                 two_texts,
             });
         }
@@ -273,64 +302,163 @@ fn list_copy(copy: &Path) -> Option<Listed> {
     l.files.extend(unseen.into_iter().map(|path| Loose {
         path: path.to_string(),
         git: InGit::Changed,
+        under: 0,
         two_texts: false,
     }));
     Some(l)
 }
 
-/// The files of a folder that git does not list. A repository inside it is looked into on its own, and a link is not
-/// followed.
-fn walk(root: &Path) -> Option<Listed> {
+/// What a walk knows of the paths inside a folder.
+struct Rules {
+    /// Which are left out.
+    passed: fn(&Path) -> bool,
+    /// The folders, each with its slash, and the files that git would pass over.
+    ignored: HashSet<String>,
+}
+
+impl Default for Rules {
+    fn default() -> Rules {
+        Rules {
+            passed: |_| false,
+            ignored: HashSet::new(),
+        }
+    }
+}
+
+/// What git would pass over in a folder that is no working copy: a copy of a project has its installed packages too.
+/// The ignore files that the folder brings along say it, and the `info/exclude` of the project, which a copy cannot
+/// bring. `repo` is a repository of the project, and nothing in it is changed.
+fn would_ignore(folder: &Path, repo: &Path) -> HashSet<String> {
+    let Some(git_dir) = common_dir(repo) else {
+        return HashSet::new();
+    };
+    let git_dir = ["--git-dir=", &git_dir].concat();
+    let tree = ["--work-tree=", &folder.to_string_lossy()].concat();
+    let args = [
+        &git_dir,
+        &tree,
+        "--no-optional-locks",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignored=matching",
+        "--no-renames",
+        "--ignore-submodules=all",
+    ];
+    // With an index that is not there, git takes no file of the folder for a committed one.
+    let none = folder.join(".no-index-of-this-name");
+    let out = gitx::run_at_index(folder, &none, &args)
+        .ok()
+        .filter(|o| o.ok);
+    let all = out.map(|o| o.stdout).unwrap_or_default();
+    let ignored = all.split('\0').filter_map(|x| x.strip_prefix("!! "));
+    ignored.map(str::to_string).collect()
+}
+
+/// The files of a folder that is no working copy.
+fn walk(root: &Path, rules: &Rules) -> Option<Listed> {
     let mut l = Listed {
         whole: true,
         ..Listed::default()
     };
-    let mut folders = vec![root.to_path_buf()];
     std::fs::read_dir(root).ok()?;
-    while let Some(folder) = folders.pop() {
-        let Ok(entries) = std::fs::read_dir(&folder) else {
-            l.whole = false;
-            continue;
-        };
-        for entry in entries {
-            let Some((path, kind)) = entry
-                .ok()
-                .and_then(|e| Some((e.path(), e.file_type().ok()?)))
-            else {
-                l.whole = false;
-                continue;
-            };
-            if kind.is_dir() {
-                if path.ends_with(".git") {
-                    continue;
-                }
-                match has_git(&path) {
-                    true => l.nested.push(Look::copy(path)),
-                    false => folders.push(path),
-                }
-                continue;
-            }
-            if l.files.len() >= FILES_OF_A_FOLDER {
-                l.whole = false;
-                return Some(l);
-            }
-            let inside = path.strip_prefix(root).unwrap_or(&path);
-            l.files.push(Loose {
-                path: inside.to_string_lossy().into_owned(),
-                git: InGit::NoRepository,
-                two_texts: false,
-            });
-        }
+    walk_into(root, "", &mut l, rules);
+    for folder in rules.ignored.iter().filter(|x| x.ends_with('/')) {
+        walk_into(root, folder, &mut l, &Rules::default());
     }
     Some(l)
 }
 
-fn list(x: &Look) -> Option<Listed> {
+/// Add the files of a folder that git does not list. A repository inside it is looked into on its own, and a link is
+/// not followed. `from` is the path of an ignored folder in the copy `top`, with its slash, or empty for `top` itself.
+fn walk_into(top: &Path, from: &str, l: &mut Listed, rules: &Rules) {
+    let git = match from.is_empty() {
+        true => InGit::NoRepository,
+        false => InGit::Ignored,
+    };
+    let mut folders = vec![from.to_string()];
+    while let Some(folder) = folders.pop() {
+        let at = top.join(&folder);
+        let Ok(entries) = std::fs::read_dir(&at) else {
+            l.whole = false;
+            continue;
+        };
+        let mut found = Vec::new();
+        for entry in entries {
+            match entry.and_then(|e| Ok((e.file_type()?, e.file_name()))) {
+                Ok((kind, name)) => found.push((kind, name.to_string_lossy().into_owned())),
+                Err(_) => l.whole = false,
+            }
+        }
+        let git_there = found
+            .iter()
+            .any(|(_, name)| name == ".git" || name == "HEAD");
+        if !folder.is_empty() && git_there && has_git(&at) {
+            let at = at.to_string_lossy().trim_end_matches('/').into();
+            l.nested.push(Look::copy(at));
+            continue;
+        }
+        for (kind, name) in found {
+            let path = [&folder, name.as_str()].concat();
+            if (rules.passed)(path.as_ref()) {
+                continue;
+            }
+            if kind.is_dir() {
+                let path = path + "/";
+                if name != ".git" && !rules.ignored.contains(&path) {
+                    folders.push(path);
+                }
+                continue;
+            }
+            let git = match rules.ignored.contains(&path) {
+                true => InGit::Ignored,
+                false => git,
+            };
+            if git == InGit::NoRepository && l.files.len() >= FILES_OF_A_FOLDER {
+                l.whole = false;
+                return;
+            }
+            l.files.push(Loose {
+                path,
+                git,
+                under: from.len(),
+                two_texts: false,
+            });
+        }
+    }
+}
+
+/// Whether git answers for this very folder. For a damaged repository inside another one it answers for the outer one.
+fn is_read_here(path: &Path) -> bool {
+    let top = git_whole(path, &["rev-parse", "--show-toplevel"]);
+    top.is_some_and(|top| resolved(top.trim_end_matches('\n').as_ref()) == resolved(path))
+}
+
+/// Whether git finds the commits of this very folder. It does for a clone whose files it cannot list, such as one with
+/// a broken index, and for a damaged one it gives the repository around it.
+fn has_own_commits(path: &Path) -> bool {
+    let own = path.join(".git");
+    let own = match std::fs::read_to_string(&own) {
+        // A worktree and a submodule have a file that says where.
+        Ok(said) => match said.strip_prefix("gitdir:") {
+            Some(at) => path.join(at.trim()),
+            None => return false,
+        },
+        Err(_) => own,
+    };
+    let said = git(path, &["rev-parse", "--absolute-git-dir"]);
+    bare::says(path) || said.is_some_and(|at| resolved(at.as_ref()) == resolved(&own))
+}
+
+/// `repo` is a repository of the project.
+fn list(x: &Look, repo: Option<&Path>) -> Option<Listed> {
     if x.sort == Sort::File {
         let name = x.path.file_name()?.to_string_lossy().into_owned();
         let file = Loose {
             path: name,
             git: InGit::NoRepository,
+            under: 0,
             two_texts: false,
         };
         return Some(Listed {
@@ -339,12 +467,28 @@ fn list(x: &Look) -> Option<Listed> {
             ..Listed::default()
         });
     }
-    if matches!(x.sort, Sort::Plain | Sort::Build) {
-        return walk(&x.path);
+    let as_plain = || Rules {
+        ignored: repo.map_or_else(HashSet::new, |repo| would_ignore(&x.path, repo)),
+        ..Rules::default()
+    };
+    match x.sort {
+        Sort::Plain => return walk(&x.path, &as_plain()),
+        // All of it counts as ignored.
+        Sort::Build => return walk(&x.path, &Rules::default()),
+        _ => {}
     }
-    // One that git cannot read still holds its files.
-    list_copy(&x.path).or_else(|| {
-        let mut l = walk(&x.path)?;
+    if bare::says(&x.path) {
+        let rules = Rules {
+            passed: bare::made_by_git,
+            ..Rules::default()
+        };
+        return walk(&x.path, &rules);
+    }
+    // One that only looks like a bare repository, or that git cannot read, still holds its files.
+    let read = !bare::looks(&x.path) && is_read_here(&x.path);
+    let copy = read.then(|| list_copy(&x.path));
+    copy.flatten().or_else(|| {
+        let mut l = walk(&x.path, &as_plain())?;
         l.whole = false;
         Some(l)
     })
@@ -485,18 +629,17 @@ fn look_at(
     };
     let above = parts(&copy.to_string_lossy());
     let mut found: Vec<(&Loose, Named)> = Vec::new();
-    let mut same_name = Vec::new();
     let mut last = LastFolder::default();
+    let mut ignored = Ignored::new(names);
     let many = |f: &Loose| f.git == InGit::Ignored || x.sort == Sort::Build;
     for f in &l.files {
         let path = &f.path;
         let inside = parts(path);
-        let whole: Parts = above.iter().chain(&inside).cloned().collect();
-        let among = match many(f) {
-            true => Among::Ignored,
-            false => Among::Loose,
+        let whole = || -> Parts { above.iter().chain(&inside).cloned().collect() };
+        let mut by = match many(f) {
+            true => ignored.by_path(&above, &inside),
+            false => names.of_file(&whole(), &inside, Among::Loose),
         };
-        let mut by = names.of_file(&whole, &inside, among);
         // Of the ignored files, which can be very many, only those that can be a snapshot are read.
         let mockup = if !many(f) || path.ends_with(".json") {
             mockup_of(&copy.join(path), sought).or_else(|| match f.two_texts {
@@ -509,11 +652,11 @@ fn look_at(
         by.extend(mockup.cloned());
         let mut at = path.clone();
         if by.is_empty() {
-            let Some((n, who)) = last.ask(names, &whole, &inside) else {
-                let bare = || names.of_file(&whole, &inside, Among::IgnoredByBareName);
-                if many(f) && !bare().is_empty() {
-                    same_name.push(path);
-                }
+            if many(f) {
+                ignored.take(f, &above, &inside);
+                continue;
+            }
+            let Some((n, who)) = last.ask(names, &whole(), &inside) else {
                 continue;
             };
             by = who;
@@ -525,35 +668,50 @@ fn look_at(
             Named {
                 path: at,
                 files: 1,
+                such_as: Vec::new(),
                 git: f.git,
                 mockup: mockup.is_some(),
                 by,
             },
         ));
     }
+    let ignored = ignored.end();
+    found.extend(ignored.listed.into_iter().map(|(f, by)| {
+        let one = Named {
+            path: f.path.clone(),
+            files: 1,
+            such_as: Vec::new(),
+            git: f.git,
+            mockup: false,
+            by,
+        };
+        (f, one)
+    }));
     let paths: Vec<&str> = found.iter().map(|(f, _)| f.path.as_str()).collect();
     let kept = held_in_git(copy, &paths, held);
     let mut named: BTreeMap<(String, InGit), Named> = BTreeMap::new();
-    let (mut seen, mut seen_ignored) = (0, 0);
+    let mut seen = 0;
     for (f, one) in found {
         // One whose content a main branch holds is safe: it is neither named nor counted with the others.
-        match many(f) {
-            true => seen_ignored += 1,
-            false => seen += 1,
-        }
+        seen += usize::from(!many(f));
         if kept.contains(&f.path) && !f.two_texts {
             continue;
         }
-        named
+        let row = named
             .entry((one.path.clone(), one.git))
-            .and_modify(|x| {
-                x.files += 1;
-                x.by.extend(one.by.iter().cloned());
-            })
-            .or_insert(one);
+            .or_insert_with(|| Named {
+                files: 0,
+                ..one.clone()
+            });
+        row.files += 1;
+        row.by.extend(one.by);
+        if row.path.ends_with('/') {
+            row.such_as.push(f.path.clone());
+        }
     }
+    // A walk gives the files in no order.
+    named.values_mut().for_each(|x| x.such_as.sort());
     let all = l.files.iter().filter(|f| !many(f));
-    let such_as = same_name.iter().take(NAMES_IN_A_LINE);
     CopyOf {
         path: copy.to_string_lossy().into_owned(),
         named: named.into_values().collect(),
@@ -562,9 +720,10 @@ fn look_at(
             Sort::File => 0,
             _ => all.count() - seen,
         },
-        same_name_such_as: such_as.map(|x| x.to_string()).collect(),
-        same_name: same_name.len(),
-        ignored: l.files.iter().filter(|f| many(f)).count() - seen_ignored,
+        ignored_in_named: ignored.in_named,
+        same_name: ignored.same_name,
+        same_name_in: ignored.same_name_in,
+        ignored: ignored.rest,
     }
 }
 
@@ -576,10 +735,12 @@ fn round<'a>(
     sought: &Sought,
     names: &Mentions<'_>,
     held: &HashSet<String>,
+    repo: Option<&Path>,
 ) -> Vec<Looked<'a>> {
     let one = |x: &'a Look| -> Looked<'a> {
-        let found = list(x).map(|l| (look_at(x, &l, sought, names, held), l));
-        let repository = matches!(x.sort, Sort::Copy | Sort::Submodule);
+        let found = list(x, repo).map(|l| (look_at(x, &l, sought, names, held), l));
+        let kind = matches!(x.sort, Sort::Copy | Sort::Submodule);
+        let repository = kind && has_own_commits(&x.path);
         let commits = repository.then(|| common_dir(&x.path)).flatten();
         (x, found, commits)
     };
@@ -601,18 +762,22 @@ fn round<'a>(
 }
 
 /// Look at every worktree, clone and folder for what `sought` approved. `more` are the folders that no list of
-/// worktrees names. A main checkout is named only when it holds an approved file: nobody takes it away.
+/// worktrees names. A main checkout is named only when it holds a file that a record may name: nobody takes it away.
 pub fn look(p: &Project, sought: &Sought, more: &[Folder]) -> OutsideGit {
     let mut out = OutsideGit {
         records_not_read: sought.not_read.clone(),
+        records_unknown: sought.unknown.clone(),
         ..OutsideGit::default()
     };
     if sought.is_empty() {
         return out;
     }
     let shown = |x: &Path| x.to_string_lossy().into_owned();
-    let names = sought.mentions();
     let kept = repositories(p);
+    let folders = kept.iter().filter_map(|r| r.repo.file_name());
+    let mut repos: Vec<String> = folders.map(|x| x.to_string_lossy().into_owned()).collect();
+    repos.extend(p.repos.iter().map(|r| r.name.clone()));
+    let names = sought.mentions(&repos);
     let main = OfMain {
         commits: main_commits(&kept),
         contents: committed(&kept),
@@ -629,7 +794,11 @@ pub fn look(p: &Project, sought: &Sought, more: &[Folder]) -> OutsideGit {
         };
         known.extend(common_dir(&r.repo));
         let all = worktrees::parse_porcelain(&listing);
-        tips.extend(commits::of_repo(&r.repo, &r.main, &all));
+        let (own, whole) = commits::of_repo(&r.repo, &r.main, &all);
+        if !whole {
+            out.not_read.push(shown(&r.repo));
+        }
+        tips.extend(own);
         for w in all.into_iter().filter(|w| !w.bare) {
             match w.path.is_dir() {
                 true => next.push(Look::copy(w.path)),
@@ -649,15 +818,23 @@ pub fn look(p: &Project, sought: &Sought, more: &[Folder]) -> OutsideGit {
     }
     let main_checkouts: BTreeSet<String> = kept.iter().map(|r| resolved(&r.repo)).collect();
     let on_branches: HashSet<String> = tips.iter().filter_map(Tip::of_branch).cloned().collect();
+    // A stash names the commit that it was made on, too.
+    tips.retain(|tip| {
+        !tip.of_own_stash() || !(tip.is_one_of(&main.commits) || tip.is_one_of(&on_branches))
+    });
+    let repo = kept.first().map(|r| r.repo.as_path());
     let mut seen = BTreeSet::new();
     // A round looks at some folders and finds the repositories inside them for the round after it.
     while !next.is_empty() {
         next.retain(|x| seen.insert(resolved(&x.path)));
         let mut inside = Vec::new();
-        for (x, found, commits) in round(&next, sought, &names, &main.contents) {
+        for (x, found, commits) in round(&next, sought, &names, &main.contents, repo) {
             if commits.is_some_and(|at| known.insert(at)) {
                 let submodule = x.sort == Sort::Submodule;
-                let (mut own, worktrees) = commits::of_clone(&x.path, submodule);
+                let (mut own, worktrees, whole) = commits::of_clone(&x.path, submodule);
+                if !whole {
+                    out.not_read.push(shown(&x.path));
+                }
                 own.retain(|tip| !tip.is_one_of(&main.commits) && !tip.is_one_of(&on_branches));
                 tips.extend(own);
                 for w in worktrees {
@@ -676,7 +853,9 @@ pub fn look(p: &Project, sought: &Sought, more: &[Folder]) -> OutsideGit {
             inside.extend(l.nested);
             let rest = copy.others > 0 || copy.ignored > 0;
             let is_main = main_checkouts.contains(&resolved(&x.path));
-            if !copy.named.is_empty() || (rest && !is_main) {
+            let said =
+                !copy.named.is_empty() || !copy.ignored_in_named.is_empty() || copy.same_name > 0;
+            if said || (rest && !is_main) {
                 out.copies.push(copy);
             }
         }
@@ -684,6 +863,7 @@ pub fn look(p: &Project, sought: &Sought, more: &[Folder]) -> OutsideGit {
     }
     let said = commits::look(&tips, sought, &names, &main);
     out.committed = said.named;
+    out.going = said.going;
     out.committed_others = said.unnamed;
     out.not_read.extend(said.not_read);
     out.copies.sort_by(|a, b| {
@@ -697,10 +877,10 @@ pub fn look(p: &Project, sought: &Sought, more: &[Folder]) -> OutsideGit {
     out
 }
 
-/// The first few, and how many more there are.
-fn some_of(all: &[String], n: usize) -> String {
-    let first = all[..all.len().min(NAMES_IN_A_LINE)].join(", ");
-    match n.saturating_sub(NAMES_IN_A_LINE) {
+/// The first few, and how many more of the `n` there are.
+fn some_of(all: &[String], n: usize, limit: usize) -> String {
+    let first = all[..all.len().min(limit)].join(", ");
+    match n.saturating_sub(limit) {
         0 => first,
         more => t(
             "oldrun.outside.and_more",
@@ -720,7 +900,19 @@ fn place(x: &Place) -> String {
             "oldrun.outside.place.clone",
             &[("copy", copy), ("branch", branch)],
         ),
+        Place::OwnStash { copy } => t("oldrun.outside.place.own_stash", &[("copy", copy)]),
         Place::Stash { copy } => t("oldrun.outside.place.stash", &[("copy", copy)]),
+    }
+}
+
+/// Where these files are. All branches of a clone are named only when `all` are asked for.
+fn place_of_others(x: &Unnamed, all: bool) -> String {
+    match &x.place {
+        Place::Clone { copy, .. } if all => place(&Place::Clone {
+            copy: copy.clone(),
+            branch: x.branches.join(", "),
+        }),
+        other => place(other),
     }
 }
 
@@ -731,7 +923,7 @@ fn branch_with_count(x: &Unnamed) -> String {
     }
 }
 
-fn commit_line(x: &Committed) -> String {
+fn commit_line(x: &Committed, limit: usize) -> String {
     let places: Vec<String> = x.places.iter().map(place).collect();
     let by: Vec<&str> = x.by.iter().map(String::as_str).collect();
     let key = match (x.path.ends_with('/'), x.mockup) {
@@ -742,18 +934,140 @@ fn commit_line(x: &Committed) -> String {
     let of = [
         ("path", x.path.as_str()),
         ("n", &x.files.to_string()),
-        ("places", &some_of(&places, places.len())),
+        ("some", &some_of(&x.such_as, x.files, NAMES_IN_A_LINE)),
+        ("places", &some_of(&places, places.len(), limit)),
         ("by", &by.join(", ")),
     ];
     t(key, &of)
 }
 
+/// The files of a folder below its line, when all are asked for and the line names only the first `limit`.
+fn listed_below(files: &[String], limit: usize, all: bool, out: &mut Vec<String>) {
+    if all && files.len() > limit {
+        out.extend(files.iter().map(|x| ["  ", x].concat()));
+    }
+}
+
 impl OutsideGit {
-    /// What a person reads: the approved files first, then what else lies in the working copies.
-    pub fn lines(&self) -> Vec<String> {
+    /// Keep only the first few files of each folder. The counts stay.
+    pub fn first_few(&mut self) {
+        let copies = self.copies.iter_mut();
+        for c in copies {
+            let named = c.named.iter_mut().map(|x| &mut x.such_as);
+            let around = c.ignored_in_named.iter_mut().flat_map(|x| &mut x.groups);
+            for g in around.chain(&mut c.same_name_in) {
+                let shown = g.shown().max(NAMES_IN_A_LINE);
+                g.such_as.truncate(shown);
+            }
+            named.for_each(|x| x.truncate(NAMES_IN_A_LINE));
+        }
+        // The place of a clone names the first ones.
+        let others = self.committed_others.iter_mut();
+        others.for_each(|x| x.branches.clear());
+        for x in &mut self.committed {
+            x.such_as.truncate(NAMES_IN_A_LINE);
+        }
+    }
+
+    /// The ignored files in the folders that a record names, and those that only a part of a path names.
+    fn lines_of_ignored(&self, all: bool, command: &str, out: &mut Vec<String>) {
+        let limit = if all { usize::MAX } else { LINES_OF_A_COPY };
+        let below = |groups: &[Group], out: &mut Vec<String>| {
+            for g in groups {
+                listed_below(&g.such_as, g.shown(), all, out);
+            }
+        };
+        for c in &self.copies {
+            for x in c.ignored_in_named.iter().take(limit) {
+                let by: Vec<&str> = x.by.iter().map(String::as_str).collect();
+                let of = [
+                    ("path", x.path.as_str()),
+                    ("copy", &c.path),
+                    ("n", &x.files.to_string()),
+                    ("by", &by.join(", ")),
+                    ("some", &ignored::groups_line(&x.groups, all)),
+                    ("command", command),
+                ];
+                out.push(t("oldrun.outside.ignored_in_named", &of));
+                below(&x.groups, out);
+            }
+            let more = c.ignored_in_named.len().saturating_sub(limit);
+            if more > 0 {
+                let of = [
+                    ("n", &*more.to_string()),
+                    ("copy", &c.path),
+                    ("command", command),
+                ];
+                out.push(t("oldrun.outside.more", &of));
+            }
+        }
+        for c in self.copies.iter().filter(|c| c.same_name > 0) {
+            let some = ignored::groups_line(&c.same_name_in, all);
+            let of = [
+                ("copy", c.path.as_str()),
+                ("some", &some),
+                ("command", command),
+            ];
+            out.push(t("oldrun.outside.same_name", &of));
+            below(&c.same_name_in, out);
+        }
+    }
+
+    /// The uncommitted files of each copy that no record names.
+    fn lines_of_others(&self) -> Vec<String> {
+        let some = self.copies.iter().filter(|c| c.others > 0);
+        some.map(|c| {
+            let of = [("n", &*c.others.to_string()), ("copy", &c.path)];
+            t("oldrun.outside.others", &of)
+        })
+        .collect()
+    }
+
+    /// The files that no record names and that go with a worktree, a clone or a stash.
+    pub fn lines_of_unnamed(&self, all: bool) -> Vec<String> {
+        let mut out = self.lines_of_others();
+        out.extend(self.lines_of_committed_others(all));
+        out
+    }
+
+    fn lines_of_committed_others(&self, all: bool) -> Vec<String> {
+        let others = self.committed_others.iter();
+        let others = others.filter(|x| !matches!(x.place, Place::Branch { .. }));
+        let line = |x: &Unnamed| {
+            let place = place_of_others(x, all);
+            let of = [("n", &*x.files.to_string()), ("place", &place)];
+            t("oldrun.outside.committed.others", &of)
+        };
+        others.map(line).collect()
+    }
+
+    /// The approved files that only an unmerged branch, a clone or a stash has in a commit.
+    pub fn lines_of_committed(&self, all: bool, command: &str) -> Vec<String> {
+        let (limit, names) = match all {
+            true => (usize::MAX, usize::MAX),
+            false => (LINES_OF_A_COPY, NAMES_IN_A_LINE),
+        };
+        let mut out = Vec::new();
+        for x in self.committed.iter().take(limit) {
+            out.push(commit_line(x, names));
+            listed_below(&x.such_as, NAMES_IN_A_LINE, all, &mut out);
+        }
+        let more = self.committed.len().saturating_sub(limit);
+        if more > 0 {
+            let of = [("n", &*more.to_string()), ("command", command)];
+            out.push(t("oldrun.outside.committed.more", &of));
+        }
+        out
+    }
+
+    /// What a person reads: the approved files first, then what else lies in the working copies. `all` leaves out none
+    /// of what the look knows by name, and `command` is the one that prints it so.
+    pub fn lines(&self, all: bool, command: &str) -> Vec<String> {
+        let names = if all { usize::MAX } else { NAMES_IN_A_LINE };
+        let limit = if all { usize::MAX } else { LINES_OF_A_COPY };
         let mut out = Vec::new();
         for c in &self.copies {
-            for x in c.named.iter().take(LINES_OF_A_COPY) {
+            for x in c.named.iter().take(limit) {
                 let by: Vec<&str> = x.by.iter().map(String::as_str).collect();
                 let n = x.files.to_string();
                 let key = match (x.path.ends_with('/'), x.mockup) {
@@ -766,67 +1080,59 @@ impl OutsideGit {
                     ("copy", &c.path),
                     ("by", &by.join(", ")),
                     ("n", &n),
+                    ("some", &some_of(&x.such_as, x.files, NAMES_IN_A_LINE)),
                 ];
                 out.push(t(key, &of));
+                listed_below(&x.such_as, NAMES_IN_A_LINE, all, &mut out);
             }
-            let more = c.named.len().saturating_sub(LINES_OF_A_COPY);
+            let more = c.named.len().saturating_sub(limit);
             if more > 0 {
-                let of = [("n", more.to_string()), ("copy", c.path.clone())];
-                let of: Vec<(&str, &str)> = of.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                let of = [
+                    ("n", &*more.to_string()),
+                    ("copy", &c.path),
+                    ("command", command),
+                ];
                 out.push(t("oldrun.outside.more", &of));
             }
         }
-        let shown = self.committed.iter().take(LINES_OF_A_COPY);
-        out.extend(shown.map(commit_line));
-        let more = self.committed.len().saturating_sub(LINES_OF_A_COPY);
-        if more > 0 {
-            let n = more.to_string();
-            out.push(t("oldrun.outside.committed.more", &[("n", &n)]));
-        }
+        out.extend(self.lines_of_committed(all, command));
         if !out.is_empty() {
             out.push(t("oldrun.outside.what_to_do", &[]));
         }
-        for c in self.copies.iter().filter(|c| c.others > 0) {
-            let of = [("n", &*c.others.to_string()), ("copy", &c.path)];
-            out.push(t("oldrun.outside.others", &of));
-        }
-        let on_branches = |x: &&Unnamed| matches!(x.place, Place::Branch { .. });
-        let (branches, folders): (Vec<&Unnamed>, Vec<&Unnamed>) =
-            self.committed_others.iter().partition(on_branches);
+        self.lines_of_ignored(all, command, &mut out);
+        out.extend(self.lines_of_others());
+        let others = self.committed_others.iter();
+        let branches: Vec<&Unnamed> = others
+            .filter(|x| matches!(x.place, Place::Branch { .. }))
+            .collect();
         if !branches.is_empty() {
             let some: Vec<String> = branches.iter().map(|x| branch_with_count(x)).collect();
-            let some = some_of(&some, some.len());
+            let some = some_of(&some, some.len(), names);
             out.push(t("oldrun.outside.committed.branches", &[("some", &some)]));
         }
-        for x in folders {
-            let of = [("n", &*x.files.to_string()), ("place", &place(&x.place))];
-            out.push(t("oldrun.outside.committed.others", &of));
-        }
-        for c in self.copies.iter().filter(|c| c.same_name > 0) {
-            let of = [
-                ("copy", c.path.as_str()),
-                ("some", &some_of(&c.same_name_such_as, c.same_name)),
-            ];
-            out.push(t("oldrun.outside.same_name", &of));
-        }
+        out.extend(self.lines_of_committed_others(all));
         let ignored = self.copies.iter().filter(|c| c.ignored > 0);
         let ignored: Vec<String> = ignored
             .map(|c| [&c.path, " (", &c.ignored.to_string(), ")"].concat())
             .collect();
         if !ignored.is_empty() {
-            let some = some_of(&ignored, ignored.len());
+            let some = some_of(&ignored, ignored.len(), names);
             out.push(t("oldrun.outside.ignored", &[("some", &some)]));
         }
         if !self.missing.is_empty() {
-            let some = some_of(&self.missing, self.missing.len());
+            let some = some_of(&self.missing, self.missing.len(), names);
             out.push(t("oldrun.outside.missing", &[("some", &some)]));
         }
         for copy in &self.not_read {
             out.push(t("oldrun.outside.not_read", &[("copy", copy)]));
         }
         if !self.records_not_read.is_empty() {
-            let some = some_of(&self.records_not_read, self.records_not_read.len());
+            let some = some_of(&self.records_not_read, self.records_not_read.len(), names);
             out.push(t("oldrun.outside.records_not_read", &[("some", &some)]));
+        }
+        if !self.records_unknown.is_empty() {
+            let some = some_of(&self.records_unknown, self.records_unknown.len(), names);
+            out.push(t("oldrun.outside.records_unknown", &[("some", &some)]));
         }
         for run in &self.runs_not_read {
             out.push(t("oldrun.outside.run_not_read", &[("run", run)]));

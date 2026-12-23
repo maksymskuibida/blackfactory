@@ -34,6 +34,11 @@ fn has_form(id: &str) -> bool {
     STARTS.iter().any(|s| id.starts_with(s))
 }
 
+/// Whether an entry of this id is a proposal of a rule or of a change of a rule file.
+pub fn is_proposal(id: &str) -> bool {
+    id.starts_with(PROPOSAL)
+}
+
 /// Whether the entry joins the list after the deciding function ran.
 pub fn joins(id: &str) -> bool {
     id.starts_with(crate::reader::own::PREFIX) || has_form(id)

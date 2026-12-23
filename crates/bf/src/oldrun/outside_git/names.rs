@@ -4,17 +4,18 @@ use super::git;
 use crate::oldrun::answers::answers_from;
 use crate::oldrun::check::MACHINERY;
 use crate::oldrun::facts::{Approved, Facts};
+use crate::oldrun::idea;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 /// The words of one record or answer.
-struct Text {
+pub(super) struct Text {
     /// Its run and its id.
-    by: String,
+    pub(super) by: String,
     words: String,
     /// A record of the plan: it names files and folders to say where work goes, not what was approved.
-    plan: bool,
+    pub(super) plan: bool,
 }
 
 /// What the runs approved: words that may name a file, and the hashes of its mockups.
@@ -25,6 +26,8 @@ pub struct Sought {
     pub(super) mockups: HashMap<String, String>,
     /// The records whose text neither the folder nor git has, each with its run.
     pub(super) not_read: Vec<String>,
+    /// The records of which nobody knows whether git has the text, because git could not be read.
+    pub(super) unknown: Vec<String>,
 }
 
 impl Sought {
@@ -41,14 +44,20 @@ impl Sought {
         let mut not_read = BTreeSet::new();
         let removed = Removed::new(root, records.parent().unwrap_or(&records));
         for a in f.approved.iter().filter(|a| a.record.is_none()) {
-            // The idea is approved as a file of its own beside the records.
-            let file = match a.id.as_str() {
-                IDEA => IDEA.to_string(),
-                id => ["records/", id, ".toml"].concat(),
-            };
-            let text = record_file(&records, a).or_else(|| removed.read(&file));
+            // The idea is approved by its hash, and the facts have looked for that text everywhere. Another text of
+            // the file is not what was approved.
+            let text = (a.id != IDEA)
+                .then(|| {
+                    let file = ["records/", &a.id, ".toml"].concat();
+                    record_file(&records, a).or_else(|| removed.read(&file))
+                })
+                .flatten();
             if text.is_none() {
-                not_read.insert(by(&a.id));
+                if a.id == IDEA && idea::unread_by_git(&f, log) {
+                    self.unknown.push(by(&a.id));
+                } else {
+                    not_read.insert(by(&a.id));
+                }
             }
             texts.push(text.unwrap_or_default());
         }
@@ -131,8 +140,9 @@ impl Sought {
         }
     }
 
-    pub(super) fn mentions(&self) -> Mentions<'_> {
-        Mentions::of(&self.texts)
+    /// `repos` are the names of the project's repositories and of their folders.
+    pub(super) fn mentions(&self, repos: &[String]) -> Mentions<'_> {
+        Mentions::of(&self.texts, repos)
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -177,8 +187,8 @@ impl<'a> Removed<'a> {
 
     fn commits(&self, intent: &str) -> HashMap<String, String> {
         let how = ["log", "--all", "--no-renames", "--diff-filter=D"];
-        let (records, idea) = ([intent, "/records"].concat(), [intent, "/", IDEA].concat());
-        let what = ["--format=commit %H", "--name-only", "--", &records, &idea];
+        let records = [intent, "/records"].concat();
+        let what = ["--format=commit %H", "--name-only", "--", &records];
         let said = git(self.root, &[&how[..], &what].concat()).unwrap_or_default();
         let mut by = HashMap::new();
         let mut commit = "";
@@ -187,10 +197,7 @@ impl<'a> Removed<'a> {
                 Some(hash) => commit = hash,
                 None => {
                     let name = line.rsplit('/').next().unwrap_or("").trim_end_matches('"');
-                    let file = match name {
-                        IDEA => IDEA.to_string(),
-                        name => ["records/", name].concat(),
-                    };
+                    let file = ["records/", name].concat();
                     let first = by.entry(file);
                     first.or_insert_with(|| commit.to_string());
                 }
@@ -215,9 +222,6 @@ impl<'a> Removed<'a> {
 }
 
 fn record_file(records: &Path, a: &Approved) -> Option<String> {
-    if a.id == IDEA {
-        return std::fs::read_to_string(records.with_file_name(IDEA)).ok();
-    }
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
     if !a.id.chars().all(plain) {
         return None;
@@ -247,6 +251,8 @@ pub(super) fn parts(path: &str) -> Parts {
 /// sign and folders have spaces, so a path is never cut out of a text: the text around a name is compared with the path.
 pub(super) struct Mentions<'a> {
     texts: Vec<(&'a Text, String)>,
+    /// What a path can begin with where a text writes the name of the repository before it.
+    repos: Vec<String>,
     /// Where each run of letters and digits starts: the text, and the place in it.
     words: HashMap<String, Vec<(usize, usize)>>,
 }
@@ -256,12 +262,21 @@ pub(super) struct Mentions<'a> {
 pub(super) enum Among {
     /// Files somebody put there and did not commit.
     Loose,
-    /// Files that git passes over, or of a build folder.
+    /// Files that git passes over, or of a build folder. Installed packages have every common name and folder, so only
+    /// the whole path in the working copy names one.
     Ignored,
-    /// The same, asked for those that only a bare name names.
-    IgnoredByBareName,
     /// Committed files. The files that the plan names are the work itself, and are not asked for.
     Commits,
+}
+
+/// Whether a name with this many folders of its path before it says enough. The path has `parts` parts in the working
+/// copy.
+fn counts(among: Among, folders: usize, parts: usize) -> bool {
+    let whole = folders + 1 >= parts;
+    match among {
+        Among::Loose | Among::Commits => true,
+        Among::Ignored => whole,
+    }
 }
 
 /// The signs that can stand inside a name.
@@ -316,7 +331,7 @@ fn stands_alone(signs: impl Iterator<Item = char>, edge: Option<char>) -> bool {
 }
 
 /// Whether a name can start after this text. The number of a list, as in `1.a.html`, is no part of a name.
-fn starts_after(before: &str, name: &str) -> bool {
+pub(super) fn starts_after(before: &str, name: &str) -> bool {
     let number = before.strip_suffix('.').map(|x| {
         let rest = x.trim_end_matches(|c: char| c.is_ascii_digit());
         rest.len() < x.len() && !rest.ends_with(|c: char| c.is_alphanumeric() || joins(c))
@@ -325,7 +340,7 @@ fn starts_after(before: &str, name: &str) -> bool {
 }
 
 /// Whether a name can end before this text. `a.html.old` does not name `a.html`, and `a.html.` does.
-fn ends_before(after: &str, name: &str) -> bool {
+pub(super) fn ends_before(after: &str, name: &str) -> bool {
     stands_alone(after.chars(), name.chars().last())
 }
 
@@ -349,20 +364,25 @@ fn folders_before(before: &str, path: &[String]) -> (usize, bool) {
     if !rest.ends_with('/') {
         return (n, true);
     }
+    (n, begins(rest))
+}
+
+/// Whether a path can begin at the slash that this text ends with.
+pub(super) fn begins(before: &str) -> bool {
+    let mut rest = before;
     // A path can begin with a slash, `./`, `../` or `~/`.
     while let Some(more) = rest.strip_suffix('/') {
         rest = more.trim_end_matches(['.', '~']);
     }
     // What stands there now can only be the end of another folder, or no part of the path.
-    let begins = !rest.ends_with(char::is_alphanumeric) && starts_after(rest, "a");
-    (n, begins)
+    !rest.ends_with(char::is_alphanumeric) && starts_after(rest, "a")
 }
 
 /// A folder that a text names: how many parts of the path it has, and who names it.
 type InFolder = (usize, BTreeSet<String>);
 
 impl<'a> Mentions<'a> {
-    fn of(texts: &'a [Text]) -> Mentions<'a> {
+    fn of(texts: &'a [Text], repos: &[String]) -> Mentions<'a> {
         let texts: Vec<_> = texts.iter().map(|x| (x, searched(&x.words))).collect();
         let mut words: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
         for (n, (_, text)) in texts.iter().enumerate() {
@@ -373,7 +393,12 @@ impl<'a> Mentions<'a> {
                 }
             }
         }
-        Mentions { texts, words }
+        let repos = repos.iter().map(|x| x.to_lowercase()).collect();
+        Mentions {
+            texts,
+            repos,
+            words,
+        }
     }
 
     /// Every place where a text names this path: the text, what follows the name, and how many folders stand before it.
@@ -386,35 +411,48 @@ impl<'a> Mentions<'a> {
         let (name, above) = whole
             .split_last()
             .map_or(("", whole), |(n, a)| (n.as_str(), a));
-        let first = runs(name).next();
-        let at = first.and_then(|(offset, word)| Some((offset, self.words.get(word)?)));
-        let (offset, at) = at.map_or((0, &[][..]), |(offset, all)| (offset, all.as_slice()));
-        at.iter().filter_map(move |(n, at)| {
-            let (of, text) = &self.texts[*n];
-            let start = at.checked_sub(offset)?;
-            let after = text.get(start..)?.strip_prefix(name)?;
-            let before = &text[..start];
+        self.named(name).filter_map(move |(of, before, after)| {
             if !ends_before(after, name) || !(before.ends_with('/') || starts_after(before, name)) {
                 return None;
             }
             let (folders, begins) = folders_before(before, above);
             // A text can name the path from a folder further up than the working copy.
             let longer = inside > 1 && folders + 1 >= inside;
-            (begins || longer).then_some((*of, after, folders))
+            // A worktree has another name than the repository, so a file at its root is told by that name alone.
+            let of_repo = || {
+                let above = before
+                    .strip_suffix('/')
+                    .filter(|_| inside == 1 && folders == 0);
+                let mut names = self.repos.iter().filter_map(|x| Some((x, above?)));
+                names.any(|(x, above)| {
+                    let more = above.strip_suffix(x.as_str());
+                    more.is_some_and(|more| more.ends_with('/') || starts_after(more, x))
+                })
+            };
+            (begins || longer || of_repo()).then_some((of, after, folders))
+        })
+    }
+
+    /// Whether a text may have this name, wherever it stands there. `name` is in lower case. A name of signs alone is
+    /// not looked up, and counts as there.
+    pub(super) fn has(&self, name: &str) -> bool {
+        let Some((offset, word)) = runs(name).next() else {
+            return true;
+        };
+        self.words.get(word).is_some_and(|at| {
+            at.iter().any(|(n, at)| {
+                let after = at
+                    .checked_sub(offset)
+                    .and_then(|x| self.texts[*n].1.get(x..));
+                after.is_some_and(|x| x.starts_with(name))
+            })
         })
     }
 
     /// Who names this path. `whole` is the path from the root of the disk, `inside` the one in the working copy.
     pub(super) fn of_file(&self, whole: &Parts, inside: &Parts, among: Among) -> BTreeSet<String> {
         let asked = |x: &Text| !x.plan || matches!(among, Among::Loose | Among::Ignored);
-        let counts = |folders: usize| {
-            let bare = folders == 0 && inside.len() > 1;
-            match among {
-                Among::Loose | Among::Commits => true,
-                Among::Ignored => !bare,
-                Among::IgnoredByBareName => bare,
-            }
-        };
+        let counts = |folders: usize| counts(among, folders, inside.len());
         let named = self.places(whole, inside.len());
         named
             .filter(|(of, _, folders)| asked(of) && counts(*folders))
@@ -422,13 +460,40 @@ impl<'a> Mentions<'a> {
             .collect()
     }
 
+    /// Every place where a text has this name: the text, and what stands before and after it. Nothing says yet whether
+    /// the name stands there on its own.
+    pub(super) fn named<'b>(
+        &'b self,
+        name: &str,
+    ) -> impl Iterator<Item = (&'a Text, &'b str, &'b str)> {
+        let first = runs(name).next();
+        let at = first.and_then(|(offset, word)| Some((offset, self.words.get(word)?)));
+        let (offset, at) = at.map_or((0, &[][..]), |(offset, all)| (offset, all.as_slice()));
+        let name = name.to_string();
+        at.iter().filter_map(move |(n, at)| {
+            let (of, text) = &self.texts[*n];
+            let start = at.checked_sub(offset)?;
+            let after = text.get(start..)?.strip_prefix(name.as_str())?;
+            Some((*of, &text[..start], after))
+        })
+    }
+
     /// The outermost folder of this file that a text names as a folder, by how many parts it has, and who names it.
-    fn of_folder(&self, whole: &Parts, inside: &Parts) -> Option<InFolder> {
+    /// Only the folders of the first `most` parts are asked about.
+    pub(super) fn of_folder(
+        &self,
+        whole: &Parts,
+        inside: &Parts,
+        among: Among,
+        most: usize,
+    ) -> Option<InFolder> {
         let above = whole.len() - inside.len();
-        (1..inside.len()).find_map(|n| {
+        (1..inside.len().min(most + 1)).find_map(|n| {
             let named = self.places(&whole[..above + n], n);
             let by: BTreeSet<String> = named
-                .filter(|(of, after, folders)| !of.plan && names_a_folder(after, *folders))
+                .filter(|(of, after, folders)| {
+                    !of.plan && counts(among, *folders, n) && names_a_folder(after, *folders)
+                })
                 .map(|(of, _, _)| of.by.clone())
                 .collect();
             (!by.is_empty()).then_some((n, by))
@@ -453,7 +518,7 @@ impl LastFolder {
         if let Some((_, said)) = self.0.as_ref().filter(|(of, _)| of == folder) {
             return said.clone();
         }
-        let said = names.of_folder(whole, inside);
+        let said = names.of_folder(whole, inside, Among::Loose, inside.len());
         self.0 = Some((folder.to_vec(), said.clone()));
         said
     }
@@ -461,7 +526,7 @@ impl LastFolder {
 
 /// Whether what follows a name says that the folder itself is meant, and not a file in it. A single word is a folder
 /// only with a slash.
-fn names_a_folder(after: &str, folders: usize) -> bool {
+pub(super) fn names_a_folder(after: &str, folders: usize) -> bool {
     match after.strip_prefix('/') {
         Some(more) => !more.starts_with(char::is_alphanumeric) && ends_before(more, "a"),
         None => folders > 0,
@@ -483,7 +548,7 @@ mod tests {
     fn names(words: &str, path: &str) -> bool {
         let texts = text(words);
         let (whole, inside) = (parts(&["/top/copy/", path].concat()), parts(path));
-        !Mentions::of(&texts)
+        !Mentions::of(&texts, &["project".to_string()])
             .of_file(&whole, &inside, Among::Loose)
             .is_empty()
     }
@@ -491,7 +556,12 @@ mod tests {
     fn folder(words: &str, path: &str) -> Option<usize> {
         let texts = text(words);
         let (whole, inside) = (parts(&["/top/copy/", path].concat()), parts(path));
-        let found = Mentions::of(&texts).of_folder(&whole, &inside);
+        let found = Mentions::of(&texts, &["project".to_string()]).of_folder(
+            &whole,
+            &inside,
+            Among::Loose,
+            inside.len(),
+        );
         found.map(|(n, _)| n)
     }
 
@@ -549,6 +619,17 @@ mod tests {
         ] {
             assert!(names(words, path), "{words}");
         }
+    }
+
+    #[test]
+    fn a_file_at_the_root_is_named_with_the_name_of_the_repository() {
+        for words in ["Project/home.html", "code/project/home.html", "home.html"] {
+            assert!(names(words, "home.html"), "{words}");
+        }
+        for words in ["other/home.html", "my-project/home.html"] {
+            assert!(!names(words, "home.html"), "{words}");
+        }
+        assert!(!names("project/home.html", "deep/home.html"));
     }
 
     #[test]

@@ -1,37 +1,71 @@
-# Pairs of top-level modules that use each other. Only delete lines; see structure_ratchet.rs.
-around cli
-around events
-around evidence
-around flowcmd
-around hook
-around reader
-around remote
-around rulefiles
-cli flowcmd
+# Pairs of boxes that use each other. Only delete lines; see structure_ratchet.rs.
+approval context
+approval hooks
+approval intents
+approval log
+approval state
+base context
+base log
+cli gates
 cli guard
-cli hook
+cli hooks
+cli lead
 cli remote
-decisions events
-events flow
-events flowcmd
-events hook
-events lock
-events remote
-events session
-events statecache
-evidence statecache
-flow flowcmd
-flow remote
-flowcmd reader
-flowcmd remote
-flowcmd rulefiles
-flowcmd verify
-hook oldrun
-hook remote
-intents statecache
-policy store
-remote rulefiles
-statecache summary
-# entered with the migration landing, first to go in the refactor
-events oldrun
-events rulefiles
+cli rules
+cli shell
+cli verify
+context history
+context intents
+context log
+context oldrun
+context project
+context rules
+context standing
+context state
+context upkeep
+context verify
+facts state
+gates guard
+gates lead
+gates rules
+gates standing
+gates state
+gates verify
+guard hooks
+guard lead
+guard project
+guard shell
+history log
+history remote
+history upkeep
+hooks lead
+hooks rules
+intents log
+intents rules
+intents standing
+intents state
+lead log
+lead remote
+lead rules
+lead state
+lead verify
+log oldrun
+log project
+log state
+log upkeep
+oldrun state
+project rules
+remote rules
+remote standing
+remote upkeep
+rules standing
+rules state
+
+# Pairs of top-level modules that use each other inside one box. Only delete lines, or carry one over in a move:
+# `module context guardtable (was guardtable statecache)` when a module has a new name, `module history remote (inside
+# remote)` when code of one module moved into the folder of its box.
+module absent gates
+module gitx store
+module guardtable statecache
+module key store
+module policy store

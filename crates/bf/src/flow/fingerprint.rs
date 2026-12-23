@@ -29,7 +29,7 @@ pub struct Promise {
 }
 
 /// The part name that a fingerprint leaves out: where the promise stands is no part of what it says.
-const LEFT_OUT: &str = "state";
+pub const LEFT_OUT: &str = "state";
 
 fn collapse(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")

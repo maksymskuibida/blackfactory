@@ -28,6 +28,9 @@ pub const OLD_RUN: &str = "oldrun";
 /// the fingerprint of the texts that were read, and [`FAILS`], the names of the readings that failed it.
 pub const CLEARED: &str = "reading_cleared";
 pub const FAILS: &str = "fails";
+/// The field of a decision that names the files of an old run which git does not keep: the run and a short hash of each
+/// file, so that the answer of the human counts for these files and for no later ones.
+pub const OUTSIDE_GIT: &str = "outside_git";
 pub const POLICY_NOTICED: &str = "policy.noticed";
 pub const MODE_SET: &str = "mode.set";
 pub const ENTRY_REDONE: &str = "entry.redone";

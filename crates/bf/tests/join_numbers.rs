@@ -307,6 +307,8 @@ fn kinds_named(text: &str) -> BTreeSet<String> {
 
 /// The fields of real lines that hold a whole number or a text like `D-1` and name no line and no counted id.
 const NO_LINE: &[(&str, &str)] = &[
+    // The highest numbers of an old run that moved here.
+    ("numbers.start", "above.*"),
     // How many items there were to read.
     ("oldrun.reading.asked", "items"),
     ("*", "seq"),

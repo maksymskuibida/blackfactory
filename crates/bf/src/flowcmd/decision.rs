@@ -4,7 +4,9 @@
 //! function sorts them from the event this command records. Here are only the input checks: a decision needs
 //! its words, and an important one needs the way back and the cost of a redo too.
 
-use super::events::{decision_added, entry_redone, CLEARED, DECISION_ADDED, ENTRY_REDONE, OLD_RUN};
+use super::events::{
+    decision_added, entry_redone, CLEARED, DECISION_ADDED, ENTRY_REDONE, OLD_RUN, OUTSIDE_GIT,
+};
 use super::gather::{append, gather_any, Want};
 use super::numbered;
 use crate::flow::decide::decide;
@@ -64,6 +66,11 @@ pub fn add_of_run(cx: &mut Cx, d: NewDecision, run: &str) -> R<String> {
 /// the field `CLEARED`, so that the decision and its effect are one line.
 pub fn add_clearing(cx: &mut Cx, d: NewDecision, cleared: serde_json::Value) -> R<String> {
     file(cx, d, Some((CLEARED, cleared)))
+}
+
+/// The same for approved files of an old run that git does not keep. The line names the run and the files.
+pub fn add_outside(cx: &mut Cx, d: NewDecision, files: serde_json::Value) -> R<String> {
+    file(cx, d, Some((OUTSIDE_GIT, files)))
 }
 
 fn file(cx: &mut Cx, d: NewDecision, field: Option<(&str, serde_json::Value)>) -> R<String> {

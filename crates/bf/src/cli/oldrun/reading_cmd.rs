@@ -9,7 +9,7 @@
 
 use super::super::{out, Args};
 use super::files::{new_files, texts_of};
-use super::{check_cmd, facts_of, run_of};
+use super::{check_cmd, facts_of, gate_page, readback_cmd, run_of, waits};
 use crate::events::{self, Place, TOKEN_HASH};
 use crate::flow::decide::{Act, Ev};
 use crate::flow::page;
@@ -18,8 +18,9 @@ use crate::flowcmd::events::{decode_with, FAILS};
 use crate::flowcmd::gather;
 use crate::flowcmd::token;
 use crate::guard::caller::{self, Caller};
-use crate::oldrun::reading::{self, Readings, Said};
-use crate::oldrun::{facts, readback, state};
+use crate::oldrun::pairs::approved_texts;
+use crate::oldrun::reading::{self, Left, Readings, Said, Verdict};
+use crate::oldrun::{blind, facts, readback, state};
 use crate::refusal::{from_key, Fail, R};
 use crate::statecache::Cx;
 use crate::store::Project;
@@ -32,7 +33,7 @@ use std::path::Path;
 const MIGRATOR: &str = "migrator";
 
 /// The intent that the run moves to, as the last start of the move says, also once the move is done.
-fn target(cx: &Cx, run: &str) -> R<Option<Project>> {
+pub(super) fn target(cx: &Cx, run: &str) -> R<Option<Project>> {
     let log = cx.workspace_log()?;
     let mut lines = log.events.iter().rev();
     let started = lines.find(|l| l["kind"] == "oldrun.started" && l["run"] == run);
@@ -41,9 +42,16 @@ fn target(cx: &Cx, run: &str) -> R<Option<Project>> {
     Ok(to.and_then(|(space, intent)| Project::discover_in(&p.root, space, intent).ok()))
 }
 
+/// What the human said, which lies in the log of the intent that the run moves to.
+pub(super) fn theirs(cx: &Cx, run: &str) -> R<Option<gate_page::Said>> {
+    let to = target(cx, run)?;
+    let to = to.map(|q| gate_page::Said::of(&mut cx.at(&q)));
+    to.transpose()
+}
+
 /// The same for a command that rests on the readings. A damaged log is named as that, and not as a move that nobody
 /// started or a token that nobody gave out.
-fn target_or_no(cx: &Cx, run: &str) -> R<Project> {
+pub(super) fn target_or_no(cx: &Cx, run: &str) -> R<Project> {
     events::require_writable(cx.project(), Place::Workspace)?;
     let to = target(cx, run)?;
     let to = to.ok_or_else(|| from_key("oldrun.not_started", &[("run", run)]))?;
@@ -52,7 +60,7 @@ fn target_or_no(cx: &Cx, run: &str) -> R<Project> {
 }
 
 /// The entries of the list that a word of the human asked to redo.
-fn redo_asked(
+pub(super) fn redo_asked(
     lines: &[Value],
     human_words: &BTreeSet<u64>,
     absent_moves: &BTreeMap<u64, bool>,
@@ -71,41 +79,73 @@ fn redo_asked(
     redo.flatten().collect()
 }
 
-/// How the readings of these items stand. Each item is marked with its own. A damaged log of the new intent is said as
-/// that: a verdict in it counts for nothing, and nobody can tell what it held.
-pub(super) fn stand(cx: &Cx, run: &str, items: &mut [readback::Read]) -> R<Readings> {
-    let verdicts = match target(cx, run)? {
-        Some(q) => {
-            events::require_writable(&q, Place::Intent)?;
-            let mut there = cx.at(&q);
-            let lines = there.log()?.events;
-            let st = there.state()?;
-            let said = redo_asked(&lines, &st.human_words, &st.absent_moves);
-            reading::verdicts(&lines, run, &said)
-        }
-        None => Vec::new(),
+/// The lines of the new intent's log, and the verdicts on the run in them. A damaged log is said as that: a verdict in it
+/// counts for nothing, and nobody can tell what it held.
+fn recorded(cx: &Cx, run: &str) -> R<(Vec<Value>, Vec<Verdict>)> {
+    let Some(q) = target(cx, run)? else {
+        return Ok(Default::default());
     };
+    events::require_writable(&q, Place::Intent)?;
+    let mut there = cx.at(&q);
+    let lines = there.log()?.events;
+    let st = there.state()?;
+    let said = redo_asked(&lines, &st.human_words, &st.absent_moves);
+    let verdicts = reading::verdicts(&lines, run, &said);
+    Ok((lines, verdicts))
+}
+
+/// How the readings of these items stand. Each item is marked with its own.
+pub(super) fn stand(cx: &Cx, run: &str, items: &mut [readback::Read]) -> R<Readings> {
+    let (_, verdicts) = recorded(cx, run)?;
     Ok(reading::stand(items, &verdicts))
 }
 
-/// Refuse to call the move done while the check of the new intent's files finds a gap, or an item is unread or failed.
-pub(super) fn all_read(args: &Args, cx: &Cx) -> R<()> {
+/// The same with the items that left the reading. `pages` are the files, or nothing when they
+/// do not parse: then nobody can say what left.
+pub(super) fn stand_and_left(
+    cx: &Cx,
+    run: &str,
+    items: &mut [readback::Read],
+    pages: Option<&[page::Page]>,
+) -> R<Readings> {
+    let (lines, verdicts) = recorded(cx, run)?;
+    let mut readings = reading::stand(items, &verdicts);
+    if let Some(pages) = pages {
+        let (there, pairs) = (reading::places(pages), reading::pairs_in(pages));
+        readings.left = reading::left(&lines, run, &verdicts, items, &there, &pairs);
+    }
+    Ok(readings)
+}
+
+/// Refuse to call the move done while the check of the new intent's files finds a gap, an item is unread or failed, or
+/// something of the move waits for the human. Gives how the readings stand.
+pub(super) fn finished(args: &Args, cx: &Cx) -> R<Readings> {
     let (run, space, intent, log) = run_of(args, cx.project())?;
     let q = target_or_no(cx, &run)?;
     let dir = q.records_dir();
     let texts = texts_of(&dir, &run)?;
     let f = facts_of(cx, &run, &space, &intent, &log)?;
-    let (report, readings) = check_cmd::look(cx, &f, &dir.to_string_lossy(), &texts)?;
-    if !report.ok() {
-        let gaps = report.gaps.len().to_string();
+    let looked = check_cmd::look(cx, &f, &dir.to_string_lossy(), &texts)?;
+    if !looked.ok() {
+        let gaps = looked.gaps().to_string();
         let dir = crate::remote::shown_dir(&dir);
         let of = [("run", run.as_str()), ("gaps", &gaps), ("dir", &dir)];
         return Err(from_key("oldrun.done.gaps", &of));
     }
+    let (report, readings) = (looked.report, looked.readings);
     if !readings.complete() {
         return Err(open("oldrun.done", &run, &readings));
     }
-    Ok(())
+    // An item that a reader failed must not drop out by losing its old ids or its place.
+    if !readings.left.is_empty() {
+        let what = readings.left_lines().join(" ");
+        return Err(from_key(
+            "oldrun.done.left",
+            &[("run", &run), ("what", &what)],
+        ));
+    }
+    waits::nothing_waits(cx, &q, &run, &report.rules, &texts)?;
+    Ok(readings)
 }
 
 /// The "no" of a command that asks for a full reading, with the counts and whose step is next.
@@ -127,7 +167,10 @@ pub(super) fn open(key: &str, run: &str, readings: &Readings) -> Fail {
             ("run", run),
             ("needed", &readings.needed.to_string()),
             ("failed", &readings.failed.len().to_string()),
-            ("unread", &readings.unread.len().to_string()),
+            (
+                "unread",
+                &(readings.unread.len() + readings.half_read()).to_string(),
+            ),
             ("ids", &named),
         ],
     )
@@ -146,7 +189,9 @@ fn to_read(args: &Args, cx: &Cx) -> R<(String, String, facts::Facts, Vec<readbac
     let (dir, texts) = new_files(args, &run)?;
     let (pages, _) = gather::parse_records(&texts)?;
     let f = facts_of(cx, &run, &space, &intent, &log)?;
-    let items = readback::items(&f, &pages, &[]);
+    let theirs = theirs(cx, &run)?;
+    let said = |words: &str, ids: &[&str]| theirs.as_ref()?.answers(words, ids);
+    let items = readback::items_told(&f, &pages, &[], &said);
     Ok((run, dir, f, items))
 }
 
@@ -156,15 +201,19 @@ pub(super) fn cmd_ask(args: &Args, cx: &mut Cx) -> R<()> {
     if !caller.agent.is_empty() {
         return Err(from_key("oldrun.reading.ask_agent", &[]));
     }
-    let (run, dir, f, items) = to_read(args, cx)?;
+    let (run, dir, f, mut items) = to_read(args, cx)?;
     let q = target_or_no(cx, &run)?;
     let token = token::fresh()?;
-    let line = json!({"run": run, "asker": caller.who(), "items": items.len(), TOKEN_HASH: token::hash(&token)});
+    let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    let line = json!({"run": run, "asker": caller.who(), "items": items.len(), "ids": ids, TOKEN_HASH: token::hash(&token)});
     gather::append(&mut cx.at(&q), vec![(reading::ASKED.to_string(), line)])?;
     let n = items.len();
+    // The parts are cut from what the read-back prints, also from what the first reader placed elsewhere.
+    stand(cx, &run, &mut items)?;
+    let blind = readback_cmd::blind_parts(items.clone(), &approved_texts(&f)).len();
     let parts = readback::split(items).len();
     let damaged = readback::damaged(&f);
-    let v = json!({"run": run, "token": token, "items": n, "parts": parts, "damaged": damaged});
+    let v = json!({"run": run, "token": token, "items": n, "parts": parts, "blind_parts": blind, "damaged": damaged});
     out(args, &v, || {
         let mut said = damaged.clone();
         said.push(t(
@@ -175,11 +224,25 @@ pub(super) fn cmd_ask(args: &Args, cx: &mut Cx) -> R<()> {
                 ("token", &token),
                 ("items", &n.to_string()),
                 ("parts", &parts.to_string()),
+                ("blind", &blind.to_string()),
             ],
         ));
         said.join("\n\n")
     });
     Ok(())
+}
+
+/// The units that a reader gave to the lines of a promise.
+fn units_given(item: &page::Item) -> R<Vec<blind::Given>> {
+    let lines = item.parts.iter().filter(|(name, _)| name == blind::LINE);
+    let given = |line: &str| {
+        let of = [("id", item.id.as_str()), ("line", line)];
+        blind::given(line).ok_or_else(|| from_key("oldrun.blind.no_given", &of))
+    };
+    lines
+        .flat_map(|(_, text)| text.lines())
+        .map(given)
+        .collect()
 }
 
 /// The verdicts of a reader's file.
@@ -191,8 +254,14 @@ fn verdicts_in(file: &str) -> R<Vec<Said>> {
     let parsed = page::parse(file, &text).map_err(|e| gather::parse_refusal(&e))?;
     let mut said = Vec::new();
     for item in parsed.items {
+        let mut blind = None;
         let pass = match item.kind.to_ascii_lowercase().as_str() {
             "pass" => true,
+            // The engine says whether it passes, once it compared the units.
+            blind::KIND => {
+                blind = Some(units_given(&item)?);
+                false
+            }
             "fail" => false,
             _ => {
                 let of = [("id", item.id.as_str()), ("kind", item.kind.as_str())];
@@ -203,8 +272,19 @@ fn verdicts_in(file: &str) -> R<Vec<Said>> {
             .parts
             .iter()
             .find(|(name, _)| name == reading::MARK_PART);
+        let mut keeps = Vec::new();
+        let lines = item.parts.iter().filter(|(name, _)| name == "keeps");
+        for line in lines.flat_map(|(_, text)| text.lines()) {
+            let Some(of) = reading::keeps(line) else {
+                let of = [("id", item.id.as_str()), ("line", line)];
+                return Err(from_key("oldrun.reading.no_keeps", &of));
+            };
+            keeps.push(of);
+        }
         said.push(Said {
             pass,
+            keeps,
+            blind,
             mark: mark.map_or(String::new(), |(_, text)| text.trim().to_string()),
             id: item.id,
             sentence: item.sentence,
@@ -225,7 +305,7 @@ pub(super) fn cmd_read(args: &Args, cx: &mut Cx) -> R<()> {
     }
     let caller = caller::take(&p, args)?;
     no_migrator(&caller)?;
-    let (run, _, _, mut items) = to_read(args, cx)?;
+    let (run, _, f, mut items) = to_read(args, cx)?;
     let q = target_or_no(cx, &run)?;
     let mut there = cx.at(&q);
     let lines = there.log()?.events;
@@ -241,13 +321,24 @@ pub(super) fn cmd_read(args: &Args, cx: &mut Cx) -> R<()> {
         return Err(from_key("oldrun.reading.asker", &[]));
     }
     let said = verdicts_in(file)?;
-    let verdicts = reading::recorded(&items, &said).map_err(|unfit| {
-        let (unknown, other) = (unfit.unknown.join(", "), unfit.other_text.join(", "));
-        match unknown.is_empty() {
-            true => from_key("oldrun.reading.other_text", &[("ids", &other)]),
-            false => from_key("oldrun.reading.unknown", &[("ids", &unknown)]),
-        }
-    })?;
+    let (_, before) = recorded(cx, &run)?;
+    // The marks are those of the read-back, which shows what the first reader gave elsewhere.
+    reading::stand(&mut items, &before);
+    let who = caller.who();
+    let verdicts =
+        reading::recorded(&items, &said, &approved_texts(&f), &who, &before).map_err(|unfit| {
+            let first = [
+                ("oldrun.reading.unknown", unfit.unknown.join(", ")),
+                ("oldrun.reading.other_text", unfit.other_text.join(", ")),
+                ("oldrun.reading.other_way", unfit.other_way.join(", ")),
+                ("oldrun.reading.read_before", unfit.read_before.join(", ")),
+                ("oldrun.reading.too_early", unfit.too_early.join(", ")),
+                ("oldrun.reading.words", unfit.words.join(" ")),
+            ];
+            let first = first.into_iter().find(|(_, ids)| !ids.is_empty());
+            let (key, ids) = first.unwrap_or_default();
+            from_key(key, &[("ids", &ids)])
+        })?;
     let line = json!({"run": run, "reading": crate::util::random_hex(6)?, "by": caller.who(), "agent_type": caller.agent_type, "items": verdicts});
     gather::append(&mut there, vec![(reading::RECORDED.to_string(), line)])?;
     let readings = stand(cx, &run, &mut items)?;
@@ -257,6 +348,36 @@ pub(super) fn cmd_read(args: &Args, cx: &mut Cx) -> R<()> {
         let mut lines = vec![t("oldrun.reading.recorded", &[("n", &n)])];
         lines.extend(readings.lines());
         lines.join("\n")
+    });
+    Ok(())
+}
+
+/// Let an item go that had to be read once and is in the reading no more. The human sees that on their list, and when they
+/// ask to redo the entry, the item counts as missing again.
+fn let_go(args: &Args, cx: &mut Cx, run: &str, left: &Left, why: &str) -> R<()> {
+    let said = match left.said.is_empty() {
+        true => String::new(),
+        false => t("oldrun.clear.gone.reader", &[("said", &left.said)]),
+    };
+    let id = left.id.as_str();
+    let what = match left.pair {
+        true => "oldrun.clear.gone.pair",
+        false => "oldrun.clear.gone.what",
+    };
+    let of = [("run", run), ("id", id), ("said", said.as_str())];
+    let entry = NewDecision {
+        important: true,
+        what: t(what, &of).trim().to_string(),
+        why: why.to_string(),
+        undo: t("oldrun.clear.entry.undo", &of),
+        redo_cost: t("oldrun.clear.entry.cost", &of),
+        who: t("oldrun.clear.entry.who", &of),
+    };
+    let cleared = json!({"run": run, "id": id, reading::GONE: true});
+    let entry = decision::add_clearing(cx, entry, cleared)?;
+    let v = json!({"run": run, "id": id, "entry": entry});
+    out(args, &v, || {
+        t("oldrun.clear.gone.said", &[("id", id), ("entry", &entry)])
     });
     Ok(())
 }
@@ -272,9 +393,13 @@ pub(super) fn cmd_clear(args: &Args, cx: &mut Cx) -> R<()> {
     let Some(id) = args.pos.get(3).filter(|_| !why.is_empty()) else {
         return Err(from_key("oldrun.clear.unsaid", &[]));
     };
-    let (run, _, _, mut items) = to_read(args, cx)?;
+    let (run, dir, _, mut items) = to_read(args, cx)?;
     let q = target_or_no(cx, &run)?;
-    let readings = stand(cx, &run, &mut items)?;
+    let (pages, _) = gather::parse_records(&texts_of(Path::new(&dir), &run)?)?;
+    let readings = stand_and_left(cx, &run, &mut items, Some(&pages))?;
+    if let Some(left) = readings.left.iter().find(|x| x.id == *id) {
+        return let_go(args, &mut cx.at(&q), &run, left, why);
+    }
     let failed = readings.failed.iter().find(|(of, _)| of == id);
     let item = items.iter().find(|i| i.id == *id);
     let (Some((_, said)), Some(item)) = (failed, item) else {

@@ -1,0 +1,362 @@
+//! The design gate of a run that is being moved: what the page shows first, that the carried texts stand folded at the end with
+//! what an amendment changed, and that the engine checks what the page says it checked.
+
+use crate::common;
+use crate::oldrun_commands::tie;
+use crate::oldrun_reading::pinned;
+use common::*;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::PathBuf;
+
+const SESSION: &str = "sess-1";
+
+fn record(id: &str, kind: &str, title: &str, text: &str) -> Value {
+    json!({"h": format!("{id}-{}", text.len()), "rec": {"id": id, "kind": kind, "title": title, "text": text}})
+}
+
+/// An old run with four approved texts, one of them amended by the human and one by the judge, that moves to `landing`.
+fn moving() -> (Fx, PathBuf) {
+    let fx = Fx::new().old_run();
+    let day = |d: u32| format!("2026-01-{d:02}T08:00:00Z");
+    let snapshot = json!({
+        "R-1": record("R-1", "requirement", "The letter", "It goes out at night. It is short."),
+        "R-2": record("R-2", "requirement", "The day", "It goes out by day."),
+        "R-3": record("R-3", "requirement", "The gift", "There is a gift."),
+        "Q-1": record("Q-1", "question", "Which paper", "White or grey?"),
+    });
+    let log = [
+        json!({"kind": "project.init", "seq": 1, "at": day(1)}),
+        json!({"kind": "gate.open", "seq": 2, "at": day(2), "gate": "g1", "gate_kind": "requirements", "round": 1, "snapshot": snapshot}),
+        json!({"kind": "gate.approve", "seq": 3, "at": day(3), "gate": "g1", "quote": "approve", "turn": 1}),
+        json!({"kind": "amend.approve", "seq": 4, "at": day(4), "amend": "A-1", "quote": "yes",
+               "content": {"R-1": record("R-1", "requirement", "The letter", "It goes out at night. It is very short.")}}),
+        json!({"kind": "amend.approve", "seq": 5, "at": day(5), "amend": "A-2", "by": "judge",
+               "content": {"R-2": record("R-2", "requirement", "The day", "It goes out at noon.")}}),
+    ];
+    let text: String = log.iter().map(|l| format!("{l}\n")).collect();
+    fs::write(fx.project().log_path(), text).unwrap();
+    tie(&fx, "first");
+    say(&fx, "Move it, and call the new one landing.");
+    for args in [
+        &["intent", "new", "landing", "--quote", "call the new one landing"][..],
+        &["oldrun", "start", "default/first", "--to", "landing"],
+    ] {
+        let o = run(&fx, args);
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
+    let to = fx.root.join("factory/spaces/default/intents/landing/records");
+    fs::create_dir_all(&to).unwrap();
+    let ledger = "# Ledger\n\n## Decided without you\n\n- L-1 | judged | The judge changed R-2 with A-2.\n  from: R-2\n";
+    fs::write(to.join("../ledger.md"), ledger).unwrap();
+    (fx, to)
+}
+
+fn run(fx: &Fx, args: &[&str]) -> Out {
+    fx.bf_env(&fx.root, args, "", &[("CLAUDE_CODE_SESSION_ID", SESSION)])
+}
+
+fn say(fx: &Fx, words: &str) {
+    let payload = json!({"session_id": SESSION, "cwd": fx.root, "hook_event_name": "UserPromptSubmit", "prompt": words});
+    let o = fx.bf_env(&fx.root, &["human-turn"], &payload.to_string(), &[("BF_TEST_UNTIED", "1")]);
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+const DESIGN: &str = "# Design
+
+## Promises
+
+- N-1 | promise | The letter goes out at night. [R-1 1-2]
+  1. It is very short. [R-1 3]
+  pins: R-1 @R-1
+- N-2 | promise | The letter goes out by day. [R-2 all]
+  pins: R-2 @R-2
+- N-3 | promise | The gift is told of. [R-3 1]
+  pins: R-3 @R-3
+- N-9 | promise | The letter has a stamp.
+  from: new
+
+## Not carried
+
+- R-3 | dropped | Nobody asked for it. [R-3 2]
+  pins: R-3 @R-3
+- Q-1 | background | It was a question on paper. [Q-1 all]
+  pins: Q-1 @Q-1
+
+## Contradictions
+
+- X-1 | contradiction | One says night and one says day.
+  one: R-1, 2026-01-04
+    It goes out at night.
+  other: R-2, 2026-01-03
+    It goes out by day.
+  proposal: R-2 holds, because nobody reads at night.
+";
+
+fn write(fx: &Fx, to: &std::path::Path, text: &str) {
+    fs::write(to.join("design.md"), pinned(fx, "default/first", text)).unwrap();
+}
+
+/// The sections of the page data of the gate `design` after it was opened.
+fn page(fx: &Fx) -> Value {
+    let o = run(fx, &["gate", "open", "design", "--kind", "design", "--json"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let said: Value = serde_json::from_str(&o.stdout).unwrap();
+    let text = fs::read_to_string(said["data_json"].as_str().unwrap()).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+fn names(page: &Value) -> Vec<&str> {
+    let all = page["sections"].as_array().unwrap();
+    all.iter().map(|s| s["name"].as_str().unwrap()).collect()
+}
+
+fn items<'a>(page: &'a Value, section: &str) -> Vec<&'a Value> {
+    let all = page["sections"].as_array().unwrap();
+    let s = all.iter().find(|s| s["name"] == section).unwrap();
+    let groups = s["groups"].as_array().unwrap().iter();
+    groups.flat_map(|g| g["items"].as_array().unwrap()).collect()
+}
+
+fn refused(fx: &Fx, kind: &str) -> String {
+    let o = run(fx, &["gate", "open", "design", "--kind", kind]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    o.all()
+}
+
+fn check(fx: &Fx, to: &std::path::Path) -> String {
+    run(fx, &["oldrun", "check", "default/first", "--records", &to.to_string_lossy()]).all()
+}
+
+#[test]
+fn the_page_of_a_moved_run_shows_what_is_open_first_and_the_old_words_behind_each_promise() {
+    let (fx, to) = moving();
+    write(&fx, &to, DESIGN);
+    let rule = ["rule", "propose", "--level", "space", "--text", "Write short letters.", "--why", "They asked twice."];
+    let proposed = run(&fx, &rule);
+    assert_eq!(proposed.code, 0, "{}", proposed.all());
+    let p = page(&fx);
+    let expected = ["Contradictions", "New promises", "Not carried", "Decided without you", "Rules proposed for you", "Open list", "Promises"];
+    assert_eq!(names(&p), expected);
+    assert!(p["intro"].as_str().unwrap().contains("7 have not passed their reading"), "{}", p["intro"]);
+    let entry = items(&p, "Contradictions")[0].to_string();
+    assert!(entry.contains("A yes to this gate takes the proposal, R-2."), "{entry}");
+    let judged = items(&p, "Decided without you")[0].to_string();
+    assert!(judged.contains("It goes out by day.") && judged.contains("It goes out at noon."), "{judged}");
+    assert!(items(&p, "Not carried")[0].to_string().contains("There is a gift."));
+    let new = items(&p, "New promises");
+    assert_eq!((new.len(), &new[0]["id"], &new[0]["approve"]), (1, &json!("N-9"), &json!(true)));
+    let promises = items(&p, "Promises");
+    assert_eq!(promises[0]["approve"], true);
+    let folds: Vec<&str> = promises[0]["fold"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
+    assert_eq!(folds.len(), 2, "{folds:?}");
+    assert!(folds[0].starts_with("What you approved as R-1 (The letter) on 2026-01-04\n1 (title): The letter\n2 (text): "), "{folds:?}");
+    assert!(folds[1].starts_with("Changed by amendment A-1 on 2026-01-04\nBefore:"), "{folds:?}");
+    // The page tool takes the data as it is.
+    let data = fx.root.join("page.json");
+    fs::write(&data, p.to_string()).unwrap();
+    let tool = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page/build.py");
+    let built = std::process::Command::new("python3")
+        .arg("-I")
+        .args([&tool, &data, &PathBuf::from("--out"), &fx.root.join("out")])
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let whole = fs::read_to_string(fx.root.join("out/gate-design/data.json")).unwrap();
+    assert!(whole.contains("\"folds\""), "{whole}");
+}
+
+#[test]
+fn no_gate_opens_while_the_check_finds_a_gap() {
+    let (fx, to) = moving();
+    write(&fx, &to, &DESIGN.replace("- R-3 | dropped | Nobody asked for it. [R-3 2]\n  pins: R-3 @R-3\n", ""));
+    for kind in ["design", "look"] {
+        assert!(refused(&fx, kind).contains("finds 1 gaps"), "{}", refused(&fx, kind));
+    }
+    write(&fx, &to, &DESIGN.replace("It goes out by day.\n  proposal", "It goes out.\n  proposal"));
+    let said = refused(&fx, "design");
+    assert!(said.contains("finds 1 gaps") && said.contains("bf oldrun check default/first"), "{said}");
+    assert!(check(&fx, &to).contains("do not stand in the approved text of R-2"), "{}", check(&fx, &to));
+    write(&fx, &to, DESIGN);
+    page(&fx);
+    // Once the run is set aside nothing is moved here, and the open list says so.
+    write(&fx, &to, &DESIGN.replace("R-3 | dropped", "R-33 | dropped"));
+    refused(&fx, "design");
+    let aside = run(&fx, &["oldrun", "aside", "default/first", "--why", "kept"]);
+    assert_eq!(aside.code, 0, "{}", aside.all());
+    let p = page(&fx);
+    assert_eq!(names(&p), ["Open list", "Promises", "Not carried", "Contradictions"]);
+    let open = items(&p, "Open list");
+    assert!(open.iter().any(|i| i.to_string().contains("default/first is set aside")), "{open:?}");
+}
+
+#[test]
+fn a_pick_counts_only_with_whole_sentences_of_a_message_that_answers_the_entry() {
+    let (fx, to) = moving();
+    write(&fx, &to, &format!("{DESIGN}  picked: R-1\n  said: At night.\n"));
+    let no = "in no message of the human";
+    assert!(check(&fx, &to).contains(no), "{}", check(&fx, &to));
+    // Two words can answer anything, so the message has to name what it answers, and a piece can turn it around.
+    for words in ["At night.", "For X-1: never. Not At night.", "R-1 it is, but not At night. please"] {
+        say(&fx, words);
+        assert!(check(&fx, &to).contains(no), "{words}");
+    }
+    say(&fx, "R-1 it is. At night.");
+    let entry = items(&page(&fx), "Contradictions")[0].to_string();
+    assert!(entry.contains("entered R-1 as your pick") && entry.contains("R-1 it is. At night."), "{entry}");
+}
+
+#[test]
+fn a_picked_answer_counts_by_the_question_that_named_the_entry() {
+    let (fx, to) = moving();
+    write(&fx, &to, &format!("{DESIGN}  picked: R-2\n  said: By day\n"));
+    let question = json!([{"question": "Which text holds in X-1?", "header": "Day", "multiSelect": false, "options": []}]);
+    let payload = json!({
+        "session_id": SESSION, "cwd": fx.root, "hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion",
+        "transcript_path": fx.transcript_root().join("transcript.jsonl").to_string_lossy(),
+        "tool_input": {"questions": question}, "tool_use_id": "toolu_1",
+        "tool_response": {"questions": question, "answers": {"Which text holds in X-1?": "By day"}},
+    });
+    let o = fx.bf_stdin(&fx.root, &["hook", "ask-answer"], &payload.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+    let entry = items(&page(&fx), "Contradictions")[0].to_string();
+    assert!(entry.contains("By day (your answer to: Which text holds in X-1?)"), "{entry}");
+}
+
+#[test]
+fn a_pick_against_the_proposal_makes_only_the_promises_on_those_texts_unread() {
+    let (fx, to) = moving();
+    write(&fx, &to, DESIGN);
+    crate::oldrun_reading::read_all(&fx, "default/first", &to.to_string_lossy());
+    let said = check(&fx, &to);
+    assert!(said.contains("7 of 7 items passed"), "{said}");
+    say(&fx, "R-2 it is. By day.");
+    write(&fx, &to, &format!("{DESIGN}  picked: R-2\n  said: By day.\n"));
+    assert!(check(&fx, &to).contains("7 of 7 items passed"), "a yes to the proposal changes nothing");
+    say(&fx, "R-1 after all. At night.");
+    write(&fx, &to, &format!("{DESIGN}  picked: R-1\n  said: At night.\n"));
+    let said = check(&fx, &to);
+    assert!(said.contains("Unread: N-1, N-2."), "{said}");
+    // The reader sees the pick, and that the promise may still say the text that lost.
+    let read = run(&fx, &["oldrun", "readback", "default/first", "--records", &to.to_string_lossy()]).all();
+    let told = "X-1 | R-1: It goes out at night. | R-2: It goes out by day. | They picked R-1: R-1 after all. At night.";
+    assert_eq!(read.matches(told).count(), 2, "{read}");
+}
+
+#[test]
+fn a_promise_in_place_of_two_texts_rests_on_the_answer_of_the_human() {
+    let (fx, to) = moving();
+    let new = "- N-9 | promise | The letter goes out in the evening.\n  from: X-1\n  said: Neither, in the evening.\n";
+    let design = DESIGN.replace("- N-9 | promise | The letter has a stamp.\n  from: new\n", new);
+    assert_ne!(design, DESIGN);
+    write(&fx, &to, &design);
+    assert!(check(&fx, &to).contains("X-1 was never approved in the old run"), "{}", check(&fx, &to));
+    say(&fx, "About X-1. Neither, in the evening.");
+    write(&fx, &to, &format!("{design}  picked: neither\n  said: Neither, in the evening.\n"));
+    let p = page(&fx);
+    assert!(!names(&p).contains(&"New promises"), "{:?}", names(&p));
+    assert_eq!(items(&p, "Promises from your answers")[0]["id"], "N-9");
+    let read = run(&fx, &["oldrun", "readback", "default/first", "--records", &to.to_string_lossy(), "N-9"]).all();
+    assert!(read.contains("They let neither hold: About X-1. Neither, in the evening.") && !read.contains("never approved it"), "{read}");
+}
+
+#[test]
+fn a_page_of_some_files_says_how_many_it_does_not_show() {
+    let (fx, to) = moving();
+    write(&fx, &to, DESIGN);
+    fs::write(to.join("more.md"), "# More\n\n## Notes\n\n- M-1 | note | Something else.\n").unwrap();
+    let whole = page(&fx)["intro"].to_string();
+    assert!(!whole.contains("files of the records"), "{whole}");
+    let file = to.join("design.md").to_string_lossy().to_string();
+    let o = run(&fx, &["gate", "open", "design", "--kind", "design", "--json", "--file", &file]);
+    let said: Value = serde_json::from_str(&o.stdout).unwrap_or_else(|_| panic!("{}", o.all()));
+    let text = fs::read_to_string(said["data_json"].as_str().unwrap()).unwrap();
+    assert!(text.contains("This page shows 1 of the 2 files of the records"), "{text}");
+}
+
+#[test]
+fn an_id_that_two_moving_runs_approved_is_named() {
+    let (fx, to) = moving();
+    write(&fx, &to, DESIGN);
+    let logs = fx.root.join("factory/spaces/default/intents");
+    let second = logs.join("second/log");
+    fs::create_dir_all(&second).unwrap();
+    fs::copy(fx.project().log_path(), second.join("events.jsonl")).unwrap();
+    let started = run(&fx, &["oldrun", "start", "default/second", "--to", "landing"]);
+    assert_eq!(started.code, 0, "{}", started.all());
+    let said = refused(&fx, "design");
+    assert!(said.contains("under the same ids") && said.contains("R-1"), "{said}");
+}
+
+#[test]
+fn a_line_that_rests_on_nothing_approved_is_marked_in_a_promise_that_keeps_old_text() {
+    let (fx, to) = moving();
+    let more = "  1. It is very short. [R-1 3]\n  2. It is blue.\n  from: new\n  said: It is blue.\n";
+    write(&fx, &to, &DESIGN.replace("  1. It is very short. [R-1 3]\n", more));
+    let p = page(&fx);
+    let promises = items(&p, "Promises");
+    let facts = |i: usize| promises[i]["facts"].to_string();
+    assert!(facts(0).contains(r#"{"k":"added","value":"2. It is blue."}"#), "{}", facts(0));
+    assert!(!facts(1).contains("added"), "{}", facts(1));
+    // The pins say nothing to a person.
+    assert!(!p.to_string().contains("pins"), "{p}");
+    assert_eq!(p["fact_labels"]["added"], "New here, in no text you approved");
+    let read = run(&fx, &["oldrun", "readback", "default/first", "--records", &to.to_string_lossy(), "N-1"]).all();
+    assert_eq!(read.matches("NEW, in no approved text that it names: 2. It is blue.").count(), 1, "{read}");
+}
+
+#[test]
+fn a_contradiction_that_a_gate_has_shown_does_not_vanish_with_the_answer_of_the_human() {
+    let (fx, to) = moving();
+    let dir = to.to_string_lossy().to_string();
+    write(&fx, &to, DESIGN);
+    crate::oldrun_reading::read_all(&fx, "default/first", &dir);
+    page(&fx);
+    say(&fx, "X-1: R-1 holds. At night.");
+    let without = DESIGN.split_once("## Contradictions").unwrap().0;
+    write(&fx, &to, without);
+    let shown = "The contradiction X-1 was shown to the human at a gate";
+    assert!(check(&fx, &to).contains(shown), "{}", check(&fx, &to));
+    let said = refused(&fx, "design");
+    assert!(said.contains("in the records no more") && said.contains("X-1"), "{said}");
+    let done = run(&fx, &["oldrun", "done", "default/first"]);
+    assert!(done.code == 2 && done.all().contains(shown), "{}", done.all());
+    // Under another kind it is no entry either.
+    write(&fx, &to, &format!("{without}## Notes\n\n- X-1 | note | Settled.\n"));
+    assert!(refused(&fx, "design").contains("X-1"));
+    // The main session may let it go, which the human sees, and an entry that comes back counts again.
+    write(&fx, &to, without);
+    let cleared = crate::oldrun_reading::clear_as_main(&fx, &dir, "X-1", "Both say the same.");
+    assert_eq!(cleared.code, 0, "{}", cleared.all());
+    assert!(!check(&fx, &to).contains(shown));
+    let text = page(&fx).to_string();
+    assert!(text.contains("The contradiction X-1 of the move of default/first was on the page of a gate"), "{text}");
+    write(&fx, &to, DESIGN);
+    page(&fx);
+    write(&fx, &to, without);
+    assert!(refused(&fx, "design").contains("X-1"));
+}
+
+#[test]
+fn a_claim_that_goes_on_the_word_of_the_human_stands_among_the_open_matters() {
+    let (fx, to) = moving();
+    let gone = DESIGN
+        .replace("- N-3 | promise | The gift is told of. [R-3 1]\n  pins: R-3 @R-3\n", "")
+        .replace("Nobody asked for it. [R-3 2]\n", "Nobody asked for it. [R-3 all]\n  said: R-3 can go.\n");
+    assert!(!gone.contains("N-3") && gone.contains("[R-3 all]"), "{gone}");
+    write(&fx, &to, &gone);
+    refused(&fx, "design");
+    say(&fx, "R-3 can go. We never sent one.");
+    write(&fx, &to, &gone);
+    let p = page(&fx);
+    assert_eq!(names(&p)[..3], ["Contradictions", "Dropped on your word", "New promises"]);
+    let left = items(&p, "Not carried").iter().map(|i| i.to_string()).collect::<String>();
+    assert!(left.contains(r#"{"k":"found","value":"R-3 can go."}"#), "{left}");
+    // The reader sees the whole message, not only the quote.
+    let read = run(&fx, &["oldrun", "readback", "default/first", "--records", &to.to_string_lossy(), "R-3"]).all();
+    assert!(read.contains("lets this go: R-3 can go. We never sent one."), "{read}");
+    let entry = items(&p, "Dropped on your word")[0].to_string();
+    for part in ["R-3 (The gift) goes, because you said: R-3 can go.", "We never sent one.", "There is a gift."] {
+        assert!(entry.contains(part), "{part}: {entry}");
+    }
+}

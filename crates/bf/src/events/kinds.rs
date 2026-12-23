@@ -11,6 +11,10 @@ use crate::flowcmd::events::{
 };
 use crate::oldrun::reading;
 
+/// The numbers of an old run that moved here: `run`, and `above`, for each letter the highest number that an old id has. What the
+/// engine counts from then on goes above it.
+pub const NUMBERS_START: &str = "numbers.start";
+
 /// Which quick copy the lines of a kind are repeated in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Copy {
@@ -86,7 +90,8 @@ pub const KINDS: &[Kind] = &[
     kind(VERIFY_ABANDONED, In::Intent, Copy::None),
     kind(VERDICT_ASKED, In::Intent, Copy::None),
     kind(VERDICT_REFUSED, In::Intent, Copy::None),
-    // The readings of an old run that moved here.
+    // The numbers and the readings of an old run that moved here.
+    kind(NUMBERS_START, In::Intent, Copy::None),
     kind(reading::ASKED, In::Intent, Copy::None),
     kind(reading::RECORDED, In::Intent, Copy::None),
 ];

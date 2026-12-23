@@ -1,7 +1,7 @@
 //! The facts of some ids or of one kind. The facts of a large run are megabytes, and whoever writes one promise
 //! needs those of a few ids.
 
-use super::facts::{Checkpoints, Facts, Finding, Unit, Units};
+use super::facts::{Checkpoints, Facts, Finding, Text, Unit, Units};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 
@@ -282,6 +282,15 @@ fn texts(f: &Facts) -> Vec<Value> {
         }));
     }
     out
+}
+
+/// The record that gives an id its title and kind where its entry holds none: the newest one of the human's texts.
+/// The judge's words are no title of the human's, so theirs count only where the human has no text at all.
+pub(super) fn their_record(list: &[Text]) -> Option<&Value> {
+    let best = list
+        .iter()
+        .max_by_key(|t| (t.by == "human", t.record.is_some()));
+    best.and_then(|t| t.record.as_ref())
 }
 
 /// An entry as lines of text: each field that holds something, and under it what it holds.

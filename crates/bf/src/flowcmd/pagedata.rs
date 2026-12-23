@@ -93,6 +93,10 @@ pub struct GateData<'a> {
     pub promises: &'a BTreeSet<String>,
     /// Sections the engine writes itself, after the open list and before the records (the final gate's).
     pub extra: &'a [Section],
+    /// Sections the engine writes itself before the open list, and the labels of their facts: both of a run that was moved
+    /// ([`super::moved`]).
+    pub first: &'a [Section],
+    pub labels: &'a [(String, String)],
 }
 
 /// A section of the page that the engine writes itself.
@@ -172,6 +176,20 @@ fn intro(g: &GateData, vals: &[(&str, &str)]) -> String {
         .join(" ")
 }
 
+/// The sections that the engine writes itself, as text of the record format.
+fn sections_text(out: &mut String, sections: &[Section]) {
+    for s in sections {
+        out.push_str(&format!("\n## {}\n", s.name));
+        if !s.note.is_empty() {
+            out.push_str(&format!("note: {}\n", s.note));
+        }
+        out.push('\n');
+        for e in &s.entries {
+            entry(out, e);
+        }
+    }
+}
+
 /// The page data of a gate as text of the record format.
 pub fn render(g: &GateData) -> String {
     let round = g.round.to_string();
@@ -202,6 +220,10 @@ pub fn render(g: &GateData) -> String {
     for (f, key) in FACTS {
         out.push_str(&format!("fact.{f}: {}\n", t(key, &[])));
     }
+    for (f, label) in g.labels {
+        out.push_str(&format!("fact.{f}: {}\n", label));
+    }
+    sections_text(&mut out, g.first);
     out.push_str(&format!("\n## {}\n", t("flowcmd.page.open.title", &[])));
     let note = if g.open.is_empty() {
         t("flowcmd.page.open.none", &[])
@@ -212,16 +234,7 @@ pub fn render(g: &GateData) -> String {
     for e in g.open {
         entry(&mut out, e);
     }
-    for s in g.extra {
-        out.push_str(&format!("\n## {}\n", s.name));
-        if !s.note.is_empty() {
-            out.push_str(&format!("note: {}\n", s.note));
-        }
-        out.push('\n');
-        for e in &s.entries {
-            entry(&mut out, e);
-        }
-    }
+    sections_text(&mut out, g.extra);
     for (_, text) in g.records {
         let b = body(text);
         if b.trim().is_empty() {
@@ -246,7 +259,7 @@ pub fn render(g: &GateData) -> String {
     out
 }
 
-/// The parts of an item the page template shows as one text; `code`, `picture` and `link` are lists, and every
+/// The parts of an item the page template shows as one text; `code`, `picture`, `link` and `fold` are lists, and every
 /// other part is a fact.
 const FIELDS: [&str; 6] = ["quote", "more", "problem", "options", "undo", "state"];
 
@@ -291,9 +304,9 @@ fn item_json(id: &str, kind: &str, sentence: &str, parts: &[(String, String)]) -
         };
         match field {
             // A page may show several of each, so they are lists.
-            "link" | "picture" | "code" => {
+            "link" | "picture" | "code" | "fold" => {
                 let one = match field {
-                    "code" => text.clone(),
+                    "code" | "fold" => text.clone(),
                     _ => text.replace('\n', " "),
                 };
                 if let Some(list) = o.entry(field).or_insert_with(|| json!([])).as_array_mut() {
@@ -480,12 +493,30 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
     for (f, key) in FACTS {
         labels.insert(f.into(), json!(t(key, &[])));
     }
+    for (f, label) in g.labels {
+        labels.insert(f.clone(), json!(label));
+    }
     let entries = |list: &[Entry]| -> Vec<Value> {
         list.iter()
             .map(|e| item_json(&e.id, &e.kind, &e.sentence, &e.parts))
             .collect()
     };
-    let mut sections: Vec<Value> = Vec::new();
+    let own = |s: &Section| {
+        let groups = if s.entries.is_empty() {
+            json!([])
+        } else {
+            let mut items = entries(&s.entries);
+            // A promise can stand in a section of the engine, and an approval covers it there too.
+            for (item, e) in items.iter_mut().zip(&s.entries) {
+                if g.promises.contains(&e.id) {
+                    item["approve"] = json!(true);
+                }
+            }
+            json!([{"id": "", "name": "", "items": items}])
+        };
+        json!({"name": s.name, "note": s.note, "groups": groups})
+    };
+    let mut sections: Vec<Value> = g.first.iter().map(own).collect();
     let open_note = if g.open.is_empty() {
         t("flowcmd.page.open.none", &[])
     } else {
@@ -501,14 +532,7 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
         "note": open_note,
         "groups": groups,
     }));
-    for s in g.extra {
-        let groups = if s.entries.is_empty() {
-            json!([])
-        } else {
-            json!([{"id": "", "name": "", "items": entries(&s.entries)}])
-        };
-        sections.push(json!({"name": s.name, "note": s.note, "groups": groups}));
-    }
+    sections.extend(g.extra.iter().map(own));
     sections.extend(record_sections(pages, g.promises));
     if !g.notes.is_empty() {
         sections.push(json!({
@@ -620,6 +644,8 @@ mod tests {
             open: &[change()],
             notes: &[],
             extra: &[],
+            first: &[],
+            labels: &[],
             promises: &promises(),
         };
         let text = render(&g);
@@ -650,6 +676,8 @@ mod tests {
             open: &[change()],
             notes: &[],
             extra: &[],
+            first: &[],
+            labels: &[],
             promises: &promises(),
         };
         let page = parse("g.md", &render(&g)).unwrap();
@@ -680,6 +708,8 @@ mod tests {
             open: &[],
             notes: &[note],
             extra: &[],
+            first: &[],
+            labels: &[],
             promises: &promises(),
         };
         let text = render(&g);
@@ -709,6 +739,8 @@ mod tests {
             open: &[change()],
             notes: &[],
             extra: &[],
+            first: &[],
+            labels: &[],
             promises: &promises(),
         };
         let text = render(&g);
@@ -742,6 +774,8 @@ mod tests {
             open: &[change()],
             notes: &[],
             extra: &[],
+            first: &[],
+            labels: &[],
             promises: &promises(),
         };
         let j = render_json(&g, &pages);
@@ -786,6 +820,8 @@ mod tests {
             open: &[],
             notes: &[],
             extra: &[],
+            first: &[],
+            labels: &[],
             promises: &promises(),
         };
         let j = render_json(&g, &[parse("full.md", FULL).unwrap()]);
@@ -834,6 +870,8 @@ mod tests {
             open: &[],
             notes: &[],
             extra: &[],
+            first: &[],
+            labels: &[],
             promises: &promises(),
         };
         let j = render_json(&g, &pages);

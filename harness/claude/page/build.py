@@ -58,7 +58,8 @@ the engine read and not a second reading of the text. It is the same content as 
      {"id": "N-1", "kind": "promise", "text": "One sentence.", "more": "...",
       "options": [{"key": "a", "text": "first"}, {"key": "b", "text": "second", "pick": true}]}]}]}]}
 Head words (date, author, source, intro, crumbs, approve, reasons) are keys at the top; the facts of an item are its
-`facts`, a list of {"k": word, "label": text, "value": text}. The engine writes the file and runs `python3 build.py FILE.json --name NAME --out DIR`; the page is then
+`facts`, a list of {"k": word, "label": text, "value": text}. `fold` is a list of texts that each stand behind a fold of their
+own: the first line of each is the name of the fold. The engine writes the file and runs `python3 build.py FILE.json --name NAME --out DIR`; the page is then
 DIR/NAME/index.html.
 """
 import argparse
@@ -403,6 +404,10 @@ def item_of(it, base, approve, seen, slugs, labels, words):
     code = [c for c in code if c.strip()]
     if code:
         o['code'] = code
+    folds = [str(x).strip().partition('\n') for x in it.get('fold', [])]
+    folds = [{'name': name.strip(), 'text': text.strip()} for name, _, text in folds if name.strip() and text.strip()]
+    if folds:
+        o['folds'] = folds
     pics = it.get('pictures', it.get('picture', []))
     pics = [picture_of(p, base, iid) if isinstance(p, str) else p for p in ([pics] if isinstance(pics, str) else pics)]
     if pics:
@@ -425,6 +430,8 @@ def item_hash(o):
         c['options'] = [[x['key'], x['text'], bool(x.get('pick'))] for x in o['options']]
     if o.get('facts'):
         c['facts'] = [[f['k'], f['value']] for f in o['facts']]      # the word and what it says: another label alone is not a change of text
+    if o.get('folds'):
+        c['folds'] = [[f['name'], f['text']] for f in o['folds']]
     if o.get('pictures'):
         c['pictures'] = [[hashlib.sha256(p['src'].encode()).hexdigest()[:16], p.get('alt', '')] for p in o['pictures']]
     if o.get('links'):

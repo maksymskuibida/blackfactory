@@ -155,3 +155,5 @@
 "flowcmd.entry.text_unknown" = "The log does not hold it."
 "flowcmd.entry.text_was" = "{id}, the approved text: {text}"
 "flowcmd.entry.text_now" = "{id}, the text now: {text}"
+"flowcmd.page.rules.title" = "Rules proposed for you"
+"flowcmd.page.rules.note" = "Say of each one whether it is to hold before you approve this gate, because a yes to the gate closes them without effect."

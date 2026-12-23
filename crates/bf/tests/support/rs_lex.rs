@@ -231,26 +231,62 @@ pub struct FnDef {
     pub in_cfg_test: bool,
 }
 
-/// The spans of the `#[cfg(test)] mod name { ... }` blocks.
+/// Where the item starts that follows the attribute holding the `cfg(test)` at `at`: past the closing `]`
+/// and every further attribute. None when that `cfg(test)` is not a whole attribute.
+pub fn after_cfg_test(m: &str, at: usize) -> Option<usize> {
+    if !m[..at].trim_end().ends_with("#[") {
+        return None;
+    }
+    let mut i = skip_ws(m, at + "cfg(test)".len());
+    if !m[i..].starts_with(']') {
+        return None;
+    }
+    i = skip_ws(m, i + 1);
+    while m[i..].starts_with("#[") {
+        i = skip_ws(m, close_of(m, i + 1)? + 1);
+    }
+    Some(i)
+}
+
+/// The word at `i` and the offset of what follows it, or an empty word.
+pub fn word_at(m: &str, i: usize) -> (&str, usize) {
+    let b = m.as_bytes();
+    let mut j = i;
+    while j < b.len() && is_ident(b[j]) {
+        j += 1;
+    }
+    (&m[i..j], skip_ws(m, j))
+}
+
+/// Past `pub` or `pub(...)` at `i`.
+pub fn skip_vis(m: &str, i: usize) -> usize {
+    let (word, mut next) = word_at(m, i);
+    if word != "pub" {
+        return i;
+    }
+    if m[next..].starts_with('(') {
+        next = close_of(m, next).map_or(next, |c| skip_ws(m, c + 1));
+    }
+    next
+}
+
+/// The spans of the `#[cfg(test)] mod name { ... }` blocks: `mod` comes right after the attribute.
 pub fn cfg_test_spans(m: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
-    let mut from = 0;
-    while let Some(p) = m[from..].find("cfg(test)") {
-        let at = from + p;
-        from = at + 9;
-        let rest = &m[from..];
-        if let Some(mp) = find_word(rest, "mod").first() {
-            let after = &rest[*mp..];
-            if let Some(ob) = after.find('{') {
-                let semi = after.find(';');
-                if semi.is_some_and(|s| s < ob) {
-                    continue;
-                }
-                let open = from + mp + ob;
-                if let Some(c) = close_of(m, open) {
-                    out.push((open, c));
-                }
-            }
+    for (at, _) in m.match_indices("cfg(test)") {
+        let Some(item) = after_cfg_test(m, at) else {
+            continue;
+        };
+        let (word, name) = word_at(m, skip_vis(m, item));
+        if word != "mod" {
+            continue;
+        }
+        let (_, open) = word_at(m, name);
+        if !m[open..].starts_with('{') {
+            continue;
+        }
+        if let Some(c) = close_of(m, open) {
+            out.push((open, c));
         }
     }
     out
@@ -262,6 +298,10 @@ pub fn fns(m: &str) -> Vec<FnDef> {
     let mut out = Vec::new();
     for kw in find_word(m, "fn") {
         let mut i = skip_ws(m, kw + 2);
+        // A raw name (`r#type`) is kept without its `r#`.
+        if m[i..].starts_with("r#") {
+            i += 2;
+        }
         let ns = i;
         while i < b.len() && is_ident(b[i]) {
             i += 1;

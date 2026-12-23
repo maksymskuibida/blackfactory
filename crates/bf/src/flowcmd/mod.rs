@@ -8,6 +8,7 @@ pub mod gate;
 pub mod gather;
 pub mod listing;
 pub mod mode;
+pub mod moved;
 pub mod numbered;
 pub mod openlist;
 pub mod pagedata;

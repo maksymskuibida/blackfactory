@@ -6,6 +6,7 @@ use bf::guard::caller::Caller;
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::path::{Path, PathBuf};
 
 const RUN: &str = "default/first";
@@ -52,27 +53,108 @@ fn items(fx: &Fx, run: &str, dir: &str) -> Vec<Value> {
     o["items"].as_array().unwrap().clone()
 }
 
+/// The lines of an item, each with the units that it names.
+fn conditions(item: &Value) -> Vec<(String, Vec<String>)> {
+    let unit = |u: &Value| format!("{} {}", u[0].as_str().unwrap(), u[1]);
+    let all = item["conditions"].as_array().unwrap().iter();
+    all.map(|c| (c["words"].as_str().unwrap().to_string(), c["units"].as_array().unwrap().iter().map(unit).collect()))
+        .collect()
+}
+
+/// The file of the other reader of the first round: what the brackets name for a promise with units, and a pass for one
+/// that names none.
+fn blind_verdicts(items: &[Value]) -> String {
+    let named = |i: &Value| conditions(i).iter().any(|(_, units)| !units.is_empty());
+    let one = |i: &Value| {
+        if !named(i) {
+            return verdicts(std::slice::from_ref(i), &[]).split("## Items\n\n").nth(1).unwrap().to_string();
+        }
+        let lines = conditions(i).into_iter().enumerate().map(|(n, (_, units))| {
+            let units = if units.is_empty() { "none".to_string() } else { units.join("; ") };
+            format!("  line: {n} | {units}\n")
+        });
+        let (id, mark) = (i["id"].as_str().unwrap(), i["mark"].as_str().unwrap());
+        format!("- {id} | units | Nothing was hard to place.\n  mark: {mark}\n{}", lines.collect::<String>())
+    };
+    let promises = items.iter().filter(|i| i["promise"] == true);
+    format!("# Verdicts\n\n## Items\n\n{}", promises.map(one).collect::<String>())
+}
+
 /// The file of a reader that passes every item but those named.
 fn verdicts(items: &[Value], failed: &[&str]) -> String {
     let one = |i: &Value| {
         let id = i["id"].as_str().unwrap();
         let word = if failed.contains(&id) { "fail" } else { "pass" };
-        format!("- {id} | {word} | Compared with its sources.\n  mark: {}\n", i["mark"].as_str().unwrap())
+        let head = format!("- {id} | {word} | Compared with its sources.\n  mark: {}\n", i["mark"].as_str().unwrap());
+        let keeps = conditions(i).into_iter().flat_map(|(words, units)| {
+            units.into_iter().map(move |unit| format!("  keeps: {unit} | {words}\n"))
+        });
+        head + &keeps.filter(|_| i["promise"] == true).collect::<String>()
     };
     format!("# Verdicts\n\n## Items\n\n{}", items.iter().map(one).collect::<String>())
 }
 
-/// Have a reader pass everything in the folder.
+/// Open the design gate `design` of the intent that the run moves to, and have the human approve it in a session on it.
+pub fn approve_design(fx: &Fx, run: &str, intent: &str) {
+    approve_with(fx, run, intent, &[]);
+}
+
+/// The same with more flags for the opening of the gate.
+fn approve_with(fx: &Fx, run: &str, intent: &str, more: &[&str]) {
+    open_design(fx, intent, more);
+    let session = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
+    let tied = |args: &[&str]| {
+        let o = fx.bf_env(&fx.root, args, "", &[("CLAUDE_CODE_SESSION_ID", session)]);
+        assert_eq!(o.code, 0, "{}", o.all());
+    };
+    tied(&["oldrun", "start", run, "--to", intent]);
+    fx.human("Yes, I approve the design.");
+    tied(&["word", "--quote", "I approve the design", "--gate", "design"]);
+}
+
+fn open_design(fx: &Fx, intent: &str, more: &[&str]) {
+    fx.must(&[&["gate", "open", "design", "--kind", "design", "--intent", intent], more].concat());
+    fx.must(&["page", "set", "gate-design", "https://example.com/x", "--intent", intent]);
+}
+
+/// A reader that read nothing before.
+fn fresh() -> Caller {
+    static NEXT: AtomicUsize = AtomicUsize::new(100);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    who("asker", &format!("agent-{n}"), "reviewer")
+}
+
+/// Have two readers pass everything in the folder, each their own way.
 pub fn read_all(fx: &Fx, run: &str, dir: &str) {
     let token = token(fx, run, dir);
-    let o = read_as(fx, &reader(), run, dir, &token, &verdicts(&items(fx, run, dir), &[]));
-    assert_eq!(o.code, 0, "{}", o.all());
+    let all = items(fx, run, dir);
+    // Whoever reads without the brackets comes first.
+    let has_promises = all.iter().any(|i| i["promise"] == true);
+    let blind = has_promises.then(|| blind_verdicts(&all));
+    let files = blind.into_iter().chain([verdicts(&all, &[])]);
+    for file in files {
+        let o = read_as(fx, &fresh(), run, dir, &token, &file);
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
 }
 
 fn event(kind: &str, more: Value) -> Value {
     let mut e = more;
     e["kind"] = json!(kind);
     e
+}
+
+/// The text with the pin of each approved text in the place of `@ID`.
+pub fn pinned(fx: &Fx, run: &str, text: &str) -> String {
+    let all = fx.must(&["oldrun", "units", run, "--json"]).json();
+    let texts = all["texts"].as_array().unwrap().iter();
+    let pin = |x: &Value| (format!("@{}", x["id"].as_str().unwrap()), x["pin"].as_str().unwrap_or("").to_string());
+    texts.map(pin).fold(text.to_string(), |text, (id, pin)| text.replace(&id, &pin))
+}
+
+/// Write the design of the new intent.
+fn put(fx: &Fx, records: &Path, text: &str) {
+    fs::write(records.join("design.md"), pinned(fx, RUN, text)).unwrap();
 }
 
 /// An old run with five approved requirements and an answer, of which `R-2` was changed by an amendment.
@@ -100,15 +182,18 @@ fn moved() -> (Fx, PathBuf) {
         format!("{l}\n")
     });
     fs::write(fx.project().log_path(), numbered.collect::<String>()).unwrap();
+    fs::write(fx.project().records_dir().join("Q-1.toml"), QUESTION).unwrap();
     let records = fx.root.join("factory/spaces/default/intents/next/records");
     fs::create_dir_all(&records).unwrap();
-    fs::write(records.join("design.md"), DESIGN).unwrap();
+    put(&fx, &records, DESIGN);
     fs::write(records.join("../ledger.md"), LEDGER).unwrap();
     fx.must(&["oldrun", "start", RUN, "--to", "next"]);
     (fx, records)
 }
 
-const DESIGN: &str = "# Design\n\n## Promises\n\n- N-1 | promise | It goes out on weekdays and on Sunday.\n  from: R-2, R-1\n- N-2 | promise | A new thing.\n  from: new\n- N-3 | promise | The rest.\n  from: R-3, R-4\n\n## Not carried\n\n- R-5 | dropped | R-3 says the same.\n";
+/// `@ID` stands for the pin of that text, which [`put`] fills in.
+const DESIGN: &str = "# Design\n\n## Promises\n\n- N-1 | promise | It goes out on weekdays and on Sunday. [R-2 all] [R-1 all]\n  pins: R-2 @R-2, R-1 @R-1\n- N-2 | promise | A new thing.\n  from: new\n- N-3 | promise | The rest. [R-3 all] [R-4 all]\n  pins: R-3 @R-3, R-4 @R-4\n\n## Not carried\n\n- R-5 | dropped | R-3 says the same. [R-5 all] [by R-2]\n  pins: R-5 @R-5\n";
+const QUESTION: &str = "id = \"Q-1\"\ntitle = \"How many decimals?\"\ncontext = \"\"\n[answer]\nchoice = \"a\"\n";
 const LEDGER: &str = "# Ledger\n\n## Kept\n\n- L-1 | answer | Three decimals.\n  from: Q-1\n- L-2 | note | Nothing of the old run.\n";
 
 fn text(dir: &Path) -> String {
@@ -142,19 +227,32 @@ fn neither_the_check_nor_the_end_of_the_move_passes_before_every_item_was_read_a
     let first = read_as(&fx, &reader(), RUN, &dir, &token, &verdicts(&all[..2], &["N-1"]));
     assert_eq!(first.code, 0, "{}", first.all());
     let second = who("asker", "agent-2", "");
-    assert_eq!(read_as(&fx, &second, RUN, &dir, &token, &verdicts(&all[2..], &[])).code, 0);
+    said(read_as(&fx, &second, RUN, &dir, &token, &verdicts(&all[2..], &[])), &["nobody has read them without the brackets yet", "N-3"]);
+    assert_eq!(read_as(&fx, &second, RUN, &dir, &token, &verdicts(&all[3..], &[])).code, 0);
+    assert_eq!(read_as(&fx, &second, RUN, &dir, &token, &blind_verdicts(&all[2..3])).code, 0);
+    // A promise is read in two ways, and what is no promise in one.
+    said(check(&fx, &dir), &["as the steps 1 to 7 of `bf oldrun ask` say: N-2, N-3.", "2 are not read"]);
+    let third = who("asker", "agent-3", "");
+    assert_eq!(read_as(&fx, &third, RUN, &dir, &token, &verdicts(&all[..3], &["N-1"])).code, 0);
     let failed = ["0 are not read", "1 were failed by a reader (N-1)"];
     said(check(&fx, &dir), &["N-1 was failed by its reader: Compared with its sources.", failed[0], failed[1]]);
     said(fx.bf(&["oldrun", "done", RUN]), &failed);
     assert!(!fx.must(&["oldrun", "list"]).stdout.contains("moved"));
     // The mended item is unread until it was read again.
-    fs::write(records.join("design.md"), DESIGN.replace("weekdays and", "weekdays, never on a holiday, and")).unwrap();
+    put(&fx, &records, &DESIGN.replace("weekdays and", "weekdays, never on a holiday, and"));
     said(check(&fx, &dir), &["Unread: N-1.", "1 are not read"]);
     let mended = items(&fx, RUN, &dir);
-    assert_eq!(read_as(&fx, &second, RUN, &dir, &token, &verdicts(&mended[..1], &[])).code, 0);
+    // Whoever read the earlier text of the promise is not taken, and two fresh ones are needed, because no text of it had two who passed it.
+    said(read_as(&fx, &third, RUN, &dir, &token, &verdicts(&mended[..1], &[])), &["comes to it fresh", "N-1"]);
+    assert_eq!(read_as(&fx, &second, RUN, &dir, &token, &blind_verdicts(&mended[..1])).code, 0);
+    said(check(&fx, &dir), &["as the steps 1 to 7 of `bf oldrun ask` say: N-1."]);
+    // Nobody is both readers of one promise.
+    said(read_as(&fx, &second, RUN, &dir, &token, &verdicts(&mended[..1], &[])), &["read each of them the other way"]);
+    assert_eq!(read_as(&fx, &fresh(), RUN, &dir, &token, &verdicts(&mended[..1], &[])).code, 0);
     let good = check(&fx, &dir);
     assert_eq!(good.code, 0, "{}", good.all());
     assert!(good.stdout.contains("5 of 5 items passed"), "{}", good.stdout);
+    approve_design(&fx, RUN, "next");
     fx.must(&["oldrun", "done", RUN]);
     assert!(fx.must(&["oldrun", "list"]).stdout.contains("moved"));
     // The check still knows the readings, and nothing of them stands in the old log.
@@ -166,6 +264,11 @@ fn neither_the_check_nor_the_end_of_the_move_passes_before_every_item_was_read_a
 fn clear(fx: &Fx, by: &Caller, dir: &str, more: &[&str]) -> Out {
     let args = [&["oldrun", "clear", RUN], more, &["--records", dir]].concat();
     as_caller(fx, by, "oldrun clear ", &args)
+}
+
+/// The main session lets an item of the files in `dir` go.
+pub fn clear_as_main(fx: &Fx, dir: &str, id: &str, why: &str) -> Out {
+    clear(fx, &who("asker", "", ""), dir, &[id, "--why", why])
 }
 
 #[test]
@@ -183,9 +286,10 @@ fn a_fail_stays_until_the_main_session_clears_it_and_the_human_sees_that_at_the_
     let all = items(&fx, RUN, &dir);
     // Only a failed item can be cleared.
     no(clear(&fx, &main, &dir, &[&["N-1"], &why[..]].concat()), "no reader failed the text");
+    assert_eq!(read_as(&fx, &fresh(), RUN, &dir, &token, &blind_verdicts(&all[..3])).code, 0);
     assert_eq!(read_as(&fx, &reader(), RUN, &dir, &token, &verdicts(&all, &["N-1"])).code, 0);
     // Another reader passes the same text, which changes nothing.
-    assert_eq!(read_as(&fx, &second, RUN, &dir, &token, &verdicts(&all[..1], &[])).code, 0);
+    assert_eq!(read_as(&fx, &second, RUN, &dir, &token, &verdicts(&all[..3], &[])).code, 0);
     no(check(&fx, &dir), "1 were failed by a reader (N-1)");
     no(fx.bf(&["oldrun", "done", RUN]), "bf oldrun clear default/first ITEM");
     // An agent clears nothing, and neither does a call that lacks the item or the reason.
@@ -234,11 +338,14 @@ fn a_cleared_item_that_nobody_passed_is_still_unread() {
     let dir = text(&records);
     let token = token(&fx, RUN, &dir);
     let all = items(&fx, RUN, &dir);
-    read_as(&fx, &reader(), RUN, &dir, &token, &verdicts(&all, &["N-1"]));
+    assert_eq!(read_as(&fx, &fresh(), RUN, &dir, &token, &blind_verdicts(&all[1..3])).code, 0);
+    assert_eq!(read_as(&fx, &reader(), RUN, &dir, &token, &verdicts(&all, &["N-1"])).code, 0);
     let done = clear(&fx, &who("asker", "", ""), &dir, &["N-1", "--why", "It is all there."]);
     assert_eq!(done.code, 0, "{}", done.all());
     assert!(check(&fx, &dir).all().contains("Unread: N-1."));
-    // The reader who failed it may pass it now.
+    // The reader who failed it may pass it now, after one without the brackets.
+    assert_eq!(read_as(&fx, &fresh(), RUN, &dir, &token, &blind_verdicts(&all[..1])).code, 0);
+    assert!(check(&fx, &dir).all().contains("as the steps 1 to 7 of `bf oldrun ask` say: N-1."));
     assert_eq!(read_as(&fx, &reader(), RUN, &dir, &token, &verdicts(&all[..1], &[])).code, 0);
     assert_eq!(check(&fx, &dir).code, 0);
 }
@@ -287,7 +394,7 @@ fn a_file_with_one_wrong_entry_records_nothing_and_names_it() {
         assert!(o.all().contains(words), "{words}: {}", o.all());
     }
     // The text changed between the reading and the verdict.
-    fs::write(records.join("design.md"), DESIGN.replace("The rest.", "Some.")).unwrap();
+    put(&fx, &records, &DESIGN.replace("The rest.", "Some."));
     let o = read_as(&fx, &reader(), RUN, &dir, &token, &all);
     assert!(o.code == 2 && o.all().contains("record the verdicts on N-3"), "{}", o.all());
     assert!(check(&fx, &dir).all().contains("5 are not read"));
@@ -317,6 +424,7 @@ fn a_damaged_log_of_the_new_intent_is_named_as_that_by_every_command_that_rests_
     assert!(said.contains("put it back exactly as it was") && !said.contains("not read"), "{said}");
     fs::write(&log, whole).unwrap();
     assert_eq!(check(&fx, &dir).code, 0);
+    approve_design(&fx, RUN, "next");
     fx.must(&["oldrun", "done", RUN]);
 }
 
@@ -324,8 +432,8 @@ fn a_damaged_log_of_the_new_intent_is_named_as_that_by_every_command_that_rests_
 fn the_parts_together_hold_every_item_once_and_a_source_is_printed_once() {
     let (fx, records) = moved();
     let dir = text(&records);
-    let long = format!("  from: R-3, R-4\n  more: {}", "word ".repeat(17_900));
-    fs::write(records.join("design.md"), DESIGN.replace("  from: R-3, R-4", &long)).unwrap();
+    let long = format!("  pins: R-3 @R-3, R-4 @R-4\n  more: {}", "word ".repeat(6_000));
+    put(&fx, &records, &DESIGN.replace("  pins: R-3 @R-3, R-4 @R-4", &long));
     let of = ask(&fx, &who("asker", "", ""), RUN, &dir).json()["parts"].as_u64().unwrap() as usize;
     assert!(of > 1);
     let part = |n: usize, of: usize| {
@@ -339,17 +447,18 @@ fn the_parts_together_hold_every_item_once_and_a_source_is_printed_once() {
     let all: Vec<String> = (1..=of).flat_map(ids).collect();
     assert_eq!(all, ["N-1", "N-2", "N-3", "R-5", "L-1"]);
     // The files change, and the number of parts that a reader was given says nothing any more.
-    fs::write(records.join("design.md"), DESIGN.replace("R-3, R-4", "R-3, R-4, R-1")).unwrap();
+    put(&fx, &records, &DESIGN.replace("[R-4 all]\n", "[R-4 all]\n  from: R-1\n").replace("- N-2 | promise | A new thing.\n  from: new", "- N-2 | promise | A new thing.\n  from: new, R-1"));
     let o = part(of, of);
     assert!(o.code == 2 && o.all().contains("make 1 parts now"), "{}", o.all());
     let all = fx.must(&["oldrun", "readback", RUN, "--records", &dir]).stdout;
-    assert_eq!(all.matches("Title R-1").count(), 1, "{all}");
-    assert!(all.contains("<- R-1: printed above, with N-1."), "{all}");
+    // A source that is given whole is printed once, and the units of a text with each item that names them.
+    assert_eq!(all.matches("text: only on weekdays").count(), 1, "{all}");
+    assert!(all.contains("<- R-1: printed above, with N-2."), "{all}");
+    assert_eq!(all.matches("2 [text] only on weekdays").count(), 4, "{all}");
     // The amended source stands below the older one, whatever the order in `from:`.
     assert!(all.find("Title R-1").unwrap() < all.find("Title R-2").unwrap(), "{all}");
-    assert!(all.contains("It says that it is new."), "{all}");
-    assert!(all.contains("also on R-1: N-3, printed in this part too."), "{all}");
-    assert_eq!(all.matches("CHANGED BY AN AMENDMENT, approved by amend:A-1, 2026-12-01").count(), 1, "{all}");
+    assert!(all.contains("It says that a part of it is new."), "{all}");
+    assert_eq!(all.matches("CHANGED BY AN AMENDMENT, approved by amend:A-1, 2026-12-01").count(), 2, "{all}");
     for wrong in ["0/3", "4/3", "2", "a/b"] {
         let o = fx.bf(&["oldrun", "readback", RUN, "--records", &dir, "--part", wrong]);
         assert!(o.code == 2 && o.all().contains("N/M"), "{wrong}: {}", o.all());
@@ -357,37 +466,172 @@ fn the_parts_together_hold_every_item_once_and_a_source_is_printed_once() {
 }
 
 #[test]
-fn an_item_is_unread_again_when_another_one_on_its_source_changes_or_goes() {
+fn an_edit_of_one_promise_makes_that_one_unread_and_no_other() {
     let (fx, records) = moved();
     let dir = text(&records);
-    let design = DESIGN.replace("- N-2 |", "- N-4 | promise | Never on a holiday.\n  from: R-1\n- N-2 |");
-    let design = &design;
-    let unread = |text: &str| {
-        fs::write(records.join("design.md"), text).unwrap();
+    let design = DESIGN.replace("on Sunday. [R-2 all] [R-1 all]", "on Sunday. [R-2 all] [R-1 1]").replace("- N-2 |", "- N-4 | promise | Never on a holiday. [R-1 2]\n  pins: R-1 @R-1\n- N-2 |");
+    let seen = |text: &str| {
+        put(&fx, &records, text);
         check(&fx, &dir).all()
     };
-    unread(design);
+    seen(&design);
+    read_all(&fx, RUN, &dir);
+    assert_eq!(check(&fx, &dir).code, 0, "{}", check(&fx, &dir).all());
+    let changed = seen(&design.replace("Never on a holiday.", "Seldom."));
+    assert!(changed.contains("Unread: N-4.") && changed.contains("1 are not read"), "{changed}");
+    // The promise beside it goes, and what it held is missing: the engine sees that, and nobody reads N-1 again.
+    let gone = seen(&design.replace("- N-4 | promise | Never on a holiday. [R-1 2]\n  pins: R-1 @R-1\n", ""));
+    assert!(gone.contains("names the units 2 of R-1") && gone.contains("0 are unread"), "{gone}");
+    let done = fx.bf(&["oldrun", "done", RUN]);
+    assert!(done.code == 2 && done.all().contains("finds 1 gaps"), "{}", done.all());
+    // A pin of another day says that the numbers may have moved.
+    let other = seen(&design.replacen("R-1 @R-1", "R-1 00000000", 1));
+    assert!(other.contains("does not have their pin of today") && other.contains("0 are unread"), "{other}");
+    seen(&design);
+    assert_eq!(check(&fx, &dir).code, 0);
+}
+
+#[test]
+fn the_units_of_a_run_are_printed_with_their_pins() {
+    let (fx, _) = moved();
+    let one = fx.must(&["oldrun", "units", RUN, "R-2"]).stdout;
+    assert!(one.starts_with("R-2 (requirement), pin ") || one.contains("\nR-2 (requirement), pin "), "{one}");
+    assert!(one.contains("  1 [title] Title R-2\n  2 [text] also on Sunday") && !one.contains("R-1"), "{one}");
+    let o = fx.bf(&["oldrun", "units", RUN, "R-1", "X-9"]);
+    assert!(o.code == 2 && o.all().contains("print the units of X-9"), "{}", o.all());
+}
+
+#[test]
+fn an_item_that_leaves_the_reading_is_named_by_the_check_and_at_the_end_of_the_move() {
+    let (fx, records) = moved();
+    let dir = text(&records);
+    let more = |items: &str| fs::write(records.join("../ledger.md"), format!("{LEDGER}{items}")).unwrap();
+    more("- L-3 | note | Yes to R-1.\n  from: R-1\n- L-4 | note | R-3 too.\n  from: R-3\n");
+    let token = token(&fx, RUN, &dir);
+    let all = items(&fx, RUN, &dir);
+    assert!(!check(&fx, &dir).stdout.contains("left the reading"));
+    assert_eq!(read_as(&fx, &fresh(), RUN, &dir, &token, &blind_verdicts(&all[..3])).code, 0);
+    assert_eq!(read_as(&fx, &reader(), RUN, &dir, &token, &verdicts(&all, &["L-3"])).code, 0);
+    // The failed item loses its old id, and the one that passed is deleted.
+    more("- L-3 | note | Yes to that.\n");
+    let o = check(&fx, &dir);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let failed = "L-3 left the reading after a reader failed it: it stands in ../ledger.md, line 8";
+    for part in [failed, "The reader said: Compared with its sources.", "is in the new files any more: L-4.", "5 of 5 items passed"] {
+        assert!(o.stdout.contains(part), "{part}: {}", o.stdout);
+    }
+    let json = fx.must(&["oldrun", "check", RUN, "--records", &dir, "--json"]).json();
+    let left = json!([{"id": "L-3", "file": "../ledger.md", "line": 8, "failed": true},
+        {"id": "L-4", "file": null, "line": null, "failed": false}]);
+    assert_eq!(json["readings"]["left"], left);
+    // Without a verdict of anybody the ask alone knows an item.
+    more("- L-5 | note | R-4 too.\n  from: R-4\n");
+    assert_eq!(ask(&fx, &who("asker", "", ""), RUN, &dir).code, 0);
+    more("");
+    let o = check(&fx, &dir);
+    assert!(o.stdout.contains("L-3 left the reading after a reader failed it: no item of that id"), "{}", o.stdout);
+    assert!(o.stdout.contains("any more: L-4, L-5."), "{}", o.stdout);
+    approve_design(&fx, RUN, "next");
+    // The move does not end over them until the main session lets each one go, which the human sees and can take back.
+    let refused = |words: &str| {
+        let o = fx.bf(&["oldrun", "done", RUN]);
+        assert!(o.code == 2 && o.all().contains(words), "{words}: {}", o.all());
+    };
+    refused("L-3 left the reading after");
+    let main = who("asker", "", "");
+    for id in ["L-3", "L-4", "L-5"] {
+        refused(id);
+        let o = clear(&fx, &main, &dir, &[id, "--why", "N-1 says it now."]);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert!(o.stdout.contains(&format!("{id} may stay out of the reading")), "{}", o.stdout);
+    }
+    let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
+    assert!(list.contains("L-3, a part of the move") && list.contains("Compared with its sources."), "{list}");
+    // The human has the last word on each before the move ends.
+    refused("the human has not answered that on their list: D-1, D-2, D-3");
+    approve_design(&fx, RUN, "next");
+    fx.must(&["oldrun", "done", RUN]);
+}
+
+#[test]
+fn a_move_is_not_done_before_the_human_approved_what_is_not_carried_as_it_stands() {
+    let (fx, records) = moved();
+    let dir = text(&records);
+    let done = || fx.bf(&["oldrun", "done", RUN]);
+    let no = |words: &str| {
+        let o = done();
+        assert!(o.code == 2 && o.all().contains(words), "{words}: {}", o.all());
+        assert!(!fx.must(&["oldrun", "list"]).stdout.contains("moved"));
+    };
+    let unseen = "approved no gate whose page shows these entries under \"Not carried\" as they stand now: R-5";
     read_all(&fx, RUN, &dir);
     assert_eq!(check(&fx, &dir).code, 0);
-    // N-1 was passed because N-4 holds what it leaves out.
-    let gone = unread(&design.replace("- N-4 | promise | Never on a holiday.\n  from: R-1\n", ""));
-    assert!(gone.contains("Unread: N-1."), "{gone}");
-    let done = fx.bf(&["oldrun", "done", RUN]);
-    assert!(done.code == 2 && done.all().contains("1 are not read"), "{}", done.all());
-    let changed = unread(&design.replace("Never on a holiday.", "Seldom."));
-    assert!(changed.contains("Unread: N-1, N-4."), "{changed}");
-    unread(design);
-    assert_eq!(check(&fx, &dir).code, 0);
+    no(unseen);
+    // A gate that is open and waits for the word is no approval.
+    open_design(&fx, "next", &[]);
+    no(unseen);
+    approve_design(&fx, RUN, "next");
+    // Another reason, and another heading, is another entry than the one they saw.
+    for other in [DESIGN.replace("R-3 says the same.", "Nobody wants it."), DESIGN.replace("## Not carried", "## Also gone")] {
+        put(&fx, &records, &other);
+        read_all(&fx, RUN, &dir);
+        assert_eq!(done().code, 2);
+    }
+    let other = DESIGN.replace("R-3 says the same.", "Nobody wants it.");
+    put(&fx, &records, &other);
+    no(unseen);
+    // In the ledger it is on no gate, whatever the human approves.
+    let (design, entries) = other.split_once("## Not carried").unwrap();
+    put(&fx, &records, design);
+    fs::write(records.join("../ledger.md"), format!("{LEDGER}\n## Not carried{entries}")).unwrap();
+    read_all(&fx, RUN, &dir);
+    let shut = fx.bf(&["gate", "open", "design", "--kind", "design", "--intent", "next"]);
+    assert!(shut.code == 2 && shut.all().contains("finds 1 gaps"), "{}", shut.all());
+    no("finds 1 gaps");
+    assert!(check(&fx, &dir).all().contains("R-5 (requirement, Title R-5) is approved, and no item"));
+    fs::write(records.join("../ledger.md"), LEDGER).unwrap();
+    put(&fx, &records, &other);
+    read_all(&fx, RUN, &dir);
+    approve_design(&fx, RUN, "next");
+    assert_eq!(done().code, 0, "{}", done().all());
 }
 
 #[test]
 fn a_move_with_a_gap_is_not_done_though_everything_was_read() {
     let (fx, records) = moved();
     let dir = text(&records);
-    fs::write(records.join("design.md"), DESIGN.replace("- R-5 | dropped | R-3 says the same.\n", "")).unwrap();
+    put(&fx, &records, &DESIGN.replace("- R-5 | dropped | R-3 says the same. [R-5 all] [by R-2]\n  pins: R-5 @R-5\n", ""));
     read_all(&fx, RUN, &dir);
     let o = fx.bf(&["oldrun", "done", RUN]);
     assert!(o.code == 2 && o.all().contains("finds 1 gaps"), "{}", o.all());
+}
+
+#[test]
+fn an_answer_or_a_rule_whose_item_is_deleted_ends_no_move_though_other_items_name_it() {
+    let (fx, records) = moved();
+    let dir = text(&records);
+    let log = fx.project().log_path();
+    let declined = json!({"kind": "rule.declined", "seq": 6, "space": "default", "rule": "P-1", "text": "Never ask.", "quote": "no"});
+    fs::write(&log, format!("{}{declined}\n", fs::read_to_string(&log).unwrap())).unwrap();
+    let design = DESIGN.replace("[R-1 all]\n", "[R-1 all]\n  from: Q-1\n");
+    put(&fx, &records, &design);
+    let answer = "- L-1 | answer | Three decimals, whatever the rule P-1 says.\n  from: Q-1\n";
+    let rule = "- L-3 | rule | Declined: never ask. Q-1 is another matter.\n  from: P-1\n";
+    let put = |items: &str| {
+        fs::write(records.join("../ledger.md"), format!("# Ledger\n\n## Kept\n\n- L-2 | note | The answer Q-1 and the rule P-1 are kept.\n{items}")).unwrap();
+        read_all(&fx, RUN, &dir);
+    };
+    for (left, lost) in [(rule, "answer to Q-1 is in no item of its own"), (answer, "The rule P-1, which the human declined, is in no item of its own")] {
+        put(left);
+        let said = check(&fx, &dir);
+        assert!(said.code == 2 && said.all().contains(lost), "{}", said.all());
+        let done = fx.bf(&["oldrun", "done", RUN]);
+        assert!(done.code == 2 && done.all().contains("finds 1 gaps"), "{}", done.all());
+    }
+    put(&[answer, rule].concat());
+    assert_eq!(check(&fx, &dir).code, 0);
+    approve_design(&fx, RUN, "next");
+    fx.must(&["oldrun", "done", RUN]);
 }
 
 #[test]
@@ -449,4 +693,313 @@ fn a_run_that_was_never_started_to_an_intent_is_not_called_moved() {
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.all().contains("bf oldrun start default/first --to INTENT"), "{}", o.all());
     assert!(o.all().contains("bf oldrun aside default/first"), "{}", o.all());
+}
+
+#[test]
+fn a_move_is_not_done_before_a_design_gate_covers_every_promise_as_it_stands() {
+    let (fx, records) = moved();
+    let dir = text(&records);
+    let no = |words: &str| {
+        let o = fx.bf(&["oldrun", "done", RUN]);
+        assert!(o.code == 2 && o.all().contains(words), "{words}: {}", o.all());
+    };
+    read_all(&fx, RUN, &dir);
+    no("no design gate of the new intent next is approved");
+    // A gate that shows one of the files covers the promises of that file alone.
+    let whole = pinned(&fx, RUN, DESIGN);
+    let (design, rest) = whole.split_once("- N-3 |").unwrap();
+    let (third, not_carried) = rest.split_once("## Not carried").unwrap();
+    fs::write(records.join("design.md"), pinned(&fx, RUN, &format!("{design}\n## Not carried{not_carried}"))).unwrap();
+    fs::write(records.join("more.md"), pinned(&fx, RUN, &format!("# More\n\n## Promises\n\n- N-3 |{third}"))).unwrap();
+    read_all(&fx, RUN, &dir);
+    approve_with(&fx, RUN, "next", &["--file", &text(&records.join("design.md"))]);
+    no("not approved these promises as they stand now: N-3");
+    approve_design(&fx, RUN, "next");
+    // An edit after their word, read by somebody, is not covered by it.
+    let edited = design.replace("A new thing.", "Another new thing.");
+    fs::write(records.join("design.md"), format!("{edited}\n## Not carried{not_carried}")).unwrap();
+    // Whatever a judge calls the edit, it has to be read first.
+    no("1 are not read against their sources");
+    read_all(&fx, RUN, &dir);
+    no("not approved these promises as they stand now: N-2");
+    // The text they approved stands again, and it was read.
+    fs::write(records.join("design.md"), pinned(&fx, RUN, &format!("{design}\n## Not carried{not_carried}"))).unwrap();
+    fx.must(&["oldrun", "done", RUN]);
+}
+
+#[test]
+fn words_in_a_part_that_no_approval_covers_are_a_gap() {
+    let (fx, records) = moved();
+    let dir = text(&records);
+    let hidden = DESIGN.replace("  pins: R-5", "  state: The daily limit goes too.\n  pins: R-5");
+    put(&fx, &records, &hidden);
+    let said = check(&fx, &dir).all();
+    assert!(said.contains("R-5 has a part `state:`") && said.contains("finds 1 gaps") || said.contains("found 1 gaps"), "{said}");
+}
+
+/// The run of `moved` with everything read and approved. The question names a drawing, which lies in no commit.
+fn ready_with_a_drawing() -> (Fx, PathBuf) {
+    let (fx, records) = moved();
+    let question = QUESTION.replace("context = \"\"", "context = \"Like looks/a.html, looks/b.html or all of web/.\"");
+    fs::write(fx.project().records_dir().join("Q-1.toml"), question).unwrap();
+    read_all(&fx, RUN, &text(&records));
+    approve_design(&fx, RUN, "next");
+    let drawing = fx.root.join("looks/a.html");
+    fs::create_dir_all(drawing.parent().unwrap()).unwrap();
+    fs::write(&drawing, "a").unwrap();
+    (fx, drawing)
+}
+
+/// Have the main session put the files that lie in no commit on the human's list.
+pub fn ask_for_files(fx: &Fx) -> Out {
+    outside_ask(fx, &who("asker", "", ""))
+}
+
+fn outside_ask(fx: &Fx, by: &Caller) -> Out {
+    as_caller(fx, by, "oldrun outside-ask ", &["oldrun", "outside-ask", RUN])
+}
+
+const SESSION: &str = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
+
+/// The human says these words, and the main session records them as this act.
+fn word(fx: &Fx, words: &str, act: &[&str]) {
+    fx.human(words);
+    let args = [&["word", "--quote", words], act].concat();
+    let o = fx.bf_env(&fx.root, &args, "", &[("CLAUDE_CODE_SESSION_ID", SESSION)]);
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+fn done_refuses(fx: &Fx, words: &str) {
+    let o = fx.bf(&["oldrun", "done", RUN]);
+    assert!(o.code == 2 && o.all().contains(words), "{words}: {}", o.all());
+}
+
+#[test]
+fn a_move_is_not_done_before_the_human_answered_for_the_files_that_lie_in_no_commit() {
+    let (fx, drawing) = ready_with_a_drawing();
+    done_refuses(&fx, "looks/a.html in ");
+    done_refuses(&fx, "bf oldrun outside-ask default/first");
+    let main = who("asker", "", "");
+    let agent = outside_ask(&fx, &who("asker", "agent-1", ""));
+    assert!(agent.code == 2 && agent.all().contains("only the main session"), "{}", agent.all());
+    let nobody = fx.bf(&["oldrun", "outside-ask", RUN]);
+    assert!(nobody.code == 2 && nobody.all().contains("cannot tell who you are"), "{}", nobody.all());
+    let filed = outside_ask(&fx, &main);
+    assert!(filed.code == 0 && filed.stdout.contains("as D-1"), "{}", filed.all());
+    let again = outside_ask(&fx, &main);
+    assert!(again.code == 0 && again.stdout.contains("already: D-1"), "{}", again.all());
+    let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
+    assert!(list.contains("D-1") && list.contains("looks/a.html in "), "{list}");
+    done_refuses(&fx, "the human has not answered yet");
+    let start = fx.bf_env(&fx.root, &["oldrun", "start", RUN, "--to", "next"], "", &[("CLAUDE_CODE_SESSION_ID", SESSION)]);
+    assert_eq!(start.code, 0, "{}", start.all());
+    word(&fx, "Keep D-1 as it is.", &["--keep", "D-1"]);
+    // The answer was for the drawing as it was, and not for a later one or another file.
+    fs::write(&drawing, "later").unwrap();
+    done_refuses(&fx, "looks/a.html in ");
+    fs::write(&drawing, "a").unwrap();
+    fs::write(drawing.with_file_name("b.html"), "b").unwrap();
+    done_refuses(&fx, "looks/b.html in ");
+    fs::remove_file(drawing.with_file_name("b.html")).unwrap();
+    fx.must(&["oldrun", "done", RUN]);
+}
+
+#[test]
+fn an_answer_to_redo_leaves_the_files_open_until_they_are_committed() {
+    let (fx, _) = ready_with_a_drawing();
+    assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
+    let start = fx.bf_env(&fx.root, &["oldrun", "start", RUN, "--to", "next"], "", &[("CLAUDE_CODE_SESSION_ID", SESSION)]);
+    assert_eq!(start.code, 0, "{}", start.all());
+    word(&fx, "Please redo D-1.", &["--redo", "D-1"]);
+    done_refuses(&fx, "looks/a.html in ");
+    git(&fx.root, &["checkout", "-q", "-b", "side"]);
+    git(&fx.root, &["add", "looks/a.html"]);
+    git(&fx.root, &["commit", "-q", "-m", "drawing"]);
+    git(&fx.root, &["checkout", "-q", "-"]);
+    let done = fx.must(&["oldrun", "done", RUN]);
+    assert!(done.stdout.contains("looks/a.html, committed only on the branch side"), "{}", done.stdout);
+}
+
+#[test]
+fn a_move_is_not_done_while_ignored_files_may_be_meant_or_a_copy_cannot_be_read() {
+    let (fx, drawing) = ready_with_a_drawing();
+    fs::remove_file(&drawing).unwrap();
+    fs::write(fx.root.join(".gitignore"), ".bf/\n.claude/\nout/\n").unwrap();
+    fs::create_dir_all(fx.root.join("web/out")).unwrap();
+    fs::write(fx.root.join("web/out/one.png"), "1").unwrap();
+    done_refuses(&fx, "1 ignored files under out/");
+    fs::remove_file(fx.root.join("web/out/one.png")).unwrap();
+    let copy = fx.root.join(".claude/worktrees/look");
+    git(&fx.root, &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()]);
+    fs::remove_file(copy.join(".git")).unwrap();
+    done_refuses(&fx, "which could not be read whole");
+    fs::remove_dir_all(&copy).unwrap();
+    done_refuses(&fx, "whose folder is not there");
+    git(&fx.root, &["worktree", "prune"]);
+    fx.must(&["oldrun", "done", RUN]);
+}
+
+#[test]
+fn a_reader_without_the_brackets_fails_a_lost_unit_and_shows_a_moved_one_to_the_next_reader() {
+    let (fx, records) = moved();
+    let dir = text(&records);
+    let token = token(&fx, RUN, &dir);
+    let shown = fx.must(&["oldrun", "readback", RUN, "--records", &dir, "--blind", "--part", "1/1"]).stdout;
+    assert!(shown.contains("line 0: It goes out on weekdays and on Sunday.") && shown.contains("2 [text] also on Sunday"), "{shown}");
+    // It holds neither what the brackets name nor an item that names no unit.
+    for hidden in ["[R-1", "R-1 all", "pins", "N-2", "L-1", "\nR-5"] {
+        assert!(!shown.contains(hidden), "{hidden}: {shown}");
+    }
+    let all = items(&fx, RUN, &dir);
+    let given = blind_verdicts(&all[..1]);
+    let one = who("asker", "agent-1", "reviewer");
+    for (file, words) in [
+        (given.replace("line: 0 |", "line: 1 |"), "line 1 is not there"),
+        (given.replace("R-1 2", "R-1 7"), "that the read-back does not print"),
+        (given.replace("line: 0 |", "line: x |"), "gives no units to a line"),
+    ] {
+        let o = read_as(&fx, &one, RUN, &dir, &token, &file);
+        assert!(o.code == 2 && o.all().contains(words), "{words}: {}", o.all());
+    }
+    let other = given.replace("; R-1 2", "");
+    assert_ne!(given, other);
+    assert_eq!(read_as(&fx, &one, RUN, &dir, &token, &other).code, 0);
+    let said = check(&fx, &dir).all();
+    let lost = "N-1 was failed by its reader: The assignment differs. The promise names R-1 2, and the reader without";
+    assert!(said.contains(lost), "{said}");
+    // The main session lets that stand, which the human sees, and nobody has to read N-1 this way again.
+    let done = clear(&fx, &who("asker", "", ""), &dir, &["N-1", "--why", "The sentence says weekdays."]);
+    assert_eq!(done.code, 0, "{}", done.all());
+    let read = fx.must(&["oldrun", "readback", RUN, "--records", &dir, "N-1"]).stdout;
+    assert!(read.contains("LOOK TWICE at line 0: its brackets name R-1 1-2; R-2 1-2, and the reader who did not see them gave it R-1 1; R-2 1-2."), "{read}");
+    // A verdict from a read-back that did not show that yet is not taken.
+    let old = read_as(&fx, &fresh(), RUN, &dir, &token, &verdicts(&all[..1], &[]));
+    assert!(old.code == 2 && old.all().contains("the mark of another text"), "{}", old.all());
+    let now = items(&fx, RUN, &dir);
+    assert_eq!(read_as(&fx, &fresh(), RUN, &dir, &token, &verdicts(&now[..1], &[])).code, 0);
+    assert!(check(&fx, &dir).all().contains("Unread: N-2, N-3, R-5, L-1."), "{}", check(&fx, &dir).all());
+}
+
+/// Open a gate whose page shows the list, and have the human say yes to it.
+fn yes_to_a_gate(fx: &Fx, name: &str) -> String {
+    let opened = fx.must(&["gate", "open", name, "--kind", "design", "--intent", "next", "--json"]).json();
+    let page = fs::read_to_string(opened["data_json"].as_str().unwrap()).unwrap();
+    let place = format!("gate-{name}");
+    fx.must(&["page", "set", &place, "https://example.com/y", "--intent", "next"]);
+    word(fx, &format!("Yes, I approve the {name}."), &["--gate", name]);
+    page
+}
+
+#[test]
+fn an_answer_counts_only_for_files_that_the_entry_named() {
+    let (fx, drawing) = ready_with_a_drawing();
+    fs::rename(&drawing, drawing.with_file_name("b.html")).unwrap();
+    fs::write(fx.root.join(".gitignore"), ".bf/\n.claude/\ng*/\n").unwrap();
+    for n in 0..45 {
+        let folder = fx.root.join(format!("web/g{n:02}"));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("x.png"), "x").unwrap();
+    }
+    let copy = fx.root.join(".claude/worktrees/look");
+    git(&fx.root, &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()]);
+    for file in ["looks/a.html", "web/1.html", "web/2.html", "web/3.html", "web/4.html", "web/5.html", "web/6.html", "web/deep/7.html"] {
+        fs::create_dir_all(copy.join(file).parent().unwrap()).unwrap();
+        fs::write(copy.join(file), file).unwrap();
+    }
+    // The refusal is short, and names the approved files before the ignored ones.
+    let refused = fx.bf(&["oldrun", "done", RUN]).all();
+    assert!(refused.contains("looks/a.html in ") && refused.contains("looks/b.html in "), "{refused}");
+    assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
+    let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
+    let page = yes_to_a_gate(&fx, "files");
+    for said in [&list, &page] {
+        for name in ["looks/a.html in ", "looks/b.html in ", "5.html, 6.html", "web/deep/: 7.html", "under g44/"] {
+            assert!(said.contains(name), "{name}: {said}");
+        }
+    }
+    fx.must(&["oldrun", "done", RUN]);
+}
+
+#[test]
+fn a_commit_that_goes_with_its_worktree_its_clone_or_a_stash_keeps_the_move_open() {
+    let (fx, drawing) = ready_with_a_drawing();
+    let refuses = |words: &str| done_refuses(&fx, &format!("looks/a.html, committed only {words}"));
+    git(&fx.root, &["stash", "push", "-q", "--include-untracked", "--", "looks/a.html"]);
+    assert!(!drawing.exists());
+    refuses("in a stash of ");
+    git(&fx.root, &["stash", "pop", "-q"]);
+    done_refuses(&fx, "looks/a.html in ");
+    let copy = fx.root.join(".claude/worktrees/look");
+    git(&fx.root, &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()]);
+    fs::create_dir_all(copy.join("looks")).unwrap();
+    fs::rename(&drawing, copy.join("looks/a.html")).unwrap();
+    git(&copy, &["add", "looks/a.html"]);
+    git(&copy, &["commit", "-q", "-m", "drawing"]);
+    refuses("in the worktree ");
+    let clone = fx.root.parent().unwrap().join("tried");
+    git(&copy, &["clone", "-q", ".", clone.to_str().unwrap()]);
+    git(&fx.root, &["worktree", "remove", "--force", copy.to_str().unwrap()]);
+    fx.must(&["cleanup", "add", "clone", clone.to_str().unwrap(), "--why", "tried", "--intent", "next"]);
+    refuses("in the clone ");
+    // A branch of the project itself has it.
+    git(&fx.root, &["fetch", "-q", clone.to_str().unwrap(), "HEAD:refs/heads/kept"]);
+    let done = fx.must(&["oldrun", "done", RUN]);
+    assert!(done.stdout.contains("on the branch kept"), "{}", done.stdout);
+}
+
+#[test]
+fn a_large_group_of_ignored_files_is_known_by_its_folders_and_the_end_says_what_was_not_looked_at() {
+    let (fx, drawing) = ready_with_a_drawing();
+    fs::remove_file(&drawing).unwrap();
+    fs::write(fx.root.join(".gitignore"), ".bf/\n.claude/\nout/\n").unwrap();
+    let many = |folder: &str, n: usize| {
+        let folder = fx.root.join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        (0..n).for_each(|n| fs::write(folder.join(format!("{n}.png")), "x").unwrap());
+    };
+    many("web/out", 201);
+    let main = who("asker", "", "");
+    assert_eq!(outside_ask(&fx, &main).code, 0);
+    word(&fx, "Keep D-1 as it is.", &["--keep", "D-1"]);
+    many("web/other/out", 1);
+    done_refuses(&fx, "202 ignored files under out/");
+    assert_eq!(outside_ask(&fx, &main).code, 0);
+    word(&fx, "Keep D-2 as it is.", &["--keep", "D-2"]);
+    let copy = fx.root.join(".claude/worktrees/look");
+    git(&fx.root, &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()]);
+    fs::write(copy.join("notes.txt"), "n").unwrap();
+    let done = fx.must(&["oldrun", "done", RUN]).stdout;
+    assert!(done.contains("Other uncommitted files in ") && done.contains("no cleanup list names"), "{done}");
+}
+
+#[test]
+fn an_ignored_file_whose_bare_name_a_record_gives_is_shown_before_an_answer_counts_for_it() {
+    for (many, named) in [(20, "all"), (230, "rare")] {
+        let (fx, drawing) = ready_with_a_drawing();
+        fs::remove_file(&drawing).unwrap();
+        let question = QUESTION.replace("context = \"\"", "context = \"The look is home-final.html. The start page is index.html.\"");
+        fs::write(fx.project().records_dir().join("Q-1.toml"), question).unwrap();
+        read_all(&fx, RUN, &text(&fx.root.join("factory/spaces/default/intents/next/records")));
+        fs::write(fx.root.join(".gitignore"), ".bf/\n.claude/\nbuild/\n").unwrap();
+        let put = |file: String| {
+            let file = fx.root.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "x").unwrap();
+        };
+        (0..many).for_each(|n| put(format!("build/p{n:03}/index.html")));
+        put("build/x/home-final.html".into());
+        let look = fx.must(&["oldrun", "outside", RUN]).stdout;
+        assert!(look.contains("such as build/x/home-final.html"), "{look}");
+        assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
+        let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
+        let page = yes_to_a_gate(&fx, "files");
+        for said in [&list, &page] {
+            assert!(said.contains("build/x/: home-final.html"), "{said}");
+            assert_eq!(said.contains("build/p019/: index.html"), named == "all", "{said}");
+        }
+        fx.must(&["oldrun", "done", RUN]);
+        // Another file of a rare name is another question, in a large group too.
+        put("build/p001/home-final.html".into());
+        done_refuses(&fx, "build/p001/home-final.html");
+    }
 }

@@ -73,7 +73,15 @@ const SEALED: &[(&str, &[&str])] = &[
     ("policy", &["accept"]),
     (
         "oldrun",
-        &["start", "done", "aside", "ask", "read", "clear"],
+        &[
+            "start",
+            "done",
+            "aside",
+            "ask",
+            "read",
+            "clear",
+            "outside-ask",
+        ],
     ),
     ("page", &["set"]),
     ("log", &["rotate"]),

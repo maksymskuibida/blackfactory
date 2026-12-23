@@ -1,4 +1,4 @@
-# Functions over 150 lines: file, name, ceiling. Only delete or lower; see structure_ratchet.rs.
+# Functions over 150 lines: file, name, ceiling. Only delete, lower or rename (same or lower figure); see structure_ratchet.rs.
 cli/repo.rs cmd_repo 172
 decisions/turns.rs judge 213
 doctor.rs doctor 206
@@ -11,11 +11,9 @@ flowcmd/events.rs decode_with 330
 flowcmd/word.rs record 250
 guard.rs check_bash 782
 guard.rs ruby_file_delete 159
-guard.rs run_hook_body 151
 guard.rs writer_args 257
 guard.rs writes_without_literal 162
 guard.rs written_literals 193
-oldrun/check.rs run 241
 oldrun/facts.rs event 172
 remote/witness.rs look 186
 rulefiles/quick.rs fold 159

@@ -278,6 +278,17 @@
     const h = (Array.isArray(fs) ? fs : []).map(f => f && f.value ? '<li>' + (f.label ? '<span class="cl">' + esc(f.label) + '</span> ' : '') + '<span class="cv">' + rich(String(f.value), id) + '</span></li>' : '').join('');
     return h ? '<ul class="ctx d-facts">' + h + '</ul>' : '';
   }
+  /* a long text, any text of a closed section and every fold with a name of its own is written when it is first opened */
+  const LONG = 1500;
+  const foldHtml = (name, text, key, it) => {
+    const late = it._sec.folded || key !== 'more' || text.length > LONG;
+    return '<details class="d-more"' + (late ? ' data-late="' + key + '"' : '') + '><summary>' + esc(name) + '</summary><div class="d-morein">' + (late ? '' : paras(text, it.id)) + '</div></details>';
+  };
+  function fillFold(d) {
+    const it = BY[d.closest('[data-item]').dataset.item], key = d.dataset.late;
+    d.removeAttribute('data-late');
+    $('.d-morein', d).innerHTML = paras(key === 'more' ? it.more : it.folds[key].text, it.id);
+  }
   function itemHtml(it) {
     const id = it.id;
     let b = '<p class="d-one">' + rich(it.text, id) + '</p><p class="d-stale" data-stale hidden></p>';
@@ -295,7 +306,8 @@
     });
     const links = (it.links || []).filter(l => /^https:\/\//.test(l.href || ''));
     if (links.length) b += '<div class="d-links">' + links.map(l => '<a class="d-link" href="' + esc(l.href) + '" target="_blank" rel="noopener noreferrer">' + esc(l.label || l.href) + '</a>').join('') + '</div>';
-    if (it.more) b += '<details class="d-more"><summary>' + esc(T('more')) + '</summary><div class="d-morein">' + paras(it.more, id) + '</div></details>';
+    if (it.more) b += foldHtml(T('more'), it.more, 'more', it);
+    (it.folds || []).forEach((f, i) => { b += foldHtml(f.name, f.text, String(i), it); });
     const appr = it.approve && T('approve');
     const rev = it.since > 1 ? '<span class="rv-tag tx-r' + tone(it.since) + '">' + esc(T(it.born === it.since ? 'newIn' : 'changedIn', { n: it.since })) + '</span>' : '';
     const title = '<div class="rc-title gr-title"><span class="rd-mark unread"></span><span class="rc-id">' + esc(id) + '</span>' +
@@ -374,7 +386,7 @@
   }
   function tally() {
     const g = $('#dp-gate'); if (g.hidden) return;
-    const appr = ITEMS.filter(it => it.approve), qs = ITEMS.filter(it => (it.options || []).length), rd = l => l.filter(it => stateOf(it.id) === 'read').length;
+    const appr = COUNTED.filter(it => it.approve), qs = ITEMS.filter(it => (it.options || []).length), rd = l => l.filter(it => stateOf(it.id) === 'read').length;
     const set = (k, text, show) => put($('[data-t="' + k + '"]', g), show ? text : '');
     set('read', T('tallyRead', { read: rd(COUNTED), all: COUNTED.length }), true);
     set('approve', T('tallyApprove', { read: rd(appr), all: appr.length }), appr.length > 0);
@@ -452,6 +464,7 @@
     let n = 0; held.forEach(id => { if (id !== keep) { held.delete(id); n++; } });
     if (n) filter();
   }, true);
+  document.addEventListener('toggle', e => { const d = e.target; if (d.open && d.matches && d.matches('details[data-late]')) fillFold(d); }, true);
   document.addEventListener('click', e => {
     const t = e.target.closest('button, a, summary'); if (!t) return;
     const r = t.closest('[data-item]'), id = r && r.dataset.item;

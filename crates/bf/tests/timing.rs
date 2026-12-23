@@ -540,7 +540,7 @@ fn timing_guard_twenty_intents() {
     // T-2: 20 intents, 500 calls in each series, with a state variable set and
     // with none, under a fixture home given by the test seam. The series write by plain paths, by paths
     // with `..` parts, through a link, and by a `..` that follows a link; a last series runs the call
-    // that files the pass of an acceptance with 20 passes in the folder, 19 of them old.
+    // that files the pass of an acceptance.
     let tmp = tempfile::tempdir().unwrap();
     let base = fs::canonicalize(tmp.path()).unwrap();
     let root = base.join("proj");
@@ -587,7 +587,8 @@ fn timing_guard_twenty_intents() {
         ),
         (
             "accept",
-            serde_json::json!({"tool_name": "Bash", "session_id": "s2",
+            // An acceptance runs in a session that is tied to no intent.
+            serde_json::json!({"tool_name": "Bash", "session_id": "untied",
                 "tool_input": {"command": "bf space edit accept --quote hi"}, "cwd": root.to_string_lossy()})
             .to_string(),
             false,
@@ -595,18 +596,14 @@ fn timing_guard_twenty_intents() {
     ];
     for state_var in [true, false] {
         for (name, payload, denied) in &series {
-            let pass_dir = if state_var { &state } else { &home_state }.join("space-edit-passes");
+            let pass_dir = if state_var { &state } else { &home_state };
+            let passes = || {
+                let all = fs::read_dir(pass_dir).unwrap().flatten().map(|e| e.path());
+                all.filter(|f| f.file_name().unwrap().to_string_lossy().starts_with("caller-pass-"))
+            };
             let mut v = Vec::new();
             for _ in 0..500 {
-                if *name == "accept" {
-                    fs::create_dir_all(&pass_dir).unwrap();
-                    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-                    for i in 0..19 {
-                        let f = fs::File::create(pass_dir.join(format!("old-{i}.json"))).unwrap();
-                        f.set_modified(old).unwrap();
-                    }
-                    fs::write(pass_dir.join("fresh.json"), "{}").unwrap();
-                }
+                passes().for_each(|f| fs::remove_file(f).unwrap());
                 let mut env: Vec<(&str, String)> =
                     vec![("BF_TEST_ACCOUNT_HOME", home.to_string_lossy().to_string())];
                 if state_var {
@@ -624,7 +621,7 @@ fn timing_guard_twenty_intents() {
                 v.push(t);
                 assert_eq!(o.code, 0, "{}", o.all());
                 // The timed call is the one it should be: the decision is the expected one, and the
-                // accept call files its pass and removes the 19 old ones, not an early deny or abstain.
+                // accept call files its pass, not an early deny or abstain.
                 assert_eq!(
                     o.stdout.contains("\"deny\""),
                     *denied,
@@ -632,16 +629,7 @@ fn timing_guard_twenty_intents() {
                     o.all()
                 );
                 if *name == "accept" {
-                    assert!(pass_dir.join("s2.json").is_file(), "{name}: no pass filed");
-                    let left: Vec<String> = fs::read_dir(&pass_dir)
-                        .unwrap()
-                        .flatten()
-                        .map(|e| e.file_name().to_string_lossy().to_string())
-                        .collect();
-                    assert!(
-                        left.iter().all(|n| !n.starts_with("old-")),
-                        "{name}: {left:?}"
-                    );
+                    assert_eq!(passes().count(), 1, "{name}: no pass filed");
                 }
             }
             let (m, p99) = stats(&mut v);

@@ -4,6 +4,7 @@
 use super::names::{parts, Among, LastFolder, Mentions, Parts, Sought};
 use super::{git, git_whole, LARGEST_MOCKUP, THREADS};
 use crate::around::worktrees::{parse_porcelain, Worktree};
+use crate::gitx::{self, How};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, Read};
@@ -30,6 +31,18 @@ pub enum Place {
     Stash {
         copy: String,
     },
+    /// The stash of a repository of the project.
+    OwnStash {
+        copy: String,
+    },
+}
+
+/// One approved file that no branch of the project has: it goes with a worktree, a clone or a stash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Going {
+    pub path: String,
+    pub hash: String,
+    pub places: BTreeSet<Place>,
 }
 
 /// A file, or a folder that a record names, and every place that has it in a commit.
@@ -37,6 +50,9 @@ pub enum Place {
 pub struct Committed {
     pub path: String,
     pub files: usize,
+    /// The first files of a folder.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub such_as: Vec<String>,
     pub mockup: bool,
     pub by: BTreeSet<String>,
     pub places: BTreeSet<Place>,
@@ -48,12 +64,16 @@ pub struct Unnamed {
     #[serde(flatten)]
     pub place: Place,
     pub files: usize,
+    /// Every branch of a clone. Its place names the first ones.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<String>,
 }
 
 /// What the commits hold.
 #[derive(Default)]
 pub(super) struct Said {
     pub named: Vec<Committed>,
+    pub going: Vec<Going>,
     pub unnamed: Vec<Unnamed>,
     /// Where git could not tell.
     pub not_read: Vec<String>,
@@ -82,6 +102,11 @@ impl Tip {
         matches!(self.place, Place::Branch { .. }).then_some(&self.commit)
     }
 
+    /// Whether it is a commit of the stash of the project itself.
+    pub(super) fn of_own_stash(&self) -> bool {
+        matches!(self.place, Place::OwnStash { .. })
+    }
+
     /// Whether one of these is this very commit. A branch that only contains it can have lost the file since.
     pub(super) fn is_one_of(&self, commits: &HashSet<String>) -> bool {
         commits.contains(&self.commit)
@@ -98,39 +123,51 @@ pub(super) fn of_remote(main: &str) -> Option<String> {
     Some(["refs/remotes/origin/", branch].concat())
 }
 
-/// The branches that a remote is known to have, by their commits. The name `HEAD` stands for another of them.
-fn remote_branches(repo: &Path, more: &[&str]) -> Vec<(String, String, String)> {
+/// What git printed, also when it failed, and whether that is all of it: it passes over a broken ref with a warning
+/// and ends well.
+fn printed(dir: &Path, args: &[&str]) -> (String, bool) {
+    match gitx::run_how(dir, args, How::default()) {
+        Ok(o) => (o.stdout, o.ok && o.stderr.is_empty()),
+        Err(_) => (String::new(), false),
+    }
+}
+
+/// The branches that a remote is known to have, by their commits, and whether these are all. The name `HEAD` stands for
+/// another of them.
+fn remote_branches(repo: &Path, more: &[&str]) -> (Vec<(String, String, String)>, bool) {
     let format = "--format=%(objectname) %(refname) %(refname:short)";
     let args = [&["for-each-ref", "refs/remotes", format][..], more].concat();
-    let said = git(repo, &args).unwrap_or_default();
+    let (said, whole) = printed(repo, &args);
     let of = said.lines().filter_map(|line| {
         let mut of = line.splitn(3, ' ').map(str::to_string);
         Some((of.next()?, of.next()?, of.next()?))
     });
-    of.filter(|(_, whole, _)| !whole.ends_with("/HEAD"))
-        .collect()
+    let of = of.filter(|(_, full, _)| !full.ends_with("/HEAD"));
+    (of.collect(), whole)
 }
 
 /// The commits of a repository of the project that are on no main branch. `main` is its main branch, or the last commit
 /// where the project names none. A branch that only the remote has is one too: another machine pushed it, or the local
-/// one is gone already.
-pub(super) fn of_repo(repo: &Path, main: &str, worktrees: &[Worktree]) -> Vec<Tip> {
+/// one is gone already. The last answer is whether git told every branch.
+pub(super) fn of_repo(repo: &Path, main: &str, worktrees: &[Worktree]) -> (Vec<Tip>, bool) {
     let format = "--format=%(objectname) %(refname:short)";
     let not_merged = ["--no-merged=", main].concat();
-    let branches = git(repo, &["for-each-ref", "refs/heads", &not_merged, format])
-        .or_else(|| git(repo, &["for-each-ref", "refs/heads", format]));
+    let not_merged = git(repo, &["rev-parse", "--verify", "--quiet", main]).map(|_| not_merged);
+    let more: Vec<&str> = not_merged.iter().map(String::as_str).collect();
+    let args = [&["for-each-ref", "refs/heads", format][..], &more].concat();
+    let (branches, mut whole) = printed(repo, &args);
     let mut found = Vec::new();
-    for line in branches.iter().flat_map(|x| x.lines()) {
+    for line in branches.lines() {
         let Some((commit, branch)) = line.split_once(' ') else {
             continue;
         };
         found.push((commit.to_string(), branch.to_string()));
     }
     let of_main = of_remote(main);
-    let not_merged = git(repo, &["rev-parse", "--verify", "--quiet", main]).map(|_| not_merged);
-    let more: Vec<&str> = not_merged.iter().map(String::as_str).collect();
-    for (commit, whole, branch) in remote_branches(repo, &more) {
-        let is_main = of_main.as_ref() == Some(&whole);
+    let (remotes, all_remotes) = remote_branches(repo, &more);
+    whole &= all_remotes;
+    for (commit, full, branch) in remotes {
+        let is_main = of_main.as_ref() == Some(&full);
         if !is_main && !found.iter().any(|(there, _)| *there == commit) {
             found.push((commit, branch));
         }
@@ -148,7 +185,14 @@ pub(super) fn of_repo(repo: &Path, main: &str, worktrees: &[Worktree]) -> Vec<Ti
     let mut alone = detached(repo, worktrees);
     alone.retain(|x| !found.iter().any(|there| there.commit == x.commit));
     found.extend(alone);
-    found
+    let stashed = stashed(repo, &mut whole).into_iter().map(|commit| Tip {
+        dir: repo.to_path_buf(),
+        commit,
+        submodule: false,
+        place: Place::OwnStash { copy: words(repo) },
+    });
+    found.extend(stashed);
+    (found, whole)
 }
 
 /// The commits of the worktrees on no branch.
@@ -170,55 +214,103 @@ fn detached(repo: &Path, worktrees: &[Worktree]) -> Vec<Tip> {
     found
 }
 
-/// The commits of a clone: its branches and tags, those it knows of its remote, the one it stands on, its stashes and
+/// The stash is read on its own. The `HEAD` of a remote stands for another of its refs, a branch of this name does not.
+fn passed_over(full: &str) -> bool {
+    full == "refs/stash" || (full.starts_with("refs/remotes/") && full.ends_with("/HEAD"))
+}
+
+/// Each ref under `under` but the stash, with the commit it ends at. `whole` turns false when git cannot say, and for
+/// a ref that ends at no commit: what it holds is not looked at.
+fn of_refs(copy: &Path, under: &[&str], whole: &mut bool) -> Vec<(String, String)> {
+    // Git is asked by the whole name: the short one of a tag is `tags/x` where a branch is called `x` too.
+    let format = "--format=%(objecttype) %(objectname) %(*objecttype) %(*objectname) %(refname) %(refname:short)";
+    let args = [&["for-each-ref", format][..], under].concat();
+    let (said, all) = printed(copy, &args);
+    *whole &= all;
+    // A ref to an object that is gone stops git at its name. Then every ref is asked on its own.
+    if !all && said.lines().all(|x| x.is_empty()) {
+        return one_by_one(copy, under);
+    }
+    let mut found = Vec::new();
+    for line in said.lines() {
+        // An annotated tag is an object of its own, and names its commit second.
+        let of: Vec<&str> = line.splitn(6, ' ').collect();
+        match of[..] {
+            [_, _, _, _, full, _] if passed_over(full) => {}
+            ["commit", commit, _, _, _, name] | [_, _, "commit", commit, _, name] => {
+                found.push((commit.to_string(), name.to_string()));
+            }
+            // A tag of a tag: git gives only the next one in the list.
+            [_, _, "tag", _, full, name] => match commit_of(copy, full) {
+                Some(commit) => found.push((commit, name.to_string())),
+                None => *whole = false,
+            },
+            _ => *whole = false,
+        }
+    }
+    found
+}
+
+/// The commit that a ref ends at.
+fn commit_of(copy: &Path, full: &str) -> Option<String> {
+    let asked = [full, "^{commit}"].concat();
+    git(copy, &["rev-parse", "--verify", "--quiet", &asked])
+}
+
+/// The same as `of_refs` for a repository whose refs git cannot list with what they point at.
+fn one_by_one(copy: &Path, under: &[&str]) -> Vec<(String, String)> {
+    let args = [
+        &["for-each-ref", "--format=%(refname) %(refname:short)"][..],
+        under,
+    ]
+    .concat();
+    let (said, _) = printed(copy, &args);
+    let names = said.lines().filter_map(|line| line.split_once(' '));
+    let names = names.filter(|(full, _)| !passed_over(full));
+    let found = names.filter_map(|(full, name)| Some((commit_of(copy, full)?, name.to_string())));
+    found.collect()
+}
+
+/// The commits of the stash, each with its further parents, which are the index and the untracked files. A mirror has
+/// the stash and no list of the earlier ones.
+fn stashed(copy: &Path, whole: &mut bool) -> Vec<String> {
+    // Not `for-each-ref`: it warns of every broken ref there is, and of the stash alone this asks.
+    let there = git(copy, &["rev-parse", "--verify", "--quiet", "refs/stash"]);
+    let mut found = Vec::new();
+    if there.is_some() {
+        for how in ["-1", "-g"] {
+            let (said, all) = printed(copy, &["log", how, "--format=%H %P", "refs/stash", "--"]);
+            *whole &= all;
+            found.extend(said.split_whitespace().map(str::to_string));
+        }
+    }
+    found
+}
+
+/// The commits of a clone: those of every ref, such as one of a pull request, the one it stands on, its stashes and
 /// its worktrees on no branch, and where its other worktrees lie. The remote of a clone may be another copy that goes, so what it has counts as nothing. Of a submodule only
-/// what no remote of it is known to have is looked at: its project keeps the rest.
-pub(super) fn of_clone(copy: &Path, submodule: bool) -> (Vec<Tip>, Vec<PathBuf>) {
+/// what no remote of it is known to have is looked at: its project keeps the rest. The last answer is whether git told
+/// all of this.
+pub(super) fn of_clone(copy: &Path, submodule: bool) -> (Vec<Tip>, Vec<PathBuf>, bool) {
     let mut at: BTreeMap<String, Place> = BTreeMap::new();
-    let format = "--format=%(objectname) %(refname:short)";
-    let branches = git(copy, &["for-each-ref", "refs/heads", format]).unwrap_or_default();
+    let mut whole = true;
     let name = |branch: &str| Place::Clone {
         copy: words(copy),
         branch: branch.into(),
     };
-    for line in branches.lines() {
-        if let Some((commit, branch)) = line.split_once(' ') {
-            at.entry(commit.into()).or_insert_with(|| name(branch));
-        }
-    }
-    if !submodule {
-        for (commit, _, branch) in remote_branches(copy, &[]) {
-            at.entry(commit).or_insert_with(|| name(&branch));
-        }
-    }
-    let format =
-        "--format=%(objecttype) %(objectname) %(*objecttype) %(*objectname) %(refname:short)";
-    let tags = git(copy, &["for-each-ref", "refs/tags", format]).unwrap_or_default();
-    for line in tags.lines() {
-        // An annotated tag is an object of its own, and names its commit second.
-        let of: Vec<&str> = line.splitn(5, ' ').collect();
-        if let ["commit", commit, _, _, tag] | [_, _, "commit", commit, tag] = of[..] {
-            at.entry(commit.into()).or_insert_with(|| name(tag));
-        } else if let [_, _, "tag", _, tag] = of[..] {
-            // A tag of a tag: git gives only the next one in the list.
-            let commit = ["refs/tags/", tag, "^{commit}"].concat();
-            if let Some(commit) = git(copy, &["rev-parse", "--verify", "--quiet", &commit]) {
-                at.entry(commit).or_insert_with(|| name(tag));
-            }
-        }
+    // The branches come first: they give a commit its name.
+    let mut refs = of_refs(copy, &["refs/heads"], &mut whole);
+    let rest: &[&str] = if submodule { &["refs/tags"] } else { &[] };
+    refs.extend(of_refs(copy, rest, &mut whole));
+    for (commit, branch) in refs {
+        at.entry(commit).or_insert_with(|| name(&branch));
     }
     if let Some(head) = git(copy, &["rev-parse", "--verify", "--quiet", "HEAD"]) {
         at.entry(head).or_insert_with(|| name("HEAD"));
     }
-    // A stash is a commit whose further parents are the index and the untracked files.
-    let stashes = git(copy, &["log", "-g", "--format=%H %P", "refs/stash", "--"]);
-    for line in stashes.iter().flat_map(|x| x.lines()) {
-        let mut commits = line.split(' ');
-        let own = commits.next();
-        for commit in own.into_iter().chain(commits.skip(1)) {
-            let place = Place::Stash { copy: words(copy) };
-            at.entry(commit.into()).or_insert(place);
-        }
+    for commit in stashed(copy, &mut whole) {
+        let place = Place::Stash { copy: words(copy) };
+        at.entry(commit).or_insert(place);
     }
     // Git is asked for a submodule only: a clone can have thousands of tags.
     let on_a_remote = |commit: &str| {
@@ -226,7 +318,9 @@ pub(super) fn of_clone(copy: &Path, submodule: bool) -> (Vec<Tip>, Vec<PathBuf>)
         new.is_some_and(|x| x.is_empty())
     };
     let kept = |commit: &str| submodule && on_a_remote(commit);
-    let listing = git(copy, &["worktree", "list", "--porcelain"]).unwrap_or_default();
+    let listing = git(copy, &["worktree", "list", "--porcelain"]);
+    whole &= listing.is_some();
+    let listing = listing.unwrap_or_default();
     let mut worktrees = parse_porcelain(&listing);
     // The first is the clone itself.
     worktrees.drain(..worktrees.len().min(1));
@@ -241,7 +335,7 @@ pub(super) fn of_clone(copy: &Path, submodule: bool) -> (Vec<Tip>, Vec<PathBuf>)
         .collect();
     tips.extend(detached(copy, &worktrees));
     let places = worktrees.into_iter().filter(|w| !w.bare);
-    (tips, places.map(|w| w.path).collect())
+    (tips, places.map(|w| w.path).collect(), whole)
 }
 
 /// The newest commit below this one that a main branch of the project has. A clone may lack what came to that branch
@@ -421,6 +515,7 @@ pub(super) fn look(tips: &[Tip], sought: &Sought, names: &Mentions<'_>, main: &O
     });
     let mut found: BTreeMap<(String, String), Committed> = BTreeMap::new();
     let mut counted = HashSet::new();
+    let mut going: BTreeMap<(String, String), BTreeSet<Place>> = BTreeMap::new();
     let mut said = Said::default();
     let is_branch = |tip: &Tip| matches!(tip.place, Place::Branch { .. });
     // What a branch of the project has does not go with a clone or a worktree. The branch counts it.
@@ -453,6 +548,7 @@ pub(super) fn look(tips: &[Tip], sought: &Sought, names: &Mentions<'_>, main: &O
             place => said.unnamed.push(Unnamed {
                 place: place.clone(),
                 files: own.len(),
+                branches: Vec::new(),
             }),
         }
         for x in files {
@@ -463,11 +559,19 @@ pub(super) fn look(tips: &[Tip], sought: &Sought, names: &Mentions<'_>, main: &O
             let row = found.entry(key).or_insert_with_key(|(path, _)| Committed {
                 path: path.clone(),
                 files: 0,
+                such_as: Vec::new(),
                 mockup: x.mockup,
                 by: BTreeSet::new(),
                 places: BTreeSet::new(),
             });
-            row.files += usize::from(counted.insert((x.path, x.hash)));
+            let places = going.entry((x.path.clone(), x.hash.clone())).or_default();
+            places.insert(tip.place.clone());
+            if counted.insert((x.path.clone(), x.hash)) {
+                row.files += 1;
+                if x.folder.is_some() {
+                    row.such_as.push(x.path);
+                }
+            }
             row.by.extend(x.by);
             row.places.insert(tip.place.clone());
         }
@@ -475,11 +579,19 @@ pub(super) fn look(tips: &[Tip], sought: &Sought, names: &Mentions<'_>, main: &O
     let clones = clones.into_iter().map(|(copy, (branches, files))| Unnamed {
         place: Place::Clone {
             copy,
-            branch: super::some_of(&branches, branches.len()),
+            branch: super::some_of(&branches, branches.len(), super::NAMES_IN_A_LINE),
         },
         files: files.len(),
+        branches,
     });
     said.unnamed.extend(clones);
     said.named = found.into_values().collect();
+    let on_a_branch = |p: &Place| matches!(p, Place::Branch { .. });
+    let going = going.into_iter();
+    let going = going.filter(|(_, places)| !places.iter().any(on_a_branch));
+    said.going = going
+        .map(|((path, hash), places)| Going { path, hash, places })
+        .collect();
+    said.named.iter_mut().for_each(|x| x.such_as.sort());
     said
 }

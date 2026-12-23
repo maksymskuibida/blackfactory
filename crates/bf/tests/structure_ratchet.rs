@@ -1,20 +1,50 @@
-//! Three ratchets that stop the structure of `crates/bf/src` from getting worse. Each keeps today's state in
-//! a list next to this file, and each list only gets shorter.
+//! The structure of `crates/bf/src`, which may only get better. The files stand in boxes, and a box uses the boxes
+//! below it and never one above it. What breaks that rule today is kept in lists next to this file, and each
+//! list only gets shorter.
 //!
-//! 1. `structure_pairs.txt`: pairs of top-level modules that import each other with `use crate::`. A module
-//!    is a file or folder directly under `src`. Imports inside `#[cfg(test)]` code are not counted, and
-//!    neither is a path written in full at its use (`crate::a::f()`), which is no `use`.
-//! 2. `structure_files.txt`: source files over `FILE_LIMIT` lines, each with its line count as its ceiling.
-//! 3. `structure_functions.txt`: functions over `FN_LIMIT` lines, from the line of `fn` to the line of the
+//! 1. `structure_boxes.txt`: the boxes, lowest first, and the box of each source file.
+//! 2. `structure_upward.txt`: for each file, how many items of higher boxes it uses. `support/rs_uses.rs` says
+//!    how a use is counted. `old.rs 9: old.rs 5, new.rs 4` says that a part moved from `old.rs` to `new.rs` and
+//!    took its share along: the parts add up to the ceiling, and the ceiling never rises.
+//! 3. `structure_pairs.txt`: pairs of boxes that use each other. Below them, as `module a b`, pairs of top-level
+//!    modules that use each other inside one box.
+//! 4. `structure_shims.txt`: re-exports (`pub use`) that point to a higher box, left at an old path by a move.
+//!    It may grow with a move and ends empty.
+//! 5. `structure_places.txt`: what is done in few places. `write` a file where the logs are kept, write a
+//!    `head`, start a `program`, add a `method` to a type of another box. A path or name may change with a move.
+//! 6. `structure_files.txt`: source files over `FILE_LIMIT` lines, each with its line count as its ceiling.
+//! 7. `structure_functions.txt`: functions over `FN_LIMIT` lines, from the line of `fn` to the line of the
 //!    closing brace, test functions included, each by file and name with its length as its ceiling.
 //!
-//! A list entry that no longer matches the code fails too: a removed pair, or a file or function that shrank,
-//! is taken off or lowered in the same change. `#` starts a comment in a list.
+//! A list entry that no longer matches the code fails too: what is gone is taken off and what shrank is lowered in
+//! the same change. A listed file or function that moves or is renamed keeps its line, under the new name, with the
+//! same figure or a lower one. `#` starts a comment in a list. No test can see what a list said before, so whoever
+//! reviews a change reads the lists: no number is higher, no line is new but in the boxes and the shims.
+//!
+//! What this test does not see, and the review looks for:
+//! - A method that a value of a higher box brings along, called where nothing names the type.
+//! - A log or a head that is written through a path which another function made: only a function that names the log
+//!   itself, or stands in a box that works on the logs, is found.
+//! - A method on a value of its own type that reads the disk, called from a box that only computes.
+//! - A list that was edited to fit: a raised figure, a file put into another box, a boxed-in origin that is not true.
+//! - New code and code cut out of a long file stays under 800 lines a file and 100 a function. The two ceilings here
+//!   are for code that exists.
 
+#[path = "support/box_cases.rs"]
+mod box_cases;
+#[path = "support/box_rules.rs"]
+mod box_rules;
 #[path = "support/rs_lex.rs"]
 mod rs_lex;
+#[path = "support/rs_tree.rs"]
+mod rs_tree;
+#[path = "support/rs_uses.rs"]
+mod rs_uses;
 
+use box_rules::*;
 use rs_lex::*;
+use rs_tree::*;
+use rs_uses::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,20 +52,8 @@ use std::path::{Path, PathBuf};
 const FILE_LIMIT: usize = 1500;
 const FN_LIMIT: usize = 150;
 
-const PAIRS: &str = "structure_pairs.txt";
 const FILES: &str = "structure_files.txt";
 const FUNCTIONS: &str = "structure_functions.txt";
-
-const CHECK: &str = "Check: cargo nextest run -p bf -E 'test(structure_ratchet::)'";
-
-/// (path under `src`, text), sorted by path.
-type Sources = Vec<(String, String)>;
-/// Two module names, the lesser first.
-type Pair = (String, String);
-
-fn line_of(text: &str, pos: usize) -> usize {
-    text[..pos].bytes().filter(|b| *b == b'\n').count() + 1
-}
 
 fn walk(dir: &Path, root: &Path, out: &mut Sources) {
     for e in fs::read_dir(dir).unwrap() {
@@ -57,114 +75,29 @@ fn sources() -> Sources {
     out
 }
 
-/// The top-level module of a file, or none for the crate's roots.
-fn module_of(rel: &str) -> Option<&str> {
-    let first = rel.split('/').next().unwrap();
-    let name = first.strip_suffix(".rs").unwrap_or(first);
-    (name != "lib" && name != "main").then_some(name)
-}
+/// What is over a limit, by key: each one's length and its first line, longest first.
+type Found = BTreeMap<String, Vec<(usize, usize)>>;
 
-/// Every path of the `use` tree between `from` and `to`, each with the offset of its last written piece.
-fn use_paths(
-    m: &str,
-    from: usize,
-    to: usize,
-    prefix: &[String],
-    out: &mut Vec<(Vec<String>, usize)>,
-) {
-    let b = m.as_bytes();
-    let mut path = prefix.to_vec();
-    let mut i = skip_ws(m, from);
-    let mut at = i;
-    while i < to {
-        if b[i] == b'{' {
-            let close = close_of(m, i).expect("a use group closes");
-            for (a, z) in split_top(m, i + 1, close) {
-                use_paths(m, a, z, &path, out);
-            }
-            return;
-        }
-        let start = i;
-        while i < to && (is_ident(b[i]) || b[i] == b'*' || b[i] == b'#') {
-            i += 1;
-        }
-        if i == start {
-            break;
-        }
-        at = start;
-        path.push(m[start..i].trim_start_matches("r#").to_string());
-        i = skip_ws(m, i);
-        if !m[i..to].starts_with("::") {
-            break;
-        }
-        i = skip_ws(m, i + 2);
-    }
-    out.push((path, at));
-}
-
-/// Every ordered pair (user, used) of top-level modules that a `use crate::` makes, with its first place.
-fn module_uses(files: &Sources) -> BTreeMap<Pair, String> {
-    let modules: BTreeSet<&str> = files.iter().filter_map(|(r, _)| module_of(r)).collect();
-    let mut out = BTreeMap::new();
-    for (rel, text) in files {
-        let Some(from) = module_of(rel) else { continue };
-        let m = mask(text);
-        let tests = cfg_test_spans(&m);
-        for kw in find_word(&m, "use") {
-            let test_only = tests.iter().any(|(a, z)| kw > *a && kw < *z)
-                || m[..kw].trim_end().ends_with("#[cfg(test)]");
-            let Some(end) = m[kw..].find(';').map(|p| kw + p) else {
-                continue;
-            };
-            if test_only {
-                continue;
-            }
-            let mut paths = Vec::new();
-            use_paths(&m, kw + 3, end, &[], &mut paths);
-            for (path, at) in paths {
-                let [root, to, ..] = path.as_slice() else {
-                    continue;
-                };
-                if root == "crate" && to != from && modules.contains(to.as_str()) {
-                    out.entry((from.to_string(), to.clone()))
-                        .or_insert_with(|| format!("src/{rel}:{}", line_of(text, at)));
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The pairs that use each other, each with the two places that make it.
-fn mutual(files: &Sources) -> BTreeMap<Pair, (String, String)> {
-    let uses = module_uses(files);
-    uses.iter()
-        .filter(|((a, b), _)| a < b)
-        .filter_map(|((a, b), there)| {
-            let back = uses.get(&(b.clone(), a.clone()))?;
-            Some(((a.clone(), b.clone()), (there.clone(), back.clone())))
-        })
-        .collect()
-}
-
-fn long_files(files: &Sources) -> BTreeMap<String, Vec<usize>> {
+fn long_files(files: &Sources) -> Found {
     files
         .iter()
         .map(|(rel, text)| (rel.clone(), text.lines().count()))
         .filter(|(_, n)| *n > FILE_LIMIT)
-        .map(|(rel, n)| (rel, vec![n]))
+        .map(|(rel, n)| (rel, vec![(n, 1)]))
         .collect()
 }
 
-/// The long functions, as `path name` to their lengths, longest first (two `impl`s of one file may each
-/// have a function of one name).
-fn long_functions(files: &Sources) -> BTreeMap<String, Vec<usize>> {
-    let mut out: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+/// The long functions, as `path name` (two `impl`s of one file may each have a function of one name).
+fn long_functions(files: &Sources) -> Found {
+    let mut out = Found::new();
     for (rel, text) in files {
         for f in fns(&mask(text)) {
-            let n = line_of(text, f.body.1) - line_of(text, f.kw) + 1;
+            let first = line_of(text, f.kw);
+            let n = line_of(text, f.body.1) - first + 1;
             if n > FN_LIMIT {
-                out.entry(format!("{rel} {}", f.name)).or_default().push(n);
+                out.entry(format!("{rel} {}", f.name))
+                    .or_default()
+                    .push((n, first));
             }
         }
     }
@@ -203,64 +136,110 @@ fn ceilings(name: &str) -> BTreeMap<String, Vec<usize>> {
     out
 }
 
-fn check_pairs(found: &BTreeMap<Pair, (String, String)>, listed: &[String]) -> Vec<String> {
-    let listed: BTreeSet<&str> = listed.iter().map(String::as_str).collect();
-    let mut bad = Vec::new();
-    for ((a, b), (there, back)) in found {
-        if !listed.contains(format!("{a} {b}").as_str()) {
-            bad.push(format!(
-                "Modules `{a}` and `{b}` now use each other: {there} uses `{b}`, and {back} uses `{a}`. \
-                 Why: a new cycle means neither module can be read or changed without the other. \
-                 Do: remove one of the two directions, for example by moving the shared item into the module \
-                 that both can use. {CHECK}"
-            ));
-        }
-    }
-    let now: BTreeSet<String> = found.keys().map(|(a, b)| format!("{a} {b}")).collect();
-    for l in listed.iter().filter(|l| !now.contains(**l)) {
-        bad.push(format!(
-            "The pair `{l}` is listed but the two modules no longer use each other. \
-             Why: a stale line would let the cycle come back. Do: delete the line from tests/{PAIRS}. {CHECK}"
-        ));
-    }
-    bad
+/// The function name of a `path name` key; a file's key has none.
+fn name_part(key: &str) -> Option<&str> {
+    key.split_once(' ').map(|(_, n)| n)
 }
 
 fn check_ceilings(
     what: &str,
     limit: usize,
     name: &str,
-    found: &BTreeMap<String, Vec<usize>>,
+    found: &Found,
     listed: &BTreeMap<String, Vec<usize>>,
 ) -> Vec<String> {
     let keys: BTreeSet<&String> = found.keys().chain(listed.keys()).collect();
     let mut bad = Vec::new();
+    // Found and not listed: key, length, note. Listed and not found: key, ceiling.
+    let mut new: Vec<(&str, usize, String)> = Vec::new();
+    let mut gone: Vec<(&str, usize)> = Vec::new();
     for key in keys {
         let now = found.get(key).map_or(&[][..], Vec::as_slice);
         let max = listed.get(key).map_or(&[][..], Vec::as_slice);
-        for i in 0..now.len().max(max.len()) {
-            match (now.get(i), max.get(i)) {
-                (Some(n), None) => bad.push(format!(
-                    "The {what} `{key}` has {n} lines and is not listed. Why: the limit is {limit} lines, \
-                     because longer ones are hard to read and review. Do: split it, and do not add it to \
-                     tests/{name}. {CHECK}"
+        // Equal figures are each other's, whatever their order.
+        let mut max_left = max.to_vec();
+        let now_left: Vec<(usize, usize)> = now
+            .iter()
+            .filter(|(n, _)| match max_left.iter().position(|m| m == n) {
+                Some(i) => {
+                    max_left.remove(i);
+                    false
+                }
+                None => true,
+            })
+            .copied()
+            .collect();
+        for i in 0..now_left.len().max(max_left.len()) {
+            let note = |line: usize| {
+                if now.len().max(max.len()) < 2 {
+                    return String::new();
+                }
+                let at: Vec<String> = now
+                    .iter()
+                    .map(|(n, l)| format!("{n} at line {l}"))
+                    .collect();
+                format!(
+                    " (the one at line {line}; this name has {} long functions here: {}; \
+                     tests/{name} holds one line for each, now {max:?})",
+                    now.len(),
+                    at.join(", ")
+                )
+            };
+            match (now_left.get(i), max_left.get(i)) {
+                (Some(&(n, line)), None) => new.push((key, n, note(line))),
+                (Some(&(n, line)), Some(&m)) if n > m => bad.push(format!(
+                    "The {what} `{key}`{} grew to {n} lines, past its ceiling of {m}. Why: what is already \
+                     over {limit} lines may only shrink. Do: put the new code elsewhere or make room first, \
+                     and do not raise the number in tests/{name}. {CHECK}",
+                    note(line)
                 )),
-                (Some(n), Some(m)) if n > m => bad.push(format!(
-                    "The {what} `{key}` grew to {n} lines, past its ceiling of {m}. Why: what is already over \
-                     {limit} lines may only shrink. Do: put the new code elsewhere or make room first, and do \
-                     not raise the number in tests/{name}. {CHECK}"
+                (Some(&(n, line)), Some(&m)) => bad.push(format!(
+                    "The {what} `{key}`{} shrank to {n} lines, below its ceiling of {m}. Why: a high ceiling \
+                     would let it grow back. Do: lower the number to {n} in tests/{name}. {CHECK}",
+                    note(line)
                 )),
-                (Some(n), Some(m)) if n < m => bad.push(format!(
-                    "The {what} `{key}` shrank to {n} lines, below its ceiling of {m}. Why: a high ceiling would \
-                     let it grow back. Do: lower the number to {n} in tests/{name}. {CHECK}"
-                )),
-                (None, Some(m)) => bad.push(format!(
-                    "The {what} `{key}` is listed at {m} lines but is now gone or at most {limit}. Why: a stale \
-                     line would let it grow back. Do: delete the line from tests/{name}. {CHECK}"
-                )),
-                _ => {}
+                (None, Some(&m)) => gone.push((key, m)),
+                (None, None) => {}
             }
         }
+    }
+    // A new one that fits under the figure of a gone one may be that one, moved or renamed.
+    for (key, n, note) in new {
+        let fit = gone
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, m))| *m >= n)
+            .min_by_key(|(_, (old, m))| {
+                let same_name = name_part(old).is_some() && name_part(old) == name_part(key);
+                let same_file = old.split(' ').next() == key.split(' ').next();
+                (!same_name, !same_file, *m)
+            })
+            .map(|(i, _)| i);
+        match fit {
+            Some(i) => {
+                let (old, m) = gone.remove(i);
+                bad.push(format!(
+                    "The {what} `{key}`{note} has {n} lines and is not listed, and the listed `{old}` is gone. \
+                     Why: a {what} that moves or is renamed keeps its line, with the same figure or a lower \
+                     one. Do: if it is the same {what}, replace the line `{old} {m}` with `{key} {n}` in \
+                     tests/{name}; if it is not, delete `{old} {m}` and split the new one. {CHECK}"
+                ));
+            }
+            None => bad.push(format!(
+                "The {what} `{key}`{note} has {n} lines and is not listed. Why: the limit is {limit} lines, \
+                 because longer ones are hard to read and review. Do: split it, and do not add it to \
+                 tests/{name}. A listed {what} that moved or was renamed is recorded by changing the name \
+                 on its line, with the same figure or a lower one, never a higher one. {CHECK}"
+            )),
+        }
+    }
+    for (key, m) in gone {
+        bad.push(format!(
+            "The {what} `{key}` is listed at {m} lines but is now gone or at most {limit}. Why: a stale line \
+             would let it grow back. Do: delete the line from tests/{name}; if the {what} moved or was renamed \
+             and is still over {limit} lines, change the name on the line instead and keep or lower the \
+             figure. {CHECK}"
+        ));
     }
     bad
 }
@@ -269,9 +248,56 @@ fn report(bad: Vec<String>) {
     assert!(bad.is_empty(), "\n{}\n", bad.join("\n"));
 }
 
+/// The sources with their boxes and uses, read once for the tests of one process.
+fn engine() -> &'static (Sources, Boxes, Uses) {
+    static ENGINE: std::sync::OnceLock<(Sources, Boxes, Uses)> = std::sync::OnceLock::new();
+    ENGINE.get_or_init(|| {
+        let src = sources();
+        let boxes = Boxes::read(&list(BOXES)).0;
+        let uses = uses_of(&src, &|rel| boxes.box_of(rel));
+        (src, boxes, uses)
+    })
+}
+
 #[test]
-fn no_new_pair_of_modules_uses_each_other() {
-    report(check_pairs(&mutual(&sources()), &list(PAIRS)));
+fn every_source_file_has_one_box() {
+    let (boxes, mut bad) = Boxes::read(&list(BOXES));
+    bad.extend(check_boxes(&sources(), &boxes));
+    report(bad);
+}
+
+#[test]
+fn no_file_uses_more_of_the_boxes_above_it() {
+    let (_, boxes, uses) = engine();
+    let mut bad = check_unread(uses);
+    bad.extend(check_upward(
+        &upward(uses, boxes),
+        &read_shares(&list(UPWARD)),
+    ));
+    report(bad);
+}
+
+#[test]
+fn no_new_pair_of_boxes_or_modules_uses_each_other() {
+    let (_, boxes, uses) = engine();
+    let modules = module_pairs(uses, Some(boxes));
+    let mut bad = check_origins(&list(PAIRS), &FIRST_PAIRS, boxes);
+    bad.extend(check_pairs(&box_pairs(uses, boxes), &modules, &list(PAIRS)));
+    report(bad);
+}
+
+#[test]
+fn a_reexport_of_a_higher_box_is_listed() {
+    let (_, boxes, uses) = engine();
+    report(check_shims(&shims(uses, boxes), &list(SHIMS)));
+}
+
+#[test]
+fn logs_heads_and_programs_are_touched_in_the_listed_places_only() {
+    let (src, boxes, uses) = engine();
+    let mut bad = check_places(&places(src, uses, boxes), &list(PLACES));
+    bad.extend(check_pure(uses, boxes));
+    report(bad);
 }
 
 #[test]
@@ -331,66 +357,145 @@ fn braces_in_literals_and_comments_do_not_end_a_function() {
     );
     let found = long_functions(&vec![("x.rs".to_string(), src.clone())]);
     let want = src.lines().count() - 1;
-    assert_eq!(found, BTreeMap::from([("x.rs long".to_string(), vec![want])]));
+    assert_eq!(
+        found,
+        Found::from([("x.rs long".to_string(), vec![(want, 1)])])
+    );
 }
 
 #[test]
-fn a_grouped_import_over_several_lines_counts_each_module() {
-    let file = |r: &str, t: &str| (r.to_string(), t.to_string());
-    let files = vec![
-        file(
-            "a.rs",
-            "use crate::{\n    b::{self, X},\n    c::Y as Z,\n};\n#[cfg(test)]\nmod t {\n    use crate::d;\n}\n",
-        ),
-        file("b/inner.rs", "pub(crate) use crate::a::f;\n"),
-        file("c.rs", "fn f() {\n    use {std::fs, crate::a};\n}\n"),
-        file("d.rs", "use crate::a;\n// use crate::c;\n"),
-    ];
-    let found = mutual(&files);
-    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+fn only_a_mod_right_after_the_attribute_is_a_test_module() {
+    let m = mask("#[cfg(test)]\nfn f() {}\nmod plain {\n    fn g() {}\n}\n");
+    assert_eq!(cfg_test_spans(&m), []);
+    let m = mask("#[cfg(test)]\n#[allow(dead_code)]\npub(crate) mod t {\n}\n");
+    assert_eq!(cfg_test_spans(&m).len(), 1);
+}
+
+#[test]
+fn a_long_function_with_a_raw_name_is_counted() {
+    let src = format!("fn r#type() {{\n{}}}\n", "x();\n".repeat(FN_LIMIT + 48));
+    let found = long_functions(&vec![source("x.rs", &src)]);
     assert_eq!(
         found,
-        BTreeMap::from([
-            (pair("a", "b"), pair("src/a.rs:2", "src/b/inner.rs:1")),
-            (pair("a", "c"), pair("src/a.rs:3", "src/c.rs:2")),
-        ])
+        Found::from([("x.rs type".to_string(), vec![(FN_LIMIT + 50, 1)])])
     );
-    assert_eq!(check_pairs(&found, &["a b".to_string()]).len(), 1);
-    assert_eq!(check_pairs(&BTreeMap::new(), &["a b".to_string()]).len(), 1);
+}
+
+fn source(rel: &str, text: &str) -> (String, String) {
+    (rel.to_string(), text.to_string())
+}
+
+/// The messages for these found figures and listed figures, with a limit of 10.
+fn told(found: &[(&str, usize)], listed: &[(&str, usize)]) -> Vec<String> {
+    let mut f = Found::new();
+    for (i, (k, n)) in found.iter().enumerate() {
+        f.entry(k.to_string()).or_default().push((*n, i + 1));
+    }
+    let mut l: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (k, n) in listed {
+        l.entry(k.to_string()).or_default().push(*n);
+    }
+    check_ceilings("function", 10, "l.txt", &f, &l)
 }
 
 #[test]
 fn a_ceiling_holds_both_ways() {
-    let map = |v: &[usize]| BTreeMap::from([("k".to_string(), v.to_vec())]);
-    let none = BTreeMap::new();
-    let n = |f: &BTreeMap<String, Vec<usize>>, l: &BTreeMap<String, Vec<usize>>| {
-        check_ceilings("file", 10, "l.txt", f, l).len()
-    };
-    assert_eq!(n(&map(&[20]), &map(&[20])), 0);
-    assert_eq!(n(&map(&[21]), &map(&[20])), 1);
-    assert_eq!(n(&map(&[19]), &map(&[20])), 1);
-    assert_eq!(n(&map(&[20]), &none), 1);
-    assert_eq!(n(&none, &map(&[20])), 1);
+    let n = |f: &[(&str, usize)], l: &[(&str, usize)]| told(f, l).len();
+    assert_eq!(n(&[("k", 20)], &[("k", 20)]), 0);
+    assert_eq!(n(&[("k", 21)], &[("k", 20)]), 1);
+    assert_eq!(n(&[("k", 19)], &[("k", 20)]), 1);
+    assert_eq!(n(&[("k", 20)], &[]), 1);
+    assert_eq!(n(&[], &[("k", 20)]), 1);
 }
 
-/// Prints the three lists as the code stands, for a person who reviews them.
+#[test]
+fn a_moved_or_renamed_entry_is_told_how_to_record_the_move() {
+    for (to, n) in [("b.rs f", 20), ("a.rs g", 19), ("b.rs g", 20)] {
+        let said = told(&[(to, n)], &[("a.rs f", 20)]);
+        assert_eq!(said.len(), 1, "{said:?}");
+        let how = format!("replace the line `a.rs f 20` with `{to} {n}` in tests/l.txt");
+        assert!(said[0].contains(&how), "{said:?}");
+    }
+    // The one of the same name is taken, not the one with the nearest figure.
+    let said = told(&[("c.rs f", 15)], &[("a.rs f", 30), ("a.rs g", 15)]);
+    assert!(
+        said.iter()
+            .any(|s| s.contains("replace the line `a.rs f 30`")),
+        "{said:?}"
+    );
+    // A longer one is never offered the line.
+    let said = told(&[("b.rs f", 21)], &[("a.rs f", 20)]);
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(
+        said.iter().all(|s| !s.contains("replace the line")),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn two_functions_of_one_name_are_told_apart() {
+    let listed = [("a.rs f", 30), ("a.rs f", 20)];
+    assert_eq!(told(&[("a.rs f", 20), ("a.rs f", 30)], &listed).len(), 0);
+    let said = told(&[("a.rs f", 30), ("a.rs f", 25)], &listed);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("the one at line 2"), "{said:?}");
+    assert!(said[0].contains("30 at line 1, 25 at line 2"), "{said:?}");
+}
+
+/// Prints the lists as the code stands, but for the boxes, for a person who reviews them.
 #[test]
 #[ignore = "prints the current lists; run with --ignored --nocapture"]
 fn print_the_lists() {
-    let src = sources();
+    let (src, boxes, uses) = engine();
+    let up: usize = upward(uses, boxes).values().map(Vec::len).sum();
+    let pairs = box_pairs(uses, boxes);
+    println!("pairs of boxes / upward uses / boxes in the largest cycle");
+    println!("{} / {up} / {}", pairs.len(), largest_cycle(uses, boxes));
     println!("== {PAIRS}");
-    for (a, b) in mutual(&src).keys() {
+    for (a, b) in pairs.keys() {
         println!("{a} {b}");
     }
-    for (name, found) in [
-        (FILES, long_files(&src)),
-        (FUNCTIONS, long_functions(&src)),
-    ] {
+    for (a, b) in module_pairs(uses, Some(boxes)).keys() {
+        println!("module {a} {b}");
+    }
+    println!("== {UPWARD}");
+    for (file, uses) in upward(uses, boxes) {
+        println!("{file} {}", uses.len());
+    }
+    println!("== {SHIMS}");
+    for shim in shims(uses, boxes).keys() {
+        println!("{shim}");
+    }
+    println!("== {PLACES}");
+    for (what, file, of) in places(src, uses, boxes).keys() {
+        println!("{what} {file} {of}");
+    }
+    for (name, found) in [(FILES, long_files(src)), (FUNCTIONS, long_functions(src))] {
         println!("== {name}");
         for (key, lengths) in found {
-            for n in lengths {
+            for (n, _) in lengths {
                 println!("{key} {n}");
             }
         }
+    }
+}
+
+/// Prints every upward use, and the problems, for a person who takes them out.
+#[test]
+#[ignore = "prints every upward use; run with --ignored --nocapture"]
+fn print_the_upward_uses() {
+    let (_, boxes, uses) = engine();
+    for (file, uses) in upward(uses, boxes) {
+        println!(
+            "{file} {}\n    {}",
+            uses.len(),
+            uses.iter()
+                .map(|u| u.0.as_str())
+                .collect::<Vec<_>>()
+                .join("\n    ")
+        );
+    }
+    for (place, what) in &uses.unread {
+        println!("not counted: {place}: {what}");
     }
 }

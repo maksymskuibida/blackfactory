@@ -2,10 +2,12 @@
 
 use super::super::{out, Args};
 use super::files::{is_record, new_files};
-use super::outside::outside_git_of;
+use super::outside::not_looked;
 use super::{facts_of, reading_cmd, run_of};
+use crate::flow::fingerprint::LEFT_OUT;
+use crate::flow::page::Page;
 use crate::oldrun::reading::Readings;
-use crate::oldrun::{check, facts, readback, rules};
+use crate::oldrun::{check, facts, idea, pairs, readback, rules};
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
 use crate::store::Project;
@@ -31,12 +33,66 @@ fn space_of_records(p: &Project, dir: &str) -> Option<String> {
 }
 
 /// What the check finds in these files, and how their readings stand.
-pub(super) fn look(
-    cx: &Cx,
+pub(super) struct Looked {
+    pub report: check::Report,
+    pub readings: Readings,
+    /// The contradictions between approved texts, with what is wrong with an entry.
+    pub pairs: pairs::Found,
+    /// The items of the records with a part `state:`. No approval covers what stands there.
+    pub states: Vec<String>,
+}
+
+impl Looked {
+    /// How many gaps the files have.
+    pub fn gaps(&self) -> usize {
+        self.report.gaps.len() + self.pairs.faults.len() + self.states.len()
+    }
+
+    /// Whether the files account for everything.
+    pub fn ok(&self) -> bool {
+        self.report.ok() && self.pairs.faults.is_empty() && self.states.is_empty()
+    }
+
+    /// The report as lines for a person, the gaps last.
+    pub fn lines(&self) -> Vec<String> {
+        let mut out = self.report.lines();
+        out.extend(self.pairs.faults.iter().map(pairs::Fault::words));
+        let state = |id: &String| strings::t("oldrun.check.gap.state", &[("id", id)]);
+        out.extend(self.states.iter().map(state));
+        out
+    }
+}
+
+/// The contradictions in these files.
+fn pairs_of(
     f: &facts::Facts,
     dir: &str,
     texts: &[(String, String)],
-) -> R<(check::Report, Readings)> {
+    said: pairs::Said,
+) -> pairs::Found {
+    let Ok((pages, _)) = crate::flowcmd::gather::parse_records(texts) else {
+        return pairs::Found::default();
+    };
+    let approved = pairs::approved_texts(f);
+    let against = pairs::Against {
+        texts: &approved,
+        said,
+    };
+    let dir = Path::new(dir);
+    let pages: Vec<_> = pages.iter().map(|p| (p, is_record(dir, &p.file))).collect();
+    pairs::look(&against, &pages)
+}
+
+/// The items of the records that say something in a part that no fingerprint covers.
+fn with_state(dir: &str, pages: &[Page]) -> Vec<String> {
+    let records = pages.iter().filter(|p| is_record(Path::new(dir), &p.file));
+    let items = records.flat_map(|p| &p.items);
+    let items = items.filter(|i| i.parts.iter().any(|(name, _)| name == LEFT_OUT));
+    items.map(|i| i.id.clone()).collect()
+}
+
+/// Look at the files: what they lack, how they are read and what contradicts itself.
+pub(super) fn look(cx: &Cx, f: &facts::Facts, dir: &str, texts: &[(String, String)]) -> R<Looked> {
     let p = cx.project();
     let files: Vec<check::File> = texts
         .iter()
@@ -50,14 +106,26 @@ pub(super) fn look(
     let moves_to = || crate::oldrun::moves_to(p, &f.run);
     let to_space =
         space_of_records(p, dir).or_else(|| Some(moves_to()?.split('/').next()?.to_string()));
-    let report = check::run(f, &files, &rules::Standing::of(p, to_space.as_deref())?);
+    let theirs = reading_cmd::theirs(cx, &f.run)?;
+    let said = |words: &str, ids: &[&str]| theirs.as_ref()?.answers(words, ids);
+    let standing = rules::Standing::of(p, to_space.as_deref())?;
+    let report = check::run(f, &files, &standing, &said);
     // Files that cannot be parsed are gaps already, and nobody can read them before that is mended.
     let pages = crate::flowcmd::gather::parse_records(texts);
-    let mut items = pages
-        .map(|(pages, _)| readback::items(f, &pages, &[]))
-        .unwrap_or_default();
-    let readings = reading_cmd::stand(cx, &f.run, &mut items)?;
-    Ok((report, readings))
+    let states = pages.as_ref().ok().map(|(pages, _)| with_state(dir, pages));
+    let states = states.unwrap_or_default();
+    let pages = pages.ok().map(|(pages, _)| pages);
+    let items = pages
+        .as_ref()
+        .map(|p| readback::items_told(f, p, &[], &said));
+    let mut items = items.unwrap_or_default();
+    let readings = reading_cmd::stand_and_left(cx, &f.run, &mut items, pages.as_deref())?;
+    Ok(Looked {
+        report,
+        readings,
+        pairs: pairs_of(f, dir, texts, &said),
+        states,
+    })
 }
 
 pub(super) fn cmd_check(args: &Args, cx: &mut Cx) -> R<()> {
@@ -65,7 +133,8 @@ pub(super) fn cmd_check(args: &Args, cx: &mut Cx) -> R<()> {
     let (run, space, intent, log) = run_of(args, p)?;
     let (dir, texts) = new_files(args, &run)?;
     let f = facts_of(cx, &run, &space, &intent, &log)?;
-    let (report, readings) = look(cx, &f, &dir, &texts)?;
+    let looked = look(cx, &f, &dir, &texts)?;
+    let (report, readings) = (&looked.report, &looked.readings);
     let ids_only = strings::t(
         "oldrun.check.ids_only",
         &[
@@ -73,26 +142,28 @@ pub(super) fn cmd_check(args: &Args, cx: &mut Cx) -> R<()> {
             ("dir", &crate::remote::shown_dir(dir.as_ref())),
         ],
     );
-    let mut lines = report.lines();
+    let mut lines = looked.lines();
+    let idea_lost = idea::lost(&f, &log);
+    lines.extend(idea_lost.clone());
     lines.extend(readings.lines());
     lines.push(ids_only.clone());
-    let outside = outside_git_of(cx, &f, &log);
-    lines.extend(outside.lines());
+    let (outside, where_to_look) = not_looked(&run);
+    lines.push(where_to_look);
     let rules: Vec<Value> = report
         .rules
         .iter()
         .map(|(id, now)| json!({"rule": id, "now": now}))
         .collect();
-    let v = json!({"run": run, "ok": report.ok() && readings.complete(), "total": report.total, "accounted": report.accounted(), "gaps": report.gaps.len(), "unrecorded": report.unrecorded, "no_record": report.no_record, "rules": rules, "partial": report.partial, "readings": readings.json(), "outside_git": outside, "note": ids_only});
+    let v = json!({"run": run, "ok": looked.ok() && readings.complete(), "total": report.total, "accounted": report.accounted(), "gaps": looked.gaps(), "unrecorded": report.unrecorded, "no_record": report.no_record, "rules": rules, "partial": report.partial, "readings": readings.json(), "outside_git": outside, "idea_lost": idea_lost, "note": ids_only});
     out(args, &v, || lines.join("\n"));
-    if !report.ok() {
+    if !looked.ok() {
         return Err(from_key(
             "oldrun.check.open",
-            &[("gaps", &report.gaps.len().to_string())],
+            &[("gaps", &looked.gaps().to_string())],
         ));
     }
     if !readings.complete() {
-        return Err(reading_cmd::open("oldrun.check", &run, &readings));
+        return Err(reading_cmd::open("oldrun.check", &run, readings));
     }
     Ok(())
 }

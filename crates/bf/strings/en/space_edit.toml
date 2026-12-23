@@ -98,11 +98,6 @@
 "cli.refusal.space_edit.too_large.do_this.3" = "Ask the human for new words, written after the new listing."
 "cli.refusal.space_edit.too_large.worked_when" = "The files in force stay within the limits after the change."
 
-"cli.refusal.space_edit.pass_expired.refused" = "accept the change of the space's files"
-"cli.refusal.space_edit.pass_expired.because" = "the acceptance started more than a minute after the guard saw it, most often while the human answered the permission prompt, and nothing was accepted"
-"cli.refusal.space_edit.pass_expired.do_this.1" = "Run the same command again. The human's words still allow it because no new listing came."
-"cli.refusal.space_edit.pass_expired.worked_when" = "The change is accepted."
-
 "cli.refusal.space_edit.not_listed.refused" = "accept the change of the space's files"
 "cli.refusal.space_edit.not_listed.because" = "no change of this space is listed"
 "cli.refusal.space_edit.not_listed.do_this.1" = "List the change with `bf space edit diff`."
@@ -114,11 +109,6 @@
 "cli.refusal.space_edit.changed_since.do_this.1" = "List the change again with `bf space edit diff`."
 "cli.refusal.space_edit.changed_since.do_this.2" = "Ask the human for new words, written after the new listing."
 "cli.refusal.space_edit.changed_since.worked_when" = "The edit copy has the hash that was listed."
-
-"cli.refusal.space_edit.no_pass.refused" = "accept the change of the space's files"
-"cli.refusal.space_edit.no_pass.because" = "the acceptance is tied to the session that runs it and found no pass of the guard for this one: it was not seen, was already used or is older than a minute"
-"cli.refusal.space_edit.no_pass.do_this.1" = "Run the acceptance in the session where you wrote your words."
-"cli.refusal.space_edit.no_pass.worked_when" = "The guard's pass of this session is found and the change is accepted."
 
 "cli.refusal.space_edit.message_elsewhere.refused" = "accept the change of the space's files"
 "cli.refusal.space_edit.message_elsewhere.because" = "this session did not record those words after the listing while it was tied to this space and no intent; they were recorded in another session or in an intent's log"

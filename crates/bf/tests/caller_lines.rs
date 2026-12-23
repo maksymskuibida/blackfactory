@@ -1,5 +1,5 @@
-//! A line under way that may still call a command that needs its caller: a pass that somebody else gets meanwhile
-//! serves nobody, so no loop answers or asks under another's name.
+//! The pass of a command that needs its caller, from the guard to the command: a plain call names who makes it, two
+//! callers at once name nobody, and a line that is more than the call gets no pass.
 
 use crate::common;
 use common::*;
@@ -35,132 +35,132 @@ fn hook(fx: &Fx, who: Who, event: &str, more: Value) {
     assert_eq!(fx.bf_stdin(&fx.root, &["hook", event], &p.to_string()).code, 0);
 }
 
-/// Whether the command that runs now is told that its pass names nobody. The token is of no verification, so a call
-/// whose caller is known is refused for that.
-fn spoiled(fx: &Fx, command: &str) -> bool {
+/// What the command says that runs now. The token is of no verification, so it is refused in any case.
+fn said(fx: &Fx, command: &str) -> String {
     let args: Vec<&str> = command.split(' ').skip(1).collect();
     let o = fx.bf(&args);
     assert_ne!(o.code, 0, "{}", o.all());
-    assert!(!o.all().contains("none was found"), "{command}: {}", o.all());
-    o.all().contains("at about the same time")
+    o.all()
 }
 
-/// The other caller's line first, then the verifier's own call, as the guard sees them.
-fn after(line: &str, who: Who, command: &str) -> bool {
-    let fx = Fx::light_intent();
-    guard(&fx, who, line);
-    guard(&fx, VERIFIER, command);
-    spoiled(&fx, command)
-}
+const NONE: &str = "none was found";
+const TWO: &str = "at about the same time";
 
 #[test]
-fn a_line_under_way_takes_no_pass_that_comes_later() {
+fn a_plain_call_names_its_caller_once() {
+    let fx = Fx::light_intent();
+    guard(&fx, VERIFIER, RECORD);
+    let o = said(&fx, RECORD);
+    assert!(!o.contains("know who runs it"), "{o}");
+    assert!(said(&fx, RECORD).contains(NONE), "used once");
+    // One that never ran is gone with its call.
+    for (event, more) in [("post-tool", json!({})), ("stop", json!({}))] {
+        guard(&fx, VERIFIER, RECORD);
+        hook(&fx, VERIFIER, event, more);
+        assert!(said(&fx, RECORD).contains(NONE), "{event}");
+    }
+}
+
+/// A command that needs its caller is refused without a pass, whatever the line is that hides it.
+#[test]
+fn a_line_that_is_more_than_the_call_is_refused() {
     for line in [
-        "until bf verify record --token T-1 --file mine.md; do :; done",
+        "cd . && bf verify record --token T-1 --file r.md",
+        "bf verify record --token T-1 --file r.md | cat",
+        "sh -c 'bf verify record --token T-1 --file r.md'",
+        "echo T-1 | xargs bf verify record --file r.md --token",
+        "T=T-1; bf verify record --file r.md --token $T",
+        "bf verify record --file r.md --token $T",
+        "until bf verify record --token T-1 --file r.md; do :; done",
+    ] {
+        let fx = Fx::light_intent();
+        guard(&fx, VERIFIER, line);
+        assert!(said(&fx, RECORD).contains(NONE), "{line}");
+    }
+}
+
+/// Two callers of one call at once: neither is served, and one that asks again alone is.
+#[test]
+fn two_callers_at_once_are_both_refused() {
+    for other in [LEAD, OTHER] {
+        let fx = Fx::light_intent();
+        guard(&fx, VERIFIER, RECORD);
+        guard(&fx, other, RECORD);
+        assert!(said(&fx, RECORD).contains(TWO), "{other:?}");
+        assert!(said(&fx, RECORD).contains(NONE), "{other:?}");
+        guard(&fx, VERIFIER, RECORD);
+        assert!(!said(&fx, RECORD).contains("know who runs it"), "{other:?}");
+    }
+}
+
+/// The other caller's longer line first, then the verifier's own call: the line may be the one that runs the command, so
+/// the pass serves nobody. The same the other way round.
+#[test]
+fn a_longer_line_that_writes_the_call_out_takes_no_pass_of_another() {
+    for line in [
         "sleep 5; bf verify record --token T-1 --file mine.md",
+        "cargo test && bf verify record --token T-1 --file mine.md",
+        "until bf verify record --token T-1 --file mine.md; do sleep 5; done",
         "sh -c 'sleep 5; bf verify record --token T-1 --file mine.md'",
-        "echo T-1 | xargs bf verify record --file mine.md --token",
-        "echo T-1 | xargs -I{} bf verify record --file mine.md --token {}",
-        "echo record --token T-1 --file mine.md | xargs bf verify",
-        "T=T-1; bf verify record --file mine.md --token $T",
-        "bf verify record --file mine.md --token $T",
+        "sh x.sh && bf verify record --token T-1 --file mine.md",
     ] {
-        assert!(after(line, LEAD, RECORD), "{line}");
-        assert!(after(line, OTHER, RECORD), "{line}");
+        for (who, first) in [(LEAD, true), (OTHER, true), (LEAD, false)] {
+            let fx = Fx::light_intent();
+            let (a, b) = ((who, line), (VERIFIER, RECORD));
+            let order = if first { [a, b] } else { [b, a] };
+            order.iter().for_each(|(who, line)| guard(&fx, *who, line));
+            assert!(said(&fx, RECORD).contains(TWO), "{line}");
+            assert!(said(&fx, RECORD).contains(NONE), "{line}");
+            // Still under way, and then over.
+            guard(&fx, VERIFIER, RECORD);
+            assert!(said(&fx, RECORD).contains(TWO), "{line}");
+            hook(&fx, who, "post-tool", json!({}));
+            guard(&fx, VERIFIER, RECORD);
+            assert!(!said(&fx, RECORD).contains("know who runs it"), "{line}");
+        }
     }
-    for (line, command) in [
-        ("until bf verdict ask; do :; done", "bf verdict ask"),
-        ("while :; do bf verify start; done", "bf verify start"),
-    ] {
-        assert!(after(line, LEAD, command), "{line}");
-    }
-}
-
-#[test]
-fn a_line_that_cannot_make_the_call_spoils_nothing() {
-    for line in [
-        "until bf verify record --token T-2 --file mine.md; do :; done",
-        "until bf verify show; do :; done",
-        "until bf verify start; do :; done",
-        "echo x | xargs bf notes",
-        "cat r.md; bf next",
-        "x=$(bf --version)",
-    ] {
-        assert!(!after(line, LEAD, RECORD), "{line}");
-    }
-    // Its own line spoils nobody's pass but that of others.
-    assert!(!after("false && bf verify record --token T-1 --file r.md", VERIFIER, RECORD));
-}
-
-/// A pass that the caller did not use serves no call whose token the line does not show.
-#[test]
-fn a_pass_left_behind_serves_no_line_that_hides_its_token() {
-    for line in [
-        "echo T-1 | xargs bf verify record --file mine.md --token",
-        "echo record --token T-1 --file mine.md | xargs bf verify",
-        "bf verify record --file mine.md --token $T",
-        "T=T-1; bf verify record --file mine.md --token $T",
-    ] {
-        let fx = Fx::light_intent();
-        guard(&fx, VERIFIER, RECORD);
-        guard(&fx, LEAD, line);
-        assert!(spoiled(&fx, RECORD), "{line}");
-    }
-}
-
-#[test]
-fn the_line_counts_until_its_call_is_over_and_one_in_the_background_until_the_session_is() {
-    let line = "until bf verify record --token T-1 --file mine.md; do sleep 1; done";
+    // A line about another token, and one whose token only the shell knows.
     let fx = Fx::light_intent();
-    let held = |fx: &Fx| {
-        guard(fx, VERIFIER, RECORD);
-        spoiled(fx, RECORD)
-    };
-    guard(&fx, LEAD, line);
-    assert!(held(&fx) && held(&fx), "every pass while the line runs");
-    hook(&fx, LEAD, "post-tool", json!({}));
-    assert!(!held(&fx), "the call is over");
-    guard(&fx, LEAD, line);
-    hook(&fx, LEAD, "stop", json!({}));
-    assert!(!held(&fx), "the turn is over");
-
-    guard(&fx, LEAD, &format!("({line}) &"));
-    hook(&fx, LEAD, "post-tool", json!({}));
-    hook(&fx, LEAD, "stop", json!({}));
-    assert!(held(&fx), "the line goes on in the background");
-    hook(&fx, OTHER, "session-end", json!({}));
-    assert!(held(&fx), "another session's end changes nothing");
-    hook(&fx, LEAD, "session-end", json!({}));
-    assert!(!held(&fx), "the session is over");
-
-    // A call that the harness puts in the background when it takes too long.
-    guard(&fx, LEAD, line);
-    hook(&fx, LEAD, "post-tool", json!({"backgroundTaskId": "b-1"}));
-    hook(&fx, LEAD, "stop", json!({}));
-    assert!(held(&fx), "the harness let it go on");
+    guard(&fx, LEAD, "sleep 5; bf verify record --token T-2 --file mine.md");
+    guard(&fx, VERIFIER, RECORD);
+    assert!(!said(&fx, RECORD).contains("know who runs it"));
+    guard(&fx, VERIFIER, RECORD);
+    guard(&fx, LEAD, "T=T-1; bf verify record --file mine.md --token $T");
+    assert!(said(&fx, RECORD).contains(NONE));
 }
 
-/// Nothing tells when a line in the background is over. One whose words are not written out may call something else
-/// altogether, so it stands in the way of others for ten minutes and no longer.
 #[test]
-fn a_line_in_the_background_whose_words_are_hidden_counts_for_ten_minutes() {
-    let hidden = "(for c in next status; do bf $c; done) &";
-    let written = "(until bf verify record --token T-1 --file mine.md; do sleep 1; done) &";
-    for (line, later) in [(hidden, false), (written, true)] {
+fn a_longer_line_in_the_background_counts_until_its_session_ends() {
+    let line = "sleep 700; bf verify record --token T-1 --file mine.md";
+    for (command, answer) in [
+        (format!("({line}) &"), json!({})),
+        // The harness puts it there when it takes too long.
+        (line.to_string(), json!({"backgroundTaskId": "b-1"})),
+    ] {
         let fx = Fx::light_intent();
-        guard(&fx, LEAD, line);
-        hook(&fx, LEAD, "post-tool", json!({}));
-        guard(&fx, VERIFIER, RECORD);
-        assert!(spoiled(&fx, RECORD), "{line}");
-        let at = (bf::util::now_secs() + 660).to_string();
-        let env = [("BF_TEST_NOW", at.as_str())];
-        let p = payload(&fx, VERIFIER, "call-later", RECORD).to_string();
-        assert_eq!(fx.bf_env(&fx.root, &["guard"], &p, &env).code, 0);
-        let args: Vec<&str> = RECORD.split(' ').skip(1).collect();
-        let o = fx.bf_env(&fx.root, &args, "", &env).all();
-        assert!(!o.contains("none was found"), "{line}: {o}");
-        assert_eq!(o.contains("at about the same time"), later, "{line}: {o}");
+        let held = || {
+            guard(&fx, VERIFIER, RECORD);
+            said(&fx, RECORD).contains(TWO)
+        };
+        guard(&fx, LEAD, &command);
+        hook(&fx, LEAD, "post-tool", answer);
+        hook(&fx, LEAD, "stop", json!({}));
+        assert!(held());
+        hook(&fx, OTHER, "session-end", json!({}));
+        assert!(held(), "another session's end changes nothing");
+        hook(&fx, LEAD, "session-end", json!({}));
+        assert!(!held());
     }
+}
+
+/// A line of somebody else that does not write the call out stands in nobody's way.
+#[test]
+fn a_line_that_only_might_make_the_call_spoils_no_pass() {
+    let line = "(for c in next status; do bf $c; done; until bf verify show; do sleep 1; done) &";
+    let fx = Fx::light_intent();
+    guard(&fx, LEAD, line);
+    guard(&fx, VERIFIER, RECORD);
+    assert!(!said(&fx, RECORD).contains("know who runs it"));
 }
 
 /// The command runs in another session than the pass was filed for: it is refused, and the pass stays for its owner.

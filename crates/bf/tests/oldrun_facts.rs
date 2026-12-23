@@ -156,11 +156,104 @@ fn the_idea_file_has_its_id_its_kind_and_the_text_the_human_approved() {
     fs::write(&idea, "# A big shop\n").unwrap();
     let one = facts(&fx, &["idea.md"]);
     assert_eq!(of(&one, "approved", "idea.md")["record"]["text"], approved);
+    for asked in [&[][..], &["idea.md"][..]] {
+        assert!(!said(&fx, asked).contains("approved text of idea.md is not"), "the text is in git");
+    }
     // A text that is nowhere is not guessed.
     let lost = json!({"h": "0000", "title": "A small shop"});
     old_log(&fx, &gate("idea-r1", "idea", &[("idea.md".into(), lost)]));
     let one = facts(&fx, &["idea.md"]);
     assert_eq!(of(&one, "approved", "idea.md")["record"], Value::Null);
+    for asked in [&[][..], &["idea.md"][..], &["--kind", "idea"][..]] {
+        let words = said(&fx, asked);
+        assert!(words.contains("approved text of idea.md is not in"), "{asked:?}: {words}");
+        assert!(words.contains("sha256 is 0000 in a backup"), "{asked:?}: {words}");
+    }
+}
+
+/// A run whose human approved this text of the idea file, which git has at `at` and the folder of the run no longer
+/// has: the file there says something else.
+fn idea_approved_and_edited(fx: &Fx, at: &str, approved: &str) -> String {
+    let hash = bf::util::sha256_hex(approved.as_bytes());
+    let entry = json!({"h": hash, "title": "A small shop"});
+    old_log(fx, &gate("idea-r1", "idea", &[("idea.md".into(), entry)]));
+    let first = fx.root.join(at);
+    fs::create_dir_all(first.parent().unwrap()).unwrap();
+    fs::write(&first, approved).unwrap();
+    git(&fx.root, &["add", "-Af", at]);
+    git(&fx.root, &["commit", "-qm", "idea"]);
+    fs::remove_file(first).unwrap();
+    git(&fx.root, &["commit", "-qam", "gone"]);
+    let now = fx.project().log_path().parent().unwrap().parent().unwrap().join("idea.md");
+    fs::write(now, "# A big shop\n").unwrap();
+    hash
+}
+
+#[test]
+fn the_idea_text_is_found_where_git_had_it_under_an_earlier_path() {
+    let fx = Fx::new().old_run();
+    let approved = "# A small shop\n\nIt sells tea.\n";
+    idea_approved_and_edited(&fx, "notes/before/idea.md", approved);
+    assert_eq!(of(&facts(&fx, &["idea.md"]), "approved", "idea.md")["record"]["text"], approved);
+}
+
+#[test]
+fn a_git_that_cannot_be_read_is_not_said_to_lack_the_idea_text() {
+    let fx = Fx::new().old_run();
+    let hash = idea_approved_and_edited(&fx, "notes/idea.md", "# A small shop\n");
+    let blob = git(&fx.root, &["rev-parse", "HEAD~1:notes/idea.md"]);
+    let blob = blob.trim();
+    fs::remove_file(fx.root.join(".git/objects").join(&blob[..2]).join(&blob[2..])).unwrap();
+    let words = said(&fx, &["idea.md"]);
+    assert!(words.contains("Git could not be read") && words.contains(&hash), "{words}");
+    assert!(!words.contains("is not in the folder"), "{words}");
+    let sums = fx.must(&["oldrun", "outside", RUN]).stdout + &said(&fx, &[]);
+    assert!(sums.contains("not known whether the text of these records is there: default/first idea.md"), "{sums}");
+    assert!(!sums.contains("gone here and in git"), "{sums}");
+}
+
+#[test]
+fn the_read_back_and_the_check_say_that_the_idea_text_is_lost() {
+    let fx = Fx::new().old_run();
+    let entry = json!({"h": "0000", "title": "A small shop"});
+    old_log(&fx, &gate("idea-r1", "idea", &[("idea.md".into(), entry)]));
+    let records = fx.root.join("factory/spaces/default/intents/next/records");
+    fs::create_dir_all(&records).unwrap();
+    let design = "# Design\n\n## Promises\n\n- N-1 | promise | Tea is sold.\n  from: idea.md\n";
+    fs::write(records.join("design.md"), design).unwrap();
+    let dir = records.to_string_lossy().to_string();
+    let read = fx.must(&["oldrun", "readback", RUN, "--records", &dir]).stdout;
+    let check = fx.bf(&["oldrun", "check", RUN, "--records", &dir]).all();
+    for words in [&read, &check] {
+        assert!(words.contains("sha256 is 0000 in a backup"), "{words}");
+    }
+    assert!(read.contains("pass one that only says the text is lost and claims nothing of what it held"), "{read}");
+    assert!(!read.contains("as git has it"), "{read}");
+    let json = fx.bf(&["oldrun", "check", RUN, "--records", &dir, "--json"]).stdout;
+    // The refusal of the open check follows the report.
+    let report = serde_json::Deserializer::from_str(&json).into_iter::<Value>().next();
+    let json = report.and_then(Result::ok).unwrap_or_else(|| panic!("{json}"));
+    assert!(json["idea_lost"].as_str().is_some_and(|x| x.contains("sha256 is 0000")), "{json}");
+}
+
+#[test]
+fn a_lost_text_of_the_judge_is_not_said_to_be_the_approved_one() {
+    let fx = Fx::new().old_run();
+    let approved = "# A small shop\n";
+    let entry = json!({"h": bf::util::sha256_hex(approved.as_bytes()), "title": "A small shop"});
+    let later = json!({"h": "1111", "title": "A big shop"});
+    let [open, yes] = gate("idea-r1", "idea", &[("idea.md".into(), entry)]);
+    old_log(&fx, &[open, yes, amend("A-1", json!("judge"), &[("idea.md".into(), later)])]);
+    fs::write(fx.project().log_path().parent().unwrap().parent().unwrap().join("idea.md"), approved).unwrap();
+    let records = fx.root.join("factory/spaces/default/intents/next/records");
+    fs::create_dir_all(&records).unwrap();
+    let design = "# Design\n\n## Promises\n\n- N-1 | promise | A shop.\n  from: idea.md\n";
+    fs::write(records.join("design.md"), design).unwrap();
+    let dir = records.to_string_lossy().to_string();
+    let read = fx.must(&["oldrun", "readback", RUN, "--records", &dir]).stdout;
+    assert!(read.contains("text: # A small shop"), "{read}");
+    assert!(read.contains("The judge's text of idea.md was not found"), "{read}");
+    assert!(!read.contains("The approved text of idea.md was not found"), "{read}");
 }
 
 #[test]

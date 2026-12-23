@@ -710,52 +710,9 @@ pub fn diff(cx: &mut Cx, space: &str) -> R<Value> {
     )
 }
 
-/// The one-use pass the guard filed for this session's call of the acceptance, taken once and never
-/// looked for under another id than the one read from the harness's session file (D-51, D-53).
-fn take_pass(p: &Project, ctx: &crate::session::Ctx) -> R<()> {
-    let none = || from_key("cli.refusal.space_edit.no_pass", &[]);
-    let sid = ctx.session_id.as_deref().ok_or_else(none)?;
-    if !crate::session::id::valid_id(sid) {
-        return Err(from_key("cli.refusal.session_id_form", &[]));
-    }
-    let dir = p.state_dir().join(crate::guard::SPACE_EDIT_PASS_DIR);
-    let file = dir.join(format!("{sid}.json"));
-    // Taking it is one rename, so a pass is used by one command only.
-    let mine = dir.join(format!("{sid}.taken{}", std::process::id()));
-    std::fs::rename(&file, &mine).map_err(|_| none())?;
-    let text = std::fs::read_to_string(&mine);
-    let _ = std::fs::remove_file(&mine);
-    let mut v: Value = serde_json::from_str(&text.map_err(|_| none())?).map_err(|_| none())?;
-    let sig = v
-        .as_object_mut()
-        .and_then(|o| o.remove("sig"))
-        .and_then(|x| x.as_str().map(str::to_string))
-        .unwrap_or_default();
-    let key = p.read_key().ok_or_else(none)?;
-    let want = util::hmac_sha256_hex(key.trim().as_bytes(), v.to_string().as_bytes());
-    if sig.is_empty() || sig != want {
-        return Err(none());
-    }
-    if v["kind"] != "space-edit-accept" || v["session"] != sid {
-        return Err(none());
-    }
-    let at = v["at"].as_u64().unwrap_or(0);
-    let now = util::now_secs();
-    if at > now + 5 {
-        return Err(none());
-    }
-    if now.saturating_sub(at) > 60 {
-        return Err(from_key("cli.refusal.space_edit.pass_expired", &[]));
-    }
-    Ok(())
-}
-
 /// `bf space edit accept`: write exactly the bytes the listing hashed, on the human's own words.
 pub fn accept(cx: &mut Cx, ctx: &crate::session::Ctx, space: &str, quote: &str) -> R<Value> {
     let p = &cx.project().clone();
-    // Before the pass is spent.
-    events::require_writable(p, events::Place::Workspace)?;
-    take_pass(p, ctx)?;
     let mut held = lock(cx)?;
     look_quiet(held.cx());
     let mut s = scan_copy(p, space)?;

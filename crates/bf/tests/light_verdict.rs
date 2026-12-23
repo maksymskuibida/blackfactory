@@ -410,21 +410,15 @@ fn a_pass_that_an_ask_left_names_nobody_else() {
     let o = fx.bf(&["verdict", "ask"]);
     assert!(o.code == 2 && !has_pass(&fx, "verdict ask"), "{}", o.all());
     write_design(&p, EDITED);
-    // A call that never ran leaves its pass. Another caller's call inside another program spoils it.
-    for wrapped in ["sh -c 'bf verdict ask'", "env X=1 sh -c \"bf verdict ask\""] {
-        guard(&fx, None, "bf verdict ask");
-        assert!(has_pass(&fx, "verdict ask"));
-        guard(&fx, Some(("judge", "judge-1")), wrapped);
-        let o = fx.bf(&["verdict", "ask"]);
-        assert!(o.code == 2 && o.all().contains("at about the same time"), "{wrapped}: {}", o.all());
-    }
-    // With no pass left behind the wrapped call has none.
+    // A call inside another program has no pass.
     guard(&fx, Some(("judge", "judge-1")), "sh -c 'bf verdict ask'");
     let o = fx.bf(&["verdict", "ask"]);
     assert!(o.code == 2 && o.all().contains("no pass"), "{}", o.all());
     // Two asks at one moment: neither is taken for the other.
     guard(&fx, None, "bf verdict ask");
     guard(&fx, Some(("judge", "judge-1")), "bf verdict ask");
+    let o = fx.bf(&["verdict", "ask"]);
+    assert!(o.code == 2 && o.all().contains("at about the same time"), "{}", o.all());
     assert_eq!(fx.bf(&["verdict", "ask"]).code, 2);
     assert!(kinds(&p).iter().all(|k| k != "verdict.asked"));
 }
@@ -445,23 +439,53 @@ fn a_pass_that_the_judge_left_serves_nobody_else() {
     guard(&fx, None, &cmd);
     let o = gives(&fx, &token);
     assert!(o.code == 2 && o.all().contains("no pass"), "{}", o.all());
-    // One whose call never ran: the asker's own call spoils the pass, wrapped or not.
-    for mine in [cmd.clone(), "sh -c 'bf verdict give --token TOKEN --file -'".to_string()] {
+    // One whose call never ran: the asker's own longer line spoils the judge's pass.
+    guard(&fx, None, "bf verdict ask");
+    let token = asked(&fx);
+    let cmd = format!("bf verdict give --token {token} --file -");
+    guard(&fx, Some(("judge", "judge-1")), &cmd);
+    assert!(has_pass(&fx, "verdict give"));
+    guard(&fx, None, &format!("cd . && {cmd}"));
+    let o = gives(&fx, &token);
+    assert!(o.code == 2 && o.all().contains("at about the same time"), "{}", o.all());
+    assert!(kinds(&p).iter().all(|k| k != "verdict.given"));
+    assert_eq!(standing(&p).1.needs_verdict, ["N-1"]);
+}
+
+/// The asker's longer line, seen before the judge's own call: neither of them records a verdict.
+#[test]
+fn a_longer_line_of_the_asker_gives_no_verdict_as_the_judge() {
+    for line in ["sleep 5; @", "cd . && @", "until @; do sleep 5; done", "sh -c '@'"] {
+        let fx = Fx::light_intent();
+        let p = approved(&fx);
+        write_design(&p, EDITED);
         guard(&fx, None, "bf verdict ask");
         let token = asked(&fx);
         let cmd = format!("bf verdict give --token {token} --file -");
+        guard(&fx, None, &line.replace('@', &cmd));
         guard(&fx, Some(("judge", "judge-1")), &cmd);
-        assert!(has_pass(&fx, "verdict give"));
-        let mine = match mine.contains("TOKEN") {
-            true => mine.replace("TOKEN", &token),
-            false => cmd,
-        };
-        guard(&fx, None, &mine);
         let o = gives(&fx, &token);
-        assert!(o.code == 2 && o.all().contains("at about the same time"), "{mine}: {}", o.all());
+        assert!(o.code == 2 && o.all().contains("at about the same time"), "{line}: {}", o.all());
+        assert!(kinds(&p).iter().all(|k| k != "verdict.given"), "{line}");
     }
-    assert!(kinds(&p).iter().all(|k| k != "verdict.given"));
-    assert_eq!(standing(&p).1.needs_verdict, ["N-1"]);
+}
+
+/// A line of the judge that asks again and again: its later round does not ask under the name of the main session.
+#[test]
+fn a_judges_line_that_asks_again_does_not_ask_as_the_main_session() {
+    let judge = Some(("judge", "judge-1"));
+    for line in ["until bf verdict ask; do sleep 5; done", "bf verdict ask; sleep 5; bf verdict ask"] {
+        let fx = Fx::light_intent();
+        let p = approved(&fx);
+        guard(&fx, judge, line);
+        let o = fx.bf(&["verdict", "ask"]);
+        assert!(o.code == 2 && !o.all().contains("no pass"), "nothing needs a verdict: {}", o.all());
+        write_design(&p, EDITED);
+        guard(&fx, None, "bf verdict ask");
+        let o = fx.bf(&["verdict", "ask"]);
+        assert!(o.code == 2 && o.all().contains("at about the same time"), "{line}: {}", o.all());
+        assert!(kinds(&p).iter().all(|k| k != "verdict.asked"), "{line}");
+    }
 }
 
 /// The hook after the tool takes away what its call left.

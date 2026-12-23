@@ -3,6 +3,7 @@
 //! and no intent that carries no conductor mark, never in a working copy and never with a role token.
 
 use super::super::{out, start_dir, token_place, Args};
+use crate::events;
 use crate::hook::MakeCx;
 use crate::refusal::{from_key, R};
 use crate::session::{Ctx, Named};
@@ -190,6 +191,10 @@ fn diff(args: &Args, cx: &mut Cx, space: &str) -> R<()> {
 
 fn accept(args: &Args, cx: &mut Cx, ctx: &Ctx, space: &str) -> R<()> {
     let quote = args.flag("quote").unwrap_or("");
+    let p = cx.project();
+    // Before the pass is spent.
+    events::require_writable(p, events::Place::Workspace)?;
+    crate::guard::caller::take(p, args)?;
     let v = edit::accept(cx, ctx, space, quote)?;
     out(args, &v, || {
         let rows: Vec<Vec<String>> = v["files"]

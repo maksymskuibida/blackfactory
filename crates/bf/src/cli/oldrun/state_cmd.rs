@@ -2,10 +2,14 @@
 //! and the entry of a run set aside on the human's list.
 
 use super::super::{out, Args};
-use super::{reading_cmd, run_of};
+use super::{facts_of, outside, reading_cmd, run_of};
+use crate::events::kinds::NUMBERS_START;
 use crate::events::{self, Event, Scope};
 use crate::flowcmd::decision::{self, NewDecision};
+use crate::flowcmd::gather::append;
+use crate::flowcmd::numbered::Numbers;
 use crate::hook::shape;
+use crate::oldrun::facts::Facts;
 use crate::oldrun::state;
 use crate::refusal::{from_key, Fail, R};
 use crate::session::files;
@@ -140,15 +144,31 @@ pub(crate) fn file_waiting_asides(cx: &mut Cx) {
     }
 }
 
+/// The new intent counts its own decisions, policy edits and cleanup entries from above the highest old id of the same
+/// letter, so that no old id is also a new one.
+fn start_numbers(cx: &mut Cx, run: &str, facts: &Facts) -> R<()> {
+    let ids = facts.approved.iter().map(|a| a.id.as_str());
+    let ids = ids.chain(facts.dropped.iter().map(|d| d.id.as_str()));
+    let ids = ids.chain(facts.changed_by_judge.iter().map(|c| c.id.as_str()));
+    let ids = ids.chain(facts.rules.iter().map(|r| r.id.as_str()));
+    let highest = Numbers::of(ids);
+    if cx.state()?.flow_numbers.covers(&highest) {
+        return Ok(());
+    }
+    let line = json!({"run": run, "above": highest});
+    append(cx, vec![(NUMBERS_START.to_string(), line)])?;
+    Ok(())
+}
+
 pub(super) fn cmd_start(args: &Args, cx: &mut Cx) -> R<()> {
     let p = &cx.project().clone();
-    let (run, space, _, _) = run_of(args, p)?;
+    let (run, space, intent, log) = run_of(args, p)?;
     let Some(to) = args.flag("to") else {
         return Err(from_key("oldrun.no_to", &[("run", &run)]));
     };
     let (to_space, to_intent) = match to.split_once('/') {
         Some((s, i)) => (s.to_string(), i.to_string()),
-        None => (space, to.to_string()),
+        None => (space.clone(), to.to_string()),
     };
     let target = format!("{to_space}/{to_intent}");
     if !layout::intents_of(&p.root).contains(&(to_space.clone(), to_intent.clone()))
@@ -159,6 +179,9 @@ pub(super) fn cmd_start(args: &Args, cx: &mut Cx) -> R<()> {
     if crate::oldrun::is_old(&p.root, &to_space, &to_intent) {
         return Err(from_key("oldrun.old_target", &[("to", &target)]));
     }
+    let facts = facts_of(cx, &run, &space, &intent, &log)?;
+    let q = Project::discover_in(&p.root, &to_space, &to_intent)?;
+    start_numbers(&mut cx.at(&q), &run, &facts)?;
     let session = args.ctx.as_ref().and_then(|c| c.session_id.clone());
     record(
         cx,
@@ -196,7 +219,8 @@ pub(super) fn cmd_start(args: &Args, cx: &mut Cx) -> R<()> {
 pub(super) fn cmd_done(args: &Args, cx: &mut Cx) -> R<()> {
     let p = &cx.project().clone();
     let (run, ..) = run_of(args, p)?;
-    reading_cmd::all_read(args, cx)?;
+    let readings = reading_cmd::finished(args, cx)?;
+    let beside = outside::settled(args, cx)?;
     record(
         cx,
         &run,
@@ -206,8 +230,12 @@ pub(super) fn cmd_done(args: &Args, cx: &mut Cx) -> R<()> {
         "oldrun.done",
         json!({"run": run}),
     )?;
-    out(args, &json!({"run": run, "state": "done"}), || {
-        strings::t("oldrun.done.said", &[("run", &run)])
+    let v = json!({"run": run, "state": "done", "readings": readings.json()});
+    out(args, &v, || {
+        let mut said = vec![strings::t("oldrun.done.said", &[("run", &run)])];
+        said.extend(readings.left_lines());
+        said.extend(beside);
+        said.join("\n")
     });
     Ok(())
 }
