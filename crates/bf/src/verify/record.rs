@@ -2,6 +2,7 @@
 //! receipts), ask the deciding function and write what it allows. A failing verification is always
 //! recorded. The function says every "no"; this module adds no rule.
 
+use super::checkout;
 use super::content::{self, Place};
 use super::proof::{self, Wanted};
 use super::results::{self, Said};
@@ -110,14 +111,12 @@ pub fn record(cx: &mut Cx, caller: &Caller, handed: &Handed) -> R<Recorded> {
     let places = places(&p, handed.dirs)?;
     let folder = content::folder_content(&places)?;
     let g = gather(cx, None, Want { content: false })?;
-    let started: Vec<(u64, &str, &Content)> = g
+    let started: Vec<(u64, &Content)> = g
         .log
         .events
         .iter()
         .filter_map(|e| match e {
-            Ev::VerifyStarted {
-                n, asker, content, ..
-            } => Some((*n, asker.as_str(), content)),
+            Ev::VerifyStarted { n, content, .. } => Some((*n, content)),
             _ => None,
         })
         .collect();
@@ -132,7 +131,7 @@ pub fn record(cx: &mut Cx, caller: &Caller, handed: &Handed) -> R<Recorded> {
         }
     }
     let n = by_token
-        .or_else(|| started.iter().map(|(n, _, _)| *n).max())
+        .or_else(|| started.iter().map(|(n, _)| *n).max())
         .unwrap_or(0);
     let holds = by_token.is_some();
     let who = caller.who();
@@ -151,17 +150,15 @@ pub fn record(cx: &mut Cx, caller: &Caller, handed: &Handed) -> R<Recorded> {
     if let Answer::No(reasons) = answer(&input, &attempt) {
         return Err(refused(n, &reasons));
     }
-    let (asker, start_content) = started
+    let start_content = started
         .iter()
-        .find(|(m, _, _)| *m == n)
-        .map(|(_, asker, c)| (asker.to_string(), (*c).clone()))
-        .unwrap_or_else(|| (String::new(), folder.clone()));
+        .find(|(m, _)| *m == n)
+        .map_or_else(|| folder.clone(), |(_, c)| (*c).clone());
     let verification = format!("V-{n}");
     let intent = p.layout.intent.clone().unwrap_or_default();
     let wanted = Wanted {
         intent: &intent,
         verification: &verification,
-        asker: &asker,
         content: &start_content,
     };
     // The receipts are read, the token is looked at again, and the line that ends it is written, all under the lock of the log: two
@@ -192,6 +189,7 @@ pub fn record(cx: &mut Cx, caller: &Caller, handed: &Handed) -> R<Recorded> {
         log.append(vec![crate::events::Item::new(VERIFY_RECORDED, payload)])?;
         (receipts, items)
     };
+    checkout::over(&p, n);
     let after = gather(cx, None, Want { content: false })?;
     let standing = decide(&Input {
         events: &after.log.events,

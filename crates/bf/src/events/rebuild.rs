@@ -1049,7 +1049,7 @@ pub fn not_after_a_new_key(p: &Project) -> R<()> {
     super::before_the_key::note(&logs)?;
     // The command says that the human takes the logs from here, and it is told to the session that reads this.
     let session = crate::session::current();
-    let ctx = crate::session::Ctx::resolve_for(Some(&p.root), None, None, session);
+    let ctx = crate::session::resolve_for(Some(&p.root), None, None, session);
     let all = intents(p);
     let own = ctx.ok().and_then(|c| Some((c.space, c.intent?)));
     // Where nothing says which intent the session works on, a single one is it.

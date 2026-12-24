@@ -2,7 +2,7 @@
 //!
 //! The engine process sees no session or agent id of its own; only the guard sees them, in the payload of the
 //! hook. So the guard files a signed, one-use pass for a call of a command that must know who runs it (`CALLERS`),
-//! and the command takes that pass. A verifier's run and the commands of the lead's tools (`TOOLS`) and those that
+//! and the command takes that pass. The commands of the lead's tools (`TOOLS`) and those that
 //! print a list for the human (`LISTS`) are filed the same way, but they count without a pass too. The pass says the
 //! session and the agent, and nothing else: the command decides what the identity means.
 //!
@@ -61,13 +61,9 @@ const IN_A_LINE: &[(&str, &str)] = &[("verdict", "ask"), GIVE, SPACE_EDIT];
 /// Of `bf space edit` only `accept` needs its caller.
 const SPACE_EDIT: (&str, &str) = ("space", "edit");
 
-/// A verifier's run. The one who asked for the verification is refused.
-const RUN: (&str, &str) = ("verify", "run");
-
-/// A verifier's run and the commands of the lead's tools, which count without a pass too: the one that looks for
+/// The commands of the lead's tools, which count without a pass too: the one that looks for
 /// the pass then says that the engine could not tell the caller.
 const TOOLS: &[(&str, &str)] = &[
-    RUN,
     ("hooks", "add"),
     ("hooks", "remove"),
     ("hooks", "setter"),
@@ -89,7 +85,6 @@ const TOOLS: &[(&str, &str)] = &[
 /// caller that the engine loses sight of in a loop would count as its session. So does an agent's pass for a list. Any
 /// other pass is used once.
 const SERVE_THEIR_LINE: &[(&str, &str)] = &[
-    RUN,
     ("hooks", "add"),
     ("hooks", "remove"),
     ("hooks", "setter"),
@@ -142,7 +137,7 @@ pub fn ident_of(args: &Args) -> Option<String> {
     let flag = |name: &str| args.flag(name).map_or("", str::trim);
     let (word, sub) = command_of(args)?;
     let about = match (word, sub) {
-        ("verify", "run" | "record") | GIVE => vec![flag("token")],
+        ("verify", "record") | GIVE => vec![flag("token")],
         // Several readers record with one token at once, each from a file of its own.
         ("oldrun", "read") => vec![flag("token"), flag("file")],
         // The other words of a new entry may hold patterns, which nothing shows to be quoted.
@@ -418,7 +413,7 @@ struct Named {
 }
 
 /// The calls of a line that name their caller. A command that is refused without a pass must be the whole line, but for
-/// those of `IN_A_LINE` that stand on the line themselves. The lead's tools and a verifier's run are named wherever
+/// those of `IN_A_LINE` that stand on the line themselves. The lead's tools are named wherever
 /// they stand in the line (after `cd`, `&&` or `;`, before a pipe, behind `env`).
 fn named_calls(cmd: &str, who: &Caller) -> Vec<Named> {
     let is_alone = only_call(cmd).is_some();
@@ -642,7 +637,7 @@ pub enum Told {
     Untold,
 }
 
-/// Who runs this call of the lead's tools or this verifier's run. A pass names nobody when the command runs in another
+/// Who runs this call of the lead's tools. A pass names nobody when the command runs in another
 /// session than the pass was filed for, or attaches another file than the guard saw.
 pub fn told(p: &Project, args: &Args) -> Told {
     look(p, args, true)
@@ -986,20 +981,16 @@ mod tests {
     }
 
     #[test]
-    fn a_run_and_the_leads_tools_are_named_wherever_they_are_written_out() {
+    fn the_leads_tools_are_named_wherever_they_are_written_out() {
         for (line, ident) in [
-            ("bf verify run --token abc x -- true", "verify run abc"),
+            ("cd /tmp/copy && bf duty run x -- cargo test", "duty run x"),
             (
-                "cd /tmp/copy && bf verify run --token abc x -- cargo test",
-                "verify run abc",
+                "for f in a b; do bf duty run x -- sh $f; done",
+                "duty run x",
             ),
             (
-                "for f in a b; do bf verify run --token abc $f -- sh $f; done",
-                "verify run abc",
-            ),
-            (
-                "(cd copy && bf verify run --token abc x -- true) 2>&1 | tee out.txt",
-                "verify run abc",
+                "(cd copy && bf duty run x -- true) 2>&1 | tee out.txt",
+                "duty run x",
             ),
             ("cd copy && bf hooks remove H-1 --why x", "hooks remove H-1"),
             ("bf hooks setter add s1 | cat", "hooks setter add s1"),
@@ -1043,8 +1034,8 @@ mod tests {
         }
         // One whose id or token only the shell knows stands for any call of its command.
         for (line, ident) in [
-            ("T=abc; bf verify run --token $T x -- true", "verify run ?"),
-            ("bf verify run --token $(cat t) x -- true", "verify run ?"),
+            ("T=abc; bf duty run $T -- true", "duty run ?"),
+            ("bf duty run $(cat t) -- true", "duty run ?"),
             ("bf hooks remove $ID --why x; ls", "hooks remove ?"),
             ("bf duty prove review --file ~/r.md", "duty prove ?"),
             ("bf rule propose --level $L --text x", "rule propose ?"),

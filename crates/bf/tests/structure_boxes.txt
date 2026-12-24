@@ -6,6 +6,13 @@
 
 [base]  # time, hashes, file writes, texts, refusals, counters, harness data, the home folder, the parsed arguments
 adapter.rs
+base/args.rs
+base/context.rs
+base/limits.rs
+base/mod.rs
+base/names.rs
+base/shipped.rs
+base/steps.rs
 loadstats.rs
 missing.rs
 refusal.rs
@@ -85,6 +92,8 @@ statecache/key.rs
 statecache/parts.rs
 
 [context]  # `Cx`, the door to write, the guard table, the spool, sessions, who calls
+context/mod.rs
+context/open.rs
 events/takein.rs
 guardtable.rs
 lock/guards.rs
@@ -154,6 +163,7 @@ evidence/free.rs
 failing.rs
 verify/abandon.rs
 verify/brief.rs
+verify/checkout.rs
 verify/mod.rs
 verify/proof.rs
 verify/record.rs
@@ -222,6 +232,7 @@ jobs.rs
 guard.rs
 guard/absent.rs
 guard/caller.rs
+guard/code.rs
 guard/light.rs
 
 [oldrun]  # reads a run of the earlier flow
@@ -247,6 +258,7 @@ oldrun/outside_git/names.rs
 oldrun/outside_git/settle.rs
 oldrun/pairs.rs
 oldrun/places.rs
+oldrun/plan_fields.rs
 oldrun/questions.rs
 oldrun/readback.rs
 oldrun/reading.rs

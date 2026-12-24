@@ -91,6 +91,8 @@ Written only by the engine's check runner, sealed with the key in the state fold
 | `type` | `run`, `attach`, `fail`, `unreachable` or `support` |
 | `check` | The free name given with the command |
 | `intent`, `verification`, `repo` | What the receipt belongs to. Sealed, so a receipt cannot be moved to another verification |
+| `commit` | For a receipt of a verification: the commit of the checkout that the engine made for it. Sealed, and a receipt without it proves nothing for a verification |
+| `gaps` | What that checkout lacked because it was not on the machine. Sealed |
 | `duty`, `duty_set`, `checkout`, `duty_branch` | For a receipt of a duty: its name, the line of the log that set it, the checkout it ran in, as a hash of its path, and its branch. Sealed |
 | `command`, `exit` | The command and its exit code |
 | `content_hash` | The hash of the files the command ran on (the folders of the factory and OS junk left out) |

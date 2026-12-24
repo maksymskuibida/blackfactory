@@ -55,6 +55,8 @@ mod space;
 pub(crate) mod views_cmd;
 mod watch_cmd;
 
+pub use crate::base::args::Args;
+pub(crate) use crate::base::args::{pretty, read_stdin, start_dir, what};
 use crate::events;
 use crate::hook::MakeCx;
 use crate::refusal::{Fail, R};
@@ -62,173 +64,17 @@ use crate::statecache::Cx;
 use crate::store::Project;
 use crate::verify::tokens;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const VALUE_FLAGS: &[&str] = &[
-    "file",
-    "dir",
-    "kind",
-    "unit",
-    "check",
-    "note",
-    "findings",
-    "tail",
-    "name",
-    "branch",
-    "public",
-    "why",
-    "key",
-    "scope",
-    "solved",
-    "quote",
-    "for",
-    "token",
-    "fix-quote",
-    "root",
-    "space",
-    "intent",
-    "C",
-    "put-back",
-    "repo",
-    "to",
-    "records",
-    "part",
-    "tool",
-    "match",
-    "reminder",
-    "notice",
-    "engine",
-    "command",
-    "end",
-    "refuse",
-    "path",
-    "gate",
-    "change",
-    "keep",
-    "redo",
-    "except",
-    "undo",
-    "redo-cost",
-    "what",
-    "who",
-    "rule",
-    "proposal",
-    "level",
-    "remove",
-    "text",
-    "new",
-    "from-run",
-    "old-id",
-    "minutes",
-    "slow-after",
-    "wake",
-    "every",
-    "job",
-    "proof",
-    "reason",
-    "state",
-];
-
-#[derive(Clone, Debug)]
-pub struct Args {
-    pub pos: Vec<String>,
-    pub flags: HashMap<String, String>,
-    pub bools: HashSet<String>,
-    /// Every value of each value flag, in order, for a flag that may be given more than once.
-    pub multi: HashMap<String, Vec<String>>,
-    pub rest: Vec<String>,
-    /// The context of the command: the space and the intent it acts on, set once before it runs.
-    pub ctx: Option<crate::session::Ctx>,
-}
-
-impl Args {
-    pub fn parse(raw: &[String]) -> Args {
-        let mut a = Args {
-            pos: vec![],
-            flags: HashMap::new(),
-            bools: HashSet::new(),
-            multi: HashMap::new(),
-            rest: vec![],
-            ctx: None,
-        };
-        let mut i = 0;
-        while i < raw.len() {
-            let x = &raw[i];
-            if x == "--" {
-                a.rest = raw[i + 1..].to_vec();
-                break;
-            }
-            if let Some(f) = x.strip_prefix("--") {
-                if let Some((k, v)) = f.split_once('=') {
-                    a.flags.insert(k.to_string(), v.to_string());
-                    a.multi
-                        .entry(k.to_string())
-                        .or_default()
-                        .push(v.to_string());
-                } else if VALUE_FLAGS.contains(&f)
-                    && i + 1 < raw.len()
-                    // `--judge` is a switch of the judge's findings turn when a flag follows it, `--note` one of
-                    // `bf decision add` and `--check` one of `bf sync`.
-                    && !(matches!(f, "judge" | "note" | "check") && raw[i + 1].starts_with("--"))
-                {
-                    a.flags.insert(f.to_string(), raw[i + 1].clone());
-                    a.multi
-                        .entry(f.to_string())
-                        .or_default()
-                        .push(raw[i + 1].clone());
-                    i += 1;
-                } else {
-                    a.bools.insert(f.to_string());
-                }
-            } else if x == "-C" && i + 1 < raw.len() {
-                a.flags.insert("C".into(), raw[i + 1].clone());
-                i += 1;
-            } else {
-                a.pos.push(x.clone());
-            }
-            i += 1;
-        }
-        a
+/// The context of a command. `main_with` sets it before any command runs; an `Args` made by hand has the one the
+/// flags give, over no workspace.
+pub fn context_of(args: &Args) -> R<crate::session::Ctx> {
+    match &args.ctx {
+        Some(c) => Ok(c.clone()),
+        None => resolve_ctx(args),
     }
-    pub(crate) fn flag(&self, k: &str) -> Option<&str> {
-        self.flags.get(k).map(|x| x.as_str())
-    }
-    /// The context of this command. `main_with` sets it before any command runs; an `Args` made
-    /// by hand has the one the flags give, over no workspace.
-    pub fn context(&self) -> R<crate::session::Ctx> {
-        match &self.ctx {
-            Some(c) => Ok(c.clone()),
-            None => resolve_ctx(self),
-        }
-    }
-    pub(crate) fn has(&self, k: &str) -> bool {
-        self.bools.contains(k)
-    }
-    pub(crate) fn need(&self, k: &str, what: &str) -> R<&str> {
-        self.flag(k).ok_or_else(|| {
-            crate::refusal::from_key("cli.need_flag", &[("flag", k), ("what", what)])
-        })
-    }
-    pub(crate) fn pos_at(&self, i: usize, what: &str) -> R<&str> {
-        self.pos
-            .get(i)
-            .map(|x| x.as_str())
-            .ok_or_else(|| crate::refusal::from_key("cli.need_arg", &[("what", what)]))
-    }
-}
-
-/// What a missing flag or argument is, named by its key `cli.what.<name>`.
-pub(crate) fn what(name: &str) -> String {
-    crate::strings::t(&format!("cli.what.{name}"), &[])
-}
-
-pub(crate) fn read_stdin() -> String {
-    let mut s = String::new();
-    let _ = std::io::stdin().read_to_string(&mut s);
-    s
 }
 
 /// Write a text to the reader of the command. A reader that is gone is no failure; any other error stops the program,
@@ -239,10 +85,6 @@ pub(crate) fn write_out(to: &mut dyn Write, text: std::fmt::Arguments, end: &str
             panic!("{e}");
         }
     }
-}
-
-pub(crate) fn pretty(v: &Value) -> String {
-    serde_json::to_string_pretty(v).unwrap_or_default()
 }
 
 /// Entry point used by the binary and by in-process tests. Returns the exit code.
@@ -402,13 +244,9 @@ fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
     {
         let plain = args.has("version") || matches!(cmd, "" | "help" | "version" | "guard");
         return if plain {
-            crate::session::Ctx::resolve_plain(
-                root.as_deref(),
-                args.flag("space"),
-                args.flag("intent"),
-            )
+            crate::session::resolve_plain(root.as_deref(), args.flag("space"), args.flag("intent"))
         } else {
-            crate::session::Ctx::resolve(root.as_deref(), args.flag("space"), args.flag("intent"))
+            crate::session::resolve(root.as_deref(), args.flag("space"), args.flag("intent"))
         };
     }
     let mut resolved = crate::session::current().clone();
@@ -422,7 +260,7 @@ fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
             return Err(crate::session::refusal_for(r));
         }
     }
-    crate::session::Ctx::resolve_for(
+    crate::session::resolve_for(
         root.as_deref(),
         args.flag("space"),
         args.flag("intent"),
@@ -434,8 +272,7 @@ fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
 /// what the flags name, else the workspace's current intent (R-4).
 fn fallback_ctx(args: &Args) -> Option<crate::session::Ctx> {
     let root = workspace_root(&start_dir(args));
-    crate::session::Ctx::resolve_plain(root.as_deref(), args.flag("space"), args.flag("intent"))
-        .ok()
+    crate::session::resolve_plain(root.as_deref(), args.flag("space"), args.flag("intent")).ok()
 }
 
 /// A state folder that cannot serve the command is refused before the command reads or writes
@@ -763,12 +600,6 @@ fn with_context(args: &Args, v: &Value) -> Value {
         );
     }
     Value::Object(m)
-}
-
-pub(crate) fn start_dir(args: &Args) -> PathBuf {
-    args.flag("C")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
 }
 
 /// Whether the context is a session's space with no intent.

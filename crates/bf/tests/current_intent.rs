@@ -34,7 +34,7 @@ fn an_old_project_has_no_current_intent() {
     p.state_base = Some(op.state_base.clone());
     // No path gives the flat first intent: not the reader of the record, nor the context.
     assert_eq!(bf::session::workspace_current(&p).unwrap(), None);
-    let c = bf::session::Ctx::resolve(Some(&op.root), None, None).unwrap();
+    let c = bf::session::resolve(Some(&op.root), None, None).unwrap();
     assert_eq!(c.intent, None);
     // A record that names an intent that is gone, or archived, gives none as well.
     fs::write(

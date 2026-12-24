@@ -29,9 +29,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// The time limit the harness gives the prompt hook, in seconds. `harness/claude/settings.fragment.json`
-/// sets the same number for `bf human-turn`; a test compares the two.
-pub const PROMPT_HOOK_TIMEOUT_S: u64 = 5;
+pub use crate::base::limits::{HOOK_WAIT_MS, PROMPT_HOOK_TIMEOUT_S};
 
 /// What the hook keeps back from that limit: the start of the process, its output, a busy machine.
 const MARGIN_MS: u64 = 1_500;
@@ -42,9 +40,6 @@ const MARGIN_MS: u64 = 1_500;
 const STEP_MS: u64 = 1_000;
 const FLAG_STEP_MS: u64 = 2_000;
 const GUARD_STEP_MS: u64 = 3_000;
-
-/// The wait of the prompt hook for all its locks together, in milliseconds: a quarter of its limit.
-pub const HOOK_WAIT_MS: u64 = PROMPT_HOOK_TIMEOUT_S * 1_000 / 4;
 
 // The lock waits and the reserve of each step fit inside the hook's budget.
 const _: () = assert!(

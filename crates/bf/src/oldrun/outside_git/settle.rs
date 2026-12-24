@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// A group of ignored files up to this size stands with each path. The files of a larger one change with every build,
-/// so it stands with the ignored folders that they lie in, and with the files that have a rare name.
+/// so it stands with the ignored folders that they lie in, with the files that have a rare name, and with the first file for
+/// each end of a path that a record gives.
 const FILES_OF_A_GROUP: usize = 200;
 
 /// One thing the human has to know of.
@@ -83,36 +84,51 @@ fn of_named(copy: &str, x: &Named) -> Matter {
     }
 }
 
-fn of_group(copy: &str, g: &Group) -> Matter {
+/// `within` is the folder that a record names around these files, or empty.
+fn of_group(copy: &str, within: &str, g: &Group) -> Matter {
     let each = |files: &[String]| -> Vec<String> {
         let files = files.iter();
         files.map(|x| hash(&["ignored", copy, x])).collect()
     };
     let is_small = g.files <= FILES_OF_A_GROUP;
-    // What stands with its own hash is named, so that nobody answers for a file that they were not shown.
     let own = if is_small { g.files } else { g.rare };
-    let own = &g.such_as[..own.min(g.such_as.len())];
-    let mut hashes = each(own);
+    let mut shown = g.such_as[..own.min(g.such_as.len())].to_vec();
+    if !is_small {
+        // The first file for each end of a path that a record gives shows what is meant.
+        let firsts = g.firsts.iter().filter(|x| !shown.contains(x));
+        let firsts: Vec<String> = firsts.cloned().collect();
+        shown.extend(firsts);
+    }
+    // What stands with its own hash is named, so that nobody answers for a file that they were not shown.
+    let mut hashes = each(&shown);
     if !is_small {
         let folders = g.folders.iter();
-        hashes.extend(folders.map(|x| hash(&["group", copy, &g.name, x])));
+        hashes.extend(folders.map(|x| hash(&["group", copy, within, &g.name, x])));
+        // No fewer files are named than in a refusal.
+        for x in g.such_as.iter().take(NAMES_IN_A_LINE) {
+            if shown.len() < NAMES_IN_A_LINE && !shown.contains(x) {
+                shown.push(x.clone());
+            }
+        }
     }
+    // Not everybody whose words fit: of a long and a short end only the long one is kept.
+    let who: Vec<&str> = g.who.iter().map(String::as_str).collect();
+    let who = who[..who.len().min(NAMES_IN_A_LINE)].join(", ");
     let said = |some: String| {
         let of = [
             ("name", g.name.as_str()),
             ("copy", copy),
             ("n", &g.files.to_string()),
             ("some", &some),
+            ("by", &who),
         ];
         t("oldrun.outside.matter.ignored", &of)
     };
     let short = some_of(&g.such_as, g.files, NAMES_IN_A_LINE);
-    let whole = match (is_small, own.is_empty()) {
-        (true, _) => by_folder(own),
-        (false, true) => short.clone(),
-        (false, false) => {
-            let more = (g.files - own.len()).to_string();
-            let of = [("some", &*by_folder(own)), ("n", &more)];
+    let whole = match g.files - shown.len() {
+        0 => by_folder(&shown),
+        more => {
+            let of = [("some", &*by_folder(&shown)), ("n", &more.to_string())];
             t("oldrun.outside.and_more", &of)
         }
     };
@@ -151,9 +167,10 @@ impl OutsideGit {
             }));
         }
         for c in &self.copies {
-            let groups = c.ignored_in_named.iter().flat_map(|x| &x.groups);
-            let groups = groups.chain(&c.same_name_in);
-            out.extend(groups.map(|g| of_group(&c.path, g)));
+            for x in &c.ignored_in_named {
+                out.extend(x.groups.iter().map(|g| of_group(&c.path, &x.path, g)));
+            }
+            out.extend(c.same_name_in.iter().map(|g| of_group(&c.path, "", g)));
         }
         out
     }

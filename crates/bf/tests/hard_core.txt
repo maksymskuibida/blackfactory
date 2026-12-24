@@ -163,7 +163,7 @@ token_stable::a_kept_token_is_dropped_when_its_work_closes_without_a_report -> p
 review_tokens::a_token_of_one_kind_is_refused_for_another -> ported -> verify_tokens::a_token_of_one_kind_is_refused_for_another
 controls::bf_next_shows_the_token_of_every_open_directive_every_time -> ported -> verify_tokens::a_lost_token_is_replaced_by_starting_the_verification_again
 attacks::t5_a_hand_written_receipt_is_rejected -> ported -> verify_receipts::a_hand_written_receipt_is_ignored
-attacks::t5_a_receipt_for_other_content_is_rejected -> ported -> verify_flow::a_receipt_of_other_content_does_not_count
+attacks::t5_a_receipt_for_other_content_is_rejected -> ported -> verify_flow::a_receipt_of_other_content_or_of_no_checkout_of_the_engine_does_not_count
 attacks::t5_a_command_that_changes_the_files_gets_no_receipt -> ported -> verify_receipts::a_command_that_changes_the_files_gets_no_receipt
 hardening::a_fake_program_first_on_the_callers_path_cannot_make_a_check_pass -> ported -> verify_receipts::a_fake_program_first_on_the_callers_path_cannot_make_a_command_pass
 hardening::git_variables_from_the_caller_cannot_move_the_content_hash -> ported -> verify_receipts::git_variables_from_the_caller_cannot_move_the_content_hash
@@ -558,13 +558,13 @@ guard_bypass::a_copy_onto_a_read_variable_is_refused_as_a_write_not_a_delete -> 
 guard_bypass::a_writer_started_through_xargs_is_judged_by_its_input -> ported -> guard_writers::a_writer_started_through_xargs_is_judged_by_its_input (an input that is not on the line runs now, because the guard cannot tell what it holds)
 guard_cases::every_case_the_third_review_measured_wrong_answers_as_expected -> ported -> guard_writers::every_case_the_third_review_measured_wrong_answers_as_expected (without the cases of units, checkpoints, reviews, git and lock files, whose rules are gone, and without a target that only a parameter set by `set --` or an unknown variable names, which runs; what is left of a loop, `xargs`, `find` and code stands in the other tests of the file)
 guard_cases::the_honest_neighbours_of_the_cases_still_pass -> ported -> guard_writers::the_honest_neighbours_of_the_cases_still_pass (without the cases of a unit's file list)
-guard_cases::a_filtered_find_handing_matches_to_reading_code_gets_one_answer_at_every_depth -> ported -> guard_writers::a_filtered_find_handing_matches_to_reading_code_gets_one_answer_at_every_depth (on the log; records and the policy are the session's own to edit)
+guard_cases::a_filtered_find_handing_matches_to_reading_code_gets_one_answer_at_every_depth -> retired -> rule dropped by the design (D-34: the files that a `find` hands to the code of another interpreter)
 guard_cases::a_copy_into_a_folder_of_a_working_copy_is_judged_on_the_file_that_lands -> retired -> feature removed (units and their working copies)
 guard_cases::the_mode_and_value_words_of_the_writers_are_not_paths -> ported -> guard_writers::the_mode_and_value_words_of_the_writers_are_not_paths (without the working copy of a unit)
 guard_cases::honest_cleaning_and_unstaging_from_the_main_checkout_pass -> ported -> guard_writers::a_filtered_find_that_hands_matches_to_writing_code_is_judged_as_a_delete (without the refusals of git steps and of a cleaning `find`, which are ordinary work now)
 guard_cases::the_root_of_a_working_copy_is_judged_like_a_folder -> retired -> feature removed (units and their working copies)
 guard_cases::an_interpreter_reading_a_record_by_its_absolute_path_passes -> ported -> guard_writers::copying_a_record_out_by_its_absolute_path_is_a_read
-guard_cases::a_filtered_find_that_hands_matches_to_writing_code_is_judged_as_a_delete -> ported -> guard_writers::a_filtered_find_that_hands_matches_to_writing_code_is_judged_as_a_delete (without the working copy of a unit)
+guard_cases::a_filtered_find_that_hands_matches_to_writing_code_is_judged_as_a_delete -> ported -> guard_writers::a_filtered_find_that_hands_matches_to_writing_code_is_judged_as_a_delete (without the working copy of a unit, and without the code of another interpreter, which D-34 no longer reads)
 guard_writes::an_edit_script_on_standard_input_may_hold_source_text_naming_the_factory_folders -> ported -> guard_writers::an_edit_script_on_standard_input_may_hold_source_text_naming_the_factory_folders (on the log; records and the policy are the session's own to edit)
 guard_writes::a_file_written_by_heredoc_into_the_units_own_files_passes -> ported -> guard_writers::an_edit_script_on_standard_input_may_hold_source_text_naming_the_factory_folders
 guard_writes::a_shell_write_in_the_units_copy_outside_its_list_passes_and_a_protected_one_is_refused -> retired -> feature removed (units and their working copies)
@@ -592,22 +592,22 @@ guard_links::step_two_the_paths_the_plumbing_writes_are_held_to_the_scope -> ret
 guard_links::the_plumbing_is_judged_in_a_checkpoint_working_copy_too -> retired -> rule dropped by the design (the guard refuses no step of git)
 guard_links::step_three_a_write_through_a_dangling_link_is_judged_where_the_link_leads -> ported -> guard_writers::step_three_a_write_through_a_dangling_link_is_judged_where_the_link_leads (on the log; records and the policy are the session's own to edit)
 guard_links::a_dangling_link_that_leads_outside_the_scope_is_a_write_outside_it -> retired -> feature removed (units and their working copies)
-guard_links::a_path_held_in_a_variable_is_judged_for_os_replace_and_truncate_sync -> ported -> guard_writers::a_path_held_in_a_variable_is_judged_for_os_replace_and_truncate_sync (on the log; records and the policy are the session's own to edit)
-guard_links::a_version_number_is_not_a_path_beside_a_delete_through_a_variable -> ported -> guard_writers::a_version_number_is_not_a_path_beside_a_delete_through_a_variable (on the log; records and the policy are the session's own to edit)
+guard_links::a_path_held_in_a_variable_is_judged_for_os_replace_and_truncate_sync -> retired -> rule dropped by the design (D-34: a path in a variable of program code)
+guard_links::a_version_number_is_not_a_path_beside_a_delete_through_a_variable -> retired -> rule dropped by the design (D-34: a path in a variable of program code)
 guard_workspace::a_code_repositorys_git_folder_is_closed_to_shell_writes_from_the_workspace_root -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
 guard_workspace::everyday_commands_on_a_code_repository_still_pass_from_the_workspace_root -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
 guard_workspace::a_builder_in_a_workspace_cannot_reach_a_code_repositorys_git_folder -> retired -> feature removed (units and their working copies)
 guard_workspace::a_working_copy_of_a_workspace_cannot_stash_and_nobody_names_the_engines_lock_files -> retired -> feature removed (units and their working copies)
-guard_workspace::copying_a_record_out_by_its_absolute_path_is_a_read -> ported -> guard_writers::copying_a_record_out_by_its_absolute_path_is_a_read (on the log; records and the policy are the session's own to edit)
-guard_workspace::ruby_deleting_through_a_file_object_a_read_returns_is_refused -> ported -> guard_writers::ruby_deleting_through_a_file_object_a_read_returns_is_refused (on the log; records and the policy are the session's own to edit)
-guard_workspace::a_delete_through_a_variable_that_holds_a_relative_path_is_refused -> ported -> guard_writers::a_delete_through_a_variable_that_holds_a_relative_path_is_refused (on the log; records and the policy are the session's own to edit)
+guard_workspace::copying_a_record_out_by_its_absolute_path_is_a_read -> ported -> guard_writers::copying_a_record_out_by_its_absolute_path_is_a_read (on the log; records and the policy are the session's own to edit; without a path that the code holds in a variable or a file object, which D-34 no longer reads)
+guard_workspace::ruby_deleting_through_a_file_object_a_read_returns_is_refused -> retired -> rule dropped by the design (D-34: a path in a file object of program code)
+guard_workspace::a_delete_through_a_variable_that_holds_a_relative_path_is_refused -> retired -> rule dropped by the design (D-34: a path in a variable of program code)
 guard_workspace::a_delete_through_a_variable_is_held_to_the_file_scope_in_a_working_copy -> retired -> feature removed (units and their working copies)
-guard_workspace::node_unlink_and_writes_through_a_variable_are_refused -> ported -> guard_writers::node_unlink_and_writes_through_a_variable_are_refused (on the log; records and the policy are the session's own to edit)
+guard_workspace::node_unlink_and_writes_through_a_variable_are_refused -> retired -> rule dropped by the design (D-34: a path in a variable of program code)
 guard_workspace::node_unlink_through_a_variable_is_held_to_the_file_scope -> retired -> feature removed (units and their working copies)
 guard_workspace::a_printed_word_next_to_a_delete_is_not_a_write -> ported -> guard_writers::a_printed_word_next_to_a_delete_is_not_a_write (on the log; records and the policy are the session's own to edit)
-guard_workspace::copies_and_opens_through_a_variable_are_refused -> ported -> guard_writers::copies_and_opens_through_a_variable_are_refused (on the log; records and the policy are the session's own to edit)
-guard_workspace::a_printed_word_with_a_period_and_a_joined_path_pass_in_a_working_copy -> ported -> guard_writers::a_printed_word_with_a_period_and_a_joined_path_pass_in_a_working_copy (on the log; records and the policy are the session's own to edit)
-guard_workspace::other_ruby_call_forms_of_a_file_delete_are_refused -> ported -> guard_writers::other_ruby_call_forms_of_a_file_delete_are_refused (on the log; records and the policy are the session's own to edit)
+guard_workspace::copies_and_opens_through_a_variable_are_refused -> retired -> rule dropped by the design (D-34: a path in a variable of program code)
+guard_workspace::a_printed_word_with_a_period_and_a_joined_path_pass_in_a_working_copy -> retired -> rule dropped by the design (D-34: a path in joined parts or a variable of program code)
+guard_workspace::other_ruby_call_forms_of_a_file_delete_are_refused -> retired -> rule dropped by the design (D-34: a path in a file object of program code)
 guard_workspace::a_delete_call_named_in_a_ruby_string_is_not_a_call -> ported -> guard_writers::a_delete_call_named_in_a_ruby_string_is_not_a_call (on the log; records and the policy are the session's own to edit)
 guard_workspace::a_relative_link_target_is_read_from_the_links_folder -> retired -> feature removed (units and their working copies)
 guard_workspace::a_relative_link_made_with_r_reads_its_target_from_the_working_directory -> ported -> guard_writers::a_relative_link_made_with_r_reads_its_target_from_the_working_directory (on the log; records and the policy are the session's own to edit)

@@ -40,6 +40,8 @@ pub struct Brief<'a> {
     /// The promises approved before that are gone now, each with its approved text.
     pub removed: &'a [(String, String)],
     pub token: &'a str,
+    /// What the checkout that the engine makes will lack, in words.
+    pub gaps: &'a [String],
 }
 
 /// Indent every line of a text under a bullet.
@@ -62,6 +64,9 @@ pub fn text(b: &Brief) -> String {
             "verify.brief.content_line",
             &[("repo", &r.repo), ("commit", &r.commit)],
         ));
+    }
+    if !b.gaps.is_empty() {
+        out.push(t("verify.brief.gaps", &[("gaps", &b.gaps.join("; "))]));
     }
     out.push(t("verify.brief.promises_head", &[]));
     for l in b.lines {
@@ -99,13 +104,17 @@ pub fn text(b: &Brief) -> String {
         )
     };
     let folders: Vec<String> = b.content.repos.iter().map(|r| folder(&r.repo)).collect();
+    let repo = match several {
+        true => t("verify.brief.repo", &[]),
+        false => String::new(),
+    };
     out.push(t(
         "verify.brief.how",
         &[
             ("n", &n),
             ("token", b.token),
             ("project", &b.project.display().to_string()),
-            ("folder", folders.first().map_or("", String::as_str)),
+            ("repo", &repo),
             ("folders", &folders.join(" ")),
         ],
     ));
@@ -165,6 +174,7 @@ mod tests {
             lines: &lines,
             removed: &removed,
             token: "tok123",
+            gaps: &[],
         });
         assert!(text.contains("V-3") || text.contains(" 3"), "{text}");
         assert!(text.to_lowercase().contains("trust nothing"), "{text}");
@@ -201,6 +211,7 @@ mod tests {
             lines: &lines,
             removed: &[],
             token: "t",
+            gaps: &[],
         });
         assert_eq!(
             said.matches(&t("verify.brief.was", &[])).count(),

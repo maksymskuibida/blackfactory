@@ -3,7 +3,7 @@
 //! The function counts a promise as passed only when its item passed and `receipts_ok` is true. This module
 //! says whether that is so: it adds no rule. For one item it checks every receipt the item names:
 //! the receipt exists, its seal is good, it is not out of count, it is a run made for this verification
-//! and this intent, it ran on the files that the verification was started for in its repository, and, for a
+//! and this intent, it ran in the checkout that the engine made of the commit the verification was started for, and, for a
 //! `pass` item, it ended with exit 0. An item with no receipt and no steps has no proof at all.
 
 use super::results::Said;
@@ -15,8 +15,6 @@ pub struct Wanted<'a> {
     pub intent: &'a str,
     /// The verification, as written in the receipts (`V-3`).
     pub verification: &'a str,
-    /// Who asked for the verification: a receipt the asker made proves nothing.
-    pub asker: &'a str,
     /// The content the verification was started for.
     pub content: &'a Content,
 }
@@ -51,14 +49,14 @@ pub fn fault_of(
     if said("verification") != wanted.verification || said("intent") != wanted.intent {
         return Some(Fault::OtherVerification);
     }
-    if !wanted.asker.is_empty() && said("ran_by") == wanted.asker {
-        return Some(Fault::ByAsker);
-    }
     let Some(repo) = wanted.content.repos.iter().find(|c| c.repo == said("repo")) else {
         return Some(Fault::OtherRepository);
     };
     if r.content() != repo.files_hash {
         return Some(Fault::OtherContent);
+    }
+    if said("commit") != repo.commit {
+        return Some(Fault::NotFresh);
     }
     if pass && r.v["exit"].as_i64() != Some(0) {
         return Some(Fault::DidNotEndWell);
@@ -76,9 +74,10 @@ pub enum Fault {
     OutOfCount,
     NotARun,
     OtherVerification,
-    ByAsker,
     OtherRepository,
     OtherContent,
+    /// It did not run in the checkout that the engine makes.
+    NotFresh,
     DidNotEndWell,
 }
 
@@ -92,7 +91,7 @@ impl Fault {
             Fault::OutOfCount => "verify.record.why.receipt.out_of_count",
             Fault::NotARun => "verify.record.why.receipt.not_a_run",
             Fault::OtherVerification => "verify.record.why.receipt.other_verification",
-            Fault::ByAsker => "verify.record.why.receipt.by_asker",
+            Fault::NotFresh => "verify.record.why.receipt.not_fresh",
             Fault::OtherRepository => "verify.record.why.receipt.other_repository",
             Fault::OtherContent => "verify.record.why.receipt.other_content",
             Fault::DidNotEndWell => "verify.record.why.receipt.did_not_end_well",
@@ -146,15 +145,15 @@ mod tests {
         Wanted {
             intent: "one",
             verification: "V-1",
-            asker: "asker",
             content: c,
         }
     }
 
     fn receipt(id: &str, repo: &str, hash: &str, exit: i64) -> Receipt {
+        let commit = if repo == "api" { "c2" } else { "c1" };
         Receipt {
             v: json!({"id": id, "type": "run", "verification": "V-1", "intent": "one", "repo": repo,
-                      "content_hash": hash, "exit": exit}),
+                      "content_hash": hash, "commit": commit, "exit": exit}),
             seal_ok: true,
             stale: false,
         }
@@ -227,17 +226,16 @@ mod tests {
     }
 
     #[test]
-    fn a_receipt_the_asker_made_does_not_count_and_one_by_nobody_known_does() {
+    fn a_receipt_of_a_run_outside_the_engines_checkout_does_not_count() {
         let c = content();
-        let by = |who: &str| {
+        for commit in [json!(null), json!("c9")] {
             let mut r = receipt("rc-1", "app", "h-app", 0);
-            r.v["ran_by"] = json!(who);
-            fault_of("rc-1", true, &wanted(&c), &[r])
-        };
-        assert_eq!(by("asker"), Some(Fault::ByAsker));
-        assert_eq!(by("asker/agent-1"), None, "an agent is another identity");
-        assert_eq!(by("verifier"), None);
-        assert_eq!(by(""), None);
+            r.v["commit"] = commit;
+            assert_eq!(
+                fault_of("rc-1", true, &wanted(&c), &[r]),
+                Some(Fault::NotFresh)
+            );
+        }
     }
 
     #[test]

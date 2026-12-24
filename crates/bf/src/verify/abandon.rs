@@ -43,6 +43,8 @@ pub fn abandon(cx: &mut Cx, asked: &str, why: &str, who: &str) -> R<u64> {
         VERIFY_ABANDONED,
         json!({"n": n, "why": why, "who": who}),
     )])?;
+    drop(log);
+    super::checkout::over(cx.project(), n);
     Ok(n)
 }
 

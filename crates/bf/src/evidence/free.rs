@@ -10,13 +10,23 @@ use super::{
     shell_operator_word, write_output_ignore, write_receipt, CHECK_SHELL,
 };
 use crate::around::duties::Duty;
-use crate::refusal::{from_key, refuse, R};
+use crate::refusal::{refuse, R};
 use crate::statecache::Cx;
 use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
+
+/// The checkout that the engine made for a run.
+#[derive(Clone, Copy)]
+pub struct Made<'a> {
+    pub commit: &'a str,
+    /// The hash of its files before the command starts.
+    pub files: &'a str,
+    /// What it lacks because this machine does not hold it, in words.
+    pub gaps: &'a [String],
+}
 
 /// What a verifier asks the engine to run.
 pub struct FreeRun<'a> {
@@ -30,10 +40,9 @@ pub struct FreeRun<'a> {
     pub argv: &'a [String],
     /// The folder to run in.
     pub dir: &'a Path,
-    /// The hash of the files the verification was started for, when it is known: a run on other files
-    /// would leave a receipt that proves nothing, so it is refused before the command starts.
-    pub wanted: Option<&'a str>,
-    /// Who runs it, as the guard saw the call; empty when that is not known.
+    /// The checkout that the engine made for this run. A run for a duty has none: it runs where the worker is.
+    pub made: Option<Made<'a>>,
+    /// Who runs it for a duty, as the guard saw the call; empty when that is not known.
     pub by: &'a str,
 }
 
@@ -78,18 +87,18 @@ fn branch_of(dir: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn run_with(cx: &mut Cx, ask: &FreeRun, more: &[(&str, Value)]) -> R<Value> {
-    let p = &cx.project().clone();
-    let name = ask.name.trim();
+/// Refuses a name and a command that cannot be run, before anything is made for them.
+pub fn fits(name: &str, argv: &[String]) -> R<()> {
+    let name = name.trim();
     if name.is_empty() || name.contains(char::is_whitespace) || name.contains('/') {
         return Err(refuse(
             strings::t("verify.run.no_name.refused", &[]),
-            strings::t("verify.run.no_name.because", &[("name", ask.name)]),
+            strings::t("verify.run.no_name.because", &[("name", name)]),
             &[&strings::t("verify.run.no_name.step", &[])],
             strings::t("verify.run.no_name.worked", &[]),
         ));
     }
-    if ask.argv.is_empty() {
+    if argv.is_empty() {
         return Err(refuse(
             strings::t("verify.run.no_command.refused", &[]),
             strings::t("verify.run.no_command.because", &[]),
@@ -97,7 +106,10 @@ fn run_with(cx: &mut Cx, ask: &FreeRun, more: &[(&str, Value)]) -> R<Value> {
             strings::t("verify.run.no_command.worked", &[]),
         ));
     }
-    if let Some(w) = shell_operator_word(ask.argv, false) {
+    if argv.iter().any(|w| w.contains(super::SEPARATOR)) || name.contains(super::SEPARATOR) {
+        return Err(crate::refusal::from_key("verify.run.separator", &[]));
+    }
+    if let Some(w) = shell_operator_word(argv, false) {
         return Err(refuse(
             strings::t("verify.run.operator.refused", &[("name", name)]),
             strings::t("verify.run.operator.because", &[("word", &w)]),
@@ -105,17 +117,17 @@ fn run_with(cx: &mut Cx, ask: &FreeRun, more: &[(&str, Value)]) -> R<Value> {
             strings::t("verify.run.operator.worked", &[]),
         ));
     }
-    let before = files_of(p, ask.dir)?;
-    if ask.wanted.is_some_and(|w| w != before) {
-        return Err(from_key(
-            "verify.run.other_content",
-            &[
-                ("name", name),
-                ("dir", &ask.dir.display().to_string()),
-                ("verification", ask.verification),
-            ],
-        ));
-    }
+    Ok(())
+}
+
+fn run_with(cx: &mut Cx, ask: &FreeRun, more: &[(&str, Value)]) -> R<Value> {
+    let p = &cx.project().clone();
+    fits(ask.name, ask.argv)?;
+    let name = ask.name.trim();
+    let before = match ask.made {
+        Some(made) => made.files.to_string(),
+        None => files_of(p, ask.dir)?,
+    };
     let (load, cores) = machine_load();
     // The pinned programs live in the state folder: a reader has none to compare with.
     let program_note = if crate::reader::is_reader(p) {
@@ -198,6 +210,10 @@ fn run_with(cx: &mut Cx, ask: &FreeRun, more: &[(&str, Value)]) -> R<Value> {
         "cores": cores,
         "folder": folder,
     });
+    if let Some(made) = &ask.made {
+        v["commit"] = json!(made.commit);
+        v["gaps"] = json!(made.gaps.join("; "));
+    }
     for (key, value) in more {
         v[*key] = value.clone();
     }

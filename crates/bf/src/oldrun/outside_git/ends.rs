@@ -10,8 +10,8 @@ use std::rc::Rc;
 #[derive(Clone)]
 pub(super) enum End {
     None,
-    /// The last part alone.
-    Name,
+    /// The last part alone, and who gives it.
+    Name(Rc<BTreeSet<String>>),
     /// This many parts from its end, two or more, and who gives them.
     Path(usize, Rc<BTreeSet<String>>),
 }
@@ -19,18 +19,24 @@ pub(super) enum End {
 impl End {
     /// Take in a text that gives the last part with this many folders before it.
     fn add(&mut self, of: &Text, folders: usize) {
-        match self {
-            End::Path(parts, by) if folders > 0 => {
-                *parts = (*parts).max(folders + 1);
-                if !by.contains(&of.by) {
-                    Rc::make_mut(by).insert(of.by.clone());
-                }
+        let (parts, by) = match self {
+            End::Path(parts, by) if folders > 0 => (Some(parts), by),
+            End::Name(by) if folders == 0 => (None, by),
+            End::Path(..) => return,
+            _ => {
+                let by = Rc::new(BTreeSet::from([of.by.clone()]));
+                *self = match folders {
+                    0 => End::Name(by),
+                    n => End::Path(n + 1, by),
+                };
+                return;
             }
-            _ if folders > 0 => {
-                *self = End::Path(folders + 1, Rc::new(BTreeSet::from([of.by.clone()])))
-            }
-            End::None => *self = End::Name,
-            _ => {}
+        };
+        if let Some(parts) = parts {
+            *parts = (*parts).max(folders + 1);
+        }
+        if !by.contains(&of.by) {
+            Rc::make_mut(by).insert(of.by.clone());
         }
     }
 }
@@ -173,7 +179,7 @@ impl<'a> Ends<'a> {
         for n in 1..inside.len() {
             match self.ask(&inside[..n], true, is_said) {
                 End::None => {}
-                End::Name => found.1 = End::Name,
+                name @ End::Name(_) => found.1 = name,
                 path => return (n, path),
             }
         }

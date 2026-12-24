@@ -3,6 +3,7 @@
 //! `--put-back <n>` goes to the put-back of `spacefiles::edit`.
 
 use super::super::{out, start_dir, Args};
+use crate::cli::context_of;
 use crate::hook::MakeCx;
 use crate::refusal::R;
 use crate::spacefiles::{self, layers};
@@ -22,7 +23,7 @@ pub(crate) fn cmd_show(args: &Args, make_cx: &MakeCx) -> R<()> {
             ));
         }
     }
-    let ctx = args.context()?;
+    let ctx = context_of(args)?;
     if let Some(n) = args.flag("put-back") {
         let mut v = spacefiles::edit::put_back(&cx, n)?;
         // The context line names the space the event belongs to, not the calling session's (S-14).

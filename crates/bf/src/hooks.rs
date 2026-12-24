@@ -5,6 +5,7 @@
 //! flag is on. The harness's names and the form of each answer are adapter data.
 
 use crate::absent;
+pub use crate::adapter::knows;
 use crate::adapter::{HookEvent, DATA};
 use crate::events;
 use crate::refusal::R;
@@ -116,12 +117,6 @@ pub(crate) fn limit_secs(event: &str) -> Option<u64> {
 pub(crate) fn answer_for(event: &str, text: &str) -> Option<Value> {
     let e = DATA.hook_events.iter().find(|e| e.event == event)?;
     answer(e, text, "")
-}
-
-/// Whether the adapter names the event, or it is one the dispatcher answers with nothing: a stop of the
-/// unit map, or a wider event of the harness.
-pub fn knows(event: &str) -> bool {
-    DATA.hook_events.iter().any(|e| e.event == event)
 }
 
 /// What `bf hook <event>` prints for the payload, or `None` for nothing. The call is marked as reached

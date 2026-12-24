@@ -3,7 +3,7 @@
 use super::super::{out, Args};
 use super::outside::not_looked;
 use super::{facts_of, run_of};
-use crate::oldrun::{check, facts, idea, narrow, on_main, outside_git};
+use crate::oldrun::{check, facts, idea, narrow, on_main, outside_git, plan_fields};
 use crate::refusal::R;
 use crate::statecache::Cx;
 use crate::strings::t;
@@ -22,9 +22,15 @@ pub(super) fn cmd_facts(args: &Args, cx: &mut Cx) -> R<()> {
         on_main::fill(&mut f.units.landed, &p.repos);
         let (outside, where_to_look) = not_looked(&run);
         let mut v = facts::to_json(&f);
+        let of_plan = plan_fields::of_run(&f);
         v["outside_git"] = outside;
+        v["plan_fields"] = serde_json::json!(of_plan);
         out(args, &v, || {
             let mut said = overview(&run, &f, &log);
+            if !of_plan.is_empty() {
+                said.push(t("oldrun.plan_fields.facts", &[]));
+                said.extend(of_plan.iter().map(plan_fields::Sum::line));
+            }
             said.extend(outside_git::gone_line(&f));
             said.push(where_to_look);
             said.join("\n")

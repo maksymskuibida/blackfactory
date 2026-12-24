@@ -22,6 +22,7 @@ use super::keeping::{
     bears, holds_words, is_known, keeps_answer, keeps_rule, named_in_from, open_gaps,
 };
 use super::pairs::Said;
+use super::plan_fields::Sum;
 use super::rules::{Now, Standing};
 use crate::flow::page::{self, Page, ParseError};
 use crate::strings;
@@ -120,6 +121,8 @@ pub struct Report {
     pub not_carried: usize,
     /// The items under "Not carried" that say which part of an id is left out.
     pub partial: usize,
+    /// What no item names and only served the plan of the old flow.
+    pub plan_fields: Vec<Sum>,
     /// What is left out by a word of the human and not by a later text.
     pub ways_out: Vec<WayOut>,
     /// Ids of the kinds of machinery, as the files state them (kind and count).
@@ -150,6 +153,7 @@ impl Report {
 
     /// Take in how the approved texts stand in the records.
     fn cover(&mut self, facts: &Facts, covered: Coverage) {
+        self.plan_fields = covered.plan_fields;
         self.ways_out = covered.ways_out;
         self.carried = covered.carried;
         self.not_carried = covered.not_carried;
@@ -190,6 +194,10 @@ impl Report {
         if self.partial > 0 {
             let n = self.partial.to_string();
             out.push(strings::t("oldrun.check.partial", &[("n", &n)]));
+        }
+        if !self.plan_fields.is_empty() {
+            out.push(strings::t("oldrun.plan_fields.check", &[]));
+            out.extend(self.plan_fields.iter().map(Sum::line));
         }
         for (id, title, by) in &self.dropped {
             out.push(strings::t(

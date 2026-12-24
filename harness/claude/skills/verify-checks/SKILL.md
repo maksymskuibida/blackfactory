@@ -10,8 +10,8 @@ You check that what was designed is what got built. `bf verify start` prints the
 ## Method
 
 1. Read the brief. It lists each promise with its ID, and says which ones were edited after the approval. For each promise write down what a person would see if it is kept, and pick the command or the steps that show exactly that. A command that would also pass with the promise broken proves nothing. Never skip a check because it looks slow.
-2. Work in a clean checkout of the content the brief names, one folder for each repository. Keep your scripts, your notes and the results file outside it.
-3. Run each command there through the engine: `bf verify run --token T NAME -- COMMAND`, with `--dir PATH` for the checkout and `--repo NAME` when the project has several repositories. `NAME` is a short name you choose. A receipt made on other content does not count, and a command you ran by hand is no proof.
+2. Make a clean checkout of the content the brief names, one folder for each repository, to use the product in and to record from. Keep your scripts, your notes and the results file outside it.
+3. Run each command through the engine: `bf verify run --token T NAME -- COMMAND`, with `--repo NAME` when the project has several repositories. `NAME` is a short name you choose. The engine makes the checkout it runs in and keeps it, so a second run finds what the first one built. A command you ran by hand is no proof.
 4. A check that already ran on the same content runs again only with a reason you can write down, and you say it in your report. Do not repeat a failing check until it passes and call that flakiness.
 5. Judge each promise by what you observe in the built result, from its text and not from how the code was written.
 6. Settle each promise as `pass` or `fail`:

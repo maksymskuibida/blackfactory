@@ -3,8 +3,10 @@
 pub mod absent;
 pub mod adapter;
 pub mod around;
+pub mod base;
 pub mod cli;
 pub mod cloud;
+pub mod context;
 pub mod decisions;
 pub mod doctor;
 pub mod events;

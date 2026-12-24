@@ -4,6 +4,7 @@
 
 use super::{checked, not_built, out, read_stdin, Args};
 use crate::around::checklist;
+use crate::cli::context_of;
 use crate::flow::decide::{decide, JudgeMode};
 use crate::flowcmd::decision::{self, NewDecision};
 use crate::flowcmd::events::{act_json, mode_name, mode_of};
@@ -310,7 +311,7 @@ pub(crate) fn cmd_change(args: &Args, make_cx: &MakeCx) -> R<()> {
 /// A reader's decision: a line without a seal in this session's own file.
 fn own_decision(args: &Args, p: &crate::store::Project, d: &NewDecision) -> R<String> {
     decision::complete(d)?;
-    let session = args.context().ok().and_then(|c| c.session_id);
+    let session = context_of(args).ok().and_then(|c| c.session_id);
     let data = json!({
         "important": d.important,
         "what": d.what.trim(),
@@ -393,7 +394,7 @@ pub(crate) fn cmd_decision(args: &Args, make_cx: &MakeCx) -> R<()> {
             let who = args
                 .flag("who")
                 .map(str::to_string)
-                .or_else(|| args.context().ok().and_then(|c| c.session_id))
+                .or_else(|| context_of(args).ok().and_then(|c| c.session_id))
                 .unwrap_or_default();
             let new = NewDecision {
                 important,

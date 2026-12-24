@@ -170,8 +170,6 @@ fn a_repository_of_a_workspace_with_its_own_factory_folder_is_verified_whole() {
         "--token",
         &s.token,
         "belt",
-        "--dir",
-        app.to_str().unwrap(),
         "--",
         "test",
         "-f",
@@ -219,10 +217,11 @@ fn a_relative_folder_is_read_from_where_the_command_runs() {
         &fx.root,
         &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()],
     );
-    let o = fx.must(&[
+    // A run takes no folder: the engine makes the checkout.
+    let o = fx.refused(&[
         "verify", "run", "--token", &s.token, "here", "--dir", "../copy", "--", "true",
     ]);
-    assert!(o.stdout.contains("here"), "{}", o.all());
+    assert!(o.stderr.contains("Leave `--dir` out"), "{}", o.stderr);
     let sd = fx.state_dir();
     bf::guard::caller::write_pass_in(
         &fx.project().read_key().unwrap(),
@@ -521,6 +520,12 @@ fn a_shallow_clone_that_is_ahead_is_a_checkout_of_the_repository_it_came_from() 
     let r = start(&mut Cx::new(&p), &who("asker"), &named);
     assert!(matches!(r, Err(Fail::Refused(_))), "nothing ties the two yet");
     git(&app, &["remote", "add", "origin", &hub]);
+    // The checks run in a checkout that is made from the project's own repository.
+    match start(&mut Cx::new(&p), &who("asker"), &named) {
+        Err(Fail::Refused(r)) => assert!(r.because.contains("does not hold the commit"), "{r:?}"),
+        other => panic!("{other:?}"),
+    }
+    git(&app, &["fetch", "-q", "origin"]);
     started(&p, &named);
     let r = start(
         &mut Cx::new(&p),

@@ -86,7 +86,8 @@ pub fn tree_files_hash(dir: &Path, commit: &str, whole: bool) -> R<String> {
                 &[("commit", commit), ("stderr", &o.stderr)],
             )));
         }
-        let o = gitx::run(dir, &["write-tree"], &envs)?;
+        // A partial clone lacks contents that the tree names. The hash is the same without them.
+        let o = gitx::run(dir, &["write-tree", "--missing-ok"], &envs)?;
         if !o.ok {
             return Err(err(strings::t(
                 "verify.content.read_tree",
@@ -134,7 +135,7 @@ fn blind_spots(dir: &Path) -> R<Blind> {
 }
 
 /// Whether a path lies in the engine's own folders, which the hash leaves out.
-fn is_engines(path: &str) -> bool {
+pub(super) fn is_engines(path: &str) -> bool {
     ["factory", ".bf"].iter().any(|own| {
         path.strip_prefix(own)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))

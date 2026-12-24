@@ -3,13 +3,11 @@
 
 use super::{out, project_unchecked, start_dir, Args};
 use crate::around::harness::{check, denies, runs_a_bf_hook, wants_from_fragment, Report, Shipped};
+use crate::base::shipped::data;
+pub(crate) use crate::base::shipped::shipped_hash;
 use crate::refusal::{refuse, R};
 use crate::strings::t;
 use serde_json::json;
-
-mod data {
-    include!(concat!(env!("OUT_DIR"), "/harness_data.rs"));
-}
 
 /// The set this binary ships, as the build listed it.
 fn shipped() -> Shipped {
@@ -33,14 +31,6 @@ fn shipped() -> Shipped {
             .map(|(p, hs)| (p.to_string(), hs.iter().map(|h| h.to_string()).collect()))
             .collect(),
     }
-}
-
-/// The hash of the file this engine ships for a path below `.claude`.
-pub(crate) fn shipped_hash(path: &str) -> Option<&'static str> {
-    data::FILES
-        .iter()
-        .find(|(p, _)| *p == path)
-        .map(|(_, h)| *h)
 }
 
 /// Whether the harness under `root` is behind what this engine ships. A harness is installed there when the

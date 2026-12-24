@@ -132,9 +132,9 @@ impl Drop for WaitCap {
 }
 
 /// The wait of a hook for all its locks together, in milliseconds: a part of the prompt hook's limit, which
-/// comes from one place (`turn_spool::PROMPT_HOOK_TIMEOUT_S`). The message is written before any lock is
+/// comes from one place (`base::limits::PROMPT_HOOK_TIMEOUT_S`). The message is written before any lock is
 /// waited for; the steps after it wait within this.
-pub const HOOK_WAIT_MS: u64 = crate::turn_spool::HOOK_WAIT_MS;
+pub const HOOK_WAIT_MS: u64 = crate::base::limits::HOOK_WAIT_MS;
 
 fn open_lock_file(path: &std::path::Path) -> R<fs::File> {
     if let Some(dir) = path.parent() {
@@ -146,6 +146,21 @@ fn open_lock_file(path: &std::path::Path) -> R<fs::File> {
         .read(true)
         .write(true)
         .open(path)?)
+}
+
+/// A hold on a folder that lies outside the project, by the lock file in it, with the number of that file on the disk:
+/// whoever waited looks whether the file is still the one in the folder. Without `ms` it waits as long as a command
+/// waits for any lock.
+pub fn on_folder(
+    path: &std::path::Path,
+    shared: bool,
+    ms: Option<u64>,
+    what: &str,
+) -> R<(EngineLock, u64)> {
+    let file = open_lock_file(path)?;
+    wait_for(&file, shared, what, ms.unwrap_or_else(wait_ms))?;
+    let node = std::os::unix::fs::MetadataExt::ino(&file.metadata()?);
+    Ok((EngineLock::bare(file), node))
 }
 
 fn take_at(path: std::path::PathBuf, what: &str, ms: u64) -> R<EngineLock> {

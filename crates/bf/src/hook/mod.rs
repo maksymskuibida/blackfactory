@@ -12,10 +12,10 @@ mod turn_end;
 
 use crate::absent::Say;
 use crate::around::wake;
-use crate::cli::{pretty, read_stdin, start_dir, Args};
+use crate::base::args::{pretty, read_stdin, start_dir, Args};
+pub(crate) use crate::context::open::MakeCx;
 use crate::oldrun::detect;
 use crate::refusal::R;
-use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
 use serde_json::Value;
@@ -23,10 +23,6 @@ use std::path::PathBuf;
 
 /// The part of the answer hook's limit (10 s) the catch-up may use.
 const PICKED_CATCH_UP_MS: u64 = 3_000;
-
-/// Makes the command's context once the hook has found the project its payload names. The dispatch
-/// hands it in.
-pub(crate) type MakeCx<'a> = dyn Fn(&crate::store::Project) -> Cx + 'a;
 
 /// `bf hook <event>` in the one flow.
 pub(crate) fn run(args: &Args, make_cx: &MakeCx, warm: &MakeCx) -> R<()> {
@@ -68,7 +64,7 @@ fn answer(
 ) -> Option<Value> {
     // The unit map's stop hook belongs to the old flow: its script may still stand in an old project,
     // and it is answered with nothing.
-    let named = crate::hooks::knows(event);
+    let named = crate::adapter::knows(event);
     if event == "stop-map" || !(named || crate::around::hooktable::EVENTS.contains(&event)) {
         return None;
     }

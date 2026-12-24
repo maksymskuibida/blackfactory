@@ -1,9 +1,9 @@
 # Source files over 1,500 lines, each with its ceiling. Only delete, lower or rename (same or lower figure); see structure_ratchet.rs.
-events.rs 2951
+events.rs 2933
 flow/decide.rs 1599
 flow/props.rs 2756
 flowcmd/word.rs 1523
-guard.rs 6931
+guard.rs 5575
 oldrun/facts.rs 2938
 remote/sync.rs 2640
 remote/witness.rs 1511

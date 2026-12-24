@@ -32,7 +32,7 @@ has costly-turns 'your turns are the costly ones' $MAIN
 has costly-turns 'long management to a conductor' $MAIN
 has cleanup 'clean up after yourself' $MAIN
 has cleanup 'nothing left behind' $COND
-has ways-weighed 'say which one you recommend and what the others cost' $WAYS
+has ways-weighed 'show the person at the design gate what you chose and what the others cost in waiting' $WAYS
 has ways-weighed 'when the job is small' $WAYS
 has questions 'questions and usual options' $WAYS
 has questions 'every list above is open' $WAYS
@@ -55,9 +55,9 @@ has rule-lines 'runs .bf human-turn., .bf hook. or .bf guard.' rules/factory.md
 has rule-lines 'only the main session, or a session it names, sets or takes off a rule' rules/factory.md
 has rules-worth 'whenever you see something worth keeping' $MAIN
 has rules-worth 'do it at any time' $MAIN
-has rules-worth 'project.*team.*workspace' $MAIN
+has rules-worth '--level (factory|space)' $MAIN
 has rules-worth 'it has no effect yet' $MAIN
-has rules-worth 'read the project.s rules and its way of building again' $MAIN
+has rules-worth 'read the rules of the factory and of your space and the way of building again' $MAIN
 has rules-worth 'propose it then with .bf rule propose' $COND
 has rules-carried 'the move puts none of them in force' agents/migrator.md
 has rules-carried 'propose each such rule and text that .bf oldrun check. names' agents/migrator.md

@@ -97,7 +97,7 @@ bf rule propose --level intent --text "RULE" --why TEXT
 "help.of.verify" = """
 bf verify start [--dir NAME=PATH]
   Start the final verification: print the brief and the verifier's token.
-bf verify run --token T NAME [--dir PATH] [--repo NAME] -- COMMAND
+bf verify run --token T NAME [--repo NAME] -- COMMAND
   Run one program, with no shell, and write a sealed receipt.
 bf verify record --token T --file FILE --dir PATH
   Record the verifier's results. With several repositories give one --dir NAME=PATH for each.

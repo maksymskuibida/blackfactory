@@ -6,6 +6,7 @@ use super::check::{from_ids, p_section_is_not_carried, says_new};
 use super::coverage::{WayOut, Why};
 use super::facts::{Approved, Facts, JudgedChange};
 use super::pairs::{self, day, Contradiction, Found, Old, Side, Texts};
+use super::plan_fields::Sum;
 use super::sentences::collapsed;
 use super::units::{added, lines_of, PINS};
 use crate::flow::page::{Heading, Item, Page};
@@ -23,6 +24,8 @@ pub struct Given<'a> {
     pub pairs: &'a Found,
     /// The approved claims that go because the human said so.
     pub ways_out: &'a [WayOut],
+    /// What no item names and only served the plan of the old flow.
+    pub plan_fields: &'a [Sum],
     /// The old words that an item names, each with a line that says what they are.
     pub old_words: &'a dyn Fn(&Item) -> Vec<(String, String)>,
     /// A record of the old run as text.
@@ -103,6 +106,10 @@ pub fn arrange(given: &Given, pages: &[Page]) -> Moved {
             not_carried.into_iter().map(as_it_is).collect(),
         ),
         section("judged", judged),
+        section(
+            "plan_fields",
+            given.plan_fields.iter().map(plan_field).collect(),
+        ),
     ];
     Moved {
         first: parts.into_iter().flatten().collect(),
@@ -126,7 +133,8 @@ fn as_it_is(i: Item) -> Entry {
 }
 
 /// The titles of the sections that the engine writes on this page.
-const OURS: [&str; 8] = [
+const OURS: [&str; 9] = [
+    "oldrun.gate.plan_fields.title",
     "oldrun.gate.ways_out.title",
     "oldrun.gate.answered.title",
     "oldrun.gate.new.title",
@@ -272,6 +280,17 @@ fn ways_out(given: &Given) -> Vec<Entry> {
         }
     };
     given.ways_out.iter().enumerate().map(one).collect()
+}
+
+/// A field that only served the plan of the old flow, with its counts, and what stands in it behind a fold.
+fn plan_field(sum: &Sum) -> Entry {
+    let line = t("oldrun.gate.plan_fields.values", &[("field", &sum.field)]);
+    Entry {
+        id: row_id("field", &sum.field),
+        kind: "field".into(),
+        sentence: sum.line(),
+        parts: vec![(FOLD.to_string(), under(line, &sum.values()))],
+    }
 }
 
 /// A change that only the judge approved, with both texts.
@@ -465,6 +484,7 @@ mod tests {
             texts: &texts,
             pairs: &pairs::look(&against, &[(&page, true)]),
             ways_out: &[],
+            plan_fields: &[],
             old_words: &|i| match i.id.as_str() {
                 "N-5" => Vec::new(),
                 id => vec![(format!("Old words of {id}"), "Old.".to_string())],

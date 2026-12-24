@@ -15,7 +15,7 @@ use super::events::{list_shown, LIST_SHOWN, POLICY_NOTICED};
 use super::gather::append;
 use super::renamed::Renamed;
 use crate::around::who::{under_another, Who};
-use crate::cli::Args;
+use crate::base::args::Args;
 use crate::flow::decide::{Open, OpenChange, Shown, Standing};
 use crate::guard::caller::{told, Told};
 use crate::reader::own;

@@ -4,15 +4,8 @@ approval hooks
 approval intents
 approval log
 approval state
-base context
-base log
-cli gates
-cli guard
 cli hooks
 cli lead
-cli remote
-cli rules
-cli shell
 cli verify
 context history
 context intents
@@ -31,7 +24,6 @@ gates rules
 gates standing
 gates state
 gates verify
-guard hooks
 guard lead
 guard project
 guard shell
@@ -39,7 +31,6 @@ history log
 history remote
 history upkeep
 hooks lead
-hooks rules
 intents log
 intents rules
 intents standing

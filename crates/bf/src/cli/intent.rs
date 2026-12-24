@@ -2,6 +2,7 @@
 //! and archiving take the human's quoted words; listing decides nothing and needs none.
 
 use super::{out, start_dir, Args};
+use crate::cli::context_of;
 use crate::decisions::Named;
 use crate::hook::MakeCx;
 use crate::intents::{self, Registry, Said, State};
@@ -17,7 +18,7 @@ use serde_json::{json, Value};
 pub(crate) fn cmd_intent(args: &Args, make_cx: &MakeCx) -> R<()> {
     let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
     let p = Project::discover_workspace(&start_dir(args))?;
-    let ctx = args.context()?;
+    let ctx = context_of(args)?;
     let _ = crate::session::settle(&p, &ctx);
     let cx = &mut make_cx(&p);
     match sub {

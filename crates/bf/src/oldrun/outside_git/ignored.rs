@@ -37,6 +37,12 @@ pub struct Group {
     /// How many of them, from the first on, have a name that a record gives and that few files of the copy have.
     #[serde(skip)]
     pub rare: usize,
+    /// The first file for each end of a path that a record gives.
+    #[serde(skip)]
+    pub firsts: Vec<String>,
+    /// Who gives a name, the end of a path or a folder that fits a file of the group.
+    #[serde(skip)]
+    pub who: BTreeSet<String>,
 }
 
 impl Group {
@@ -60,20 +66,30 @@ struct Counted {
     path: String,
     /// Who gives the end of a path that fits it.
     by: Option<Rc<BTreeSet<String>>>,
+    /// Who gives a name that it has.
+    by_name: Option<Rc<BTreeSet<String>>>,
     rare: bool,
 }
 
 type Files = Vec<Counted>;
 
+/// Who gives an end of a path that fits a file, and who gives its name or that of a folder around it.
+#[derive(Default)]
+struct Fits {
+    end: Option<Rc<BTreeSet<String>>>,
+    name: Option<Rc<BTreeSet<String>>>,
+}
+
 #[derive(Default)]
 struct Groups(BTreeMap<String, (Files, BTreeSet<String>)>);
 
 impl Groups {
-    fn put(&mut self, f: &Loose, by: Option<Rc<BTreeSet<String>>>, rare: bool) {
+    fn put(&mut self, f: &Loose, fits: Fits, rare: bool) {
         let of = self.0.entry(group_of(f)).or_default();
         of.0.push(Counted {
             path: f.path.clone(),
-            by,
+            by: fits.end,
+            by_name: fits.name,
             rare,
         });
         let end = match f.under {
@@ -98,11 +114,21 @@ impl Groups {
                 let depth = x.path.matches('/').count();
                 (!x.rare, x.by.is_none(), depth, x.path.clone())
             });
-            // Many files share one set.
-            let sets = files.iter().filter_map(|x| x.by.as_ref());
-            let mut sets: Vec<&Rc<BTreeSet<String>>> = sets.collect();
-            sets.dedup_by(|a, b| Rc::ptr_eq(a, b));
-            let by = sets.iter().flat_map(|by| by.iter().cloned()).collect();
+            // The files that fit one end share one set, and those of one name do.
+            let mut seen = HashSet::new();
+            let mut firsts = Vec::new();
+            let (mut by, mut who) = (BTreeSet::new(), BTreeSet::new());
+            for x in &files {
+                if let Some(set) = x.by.as_ref().filter(|set| seen.insert(Rc::as_ptr(set))) {
+                    firsts.push(x.path.clone());
+                    by.extend(set.iter().cloned());
+                }
+                let name = x.by_name.as_ref();
+                if let Some(set) = name.filter(|set| seen.insert(Rc::as_ptr(set))) {
+                    who.extend(set.iter().cloned());
+                }
+            }
+            who.extend(by.iter().cloned());
             Group {
                 name,
                 files: files.len(),
@@ -110,6 +136,8 @@ impl Groups {
                 such_as: files.into_iter().map(|x| x.path).collect(),
                 by,
                 folders,
+                firsts,
+                who,
             }
         };
         let mut all: Vec<Group> = self.0.into_iter().map(group).collect();
@@ -140,8 +168,8 @@ enum Around {
     Whole(usize, BTreeSet<String>),
     /// The end of the path of one: that end, and who gives it.
     End(String, Rc<BTreeSet<String>>),
-    /// A name alone.
-    Name,
+    /// A name alone, and who gives it.
+    Name(Rc<BTreeSet<String>>),
     None,
 }
 
@@ -186,7 +214,7 @@ pub(super) struct Ignored<'a, 'f> {
     /// The files that a record gives the name of and no more, by that name.
     by_name: BTreeMap<String, Vec<&'f str>>,
     /// The files that are counted once all were taken, each with the folder around it that a record names.
-    counted: Vec<(&'f Loose, Option<InFolder>)>,
+    counted: Vec<(&'f Loose, Option<InFolder>, Fits)>,
     rest: usize,
 }
 
@@ -245,7 +273,7 @@ impl<'a, 'f> Ignored<'a, 'f> {
             None if !any => Around::None,
             None => match self.of_ends.of_folder(inside, &mut |x| self.said.has(x)) {
                 (n, End::Path(parts, by)) => Around::End(inside[n - parts..n].join("/") + "/", by),
-                (_, End::Name) => Around::Name,
+                (_, End::Name(by)) => Around::Name(by),
                 (_, End::None) => Around::None,
             },
         };
@@ -265,13 +293,16 @@ impl<'a, 'f> Ignored<'a, 'f> {
             }
             _ => None,
         };
-        if let (End::Name, Some(name)) = (&own, inside.last()) {
+        if let (End::Name(_), Some(name)) = (&own, inside.last()) {
             match self.by_name.get_mut(name) {
                 Some(files) => files.push(&f.path),
                 None => drop(self.by_name.insert(name.clone(), vec![&f.path])),
             }
         }
-        let only_name = matches!(own, End::Name) || matches!(around, Around::Name);
+        let name = match (&own, &around) {
+            (End::Name(by), _) | (_, Around::Name(by)) => Some(by.clone()),
+            _ => None,
+        };
         let end = match (own, around) {
             (End::Path(parts, by), _) => Some((inside[inside.len() - parts..].join("/"), by)),
             (_, Around::End(end, by)) => Some((end, by)),
@@ -281,28 +312,22 @@ impl<'a, 'f> Ignored<'a, 'f> {
             let of = self.ends.entry(end).or_default();
             of.by.extend(by.iter().cloned());
             of.files.push((f, named));
-        } else if named.is_some() || only_name {
-            self.counted.push((f, named));
+        } else if named.is_some() || name.is_some() {
+            self.counted.push((f, named, Fits { end: None, name }));
         } else {
             self.rest += 1;
         }
     }
 
-    fn count(
-        &mut self,
-        f: &Loose,
-        named: Option<InFolder>,
-        by: Option<Rc<BTreeSet<String>>>,
-        rare: &HashSet<&str>,
-    ) {
+    fn count(&mut self, f: &Loose, named: Option<InFolder>, fits: Fits, rare: &HashSet<&str>) {
         let rare = rare.contains(f.path.as_str());
         match named {
             Some((folder, who)) => {
                 let of = self.named.entry(folder).or_default();
                 of.0.extend(who);
-                of.1.put(f, by, rare);
+                of.1.put(f, fits, rare);
             }
-            None => self.in_part.put(f, by, rare),
+            None => self.in_part.put(f, fits, rare),
         }
     }
 
@@ -311,8 +336,8 @@ impl<'a, 'f> Ignored<'a, 'f> {
         let by_name = std::mem::take(&mut self.by_name);
         let few = by_name.values().filter(|files| files.len() <= FEW);
         let rare: HashSet<&str> = few.flatten().copied().collect();
-        for (f, named) in std::mem::take(&mut self.counted) {
-            self.count(f, named, None, &rare);
+        for (f, named, fits) in std::mem::take(&mut self.counted) {
+            self.count(f, named, fits, &rare);
         }
         for (_, of) in std::mem::take(&mut self.ends) {
             let few = of.files.len() <= FEW;
@@ -320,15 +345,25 @@ impl<'a, 'f> Ignored<'a, 'f> {
             for (f, named) in of.files {
                 match few {
                     true => listed.push((f, BTreeSet::clone(&by))),
-                    false => self.count(f, named, Some(by.clone()), &rare),
+                    false => {
+                        let end = Some(by.clone());
+                        self.count(f, named, Fits { end, name: None }, &rare);
+                    }
                 }
             }
         }
-        let row = |(path, (by, groups)): (String, (BTreeSet<String>, Groups))| InNamed {
-            path,
-            files: groups.files(),
-            by,
-            groups: groups.sorted(),
+        let row = |(path, (by, groups)): (String, (BTreeSet<String>, Groups))| {
+            let files = groups.files();
+            let mut groups = groups.sorted();
+            for g in &mut groups {
+                g.who.extend(by.iter().cloned());
+            }
+            InNamed {
+                path,
+                files,
+                by,
+                groups,
+            }
         };
         Sorted {
             listed,

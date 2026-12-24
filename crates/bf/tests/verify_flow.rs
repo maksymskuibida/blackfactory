@@ -3,7 +3,6 @@
 //! failing verification is recorded.
 
 use crate::common;
-use bf::evidence::free::{run, FreeRun};
 use bf::guard::caller::Caller;
 use bf::refusal::Fail;
 use bf::statecache::Cx;
@@ -122,27 +121,8 @@ fn a_different_identity_records_a_passing_verification_with_steps() {
 fn a_pass_with_receipts_of_this_verification_counts() {
     let (fx, p) = setup();
     let s = started(&p);
-    let intent = p.layout.intent.clone().unwrap_or_default();
-    let argv = vec!["true".to_string()];
-    let a = run(
-        &mut Cx::new(&p),
-        &FreeRun {
-            name: "load",
-            intent: &intent,
-            verification: "V-1",
-            repo: &p.repos[0].name,
-            argv: &argv,
-            dir: &fx.root,
-            wanted: None,
-            by: "",
-        },
-    )
-    .unwrap();
-    let id = a["id"].as_str().unwrap();
-    let (_d, file) = results_file(&format!(
-        "- N-1 | pass | It loads.\n  receipts: {id}\n- N-2 | pass | No English.\n  steps: Read every screen.\n"
-    ));
-    let done = try_record(&p, &who("verifier", ""), &s.token, &file, &fx.root).unwrap();
+    let (id, _) = receipt(&fx, &p, &s.token);
+    let done = record_with(&fx, &p, &s.token, &id);
     assert!(done.passing, "{done:?}");
 }
 
@@ -283,30 +263,11 @@ fn show_says_the_newest_verification_with_each_result_and_when_it_is_stale() {
     assert!(!stale.current);
 }
 
-/// A receipt of a run in the fixture's folder for the verification `V-1`, and its file.
-fn receipt(fx: &Fx, p: &bf::store::Project) -> (String, PathBuf) {
-    let intent = p.layout.intent.clone().unwrap_or_default();
-    let argv = vec!["true".to_string()];
-    let a = run(
-        &mut Cx::new(p),
-        &FreeRun {
-            name: "load",
-            intent: &intent,
-            verification: "V-1",
-            repo: &p.repos[0].name,
-            argv: &argv,
-            dir: &fx.root,
-            wanted: None,
-            by: "",
-        },
-    )
-    .unwrap();
-    let id = a["id"].as_str().unwrap().to_string();
-    let path = fs::read_dir(p.receipts_dir())
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .find(|f| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&id)))
-        .expect("the receipt file");
+/// A receipt of a run for the verification of the token, and its file.
+fn receipt(fx: &Fx, p: &bf::store::Project, token: &str) -> (String, PathBuf) {
+    let made = fx.must(&["verify", "run", "--json", "--token", token, "load", "--", "true"]).json();
+    let id = made["id"].as_str().unwrap().to_string();
+    let path = p.receipts_dir().join(format!("{id}.toml"));
     (id, path)
 }
 
@@ -321,7 +282,7 @@ fn record_with(fx: &Fx, p: &bf::store::Project, token: &str, id: &str) -> Record
 fn a_changed_receipt_does_not_count_as_proof() {
     let (fx, p) = setup();
     let s = started(&p);
-    let (id, path) = receipt(&fx, &p);
+    let (id, path) = receipt(&fx, &p, &s.token);
     let text = fs::read_to_string(&path).unwrap();
     let changed = text.replace("\"true\"", "\"false\"");
     assert_ne!(changed, text, "the receipt holds the command");
@@ -331,38 +292,47 @@ fn a_changed_receipt_does_not_count_as_proof() {
     assert_eq!(done.failed, vec!["N-1".to_string()]);
 }
 
-/// A receipt with a good seal of a run on other files, in the verification that is open.
-fn receipt_of_other_files(fx: &Fx, p: &bf::store::Project) -> (String, PathBuf) {
-    fs::write(fx.root.join("stray.txt"), "not committed\n").unwrap();
-    let made = receipt(fx, p);
-    fs::remove_file(fx.root.join("stray.txt")).unwrap();
-    made
+/// A receipt with a good seal that is like one of the open verification, but for one field.
+fn receipt_but(fx: &Fx, p: &bf::store::Project, token: &str, field: &str, value: &str) -> String {
+    let (id, path) = receipt(fx, p, token);
+    let mut v: serde_json::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    v[field] = serde_json::json!(value);
+    v.as_object_mut().unwrap().remove("seal");
+    v["seal"] = serde_json::json!(bf::evidence::seal(&p.read_key().unwrap(), &v));
+    fs::write(&path, toml::to_string(&v).unwrap()).unwrap();
+    id
 }
 
 #[test]
-fn a_receipt_of_other_content_does_not_count() {
-    let (fx, p) = setup();
-    let s = started(&p);
-    let (id, _) = receipt_of_other_files(&fx, &p);
-    let done = record_with(&fx, &p, &s.token, &id);
-    assert!(!done.passing);
-    assert!(done.why[0].contains("other files"), "{:?}", done.why);
+fn a_receipt_of_other_content_or_of_no_checkout_of_the_engine_does_not_count() {
+    for (field, value, why) in [
+        ("content_hash", "0".repeat(40), "other files"),
+        ("commit", String::new(), "did not run in the checkout"),
+        ("commit", "1".repeat(40), "did not run in the checkout"),
+    ] {
+        let (fx, p) = setup();
+        let s = started(&p);
+        let id = receipt_but(&fx, &p, &s.token, field, &value);
+        let done = record_with(&fx, &p, &s.token, &id);
+        assert!(!done.passing);
+        assert!(done.why[0].contains(why), "{field}: {:?}", done.why);
+    }
 }
 
 #[test]
-fn a_receipt_whose_content_alone_was_written_over_does_not_count() {
-    let (fx, p) = setup();
-    let s = started(&p);
-    let (id, path) = receipt_of_other_files(&fx, &p);
-    let right = p.content_hash(&fx.root).unwrap();
-    let was = bf::evidence::load_receipts(&p).unwrap()[0].content().to_string();
-    assert_ne!(was, right);
-    let text = fs::read_to_string(&path).unwrap();
-    assert_eq!(text.matches(&was).count(), 1, "one field changes: {text}");
-    fs::write(&path, text.replace(&was, &right)).unwrap();
-    let forged = record_with(&fx, &p, &s.token, &id);
-    assert!(!forged.passing);
-    assert!(forged.why[0].contains("seal"), "{:?}", forged.why);
+fn a_receipt_whose_content_or_commit_was_written_over_loses_its_seal() {
+    for (field, now) in [("content_hash", "0".repeat(40)), ("commit", "1".repeat(40))] {
+        let (fx, p) = setup();
+        let s = started(&p);
+        let (id, path) = receipt(&fx, &p, &s.token);
+        let mut v: serde_json::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(!v[field].as_str().unwrap().is_empty());
+        v[field] = serde_json::json!(now);
+        fs::write(&path, toml::to_string(&v).unwrap()).unwrap();
+        let forged = record_with(&fx, &p, &s.token, &id);
+        assert!(!forged.passing);
+        assert!(forged.why[0].contains("seal"), "{field}: {:?}", forged.why);
+    }
 }
 
 #[test]
@@ -386,22 +356,6 @@ fn show_finds_a_verification_by_its_number_after_a_newer_one() {
 }
 
 #[test]
-fn a_run_on_other_files_than_the_verifications_is_refused_before_it_starts() {
-    let (fx, p) = setup();
-    let s = started(&p);
-    let mark = fx.root.parent().unwrap().join("it-ran");
-    fs::write(fx.root.join("my-script.sh"), "echo\n").unwrap();
-    let args = ["verify", "run", "--token", &s.token, "x", "--", "touch", mark.to_str().unwrap()];
-    let o = fx.refused(&args);
-    assert!(o.stderr.contains("V-1") && o.stderr.contains("git status"), "{}", o.stderr);
-    assert!(!mark.exists(), "the command did not run");
-    assert!(bf::evidence::load_receipts(&p).unwrap().is_empty());
-    fs::remove_file(fx.root.join("my-script.sh")).unwrap();
-    fx.must(&args);
-    assert!(mark.exists());
-}
-
-#[test]
 fn the_brief_says_how_each_promise_stands() {
     let (_fx, p) = setup();
     let s = started(&p);
@@ -410,30 +364,20 @@ fn the_brief_says_how_each_promise_stands() {
     assert!(s.brief.contains(&not_yet) && !s.brief.contains(&approved), "{}", s.brief);
 }
 
-/// The caller pass of a `bf verify run`, as the guard files it.
-fn run_pass(fx: &Fx, token: &str, by: &Caller) {
-    let key = fx.project().read_key().unwrap();
-    let sd = fx.state_dir();
-    bf::guard::caller::write_pass_in(&key, &sd, &format!("verify run {token}"), by).unwrap();
-}
-
 #[test]
-fn the_receipt_says_who_ran_it_and_the_asker_runs_nothing_for_its_own_request() {
+fn anybody_with_the_token_may_run_a_check_and_the_receipt_names_nobody() {
     let (fx, p) = setup();
-    let s = started(&p);
+    let s = bf::verify::start::start(&mut Cx::new(&p), &who("lead", ""), &[]).unwrap();
+    let env = [("CLAUDE_CODE_SESSION_ID", "lead")];
     let args = ["verify", "run", "--token", &s.token, "x", "--", "true"];
-    run_pass(&fx, &s.token, &who("asker", ""));
-    let o = fx.refused(&args);
-    assert!(o.stderr.contains("you asked"), "{}", o.stderr);
-    assert!(bf::evidence::load_receipts(&p).unwrap().is_empty());
-    run_pass(&fx, &s.token, &who("verifier", ""));
-    fx.must(&args);
-    // A run inside a longer line has no pass: the receipt says that nobody knows.
-    fx.must(&args);
+    let said = serde_json::json!({"session_id": "lead", "cwd": fx.root, "hook_event_name": "PreToolUse",
+        "tool_name": "Bash", "tool_input": {"command": format!("bf {}", args.join(" "))}});
+    fx.bf_stdin(&fx.root, &["guard"], &said.to_string());
+    let o = fx.bf_env(&fx.root, &args, "", &env);
+    assert_eq!(o.code, 0, "the one who asked may run it too: {}", o.all());
     let rs = bf::evidence::load_receipts(&p).unwrap();
-    assert_eq!(rs[0].v["ran_by"], "verifier");
-    assert!(rs[1].v["ran_by"].as_str().unwrap_or("").is_empty());
-    assert!(rs.iter().all(|r| r.seal_ok));
+    assert!(rs[0].seal_ok && rs[0].v["ran_by"].as_str().unwrap_or("").is_empty());
+    assert!(record_with(&fx, &p, &s.token, rs[0].id()).passing);
 }
 
 #[test]
@@ -466,164 +410,4 @@ fn giving_up_a_newer_verification_gives_the_one_before_it_back_to_its_verifier()
     let done = try_record(&p, &who("verifier", ""), &first.token, &file, &fx.root).unwrap();
     assert_eq!((done.n, done.passing), (1, false), "a result that fails is recorded too");
     fx.refused(&run);
-}
-
-/// What the harness says of one Bash call, to the guard before it and to a hook after it.
-fn told_harness(fx: &Fx, args: &[&str], event: &str, id: &str, agent: &str, line: &str) {
-    let said = serde_json::json!({"session_id": "lead", "agent_id": agent, "cwd": fx.root,
-        "hook_event_name": event, "tool_use_id": id, "tool_name": "Bash",
-        "tool_input": {"command": line}});
-    let o = fx.bf_stdin(&fx.root, args, &said.to_string());
-    assert_eq!(o.code, 0, "{}", o.all());
-}
-
-/// A verification that the session `lead` asked for, and a run for it with who the receipt names.
-struct Runs {
-    fx: Fx,
-    p: bf::store::Project,
-    token: String,
-}
-
-impl Runs {
-    fn new() -> Runs {
-        let (fx, p) = setup();
-        let mut cx = bf::statecache::Cx::new(&p);
-        let token = bf::verify::start::start(&mut cx, &who("lead", ""), &[]).unwrap().token;
-        Runs { fx, p, token }
-    }
-
-    fn before(&self, id: &str, agent: &str, line: &str) {
-        let line = line.replace("TOKEN", &self.token);
-        told_harness(&self.fx, &["guard"], "PreToolUse", id, agent, &line);
-    }
-
-    fn after(&self, id: &str, agent: &str) {
-        told_harness(&self.fx, &["hook", "post-tool"], "PostToolUse", id, agent, "");
-    }
-
-    fn turn_ends(&self, agent: &str) {
-        told_harness(&self.fx, &["hook", "subagent-stop"], "SubagentStop", "", agent, "");
-    }
-
-    fn run(&self) -> Out {
-        let args = ["verify", "run", "--token", &self.token, "x", "--", "true"];
-        let env = [("CLAUDE_CODE_SESSION_ID", "lead")];
-        self.fx.bf_env(&self.fx.root, &args, "", &env)
-    }
-
-    /// Who the receipt of one more run names.
-    fn ran_by(&self) -> String {
-        let o = self.run();
-        assert_eq!(o.code, 0, "{}", o.all());
-        let all = bf::evidence::load_receipts(&self.p).unwrap();
-        let newest = all.iter().max_by_key(|r| r.id().to_string()).unwrap();
-        newest.v["ran_by"].as_str().unwrap_or("").to_string()
-    }
-
-    fn is_refused(&self) {
-        let o = self.run();
-        assert!(o.code != 0 && o.stderr.contains("you asked"), "{}", o.all());
-    }
-}
-
-const LINES: [&str; 3] = [
-    "env X=1 bf verify run --token TOKEN x -- true",
-    "for f in a b c; do bf verify run --token TOKEN $f -- true; done",
-    "cd . && sh -c 'bf verify run --token TOKEN x -- true' && timeout 60 bf verify run --token TOKEN x -- true",
-];
-
-#[test]
-fn the_verifier_is_named_in_every_run_of_its_line_until_the_line_is_over() {
-    let r = Runs::new();
-    for (i, line) in LINES.iter().enumerate() {
-        let id = format!("t{i}");
-        r.before(&id, "a1", line);
-        for _ in 0..3 {
-            assert_eq!(r.ran_by(), "lead/a1", "{line}");
-        }
-        r.after(&id, "a1");
-        assert_eq!(r.ran_by(), "", "the line is over: {line}");
-    }
-}
-
-#[test]
-fn the_asker_is_refused_in_every_run_of_its_line() {
-    let r = Runs::new();
-    for (i, line) in LINES.iter().enumerate() {
-        let id = format!("t{i}");
-        r.before(&id, "", line);
-        for _ in 0..3 {
-            r.is_refused();
-        }
-        r.after(&id, "");
-    }
-    // Forms whose token only the shell knows, or that end the loop.
-    for line in [
-        "T=TOKEN; bf verify run --token \"$T\" x -- true",
-        "t() { bf verify run --token $1 x -- true; }; t TOKEN; t TOKEN",
-        "while read t; do bf verify run --token $t x -- true; done < tokens.txt",
-        "bf verify run --token $(cat token.txt) x -- true",
-        "for f in a b; do bf verify run --token TOKEN $f -- true && break; done",
-    ] {
-        r.before("u", "", line);
-        for _ in 0..2 {
-            r.is_refused();
-        }
-        r.after("u", "");
-    }
-    // The line of a verifier that is under way lends the asker no name.
-    r.before("v", "a1", LINES[1]);
-    r.before("a", "", LINES[0]);
-    assert_eq!(r.ran_by(), "", "two callers, so nobody is named");
-}
-
-#[test]
-fn a_run_late_in_its_line_and_one_beside_another_keep_their_caller() {
-    let r = Runs::new();
-    r.before("t1", "a1", LINES[1]);
-    r.before("t2", "a1", LINES[1]);
-    r.after("t2", "a1");
-    assert_eq!(r.ran_by(), "lead/a1", "the first line is still under way");
-    // The first run of the line took an hour.
-    age_passes(&r, 3600);
-    assert_eq!(r.ran_by(), "lead/a1");
-}
-
-/// Make every caller's pass older, signed as the guard signs it.
-fn age_passes(r: &Runs, secs: u64) {
-    let key = r.p.read_key().unwrap();
-    let dirs = [r.fx.state_dir(), r.p.intent_state_file("x").parent().unwrap().to_path_buf()];
-    let files = dirs.iter().flat_map(|d| fs::read_dir(d).into_iter().flatten().flatten());
-    let mut aged = std::collections::BTreeSet::new();
-    for f in files.filter(|f| f.file_name().to_string_lossy().starts_with("caller-pass-")) {
-        if !aged.insert(f.path()) {
-            continue;
-        }
-        let mut v: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(f.path()).unwrap()).unwrap();
-        v.as_object_mut().unwrap().remove("sig");
-        for time in ["at", "over"] {
-            if let Some(at) = v[time].as_u64() {
-                v[time] = serde_json::json!(at - secs);
-            }
-        }
-        let sig = bf::util::hmac_sha256_hex(key.trim().as_bytes(), v.to_string().as_bytes());
-        v["sig"] = serde_json::json!(sig);
-        fs::write(f.path(), v.to_string()).unwrap();
-    }
-    assert!(!aged.is_empty());
-}
-
-#[test]
-fn a_run_in_the_background_is_named_beyond_the_turn_for_a_while() {
-    let r = Runs::new();
-    r.before("t1", "a1", &format!("({}) &", LINES[1]));
-    r.after("t1", "a1");
-    age_passes(&r, 3600);
-    assert_eq!(r.ran_by(), "lead/a1", "the turn goes on");
-    r.turn_ends("a1");
-    assert_eq!(r.ran_by(), "lead/a1");
-    assert_eq!(r.ran_by(), "lead/a1");
-    age_passes(&r, 700);
-    assert_eq!(r.ran_by(), "", "the pass is no longer good");
 }

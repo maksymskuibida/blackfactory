@@ -334,16 +334,9 @@ fn a_verifier_of_a_session_tied_to_another_intent_runs_and_records_as_the_brief_
     let s = start(&mut Cx::new(&p), &who("main"), &[]).unwrap();
     let verifier = ("verifier", "v-1");
     let run = ["verify", "run", "--token", &s.token, "load", "--", "true"];
-    // The one who asked is known there too.
-    let mine = from_elsewhere(&fx, ("", ""), &run, "");
-    assert!(mine.code == 2 && mine.stderr.contains("you asked"), "{}", mine.all());
-    let call = serde_json::json!({"session_id": "main", "tool_use_id": "t1", "tool_name": "Bash",
-        "hook_event_name": "PostToolUse", "cwd": fx.root, "tool_input": {"command": ""}});
-    fx.bf_env(&fx.root, &["hook", "post-tool"], &call.to_string(), &[("BF_TEST_UNTIED", "1")]);
     let o = from_elsewhere(&fx, verifier, &run, "");
     assert_eq!(o.code, 0, "{}", o.all());
-    let receipts = bf::evidence::load_receipts(&p).unwrap();
-    assert_eq!(receipts[0].v["ran_by"], "main/v-1");
+    assert_eq!(bf::evidence::load_receipts(&p).unwrap()[0].v["intent"], p.intent());
     let (_d, file) = results(&fx);
     let file = file.to_string_lossy().to_string();
     let record = ["verify", "record", "--token", &s.token, "--file", &file];

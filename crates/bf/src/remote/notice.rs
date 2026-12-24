@@ -6,7 +6,7 @@
 use super::{compare, Factory, Upstream};
 use crate::adapter::DATA;
 use crate::around::hooktable::{command_words, words_fit};
-use crate::cli::Args;
+use crate::base::args::Args;
 use crate::refusal::R;
 use crate::shellparse;
 use crate::store::{layout, Project};

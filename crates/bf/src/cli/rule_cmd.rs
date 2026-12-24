@@ -6,6 +6,7 @@
 use super::{out, project, read_stdin, start_dir, Args};
 use crate::around::intent_rules;
 use crate::around::setters::Asker;
+use crate::cli::context_of;
 use crate::hook::MakeCx;
 use crate::refusal::{from_key, R};
 use crate::rulefiles::quick;
@@ -53,7 +54,7 @@ fn space_of(args: &Args) -> R<String> {
     if let Some(space) = words(args, "space") {
         return Ok(space);
     }
-    let works_in = args.context()?;
+    let works_in = context_of(args)?;
     let in_none =
         works_in.no_space || (works_in.named == Named::Workspace && works_in.intent.is_none());
     match in_none {
@@ -177,7 +178,7 @@ fn propose_one(args: &Args, make_cx: &MakeCx) -> R<()> {
         why,
         carried,
     };
-    let session = args.context().ok().and_then(|c| c.session_id);
+    let session = context_of(args).ok().and_then(|c| c.session_id);
     let done = propose(&p, session.as_deref().unwrap_or(""), &new)?;
     let mut v = json!({
         "id": done.id, "path": done.path, "level": done.level.word(), "known": done.known,

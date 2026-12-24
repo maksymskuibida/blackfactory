@@ -2,6 +2,7 @@
 //! intent, for a space (D-41, S-21).
 
 use super::{checked, out, Args};
+use crate::cli::context_of;
 use crate::decisions::audit::{rows, Scope};
 use crate::hook::MakeCx;
 use crate::refusal::{from_key, R};
@@ -11,7 +12,7 @@ use serde_json::{json, Value};
 pub(crate) fn cmd_audit(args: &Args, make_cx: &MakeCx) -> R<()> {
     let cx = checked(args, make_cx)?;
     let p = cx.project().clone();
-    let ctx = args.context()?;
+    let ctx = context_of(args)?;
     let space_only = args.flag("space").is_some() && args.flag("intent").is_none();
     let scope = match (&ctx.intent, space_only) {
         (Some(i), false) => Scope::Intent {

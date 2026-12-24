@@ -168,7 +168,7 @@ pub fn free_run(
         repo: "main",
         argv: &argv,
         dir,
-        wanted: None,
+        made: None,
         by: "",
     };
     let v = bf::evidence::free::run(&mut bf::statecache::Cx::uncached(p), &ask).unwrap();
@@ -1222,6 +1222,12 @@ impl Fx {
         c.env_remove("CLAUDE_CODE_SESSION_ID")
             .env_remove("BF_SESSION")
             .env_remove(bf::key::VARIABLE);
+        // The checkouts that the engine makes for a verification lie in the fixture and go with it.
+        if args.contains(&"verify") {
+            let temp = self.state_base.parent().unwrap().join("temp");
+            fs::create_dir_all(&temp).unwrap();
+            c.env("TMPDIR", &temp);
+        }
         c.args(args)
             .current_dir(dir)
             .stdin(Stdio::piped())

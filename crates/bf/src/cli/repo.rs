@@ -1,8 +1,10 @@
 //! `bf repo add|list|sync`: the code repositories of a workspace.
 
 use super::{checked, out, Args};
+use crate::cli::context_of;
 use crate::hook::MakeCx;
 use crate::refusal::R;
+use crate::reposync::sync_command;
 use crate::store::Project;
 use crate::{events, gitx, util};
 use serde_json::json;
@@ -168,7 +170,7 @@ pub(crate) fn cmd_repo(args: &Args, make_cx: &MakeCx) -> R<()> {
                 .unwrap_or(crate::reposync::POINT_MANUAL)
                 .to_string();
             let quote = args.flag("quote").unwrap_or("");
-            let v = crate::reposync::sync_command(&mut cx, &args.context()?, name, &point, quote)?;
+            let v = sync_command(&mut cx, &context_of(args)?, name, &point, quote)?;
             out(args, &v, || {
                 v["repos"]
                     .as_array()

@@ -1003,3 +1003,83 @@ fn an_ignored_file_whose_bare_name_a_record_gives_is_shown_before_an_answer_coun
         done_refuses(&fx, "build/p001/home-final.html");
     }
 }
+
+#[test]
+fn a_large_group_names_the_first_file_of_each_end_of_a_path_and_the_record_that_may_mean_it() {
+    let (fx, drawing) = ready_with_a_drawing();
+    fs::remove_file(&drawing).unwrap();
+    let question = QUESTION.replace("context = \"\"", "context = \"Like parts/one.html, parts/two.html and index.html.\"");
+    fs::write(fx.project().records_dir().join("Q-1.toml"), question).unwrap();
+    read_all(&fx, RUN, &text(&fx.root.join("factory/spaces/default/intents/next/records")));
+    fs::write(fx.root.join(".gitignore"), ".bf/\n.claude/\nbuild/\n").unwrap();
+    for n in 0..70 {
+        for file in ["parts/one.html", "parts/two.html", "index.html"] {
+            let file = fx.root.join(format!("build/p{n:02}/{file}"));
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "x").unwrap();
+        }
+    }
+    assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
+    let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
+    assert!(list.contains("that a record may mean, such as default/first Q-1 (build/p00/parts/: one.html, two.html, build/p01/parts/: one.html, two.html, build/p02/parts/: one.html and 205 more)"), "{list}");
+}
+
+/// The run of `moved` with everything read and approved, whose question has this context, and with this many files of one
+/// name in the ignored folder `build/`.
+fn ready_with_builds(context: &str, many: usize, file: &str) -> Fx {
+    let (fx, drawing) = ready_with_a_drawing();
+    fs::remove_file(&drawing).unwrap();
+    let question = QUESTION.replace("context = \"\"", &format!("context = \"{context}\""));
+    fs::write(fx.project().records_dir().join("Q-1.toml"), question).unwrap();
+    read_all(&fx, RUN, &text(&fx.root.join("factory/spaces/default/intents/next/records")));
+    fs::write(fx.root.join(".gitignore"), ".bf/\n.claude/\nbuild/\n").unwrap();
+    builds(&fx, "p", many, file);
+    fx
+}
+
+fn builds(fx: &Fx, folder: &str, many: usize, file: &str) {
+    for n in 0..many {
+        let file = fx.root.join(format!("build/{folder}{n:03}/{file}"));
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "x").unwrap();
+    }
+}
+
+#[test]
+fn a_large_group_with_one_end_of_a_path_still_names_the_first_five_files() {
+    let fx = ready_with_builds("Approved is parts/one.html.", 210, "parts/one.html");
+    assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
+    let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
+    for n in 0..5 {
+        assert!(list.contains(&format!("build/p{n:03}/parts/: one.html")), "{n}: {list}");
+    }
+    assert!(list.contains("and 205 more"), "{list}");
+}
+
+#[test]
+fn an_answer_for_a_large_group_does_not_count_for_a_named_folder_inside_it() {
+    let fx = ready_with_builds("Like index.html, and all of build/looks/.", 210, "index.html");
+    let main = who("asker", "", "");
+    assert_eq!(outside_ask(&fx, &main).code, 0);
+    word(&fx, "Keep D-1 as it is.", &["--keep", "D-1"]);
+    fx.must(&["oldrun", "done", RUN]);
+    builds(&fx, "looks/q", 210, "one.png");
+    done_refuses(&fx, "210 ignored files under build/");
+}
+
+#[test]
+fn a_path_end_that_first_appears_in_a_large_group_after_the_answer_is_asked_about() {
+    let fx = ready_with_builds("Like parts/one.html and parts/three.html.", 210, "parts/one.html");
+    builds(&fx, "a", 1, "parts/three.html");
+    let main = who("asker", "", "");
+    assert_eq!(outside_ask(&fx, &main).code, 0);
+    word(&fx, "Keep D-1 as it is.", &["--keep", "D-1"]);
+    fx.must(&["oldrun", "done", RUN]);
+    // It was listed with its content. Now it has another one, and too many files fit the end for that.
+    fs::write(fx.root.join("build/a000/parts/three.html"), "later").unwrap();
+    builds(&fx, "z", 5, "parts/three.html");
+    done_refuses(&fx, "216 ignored files under build/");
+    assert_eq!(outside_ask(&fx, &main).code, 0);
+    let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
+    assert!(list.contains("build/a000/parts/: three.html"), "{list}");
+}

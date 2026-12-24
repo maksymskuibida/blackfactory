@@ -17,8 +17,9 @@
 use super::check::says_new_in;
 use super::coverage::ranges;
 use super::pairs::Texts;
+use super::plan_fields::is_of_plan;
 use super::readback::Read;
-use super::units::{named, Named, PINS, SEE};
+use super::units::{named, Named, Unit, Which, PINS, SEE};
 use crate::strings::{clean, t};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,6 +79,26 @@ fn parts(item: &Read) -> impl Iterator<Item = &(String, String)> {
     all.filter(move |(name, _)| !hidden.contains(&name.as_str()))
 }
 
+/// The units of these texts that the reader sees, by the id of the text. A field that only served the plan is left out, so that
+/// nobody compares links with sentences. Where a line names a unit of one, the whole field is shown.
+fn printed<'a>(item: &Read, texts: &'a Texts) -> BTreeMap<&'a str, Vec<&'a Unit>> {
+    let named = item.units();
+    let of = |id: &str| {
+        let (id, old) = texts.get_key_value(id)?;
+        let is_named = |u: &&Unit| named.contains(&(id.clone(), u.n));
+        let fields: BTreeSet<&str> = old
+            .units
+            .iter()
+            .filter(is_named)
+            .map(|u| &*u.field)
+            .collect();
+        let shown = old.units.iter();
+        let shown = shown.filter(|u| !is_of_plan(u) || fields.contains(&*u.field));
+        Some((id.as_str(), shown.collect()))
+    };
+    records(item).into_iter().filter_map(of).collect()
+}
+
 /// The item for a reader who is not to see its brackets.
 pub fn text(item: &Read, texts: &Texts) -> String {
     let mut out = vec![
@@ -96,9 +117,10 @@ pub fn text(item: &Read, texts: &Texts) -> String {
         ];
         out.push(t("oldrun.readback.part", &of));
     }
+    let printed = printed(item, texts);
     for id in records(item) {
         out.push(t("oldrun.blind.record", &[("id", id)]));
-        for u in texts.get(id).into_iter().flat_map(|old| &old.units) {
+        for u in printed.get(id).into_iter().flatten() {
             let of = [
                 ("n", &*u.n.to_string()),
                 ("field", &u.field),
@@ -113,10 +135,7 @@ pub fn text(item: &Read, texts: &Texts) -> String {
 /// The same for a program.
 pub fn json(item: &Read, texts: &Texts) -> Value {
     let words: Vec<&String> = item.conditions.iter().map(|c| &c.words).collect();
-    let records = records(item).into_iter();
-    let records: BTreeMap<&str, _> = records
-        .filter_map(|id| Some((id, &texts.get(id)?.units)))
-        .collect();
+    let records = printed(item, texts);
     let parts: Vec<_> = parts(item).collect();
     json!({"id": item.id, "mark": item.mark, "lines": words, "parts": parts, "records": records})
 }
@@ -126,7 +145,7 @@ fn read(item: &Read, texts: &Texts, given: &[Given]) -> Result<Vec<Units>, Vec<S
     let id = item.id.as_str();
     let mut wrong = Vec::new();
     let mut out: BTreeMap<usize, Units> = BTreeMap::new();
-    let there = records(item);
+    let printed = printed(item, texts);
     for g in given {
         let line = g.line.to_string();
         if g.line >= item.conditions.len() || out.contains_key(&g.line) {
@@ -136,8 +155,16 @@ fn read(item: &Read, texts: &Texts, given: &[Given]) -> Result<Vec<Units>, Vec<S
         }
         let of_line = out.entry(g.line).or_default();
         for named in &g.named {
-            let old = texts.get(&named.id).filter(|_| there.contains(&&*named.id));
-            match old.and_then(|old| named.numbers(&old.units)) {
+            let there: Option<BTreeSet<usize>> = printed
+                .get(&*named.id)
+                .map(|all| all.iter().map(|u| u.n).collect());
+            let units = texts.get(&named.id).map(|old| old.units.as_slice());
+            let numbers = named.numbers(units.unwrap_or_default());
+            let numbers = numbers.zip(there).and_then(|(n, there)| match named.which {
+                Which::All => Some(there),
+                _ => n.is_subset(&there).then_some(n),
+            });
+            match numbers {
                 Some(n) => of_line.extend(n.into_iter().map(|n| (named.id.clone(), n))),
                 None => {
                     let of = [("id", id), ("line", &*line), ("of", &named.id)];
@@ -210,4 +237,57 @@ pub fn elsewhere(item: &Read, lines: &[Units]) -> Vec<String> {
         t("oldrun.blind.elsewhere", &of)
     });
     told.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flow::page::parse;
+    use crate::oldrun::facts::{Approved, Facts};
+    use crate::oldrun::pairs::approved_texts;
+    use crate::oldrun::readback::items;
+
+    #[test]
+    fn a_field_of_the_old_plan_is_shown_only_where_a_line_names_it() {
+        let record =
+            json!({"title": "T", "label": "high", "links": ["D-1", "D-2"], "text": "One."});
+        let old = Approved {
+            id: "R-1".into(),
+            kind: "requirement".into(),
+            record: Some(record),
+            ..Approved::default()
+        };
+        let facts = Facts {
+            approved: vec![old],
+            ..Facts::default()
+        };
+        let texts = approved_texts(&facts);
+        let of = |units: &str| {
+            let page = format!("# D\n\n## P\n\n- N-1 | promise | One. {units}\n");
+            items(&facts, &[parse("d.md", &page).unwrap()], &[]).remove(0)
+        };
+        let gives = |item: &Read, line: &str| compare(item, &texts, &[given(line).unwrap()]);
+        // The units are: 1 title, 2 label, 3 and 4 links, 5 text.
+        let plain = of("[R-1 1, 5]");
+        let said = text(&plain, &texts);
+        assert!(
+            said.contains("[text] One.") && !said.contains("[links]") && !said.contains("[label]"),
+            "{said}"
+        );
+        assert!(!json(&plain, &texts).to_string().contains("links"));
+        assert_eq!(gives(&plain, "0 | R-1 all").unwrap().lines[0].len(), 2);
+        assert!(
+            gives(&plain, "0 | R-1 1-5").is_err(),
+            "it names what was not shown"
+        );
+        // The whole field is shown, so that nobody sees which unit of it is named.
+        let named = of("[R-1 1, 4-5]");
+        let said = text(&named, &texts);
+        assert!(
+            said.matches("[links]").count() == 2 && !said.contains("[label]"),
+            "{said}"
+        );
+        assert!(gives(&named, "0 | R-1 1, 4-5").unwrap().faults.is_empty());
+        assert_eq!(gives(&named, "0 | R-1 1, 5").unwrap().faults.len(), 1);
+    }
 }

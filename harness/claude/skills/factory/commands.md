@@ -25,7 +25,7 @@ A session that works on no intent, such as a conductor's or a verifier's, adds `
 | `bf decision redone ID` | An entry the human asked to redo is redone, so it waits for them again | main session or conductor |
 | `bf change file ID --undo .. --redo-cost ..` | How to take back an open change and what a redo costs, shown beside it on the list | whoever made the change |
 | `bf verify start [--dir NAME=PATH]` | Start the final verification: print the brief and the verifier's token. Add how to run the product when you hand it over | main session or conductor |
-| `bf verify run --token T NAME [--dir PATH] [--repo NAME] -- COMMAND` | Run one program through the engine, with no shell, and write a sealed receipt. `--dir` is the checkout, and `--repo` is needed when the project has several repositories | verifier |
+| `bf verify run --token T NAME [--repo NAME] -- COMMAND` | Run one program through the engine, with no shell, in a checkout of the commit that the engine makes, and write a sealed receipt. `--repo` is needed when the project has several repositories | verifier |
 | `bf verify record --token T --file F --dir PATH` | Record the verifier's results, one `pass` or `fail` item with its proof for each promise. With several repositories give one `--dir NAME=PATH` for each | verifier |
 | `bf verify abandon V-n --why T` | Give up a verification that was started and will not be recorded; until then the final gate stays shut | main session or conductor |
 | `bf verify show [V-n]` | Read a verification: who, content, each promise's result | anyone |

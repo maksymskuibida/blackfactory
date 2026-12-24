@@ -17,175 +17,128 @@ pub mod notice;
 pub mod proc;
 pub mod state;
 
+pub use crate::base::context::{Ctx, Named, SessionSource};
 use crate::refusal::R;
 use crate::store::layout::{self, Layout};
 use crate::strings;
 use std::path::Path;
 
-/// Where the session id of a command came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SessionSource {
-    /// The command has no session id: the workspace's current intent serves it.
-    None,
-    /// The harness's own file of the running session.
-    HarnessFile,
-    /// The harness's variable or `BF_SESSION`.
-    Variable,
+/// The context of a command from its two flags, over the workspace at `root` (when there is one).
+/// A name that breaks the rules of D-48 is refused here, whatever the command.
+pub fn resolve(root: Option<&Path>, space: Option<&str>, intent: Option<&str>) -> R<Ctx> {
+    resolve_with(root, space, intent, true)
 }
 
-/// How the space and the intent of the context were named.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Named {
-    /// By the workspace's current intent.
-    Workspace,
-    /// By the flags of this one call.
-    Flags,
-    /// By the session's own file (D-51).
-    Session,
+/// The context of the commands that never act on an intent (the guard): no current intent read.
+pub fn resolve_plain(root: Option<&Path>, space: Option<&str>, intent: Option<&str>) -> R<Ctx> {
+    resolve_with(root, space, intent, false)
 }
 
-/// The context of one command.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ctx {
-    /// The space the command acts on.
-    pub space: String,
-    /// The intent it acts on, or none when the workspace has no intent in hand.
-    pub intent: Option<String>,
-    /// The session id, when one is known.
-    pub session_id: Option<String>,
-    /// Where the session id came from.
-    pub source: SessionSource,
-    /// Whether the command runs in the conductor's session.
-    pub conductor: bool,
-    /// Whether the flags or the workspace named the space and the intent.
-    pub named: Named,
-    /// Whether the session is tied to nothing: no space and no intent (D-51).
-    pub no_space: bool,
-}
-
-impl Ctx {
-    /// The context of a command from its two flags, over the workspace at `root` (when there is one).
-    /// A name that breaks the rules of D-48 is refused here, whatever the command.
-    pub fn resolve(root: Option<&Path>, space: Option<&str>, intent: Option<&str>) -> R<Ctx> {
-        Ctx::resolve_with(root, space, intent, true)
+/// The same, with the workspace's current intent read only when `with_current` (a command with no
+/// session id): it serves no session that has an id (D-51).
+fn resolve_with(
+    root: Option<&Path>,
+    space: Option<&str>,
+    intent: Option<&str>,
+    with_current: bool,
+) -> R<Ctx> {
+    let base = root.map(|r| Layout::new(r.to_path_buf()));
+    let current = if with_current && intent.is_none() {
+        root.and_then(current::of_root)
+    } else {
+        None
+    };
+    let named = if space.is_some() || intent.is_some() {
+        Named::Flags
+    } else {
+        Named::Workspace
+    };
+    if let Some(s) = space {
+        layout::check_space(s)?;
     }
-
-    /// The context of the commands that never act on an intent (the guard): no current intent read.
-    pub fn resolve_plain(root: Option<&Path>, space: Option<&str>, intent: Option<&str>) -> R<Ctx> {
-        Ctx::resolve_with(root, space, intent, false)
-    }
-
-    /// The same, with the workspace's current intent read only when `with_current` (a command with no
-    /// session id): it serves no session that has an id (D-51).
-    fn resolve_with(
-        root: Option<&Path>,
-        space: Option<&str>,
-        intent: Option<&str>,
-        with_current: bool,
-    ) -> R<Ctx> {
-        let base = root.map(|r| Layout::new(r.to_path_buf()));
-        let current = if with_current && intent.is_none() {
-            root.and_then(current::of_root)
-        } else {
-            None
-        };
-        let named = if space.is_some() || intent.is_some() {
-            Named::Flags
-        } else {
-            Named::Workspace
-        };
-        if let Some(s) = space {
-            layout::check_space(s)?;
-        }
-        let space_name = match (space, &current) {
-            (Some(s), _) => s.to_string(),
-            (None, Some((cs, _))) => cs.clone(),
-            (None, None) => layout::DEFAULT_SPACE.to_string(),
-        };
-        let intent_name = match intent {
-            Some(i) => {
-                // The flat first intent is the one reserved name allowed, and only where it lies.
-                let flat = base.as_ref().is_some_and(|l| l.flat_exists)
-                    && space_name == layout::DEFAULT_SPACE
-                    && i == layout::FIRST_INTENT;
-                if !flat {
-                    layout::check_intent(&space_name, i)?;
-                }
-                Some(i.to_string())
+    let space_name = match (space, &current) {
+        (Some(s), _) => s.to_string(),
+        (None, Some((cs, _))) => cs.clone(),
+        (None, None) => layout::DEFAULT_SPACE.to_string(),
+    };
+    let intent_name = match intent {
+        Some(i) => {
+            // The flat first intent is the one reserved name allowed, and only where it lies.
+            let flat = base.as_ref().is_some_and(|l| l.flat_exists)
+                && space_name == layout::DEFAULT_SPACE
+                && i == layout::FIRST_INTENT;
+            if !flat {
+                layout::check_intent(&space_name, i)?;
             }
-            // The workspace's current intent belongs to its own space; the flat first intent of an old
-            // project is never current by itself (D-51).
-            None => current
-                .as_ref()
-                .filter(|(cs, _)| *cs == space_name)
-                .map(|(_, ci)| ci.clone()),
-        };
-        Ok(Ctx {
-            space: space_name,
-            intent: intent_name,
-            session_id: None,
-            source: SessionSource::None,
-            conductor: false,
-            named,
-            no_space: false,
-        })
-    }
+            Some(i.to_string())
+        }
+        // The workspace's current intent belongs to its own space; the flat first intent of an old
+        // project is never current by itself (D-51).
+        None => current
+            .as_ref()
+            .filter(|(cs, _)| *cs == space_name)
+            .map(|(_, ci)| ci.clone()),
+    };
+    Ok(Ctx {
+        space: space_name,
+        intent: intent_name,
+        session_id: None,
+        source: SessionSource::None,
+        conductor: false,
+        named,
+        no_space: false,
+    })
+}
 
-    /// The context of a command from its flags, the session's id and the session's file. A flag names
-    /// the call's own space and intent; with no flag the session's file names them, else the workspace's
-    /// current intent does, but only for a context with no session id (D-51, R-4). A session with an id and
-    /// no file, or a file with no space and no intent, is tied to nothing.
-    pub fn resolve_for(
-        root: Option<&Path>,
-        space: Option<&str>,
-        intent: Option<&str>,
-        resolved: &id::Resolved,
-    ) -> R<Ctx> {
-        let mut c = Ctx::resolve_with(root, space, intent, resolved.id.is_none())?;
-        c.session_id = resolved.id.clone();
-        c.source = resolved.source;
-        let (Some(sid), Some(root)) = (resolved.id.as_deref(), root) else {
-            return Ok(c);
-        };
-        let Some(dir) = crate::store::Project::state_dir_of_root(root) else {
-            return Ok(c);
-        };
-        match files::read_in(&dir, sid)? {
-            Some(f) => {
-                c.conductor = f.conductor;
-                if !c.from_flags() {
-                    match f.space {
-                        Some(sp) => {
-                            c.space = sp;
-                            c.intent = f.intent;
-                            c.named = Named::Session;
-                        }
-                        None => {
-                            // Tied to nothing: no space and no intent, and it stays so until the human's own words tie
-                            // or move it (D-51).
-                            c.intent = None;
-                            c.no_space = true;
-                        }
+/// The context of a command from its flags, the session's id and the session's file. A flag names
+/// the call's own space and intent; with no flag the session's file names them, else the workspace's
+/// current intent does, but only for a context with no session id (D-51, R-4). A session with an id and
+/// no file, or a file with no space and no intent, is tied to nothing.
+pub fn resolve_for(
+    root: Option<&Path>,
+    space: Option<&str>,
+    intent: Option<&str>,
+    resolved: &id::Resolved,
+) -> R<Ctx> {
+    let mut c = resolve_with(root, space, intent, resolved.id.is_none())?;
+    c.session_id = resolved.id.clone();
+    c.source = resolved.source;
+    let (Some(sid), Some(root)) = (resolved.id.as_deref(), root) else {
+        return Ok(c);
+    };
+    let Some(dir) = crate::store::Project::state_dir_of_root(root) else {
+        return Ok(c);
+    };
+    match files::read_in(&dir, sid)? {
+        Some(f) => {
+            c.conductor = f.conductor;
+            if !c.from_flags() {
+                match f.space {
+                    Some(sp) => {
+                        c.space = sp;
+                        c.intent = f.intent;
+                        c.named = Named::Session;
+                    }
+                    None => {
+                        // Tied to nothing: no space and no intent, and it stays so until the human's own words tie
+                        // or move it (D-51).
+                        c.intent = None;
+                        c.no_space = true;
                     }
                 }
             }
-            None => {
-                // A session with an id and no file is tied to nothing, whatever the workspace's
-                // current intent and however many intents are open: the engine ties nothing on its
-                // own (D-51). The current intent serves only a context with no session id.
-                if !c.from_flags() {
-                    c.intent = None;
-                    c.no_space = true;
-                }
+        }
+        None => {
+            // A session with an id and no file is tied to nothing, whatever the workspace's
+            // current intent and however many intents are open: the engine ties nothing on its
+            // own (D-51). The current intent serves only a context with no session id.
+            if !c.from_flags() {
+                c.intent = None;
+                c.no_space = true;
             }
         }
-        Ok(c)
     }
-
-    /// Whether either flag named the space or the intent.
-    pub fn from_flags(&self) -> bool {
-        self.named == Named::Flags
-    }
+    Ok(c)
 }
 
 static RESOLVED: std::sync::OnceLock<id::Resolved> = std::sync::OnceLock::new();

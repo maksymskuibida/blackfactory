@@ -10,6 +10,7 @@ use crate::oldrun::coverage::WayOut;
 use crate::oldrun::facts::{Approved, Facts};
 use crate::oldrun::gatepage::{arrange, history, Given};
 use crate::oldrun::pairs::{approved_texts, day, Found, Texts};
+use crate::oldrun::plan_fields::{self, Sum};
 use crate::oldrun::rules::Standing;
 use crate::oldrun::sentences::{collapsed, says};
 use crate::oldrun::{check, detect, moving_here, state, units};
@@ -62,6 +63,7 @@ pub(crate) struct Move {
     facts: Facts,
     pairs: Found,
     ways_out: Vec<WayOut>,
+    plan_fields: Vec<Sum>,
     caution: String,
     /// How many files the records have.
     files: usize,
@@ -140,6 +142,7 @@ impl Move {
                         facts: f,
                         pairs: looked.pairs,
                         ways_out: looked.report.ways_out,
+                        plan_fields: looked.report.plan_fields,
                         caution,
                         files: texts
                             .iter()
@@ -149,6 +152,7 @@ impl Move {
                 }
                 Some(all) => {
                     all.ways_out.extend(looked.report.ways_out);
+                    plan_fields::add(&mut all.plan_fields, looked.report.plan_fields);
                     all.facts.approved.extend(f.approved);
                     all.facts.changed_by_judge.extend(f.changed_by_judge);
                     all.facts.judged.extend(f.judged);
@@ -170,6 +174,7 @@ impl Move {
             texts: &texts,
             pairs: &self.pairs,
             ways_out: &self.ways_out,
+            plan_fields: &self.plan_fields,
             old_words: &|item| self.old_words(&texts, item),
             text: &text_of,
         };

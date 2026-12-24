@@ -20,6 +20,7 @@ pub mod takein;
 pub mod told;
 pub mod workspace;
 
+pub use crate::base::steps::{is_whole_check_step, WHOLE_CHECK_STEPS};
 pub use head::{
     create_head, ensure_head, read_head, read_head_at, read_note, update_head, write_head,
     write_head_at, write_note, write_note_accepted, Head, Place, RepoHead,
@@ -895,25 +896,6 @@ pub(crate) fn whole_text(p: &Project, place: Place) -> R<(Vec<u8>, Vec<usize>)> 
     let mut text = closed.bytes();
     text.extend_from_slice(&open[closed.skip_in_open(&open)..]);
     Ok((text, starts))
-}
-
-/// The steps that must take the whole check, `load_whole`, whatever a cache holds (D-229): each calls it
-/// and reads its receipts from their files.
-pub const WHOLE_CHECK_STEPS: &[&str] = &[
-    "bf log --verify",
-    "bf doctor",
-    "bf gate approve",
-    "bf log rotate",
-];
-
-/// Whether the words of a command (its positional words, with `--verify` for the log check) begin with
-/// the words of one of the steps of `WHOLE_CHECK_STEPS` (the entry's words after the program name): a
-/// word the command ignores after them (`bf doctor x`) leaves it the step.
-pub fn is_whole_check_step(words: &[&str]) -> bool {
-    WHOLE_CHECK_STEPS.iter().any(|step| {
-        let own: Vec<&str> = step.split(' ').skip(1).collect();
-        words.len() >= own.len() && words[..own.len()] == own[..]
-    })
 }
 
 /// The whole check of the workspace log, taken by the signed steps until the context's cold form does

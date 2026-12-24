@@ -9,6 +9,7 @@
 //! locks, writes or replays a log to find that out.
 
 use crate::around::paths;
+pub use crate::base::names::safe_name;
 use crate::shellparse;
 use crate::strings::t;
 use crate::util;
@@ -778,15 +779,6 @@ pub fn stop_may_turn_back(
         Some(at) => now_secs.saturating_sub(at) >= STOP_GAP_SECS,
         None => true,
     }
-}
-
-/// A session id as a file name: letters, digits, `-` and `_` only, or `None`.
-pub fn safe_name(s: &str) -> Option<&str> {
-    (!s.is_empty()
-        && s.len() <= 128
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-    .then_some(s)
 }
 
 /// Whether the text can be the type of an agent. One that came with a plugin holds a colon.

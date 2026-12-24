@@ -271,7 +271,7 @@ fn run(args: &Args, cx: &mut Cx, told: Option<Who>) -> R<()> {
         repo: &place.repo,
         argv: &argv,
         dir: &place.dir,
-        wanted: None,
+        made: None,
         by: &by,
     };
     let v = free::run_for_duty(cx, &ask, &duty)?;

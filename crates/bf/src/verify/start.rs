@@ -2,6 +2,7 @@
 //! verifier's token and the brief. The function says every "no"; this module adds no rule.
 
 use super::brief::{self, Line, State};
+use super::checkout;
 use super::content;
 use crate::flow::decide::{answer, decide, Answer, ChangeKind, Content, Ev, Note, Standing, Try};
 use crate::flow::fingerprint::{promise_set_hash, Promise};
@@ -24,6 +25,8 @@ pub struct Started {
     /// The brief, as text.
     pub brief: String,
     pub promises: usize,
+    /// What the checkout of the checks will lack, in words.
+    pub gaps: Vec<String>,
     /// The asker's folder holds files that are not committed.
     pub dirty: bool,
 }
@@ -42,6 +45,12 @@ pub fn start(cx: &mut Cx, caller: &Caller, dirs: &[String]) -> R<Started> {
     }
     let places = content::places_of(&p, dirs)?;
     let at_start = content::started_content(&places)?;
+    let gaps = checkout::gaps_of(&p, &at_start.repos)?;
+    let lacks = at_start.repos.iter().zip(&gaps);
+    let lacks: Vec<_> = lacks
+        .map(|(r, gaps)| serde_json::json!({"repo": r.repo, "gaps": gaps}))
+        .collect();
+    let gaps = gaps.concat();
     let now = content::into_content(content::now(&places)?, true);
     let dirty = !at_start.same_as(&now);
     let standing = decide(&input);
@@ -74,8 +83,10 @@ pub fn start(cx: &mut Cx, caller: &Caller, dirs: &[String]) -> R<Started> {
     let mut payload = verify_started(0, &who, &at_start, &promise_set_hash(&g.promises));
     payload[crate::events::TOKEN_HASH] = serde_json::json!(token::hash(&token));
     payload["judge_mode"] = serde_json::json!(format!("{:?}", standing.mode).to_lowercase());
+    payload["gaps"] = serde_json::json!(lacks);
     let n = append_numbered(cx, payload)?;
     crate::run::forget_old_tokens(&p);
+    checkout::sweep(&p, None);
     let intent = p.layout.intent.clone().unwrap_or_default();
     let brief = brief::text(&brief::Brief {
         n,
@@ -85,12 +96,14 @@ pub fn start(cx: &mut Cx, caller: &Caller, dirs: &[String]) -> R<Started> {
         lines: &lines,
         removed: &removed,
         token: &token,
+        gaps: &gaps,
     });
     Ok(Started {
         n,
         token,
         brief,
         promises: lines.len(),
+        gaps,
         dirty,
     })
 }
@@ -146,20 +159,14 @@ fn state_of(g: &Gathered, standing: &Standing, promise: &Promise) -> State {
     State::NotYet
 }
 
-/// Who asked for the verification `n` and the content it was started for; `None` when none of that number was
-/// started.
-pub fn started_as(cx: &mut Cx, n: u64) -> R<Option<(String, Content)>> {
+/// The content that verification `n` was started for; `None` when none of that number was started.
+pub fn started_as(cx: &mut Cx, n: u64) -> R<Option<Content>> {
     Ok(gather_log(cx)?
         .log
         .events
         .into_iter()
         .find_map(|e| match e {
-            Ev::VerifyStarted {
-                n: m,
-                asker,
-                content,
-                ..
-            } if m == n => Some((asker, content)),
+            Ev::VerifyStarted { n: m, content, .. } if m == n => Some(content),
             _ => None,
         }))
 }

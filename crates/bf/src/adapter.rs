@@ -82,3 +82,9 @@ include!(concat!(env!("OUT_DIR"), "/adapter_data.rs"));
 pub fn session_file_name(pid: u32) -> String {
     DATA.session_file.replace("<pid>", &pid.to_string())
 }
+
+/// Whether the adapter names the event, or it is one the dispatcher answers with nothing: a stop of the
+/// unit map, or a wider event of the harness.
+pub fn knows(event: &str) -> bool {
+    DATA.hook_events.iter().any(|e| e.event == event)
+}

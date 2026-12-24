@@ -7,6 +7,7 @@ use crate::around::sizes;
 use crate::evidence::Receipt;
 use crate::flow::decide::{abandoned_entry, decide, ChangeKind, Ev, Open, OpenChange, Standing};
 use crate::flowcmd::events::EntryText;
+use crate::flowcmd::events::VERIFY_STARTED;
 use crate::flowcmd::gate::placed;
 use crate::flowcmd::gather::{gather, gather_any, parse_refusal, Gathered, Want};
 use crate::flowcmd::pagedata::{row_id, Entry, Section};
@@ -18,7 +19,7 @@ use crate::store::Project;
 use crate::strings::t;
 use crate::util::rfc3339;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -30,8 +31,8 @@ pub struct Proof {
     pub command: String,
     pub exit: Option<i64>,
     pub sealed: bool,
-    /// Who ran it; empty when that is not known.
-    pub by: String,
+    /// The runs under the same name in the same verification that failed.
+    pub failed: Vec<String>,
 }
 
 /// One promise in the newest verification.
@@ -59,6 +60,10 @@ pub struct Summary {
     /// (repository, commit, hash of files).
     pub content: Vec<(String, String, String)>,
     pub results: Vec<Result_>,
+    /// What the checks could not see because it was not on the machine, in words.
+    pub gaps: Vec<String>,
+    /// What was missing at the start in a repository that no receipt of the record is about.
+    pub gaps_at_start: Vec<String>,
 }
 
 fn proof_of(id: &str, receipts: &[Receipt]) -> Proof {
@@ -77,13 +82,26 @@ fn proof_of(id: &str, receipts: &[Receipt]) -> Proof {
             })
             .unwrap_or_default()
     };
+    let failed_beside = |r: &Receipt| {
+        let same = |k: &str| found.is_some_and(|f| f.v.get(k) == r.v.get(k));
+        r.seal_ok
+            && r.id() != id
+            && r.v["exit"].as_i64() != Some(0)
+            && ["check", "verification", "intent", "repo"]
+                .into_iter()
+                .all(same)
+    };
     Proof {
         id: id.to_string(),
         name: text("check"),
         command: text("command"),
         exit: found.and_then(|r| r.v.get("exit")).and_then(|v| v.as_i64()),
         sealed: found.is_some_and(|r| r.seal_ok),
-        by: text("ran_by"),
+        failed: receipts
+            .iter()
+            .filter(|r| failed_beside(r))
+            .map(|r| r.id().to_string())
+            .collect(),
     }
 }
 
@@ -146,6 +164,27 @@ pub fn of(
             }
         })
         .collect();
+    // Each receipt says it for its run. The start says it for a repository that nothing was run in.
+    let named: HashSet<&str> = line
+        .and_then(|l| l["items"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|i| i["receipts"].as_array())
+        .flatten()
+        .filter_map(|x| x.as_str())
+        .collect();
+    let named = |r: &&Receipt| r.seal_ok && named.contains(r.id());
+    let runs: Vec<&Receipt> = receipts.iter().filter(named).collect();
+    let gaps = runs.iter().filter_map(|r| r.v["gaps"].as_str());
+    let gaps: BTreeSet<&str> = gaps.flat_map(|x| x.split("; ")).collect();
+    let started = raw
+        .iter()
+        .find(|e| e["kind"] == VERIFY_STARTED && e["n"].as_u64() == Some(n));
+    let at_start = started.and_then(|e| e["gaps"].as_array());
+    let not_run = |of: &&Value| runs.iter().all(|r| r.v["repo"] != of["repo"]);
+    let at_start = at_start.into_iter().flatten().filter(not_run);
+    let at_start = at_start.filter_map(|of| of["gaps"].as_array()).flatten();
+    let at_start = at_start.filter_map(|x| x.as_str());
     Some(Summary {
         n,
         asker: v.asker.clone(),
@@ -159,6 +198,12 @@ pub fn of(
             .map(|r| (r.repo.clone(), r.commit.clone(), r.files_hash.clone()))
             .collect(),
         results,
+        gaps: gaps
+            .into_iter()
+            .filter(|x| !x.is_empty())
+            .map(str::to_string)
+            .collect(),
+        gaps_at_start: at_start.map(str::to_string).collect(),
     })
 }
 
@@ -209,7 +254,24 @@ pub fn numbered(cx: &mut Cx, asked: &str) -> R<Summary> {
 
 /// The name of a verification.
 pub fn name(s: &Summary) -> String {
-    ["V", &s.n.to_string()].join("-")
+    name_of(s.n)
+}
+
+fn name_of(n: u64) -> String {
+    ["V", &n.to_string()].join("-")
+}
+
+/// What the checks could not see, as one sentence for the top of the page; empty when nothing was missing.
+fn caution(s: &Summary) -> String {
+    let said = |key: &str, gaps: &[String]| match gaps.is_empty() {
+        true => None,
+        false => Some(t(key, &[("gaps", &gaps.join("; "))])),
+    };
+    let ran = said("verify.final.gaps", &s.gaps);
+    let all = ran
+        .into_iter()
+        .chain(said("verify.final.gaps_at_start", &s.gaps_at_start));
+    all.collect::<Vec<_>>().join(" ")
 }
 
 /// The words of `bf verify show`.
@@ -269,13 +331,15 @@ pub fn json(s: Option<&Summary>) -> Value {
         "current": s.current,
         "passing": s.passing,
         "first_seen": s.first_seen,
+        "gaps": s.gaps,
+        "gaps_at_start": s.gaps_at_start,
         "content": s.content.iter().map(|(repo, commit, files)| json!({
             "repo": repo, "commit": commit, "files_hash": files,
         })).collect::<Vec<_>>(),
         "results": s.results.iter().map(|r| json!({
             "id": r.id, "passed": r.passed, "proven": r.proven, "said": r.said, "steps": r.steps,
             "receipts": r.proof.iter().map(|p| json!({
-                "id": p.id, "name": p.name, "command": p.command, "exit": p.exit, "sealed": p.sealed, "ran_by": p.by,
+                "id": p.id, "name": p.name, "command": p.command, "exit": p.exit, "sealed": p.sealed, "failed_runs": p.failed,
             })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
     })
@@ -302,11 +366,7 @@ fn proof_line(p: &Proof) -> String {
         },
         &[],
     );
-    let by = match p.by.as_str() {
-        "" => t("verify.final.by_unknown", &[]),
-        who => who.to_string(),
-    };
-    t(
+    let mut line = t(
         "verify.final.proof",
         &[
             ("id", &p.id),
@@ -314,31 +374,14 @@ fn proof_line(p: &Proof) -> String {
             ("command", &p.command),
             ("exit", &exit),
             ("sealed", &sealed),
-            ("by", &by),
         ],
-    )
-}
-
-/// The receipts of the verification that nobody known ran, as one sentence with their number; empty when there
-/// are none.
-fn caution(s: &Summary) -> String {
-    let ids: BTreeSet<&str> = s
-        .results
-        .iter()
-        .flat_map(|r| &r.proof)
-        .filter(|p| p.sealed && p.by.is_empty())
-        .map(|p| p.id.as_str())
-        .collect();
-    if ids.is_empty() {
-        return String::new();
+    );
+    if !p.failed.is_empty() {
+        let failed = [("name", p.name.as_str()), ("ids", &p.failed.join(", "))];
+        line.push(' ');
+        line.push_str(&t("verify.final.failed_runs", &failed));
     }
-    t(
-        "verify.final.caution",
-        &[
-            ("count", &ids.len().to_string()),
-            ("ids", &ids.into_iter().collect::<Vec<_>>().join(", ")),
-        ],
-    )
+    line
 }
 
 /// The word for the result of one promise.

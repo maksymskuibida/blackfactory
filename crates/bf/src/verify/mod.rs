@@ -4,6 +4,7 @@
 
 pub mod abandon;
 pub mod brief;
+pub mod checkout;
 pub mod content;
 pub mod proof;
 pub mod record;

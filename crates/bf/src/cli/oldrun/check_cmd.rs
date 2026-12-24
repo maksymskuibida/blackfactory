@@ -154,7 +154,7 @@ pub(super) fn cmd_check(args: &Args, cx: &mut Cx) -> R<()> {
         .iter()
         .map(|(id, now)| json!({"rule": id, "now": now}))
         .collect();
-    let v = json!({"run": run, "ok": looked.ok() && readings.complete(), "total": report.total, "accounted": report.accounted(), "gaps": looked.gaps(), "unrecorded": report.unrecorded, "no_record": report.no_record, "rules": rules, "partial": report.partial, "readings": readings.json(), "outside_git": outside, "idea_lost": idea_lost, "note": ids_only});
+    let v = json!({"run": run, "ok": looked.ok() && readings.complete(), "total": report.total, "accounted": report.accounted(), "gaps": looked.gaps(), "unrecorded": report.unrecorded, "no_record": report.no_record, "rules": rules, "partial": report.partial, "plan_fields": report.plan_fields, "readings": readings.json(), "outside_git": outside, "idea_lost": idea_lost, "note": ids_only});
     out(args, &v, || lines.join("\n"));
     if !looked.ok() {
         return Err(from_key(

@@ -45,6 +45,16 @@ impl Receipt {
     }
 }
 
+/// What stands between two fields in the text that is sealed.
+const SEPARATOR: char = '\x1f';
+
+/// Whether a field could pass for several in the text that is sealed. The end of the output is no part of it.
+fn is_ambiguous(v: &Value) -> bool {
+    let fields = v.as_object().into_iter().flatten();
+    let mut sealed = fields.filter(|(k, _)| *k != "output_tail");
+    sealed.any(|(_, x)| x.as_str().is_some_and(|x| x.contains(SEPARATOR)))
+}
+
 fn seal_input(v: &Value) -> String {
     let f = |k: &str| match v.get(k) {
         Some(Value::String(x)) => x.clone(),
@@ -136,6 +146,15 @@ fn seal_input(v: &Value) -> String {
                 h => format!("\x1f{k}={h}"),
             })
             .collect::<String>()
+        // A run in the checkout that the engine made names its commit and what was missing there. No other receipt
+        // has a commit.
+        + &["commit", "gaps"]
+            .iter()
+            .map(|k| match f(k) {
+                h if h.is_empty() => String::new(),
+                h => format!("\x1f{k}={h}"),
+            })
+            .collect::<String>()
         // A receipt for a duty names the duty, the line that set it and the checkout it ran in.
         + &["duty", "duty_set", "duty_line", "checkout", "duty_branch"]
             .iter()
@@ -198,7 +217,7 @@ fn receipts_from(p: &Project, files: Vec<Value>) -> Vec<Receipt> {
             let want = s(&v, "seal");
             let seal_ok = key
                 .as_ref()
-                .is_some_and(|k| !want.is_empty() && seal(k, &v) == want);
+                .is_some_and(|k| !want.is_empty() && !is_ambiguous(&v) && seal(k, &v) == want);
             let stale = s(&v, "verification").is_empty();
             Receipt { v, seal_ok, stale }
         })

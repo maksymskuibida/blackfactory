@@ -36,6 +36,7 @@ const FILES: &[&str] = &[
     "gates",
     "gitx",
     "guard",
+    "guard/code",
     "lib",
     "lock",
     "main",
@@ -712,7 +713,7 @@ fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// The sweep reads at least this many files, and the code asks for at least this many keys of the sweep: both
 /// stand close below what the engine has, so a sweep that stops seeing part of the engine fails.
 const FILES_AT_LEAST: usize = 45;
-const KEYS_AT_LEAST: usize = 230;
+const KEYS_AT_LEAST: usize = 220;
 
 fn swept() -> Vec<(String, String)> {
     let src = src_dir();

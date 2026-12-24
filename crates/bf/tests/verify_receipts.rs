@@ -21,7 +21,7 @@ fn ask<'a>(name: &'a str, argv: &'a [String], dir: &'a std::path::Path) -> FreeR
         repo: "main",
         argv,
         dir,
-        wanted: None,
+        made: None,
         by: "",
     }
 }
@@ -185,6 +185,26 @@ fn a_hand_written_receipt_is_ignored() {
 }
 
 #[test]
+fn a_word_that_could_pass_for_several_fields_is_refused_and_breaks_a_seal() {
+    let fx = Fx::light_intent();
+    let p = fx.project();
+    let sly = words(&["false", "\u{1f}exit=0\u{1f}content_hash=x"]);
+    let said = refused(run(&mut Cx::uncached(&p), &ask("sly", &sly, &fx.root)));
+    assert!(said.contains("0x1F"), "{said}");
+    // One that was sealed before that: the seal is right, and it could have been moved between the fields.
+    let argv = words(&["true"]);
+    let v = run(&mut Cx::uncached(&p), &ask("plain", &argv, &fx.root)).unwrap();
+    let id = v["id"].as_str().unwrap();
+    let path = p.receipts_dir().join(format!("{id}.toml"));
+    let mut v: serde_json::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    v["command"] = serde_json::json!("false \u{1f}exit=0");
+    v.as_object_mut().unwrap().remove("seal");
+    v["seal"] = serde_json::json!(evidence::seal(&evidence::read_key(&p).unwrap(), &v));
+    fs::write(&path, toml::to_string(&v).unwrap()).unwrap();
+    assert!(!receipt_named(&p, id).seal_ok);
+}
+
+#[test]
 fn a_receipt_for_other_content_is_not_the_content_now() {
     let fx = Fx::light_intent();
     let p = fx.project();
@@ -239,8 +259,12 @@ fn a_command_cannot_plant_a_git_hook_or_edit_the_git_config() {
 
 fn token_of(fx: &Fx, n: u64) -> String {
     let token = bf::flowcmd::token::fresh().unwrap();
-    let line = serde_json::json!({"n": n, "asker": "asker/", "token_hash": bf::flowcmd::token::hash(&token)});
-    bf::events::append(&fx.project(), "verify.started", line).unwrap();
+    let p = fx.project();
+    let places = bf::verify::content::places_of(&p, &[]).unwrap();
+    let content = bf::verify::content::started_content(&places).unwrap();
+    let mut line = bf::flowcmd::events::verify_started(n, "asker", &content, "");
+    line["token_hash"] = serde_json::json!(bf::flowcmd::token::hash(&token));
+    bf::events::append(&p, "verify.started", line).unwrap();
     token
 }
 

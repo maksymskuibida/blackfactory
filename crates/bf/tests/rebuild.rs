@@ -1070,7 +1070,7 @@ fn no_file_holds_a_token_while_a_pass_lies_there() {
     approve_the_design(&n);
     let m = n.first();
     let token = token_in(&ok(m.seen(None, &["verify", "start", "--json"], "")));
-    let command = format!("bf verify run --token {token} works -- true");
+    let command = format!("bf verify record --token {token} --file results.md");
     let call = json!({"tool_name": "Bash", "session_id": SESSION, "cwd": m.root, "agent_id": "verifier-1",
         "agent_type": "verifier", "tool_input": {"command": command}});
     ok(m.run(&["guard"], &call.to_string()));

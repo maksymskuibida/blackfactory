@@ -8,6 +8,7 @@ use crate::around::cleanup::{self, Entry, Input, OldRuns, Presence};
 use crate::around::setters::Asker;
 use crate::around::sizes::{self, Size};
 use crate::around::worktrees;
+use crate::cli::context_of;
 use crate::events;
 use crate::flowcmd::events::{list_shown, LIST_SHOWN};
 use crate::hook::MakeCx;
@@ -61,7 +62,7 @@ pub(crate) fn cmd_cleanup(args: &Args, make_cx: &MakeCx) -> R<()> {
 
 /// The session's identity, as its own file names it.
 fn speaker(args: &Args) -> String {
-    let session = args.context().ok().and_then(|c| c.session_id);
+    let session = context_of(args).ok().and_then(|c| c.session_id);
     own::identity(session.as_deref())
 }
 

@@ -16,6 +16,7 @@ pub mod on_main;
 pub mod outside_git;
 pub mod pairs;
 pub mod places;
+pub mod plan_fields;
 pub mod questions;
 pub mod readback;
 pub mod reading;

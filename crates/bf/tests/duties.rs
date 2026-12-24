@@ -420,7 +420,6 @@ fn duty_receipt_is_no_proof_for_the_final_verification() {
         let wanted = Wanted {
             intent: r.v["intent"].as_str().unwrap(),
             verification,
-            asker: "",
             content: &content,
         };
         assert_eq!(fault_of(r.id(), true, &wanted, &receipts), Some(Fault::OfDuty));

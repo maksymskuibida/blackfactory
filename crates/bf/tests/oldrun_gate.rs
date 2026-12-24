@@ -360,3 +360,50 @@ fn a_claim_that_goes_on_the_word_of_the_human_stands_among_the_open_matters() {
         assert!(entry.contains(part), "{part}: {entry}");
     }
 }
+
+/// Two texts have fields of the old plan, and no item names them. One has a layer too.
+#[test]
+fn the_fields_of_the_old_plan_go_without_entries_and_the_page_shows_their_values() {
+    let (fx, to) = moving();
+    let log = fx.project().log_path();
+    let lines = fs::read_to_string(&log).unwrap();
+    let with_plan = |line: &str| {
+        let mut line: Value = serde_json::from_str(line).unwrap();
+        for list in ["snapshot", "content"] {
+            for id in ["R-1", "R-2"] {
+                let Some(rec) = line.get_mut(list).and_then(|l| l.get_mut(id)?.get_mut("rec")) else {
+                    continue;
+                };
+                rec["links"] = json!(["R-3", "Q-1", "X-7"]);
+                rec["label"] = json!("high");
+            }
+        }
+        format!("{line}\n")
+    };
+    fs::write(&log, lines.lines().map(with_plan).collect::<String>()).unwrap();
+    // Named by their fields, because the new ones stand before the text.
+    let design = DESIGN.replace("[R-1 1-2]\n  1. It is very short. [R-1 3]", "[R-1 field title] [R-1 field text]");
+    let design = design.replace("[R-2 all]", "[R-2 field title] [R-2 field text]");
+    write(&fx, &to, &design);
+    let said = check(&fx, &to);
+    assert!(said.contains("links: 6 in 2 texts") && said.contains("label: 2 in 2 texts"), "{said}");
+    let facts = run(&fx, &["oldrun", "facts", "default/first"]).all();
+    assert!(facts.contains("links: 6 in 2 texts"), "{facts}");
+    let data = page(&fx);
+    let entries = items(&data, "Fields of the old plan");
+    assert_eq!(entries.len(), 2, "one line for each field: {entries:?}");
+    assert!(entries[1].to_string().contains("label: 2 in 2 texts"), "{entries:?}");
+    let words = entries[0].to_string();
+    for value in ["links: 6 in 2 texts", "What stands in links", "of kind requirement: 2 (R-3 2 times)", "of kind question: 2 (Q-1 2 times)", "not among the approved ones of this run: 2 (X-7 2 times)"] {
+        assert!(words.contains(value), "{value}: {words}");
+    }
+    assert!(entries[1].to_string().contains("high: 2"));
+    // A record from before the list was there names them in an entry of its own.
+    let entry = "- R-1 | partial | Links bind nothing here. [R-1 field links] [R-1 field label]\n  pins: R-1 @R-1\n- R-3 | dropped";
+    write(&fx, &to, &design.replace("- R-3 | dropped", entry));
+    let data = page(&fx);
+    let not_carried = items(&data, "Not carried");
+    assert!(not_carried.iter().any(|i| i["id"] == "R-1"), "{not_carried:?}");
+    let left = items(&data, "Fields of the old plan")[0].to_string();
+    assert!(left.contains("links: 3 in 1 texts"), "{left}");
+}

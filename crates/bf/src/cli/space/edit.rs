@@ -3,6 +3,7 @@
 //! and no intent that carries no conductor mark, never in a working copy and never with a role token.
 
 use super::super::{out, start_dir, token_place, Args};
+use crate::cli::context_of;
 use crate::events;
 use crate::hook::MakeCx;
 use crate::refusal::{from_key, R};
@@ -35,7 +36,7 @@ fn session_of(_p: &Project, args: &Args) -> R<Ctx> {
     if args.flag("token").is_some() || token_place(args).is_some() {
         return Err(from_key("cli.refusal.space_edit.wrong_session", &[]));
     }
-    let ctx = args.context()?;
+    let ctx = context_of(args)?;
     if ctx.intent.is_some() {
         return Err(from_key("cli.refusal.space_edit.wrong_session", &[]));
     }

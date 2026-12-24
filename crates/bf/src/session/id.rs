@@ -3,8 +3,9 @@
 //! refused in the four ways of D-51. Nothing here reads `HOME`: the folder lies under the account's
 //! home from the resolver, opened one part at a time, and no link is followed at its last part.
 
-use super::{proc, SessionSource};
+use super::proc;
 use crate::adapter::DATA;
+use crate::base::context::SessionSource;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};

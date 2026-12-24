@@ -2,11 +2,12 @@
 
 use super::{not_built, out, Args};
 use crate::evidence::free::{self, FreeRun};
+use crate::flow::decide::RepoContent;
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
 use crate::store::{s, Project};
 use crate::verify::content::{self, Place};
-use crate::verify::{abandon, record, start, summary, tokens};
+use crate::verify::{abandon, checkout, record, start, summary, tokens};
 
 pub(crate) fn cmd_verify(args: &Args, cx: &mut Cx) -> R<()> {
     match args.pos.get(1).map(|x| x.as_str()) {
@@ -25,35 +26,6 @@ pub(super) fn dirs(args: &Args) -> Vec<String> {
     args.multi.get("dir").cloned().unwrap_or_default()
 }
 
-/// The repository and the folder of a run: `--repo` or the name in `--dir NAME=PATH` says which repository,
-/// `--dir` says which checkout of it.
-fn run_place(p: &Project, args: &Args) -> R<Place> {
-    let dir = args.flag("dir");
-    let in_dir = dir
-        .and_then(|d| d.split_once('='))
-        .map(|(name, _)| name)
-        .filter(|name| p.repos.iter().any(|r| r.name == *name));
-    let repo = match (args.flag("repo").or(in_dir), p.repos.as_slice()) {
-        (Some(name), _) => p.repo(name)?,
-        (None, [only]) => only,
-        _ => return Err(from_key("verify.run.which_repo", &[])),
-    };
-    if let Some(d) = dir {
-        let path = d
-            .strip_prefix(repo.name.as_str())
-            .and_then(|rest| rest.strip_prefix('='))
-            .unwrap_or(d);
-        let place = Place {
-            repo: repo.name.clone(),
-            dir: content::absolute(path),
-            whole: p.workspace,
-        };
-        content::same_history(p, &place)?;
-        return Ok(place);
-    }
-    place_of(p, Some(&repo.name))
-}
-
 /// The repository and the checkout of a duty's run: the one the command stands in, or the main one.
 pub(super) fn place_of(p: &Project, repo: Option<&str>) -> R<Place> {
     let repo = match (repo, p.repos.as_slice()) {
@@ -66,11 +38,14 @@ pub(super) fn place_of(p: &Project, repo: Option<&str>) -> R<Place> {
     found.ok_or_else(|| from_key("verify.run.which_repo", &[]))
 }
 
-/// `bf verify run --token T NAME [--dir PATH] [--repo NAME] -- COMMAND...`: the engine runs the command in the
-/// folder and writes a sealed receipt under the name, for the verification the token belongs to.
+/// `bf verify run --token T NAME [--repo NAME] -- COMMAND...`: the engine runs the command in the checkout it makes
+/// for the verification the token belongs to, and writes a sealed receipt under the name.
 fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
     let p = cx.project().clone();
     let name = args.pos.get(2).map(|x| x.as_str()).unwrap_or("");
+    if args.flag("dir").is_some() {
+        return Err(from_key("verify.run.dir", &[]));
+    }
     // A reader has no verification to run for: its receipt carries no seal and counts for none.
     let reader = crate::reader::is_reader(&p);
     let n = if reader {
@@ -86,33 +61,39 @@ fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
         };
         Some(n)
     };
+    free::fits(name, &args.rest)?;
     let intent = p.layout.intent.clone().unwrap_or_default();
-    let place = run_place(&p, args)?;
+    let place = place_of(&p, args.flag("repo"))?;
     let verification = n.map_or_else(String::new, |n| ["V", &n.to_string()].join("-"));
-    let started = match n {
-        Some(n) => start::started_as(cx, n)?,
-        None => None,
+    let made = match n {
+        Some(n) => {
+            let started = start::started_as(cx, n)?;
+            let of_repo = |r: &RepoContent| r.repo == place.repo;
+            let want = started.and_then(|c| c.repos.into_iter().find(of_repo));
+            let want = want.ok_or_else(|| {
+                let values = [
+                    ("repo", place.repo.as_str()),
+                    ("verification", &verification),
+                ];
+                from_key("verify.run.other_repo", &values)
+            })?;
+            checkout::open(&p, n, &want)?
+        }
+        None => checkout::once(&p, &place.repo, &content::head_commit(&place.dir)?)?,
     };
-    // The guard files a pass for each run that a line writes out. Without one nobody can say who runs it, and the
-    // receipt says that.
-    let by = crate::guard::caller::take(&p, args).map_or_else(|_| String::new(), |c| c.who());
-    if started.as_ref().is_some_and(|(asker, _)| *asker == by) {
-        return Err(from_key("verify.run.by_asker", &[]));
-    }
-    let wanted = started
-        .iter()
-        .flat_map(|(_, c)| &c.repos)
-        .find(|r| r.repo == place.repo)
-        .map(|r| r.files_hash.as_str());
     let ask = FreeRun {
         name,
         intent: &intent,
         verification: &verification,
         repo: &place.repo,
         argv: &args.rest,
-        dir: &place.dir,
-        wanted,
-        by: &by,
+        dir: &made.dir,
+        made: Some(free::Made {
+            commit: &made.commit,
+            files: &made.files,
+            gaps: &made.gaps,
+        }),
+        by: "",
     };
     let v = free::run(cx, &ask)?;
     out(args, &v, || {
@@ -124,6 +105,17 @@ fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
                 ("exit", &v["exit"].to_string()),
             ],
         );
+        let line = match made.gaps.is_empty() {
+            true => line,
+            false => {
+                let gaps = made.gaps.join("; ");
+                [
+                    line,
+                    crate::strings::t("verify.run.gaps", &[("gaps", &gaps)]),
+                ]
+                .join("\n")
+            }
+        };
         if reader {
             crate::strings::t("reader.receipt", &[("line", &line)])
         } else {
@@ -143,10 +135,16 @@ fn cmd_start(args: &Args, cx: &mut Cx) -> R<()> {
         "token": started.token,
         "promises": started.promises,
         "brief": started.brief,
+        "gaps": started.gaps,
         "records": p.records_dir().display().to_string(),
     });
     out(args, &v, || {
         let mut text = String::new();
+        if !started.gaps.is_empty() {
+            let gaps = started.gaps.join("; ");
+            text.push_str(&crate::strings::t("verify.start.gaps", &[("gaps", &gaps)]));
+            text.push_str("\n\n");
+        }
         if started.dirty {
             text.push_str(&crate::strings::t("verify.start.dirty", &[]));
             text.push_str("\n\n");

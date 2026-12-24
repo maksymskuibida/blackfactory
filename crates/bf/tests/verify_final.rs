@@ -365,62 +365,6 @@ fn a_line_without_a_seal_says_on_the_page_who_said_it_and_where_the_thing_is() {
 }
 
 #[test]
-fn receipts_nobody_known_ran_stand_as_a_caution_at_the_top_of_the_final_page() {
-    let fx = Fx::light_intent();
-    let p = fx.project();
-    records(&p, DESIGN);
-    approve(&fx, &p, "plan", "design");
-    let guard = |line: &str| {
-        let said = serde_json::json!({"session_id": "verifier", "cwd": fx.root,
-            "hook_event_name": "PreToolUse", "tool_name": "Bash",
-            "tool_input": {"command": line}});
-        fx.bf_stdin(&fx.root, &["guard"], &said.to_string());
-        said
-    };
-    let page = |name: &str, known: bool| {
-        let s = start(&mut Cx::new(&p), &who("asker"), &[]).unwrap();
-        let args = ["verify", "run", "--token", &s.token, "x", "--", "true"];
-        let mut said = serde_json::json!({"cwd": fx.root});
-        if known {
-            // Two runs in one longer line, as a verifier writes them.
-            let run = format!("bf {}", args.join(" "));
-            said = guard(&format!("cd . && {run} && {run} | tail -1"));
-        }
-        fx.must(&args);
-        fx.must(&args);
-        said["hook_event_name"] = "PostToolUse".into();
-        fx.bf_stdin(&fx.root, &["hook", "post-tool"], &said.to_string());
-        let rs = bf::evidence::load_receipts(&p).unwrap();
-        let ids: Vec<String> = rs.iter().rev().take(2).map(|r| r.id().to_string()).collect();
-        let d = tempfile::tempdir().unwrap();
-        let file = d.path().join("results.md");
-        let list = ids.join(", ");
-        fs::write(&file, format!("- N-1 | pass | It loads.\n  receipts: {list}\n")).unwrap();
-        let handed = Handed {
-            token: &s.token,
-            file: &file,
-            dirs: &[fx.root.display().to_string()],
-        };
-        let done = record(&mut Cx::new(&p), &who("verifier"), &handed).unwrap();
-        assert!(done.passing, "{done:?}");
-        let o = gate::open(&mut Cx::new(&p), name, "final", None).unwrap();
-        build_page(&o.data_json).unwrap();
-        let data: Value = serde_json::from_str(&fs::read_to_string(&o.data_json).unwrap()).unwrap();
-        (data["intro"].as_str().unwrap().to_string(), ids)
-    };
-    let (intro, ids) = page("one", false);
-    assert!(intro.contains("Caution") && intro.contains("2 ("), "{intro}");
-    assert!(ids.iter().all(|i| intro.contains(i.as_str())), "{intro}");
-    let (intro, _) = page("two", true);
-    assert!(!intro.contains("Caution"), "{intro}");
-    let left = fs::read_dir(fx.state_dir())
-        .unwrap()
-        .flatten()
-        .any(|e| e.file_name().to_string_lossy().starts_with("caller-pass-"));
-    assert!(!left, "the pass ends with the line");
-}
-
-#[test]
 fn a_verification_under_way_keeps_the_final_gate_shut_until_it_is_recorded_or_given_up() {
     let fx = Fx::light_intent();
     let p = fx.project();

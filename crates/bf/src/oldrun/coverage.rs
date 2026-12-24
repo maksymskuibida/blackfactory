@@ -6,6 +6,7 @@ use super::check::{from_ids, mentions, p_section_is_not_carried, says_new, MACHI
 use super::facts::{Approved, Facts, IDEA_FILE};
 use super::keeping::bears;
 use super::pairs::{self, Contradiction, Said};
+use super::plan_fields::{self, is_of_plan, Sum};
 use super::sentences::collapsed;
 use super::units::{lines_of, pin, pins, units, Unit, Which, PINS, SEE, TITLE};
 use crate::flow::fingerprint::LEFT_OUT;
@@ -153,6 +154,8 @@ pub struct Coverage {
     pub partial: usize,
     /// The ids that no item names at all.
     pub untouched: Vec<String>,
+    /// What no item names and only served the plan of the old flow, one sum for each field.
+    pub plan_fields: Vec<Sum>,
     /// What goes by a word of the human and not by a later text.
     pub ways_out: Vec<WayOut>,
     pub faults: Vec<Fault>,
@@ -167,6 +170,14 @@ struct Text<'a> {
     left_out: BTreeSet<usize>,
     /// An id without a text stands under "Not carried".
     listed: bool,
+}
+
+impl Text<'_> {
+    /// The numbers of the units that an item has to name: all but those that only served the plan.
+    fn claims(&self) -> BTreeSet<usize> {
+        let units = self.units.iter().filter(|u| !is_of_plan(u));
+        units.map(|u| u.n).collect()
+    }
 }
 
 pub fn is_machinery(kind: &str) -> bool {
@@ -232,8 +243,13 @@ pub fn look(facts: &Facts, pages: &[&Page], said: Said) -> Coverage {
             }));
         }
     }
+    let of_plan = texts.iter().flat_map(|(id, text)| {
+        let unnamed = |u: &&Unit| !text.kept.contains(&u.n) && !text.left_out.contains(&u.n);
+        text.units.iter().filter(unnamed).map(move |u| (*id, u))
+    });
+    out.plan_fields = plan_fields::sums(facts, of_plan);
     for (id, text) in texts {
-        let all: BTreeSet<usize> = text.units.iter().map(|u| u.n).collect();
+        let all: BTreeSet<usize> = text.claims();
         let named: BTreeSet<usize> = text.kept.union(&text.left_out).copied().collect();
         if named.is_empty() && !text.listed {
             out.untouched.push(id.to_string());
@@ -410,9 +426,14 @@ fn named_by(
         alone.extend(of_line.iter().filter(|_| !replaced));
         of_entry.extend(of_line);
     }
-    // A title is no sentence that a contradiction quotes. It goes with the last of its text.
+    // What only served the plan needs nothing to stand for it, and is left out of the question whether all of a text goes.
     let text = texts.get(item.id.as_str());
-    let title = text.filter(|x| of_entry.len() == x.units.len());
+    let claims = text.map(Text::claims).unwrap_or_default();
+    alone.retain(|n| claims.contains(n));
+    unpicked.retain(|n| claims.contains(n));
+    let whole = !of_entry.is_empty() && claims.is_subset(&of_entry);
+    // A title is no sentence that a contradiction quotes. It goes with the last of its text.
+    let title = text.filter(|_| whole);
     let title = title
         .and_then(|x| x.units.first())
         .filter(|u| u.field == TITLE);
@@ -445,8 +466,7 @@ fn named_by(
     }
     // However many lines it is cut into: a claim goes whole only when other texts, or the human's word, stand for
     // all of it.
-    let whole = texts.get(item.id.as_str()).filter(|_| !of_entry.is_empty());
-    let whole = whole.is_some_and(|x| is_claim(&x.old.kind) && of_entry.len() == x.units.len());
+    let whole = whole && text.is_some_and(|x| is_claim(&x.old.kind));
     if whole && !alone.is_empty() {
         wrong.push(What::WholeClaim);
     }
@@ -1022,6 +1042,74 @@ mod tests {
             listed.faults.is_empty() && listed.not_carried == 1,
             "{listed:?}"
         );
+    }
+
+    /// R-1 has fields of the old plan, which are its units 1 to 4 below the title, and a layer.
+    fn with_plan(text: &str) -> Coverage {
+        let mut f = facts();
+        f.approved.truncate(2);
+        f.approved[0].record = Some(
+            json!({"title": "T", "label": "high", "layer": "engine", "links": ["D-3", "D-3"], "text": "One. Two."}),
+        );
+        let pins =
+            |text: String, a: &Approved| text.replace(&format!("@{}", a.id), &pin(&units(a)));
+        let text = f.approved.iter().fold(text.to_string(), pins);
+        look(&f, &[&parse("d.md", &text).unwrap()], &nobody)
+    }
+
+    const PLAN: &str = "# D\n\n## P\n\n- N-1 | promise | One. [R-1 field title] [R-1 field layer]\n  1. Two. [R-1 field text]\n  pins: R-1 @R-1\n- N-2 | promise | Three. [D-3 all]\n  pins: D-3 @D-3\n";
+
+    #[test]
+    fn a_field_that_only_served_the_plan_needs_no_entry_and_is_counted() {
+        let sums = |c: &Coverage| -> Vec<(String, usize)> {
+            c.plan_fields
+                .iter()
+                .map(|s| (s.field.clone(), s.units))
+                .collect()
+        };
+        let c = with_plan(PLAN);
+        assert_eq!(c.faults, []);
+        assert_eq!((c.carried, c.partial), (2, 0));
+        assert_eq!(sums(&c), [("links".into(), 2), ("label".into(), 1)]);
+        // A layer can say where a claim holds.
+        let c = with_plan(&PLAN.replace(" [R-1 field layer]", ""));
+        assert!(
+            c.faults.len() == 1 && matches!(c.faults[0].what, What::Missing(_)),
+            "{c:?}"
+        );
+        // Records from before this list name each field, and one entry may name nothing else.
+        let entry = "\n## Not carried\n\n- R-1 | partial | Links bind nothing. [R-1 field links] [R-1 field label]\n  pins: R-1 @R-1\n";
+        let c = with_plan(&[PLAN, entry].concat());
+        assert_eq!(
+            (c.faults.len(), c.partial, c.plan_fields.len()),
+            (0, 1, 0),
+            "{c:?}"
+        );
+        // A promise may name one, and only the others are counted.
+        let c =
+            with_plan(&PLAN.replace("[R-1 field layer]", "[R-1 field layer] [R-1 field label]"));
+        assert_eq!((c.faults.len(), sums(&c)), (0, vec![("links".into(), 2)]));
+    }
+
+    #[test]
+    fn a_claim_does_not_go_whole_by_leaving_its_links_unnamed() {
+        let dropped = |units: &str| {
+            let at = PLAN.find("- N-2").unwrap();
+            format!("# D\n\n## P\n\n{}\n## Not carried\n\n- R-1 | dropped | Gone. {units}\n  pins: R-1 @R-1\n", &PLAN[at..])
+        };
+        for units in [
+            "[R-1 all]",
+            "[R-1 field title] [R-1 field layer] [R-1 field text]",
+        ] {
+            let c = with_plan(&dropped(units));
+            assert!(
+                c.faults.len() == 1 && c.faults[0].what == What::WholeClaim,
+                "{units}: {c:?}"
+            );
+        }
+        // The links need no later text of their own.
+        let units = "[R-1 field title] [R-1 field layer] [R-1 field text] [by D-3]\n  1. Links. [R-1 field links]";
+        assert_eq!(with_plan(&dropped(units)).faults, []);
     }
 
     #[test]

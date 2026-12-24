@@ -24,6 +24,15 @@ pub enum Place {
     Workspace,
 }
 
+impl From<Place> for crate::loadstats::Side {
+    fn from(place: Place) -> Self {
+        match place {
+            Place::Intent => Self::Intent,
+            Place::Workspace => Self::Workspace,
+        }
+    }
+}
+
 impl Place {
     pub fn log_path(self, p: &Project) -> std::path::PathBuf {
         match self {

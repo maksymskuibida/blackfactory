@@ -192,3 +192,21 @@ fn a_refused_ask_and_a_refused_answer_say_how_to_run_them() {
     let ask = fx.bf(&["verdict", "ask"]).all();
     assert!(ask.contains("one caller at a time"), "{ask}");
 }
+
+/// The shell turns `~/v.md` into the path that a reader wrote out, so a call that hides its file takes away the pass that
+/// the reader left behind.
+#[test]
+fn a_reading_that_hides_its_file_takes_no_pass_left_behind() {
+    const READ: &str = "bf oldrun read a/b --records r --token T-1 --file /root/v.md";
+    for file in ["~/v.md", "$HOME/v.md", "/root/v.m?", "/root/{v,}.md"] {
+        let fx = Fx::light_intent();
+        guard(&fx, VERIFIER, READ);
+        guard(&fx, LEAD, &READ.replace("/root/v.md", file));
+        assert!(said(&fx, READ).contains(NONE), "{file}");
+    }
+    // Another reader with a file of its own spoils nothing.
+    let fx = Fx::light_intent();
+    guard(&fx, VERIFIER, READ);
+    guard(&fx, OTHER, &READ.replace("/root/v.md", "/root/w.md"));
+    assert!(!said(&fx, READ).contains("know who runs it"));
+}

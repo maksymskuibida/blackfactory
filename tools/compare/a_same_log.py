@@ -97,8 +97,10 @@ def main():
                 p = subprocess.run(["bash", str(script)], env=env(engine, folder), cwd=folder, stdin=subprocess.DEVNULL,
                                    stdout=console, stderr=subprocess.STDOUT, timeout=600)
             tree = read_tree(folder, skip=("bin", "home", "tmp"))
-            # One script lists the texts inside the program file.
-            tree = {k: t for k, t in tree.items() if not k.endswith("help/strings.txt")}
+            # One script lists the texts inside the program file. The compiler cuts them as it likes: a word stands there
+            # in pieces, and other pieces after any change of the code.
+            tree = {k: "\n".join(l for l in t.split("\n") if not l.startswith("BF_ variables in the binary:"))
+                    for k, t in tree.items() if not k.endswith(("help/strings.txt", "help/env.txt"))}
             tree["the exit code"] = str(p.returncode)
             keep = c.work / engine.name / script.stem
             shutil.rmtree(keep, ignore_errors=True)

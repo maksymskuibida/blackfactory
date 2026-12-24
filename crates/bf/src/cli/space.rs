@@ -3,6 +3,7 @@
 //! `bf space edit` belongs to the space folders and is not built here.
 
 use super::{out, start_dir, Args};
+use crate::cli::context_of;
 use crate::decisions::Named;
 use crate::hook::MakeCx;
 use crate::intents;
@@ -27,7 +28,7 @@ pub(crate) fn cmd_space(args: &Args, make_cx: &MakeCx) -> R<()> {
         return show::cmd_show(args, make_cx);
     }
     let p = Project::discover_workspace(&start_dir(args))?;
-    let ctx = args.context()?;
+    let ctx = context_of(args)?;
     let _ = crate::session::settle(&p, &ctx);
     let cx = &mut make_cx(&p);
     match sub {
