@@ -168,9 +168,11 @@ impl OutsideGit {
         }
         for c in &self.copies {
             for x in &c.ignored_in_named {
-                out.extend(x.groups.iter().map(|g| of_group(&c.path, &x.path, g)));
+                let groups = x.groups.iter().filter(|g| !g.is_fetched());
+                out.extend(groups.map(|g| of_group(&c.path, &x.path, g)));
             }
-            out.extend(c.same_name_in.iter().map(|g| of_group(&c.path, "", g)));
+            let groups = c.same_name_in.iter().filter(|g| !g.is_fetched());
+            out.extend(groups.map(|g| of_group(&c.path, "", g)));
         }
         out
     }

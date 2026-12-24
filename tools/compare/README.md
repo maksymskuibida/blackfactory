@@ -1,6 +1,6 @@
 # Comparing two engines
 
-A change that moves code must change nothing that the engine does. These five scripts run the engine of before and the
+A change that moves code must change nothing that the engine does. These six scripts run the engine of before and the
 engine of after on the same things and name the first place where they differ.
 
 ```bash
@@ -16,10 +16,11 @@ tools/compare/a_same_log.py /tmp/old /tmp/new
 | `c_same_standing.py` | The folded state and the standing of generated logs, whole and damaged |
 | `d_same_sync.py` | What a sync says and leaves when machines parted, a log is cut or a seal is foreign, and what the next sync makes of one that was killed at any step |
 | `e_same_message.py` | Which message of the human a decision takes, which log a message goes to, and every refusal |
+| `f_same_paths.py` | What some ten thousand paths are: a file of the factory and of which kind, a rule file, a space, a job, a word of a command. And which flow wrote a log |
 
 - Each prints `EQUAL` or `DIFFERENT` with what it compared, and ends with 1 for a difference. A run that compared too little ends with a difference too.
 - Both engines run at the same place, one after the other, with the same clock. What is random (tokens, ids, seals over them) gets a number in the order in which it appears, so two runs are equal when the same things stand in the same places.
-- `a_same_log.py` takes about three minutes on four processors, each of the others about one. `d_same_sync.py` kills a sync at 12 steps of a case, and with `--kills 0` at every step that changes something, which takes longer.
+- `a_same_log.py` takes about three minutes on four processors, each of the others about one, and `f_same_paths.py` a few seconds. `d_same_sync.py` kills a sync at 12 steps of a case, and with `--kills 0` at every step that changes something, which takes longer.
 - `--seed N` makes other cases, `--work FOLDER` keeps what was made, and `--help` lists the rest.
 - `c_same_standing.py --logs FOLDER` also reads the projects that `a_same_log.py --work FOLDER` left.
 - `build.sh` also builds `crates/bf/examples/compare_probe.rs`, which prints what the engine itself does not. An engine from before it gets a copy. Where an old engine lacks what the program uses, the build says so.

@@ -8,6 +8,8 @@
 //! compare_probe fold              one case as JSON on each line (`lines`, and for the lines of an intent also
 //!                                 `promises`, `content`, `mode`); what the engine makes of it, on one line
 //! compare_probe generate N SEED   N such cases, from the generator of the flow's own tests
+//! compare_probe paths             one path with the places it is asked in, or the start of a log, as JSON on each
+//!                                 line; what the engine takes it for, on one line
 //! ```
 
 use bf::events::{Fold, Log, Words};
@@ -30,9 +32,10 @@ fn main() {
     match (args.first().map(String::as_str), number(1), number(2)) {
         (Some("guard"), ..) => each_line(guard),
         (Some("fold"), ..) => each_line(fold),
+        (Some("paths"), ..) => each_line(paths),
         (Some("generate"), Some(count), Some(seed)) => generate(count, seed),
         _ => {
-            eprintln!("usage: compare_probe guard | fold | generate N SEED");
+            eprintln!("usage: compare_probe guard | fold | paths | generate N SEED");
             std::process::exit(2);
         }
     }
@@ -56,6 +59,41 @@ fn guard(asked: &Value) -> Value {
         cwd,
         asked["root"].as_str()
     ))
+}
+
+/// What a path is: a file of the factory, a rule file, the name of a job, a word of a command. Or, for the text of a
+/// log, which flow wrote it. `top` is a project on the disk, and `run` one of its intents.
+fn paths(asked: &Value) -> Value {
+    use bf::{hook::shape, jobs, oldrun, remote, remote::own};
+    let text = |key: &str| asked[key].as_str().unwrap_or("");
+    if let Some(log) = asked["log"].as_str() {
+        return json!(format!("{:?}", shape::of_text(log.as_bytes())));
+    }
+    let top = Path::new(text("top"));
+    if let Some(run) = asked["run"].as_array() {
+        let part = |i: usize| run.get(i).and_then(Value::as_str).unwrap_or("");
+        let place = Some((part(0).to_string(), Some(part(1).to_string())));
+        return json!({
+            "old": oldrun::is_old(top, part(0), part(1)),
+            "words": oldrun::words_place(top, place),
+            "log": oldrun::detect::log_file(top, part(0), part(1)),
+        });
+    }
+    let (path, factory) = (text("path"), text("factory"));
+    let roots: Vec<String> = serde_json::from_value(asked["roots"].clone()).unwrap_or_default();
+    json!({
+        "kind": own::factory_kind(path).map(own::Kind::key),
+        "rule": own::is_rule(factory, &roots, path),
+        "rules of": own::space_of_rules(factory, path),
+        "space": own::space_of(factory, path),
+        "inside": own::inside(path),
+        "spelled": own::spelled(top, path),
+        "line": own::rules_line(&format!("# Policy\nrules: {path}\n")),
+        "listed": own::listed(&json!({"files": [{"path": path}]}).to_string()),
+        "job": jobs::is_name(path.rsplit('/').next().unwrap_or("")),
+        "shown": remote::shown_dir(Path::new(path)),
+        "name": remote::shown_name(path),
+    })
 }
 
 fn fold(case: &Value) -> Value {

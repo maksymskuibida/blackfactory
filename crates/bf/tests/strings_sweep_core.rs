@@ -851,7 +851,7 @@ const DATA: &[(&str, &[&str], &str)] = &[
         "a state that a record of the old engine holds, matched against the file",
     ),
     (
-        "remote/mod.rs",
+        "project/factory.rs",
         &["cp -- {} {copy}"],
         "a command that a printed step puts before another one",
     ),

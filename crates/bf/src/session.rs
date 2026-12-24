@@ -11,13 +11,13 @@
 pub mod current;
 pub use current::workspace_current;
 pub mod files;
-pub mod home;
 pub mod id;
 pub mod notice;
 pub mod proc;
 pub mod state;
 
 pub use crate::base::context::{Ctx, Named, SessionSource};
+pub use crate::base::home;
 use crate::refusal::R;
 use crate::store::layout::{self, Layout};
 use crate::strings;

@@ -451,7 +451,7 @@ fn home_reads(src: &Path, allowed: &[&str]) -> Vec<String> {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if rel == "session/home.rs" || allowed.contains(&rel.as_str()) {
+        if rel == "base/home.rs" || allowed.contains(&rel.as_str()) {
             continue;
         }
         let text = fs::read_to_string(&f).unwrap();
@@ -546,7 +546,7 @@ fn no_code_but_the_resolver_reads_home() {
         );
     }
     // The resolver's module names the seam variable only under the feature's cfg.
-    let home = fs::read_to_string(src.join("session/home.rs")).unwrap();
+    let home = fs::read_to_string(src.join("base/home.rs")).unwrap();
     let outside = seam_reads_outside_cfg(&home);
     assert!(outside.is_empty(), "{outside:?}");
     // No crate that gives a home folder is a dependency.
@@ -574,7 +574,7 @@ fn planted_reads_make_the_source_test_fail() {
     ];
     for form in forms {
         let d = tempfile::tempdir().unwrap();
-        fs::create_dir_all(d.path().join("session")).unwrap();
+        fs::create_dir_all(d.path().join("base")).unwrap();
         fs::write(
             d.path().join("planted.rs"),
             format!("fn f() {{ {form} }}\n"),
@@ -582,7 +582,7 @@ fn planted_reads_make_the_source_test_fail() {
         .unwrap();
         // The resolver's own module may read it.
         fs::write(
-            d.path().join("session/home.rs"),
+            d.path().join("base/home.rs"),
             format!("fn f() {{ {form} }}\n"),
         )
         .unwrap();

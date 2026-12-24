@@ -1378,7 +1378,7 @@ fn an_ignored_file_that_fits_the_end_of_a_path_is_listed_when_few_fit_it() {
     let unit = json!({"id": "U-1", "kind": "unit", "title": "Build", "files": ["looks/plan.html", "x/"]});
     let fx = run_with(&[screen("S-1", "See looks/home.html, index.html and parts/deep/."), unit], &[]);
     let dir = with_builds(&fx, 50);
-    for file in ["build/x/looks/home.html", "build/x/looks/plan.html", "build/x/parts/deep/one.png"] {
+    for file in ["outs/x/looks/home.html", "outs/x/looks/plan.html", "outs/x/parts/deep/one.png"] {
         put(&dir.join(file), file);
     }
     let v = outside(&fx);
@@ -1390,11 +1390,17 @@ fn an_ignored_file_that_fits_the_end_of_a_path_is_listed_when_few_fit_it() {
         .collect();
     let by = |file, id| (file, id);
     assert_eq!(of, [
-        by("build/x/looks/home.html", "default/first S-1"),
-        by("build/x/looks/plan.html", "default/first U-1"),
-        by("build/x/parts/deep/one.png", "default/first S-1"),
+        by("outs/x/looks/home.html", "default/first S-1"),
+        by("outs/x/looks/plan.html", "default/first U-1"),
+        by("outs/x/parts/deep/one.png", "default/first S-1"),
     ], "{v}");
     assert_eq!(v["copies"][0]["same_name"], 50, "{v}");
+    // In a folder that a build fills it is counted, and stands first.
+    put(&dir.join("build/x/looks/home.html"), "h");
+    fs::remove_file(dir.join("outs/x/looks/home.html")).unwrap();
+    let v = outside(&fx);
+    assert_eq!(v["copies"][0]["named"].as_array().unwrap().len(), 2, "{v}");
+    assert_eq!(v["copies"][0]["same_name_in"][0]["such_as"][0], "build/x/looks/home.html", "{v}");
 }
 
 #[test]

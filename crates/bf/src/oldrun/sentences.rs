@@ -18,6 +18,17 @@ pub fn says(message: &str, words: &str) -> bool {
     words.contains(char::is_alphanumeric) && message.find(words).iter().any(|r| message.is_whole(r))
 }
 
+/// The same for a line that somebody wrote anew, where a sentence may also end with a measure: `within 600 ms.` The units
+/// of an approved text are numbered by [`Sentences::of`], so that rule must not change there: it would shift the numbers.
+pub fn says_anew(line: &str, words: &str) -> bool {
+    let line = ["-", line].join("\n");
+    let line = Sentences::cut(&line, true);
+    words.contains(char::is_alphanumeric) && line.find(words).iter().any(|r| line.is_whole(r))
+}
+
+/// Short measures that end a sentence when a number stands before them.
+const MEASURES: &[&str] = &["ms", "min", "sec", "max", "s", "m", "h", "g"];
+
 /// Words that end with a dot in the middle of a sentence. A single letter and a word with a dot inside count too.
 const SHORT: &[&str] = &[
     "al", "approx", "art", "bzw", "ca", "cf", "co", "corp", "dr", "etc", "excl", "fig", "inc",
@@ -42,6 +53,11 @@ pub struct Sentences<'a> {
 
 impl<'a> Sentences<'a> {
     pub fn of(text: &'a str) -> Sentences<'a> {
+        Sentences::cut(text, false)
+    }
+
+    /// `measures` says whether a measure behind a number may end a sentence.
+    fn cut(text: &'a str, measures: bool) -> Sentences<'a> {
         let lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
         let lines: Vec<&str> = lines.collect();
         let mut words: Vec<Word> = Vec::new();
@@ -50,11 +66,14 @@ impl<'a> Sentences<'a> {
             // The first line is the title. A line that only goes on with the sentence above begins nothing.
             let label = label_of(line);
             let new = n <= 1 || label > 0 || ends_sentence(before) || before.ends_with(':');
-            let mut last = "";
+            let (mut last, mut number) = ("", false);
             for (i, word) in line.split_whitespace().enumerate() {
                 let breaks = match i {
                     0 => new,
-                    _ => i > label && ends_sentence(last) && !goes_on(word),
+                    _ => {
+                        let ends = ends_sentence(last) || (measures && number && is_measure(last));
+                        i > label && ends && !goes_on(word)
+                    }
                 };
                 words.push(Word {
                     word,
@@ -62,6 +81,7 @@ impl<'a> Sentences<'a> {
                     breaks,
                     line: n,
                 });
+                number = last.ends_with(|c: char| c.is_ascii_digit());
                 last = word;
             }
             before = last;
@@ -244,6 +264,12 @@ fn ends_sentence(word: &str) -> bool {
     !(short || initials || single || stem.is_empty() || stem.ends_with('.'))
 }
 
+fn is_measure(word: &str) -> bool {
+    let word = word.trim_end_matches(['"', '\'', ')', ']', '”', '’', '»']);
+    word.strip_suffix('.')
+        .is_some_and(|stem| MEASURES.contains(&stem))
+}
+
 /// Whether a word after a dot looks as if the sentence goes on.
 fn goes_on(word: &str) -> bool {
     let first = word.trim_start_matches(['"', '\'', '(', '[', '“', '‘', '«']);
@@ -254,6 +280,27 @@ fn goes_on(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_written_anew_may_end_a_sentence_with_a_measure_and_no_unit_shifts() {
+        let line =
+            "It answers within 600 ms. Then it stops. Ms. Lee is told after 5 min. Nobody else is.";
+        for whole in [
+            "It answers within 600 ms.",
+            "Then it stops.",
+            "Ms. Lee is told after 5 min.",
+        ] {
+            assert!(says_anew(line, whole), "{whole}");
+        }
+        for piece in ["Lee is told after 5 min.", "within 600 ms.", "Ms."] {
+            assert!(!says_anew(line, piece), "{piece}");
+        }
+        assert!(!says_anew("It takes 5 min. at most.", "It takes 5 min."));
+        // The units of approved texts are cut as they were.
+        let text = ["Title", line].join("\n");
+        assert_eq!(Sentences::of(&text).pieces().len(), 2);
+        assert!(!says(line, "It answers within 600 ms."));
+    }
 
     fn whole(text: &str, words: &str) -> bool {
         let text = Sentences::of(text);

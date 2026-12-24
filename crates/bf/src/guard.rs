@@ -9,7 +9,14 @@
 //! stop an agent that has an unrestricted shell under the same account: see "What the engine does not
 //! stop" in docs/engine.md.
 
+use crate::base::opened::note_opened;
+#[cfg(feature = "test_seam")]
+pub use crate::base::opened::opened_files;
+pub use crate::base::opened::read_counted;
+use crate::base::paths::{below_the_named_home, expand_home, normalize, resolve};
 use crate::refusal::Refusal;
+use crate::shellparse::patterns::{glob_match, pattern_matches};
+use crate::shellparse::words::git_sub;
 use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
@@ -45,141 +52,6 @@ fn allow() -> Decision {
     Decision {
         allow: true,
         reason: strings::t("sweep_core.guard.allow.1", &[]),
-    }
-}
-
-/// Lexically normalise a path: resolve `.` and `..` without touching the disk.
-pub(crate) fn normalize(path: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for seg in path.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            s => parts.push(s),
-        }
-    }
-    format!("/{}", parts.join("/"))
-}
-
-/// What follows the account's own name in `~NAME` and `~NAME/x`. The account database is asked only for such a word.
-fn below_the_named_home(p: &str) -> Option<&str> {
-    let named = p.strip_prefix('~')?;
-    if !named.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
-        return None;
-    }
-    let (name, rest) = named.split_once('/').unwrap_or((named, ""));
-    (crate::session::home::account_name()? == name).then_some(rest)
-}
-
-fn expand_home(p: &str) -> String {
-    let rest = if p == "~" || p == "$HOME" {
-        Some("")
-    } else {
-        p.strip_prefix("~/")
-            .or_else(|| p.strip_prefix("$HOME/"))
-            .or_else(|| below_the_named_home(p))
-    };
-    let Some(r) = rest else {
-        return p.to_string();
-    };
-    // The account database is asked only for a path that names the home.
-    let home = crate::session::home::account_home()
-        .map(|h| h.to_string_lossy().to_string())
-        .unwrap_or_default();
-    if r.is_empty() {
-        home
-    } else {
-        format!("{home}/{r}")
-    }
-}
-
-/// An absolute path with `~` read as the home, and with its `.` and `..` parts still in it: the links are
-/// followed before a `..` is taken, as the system does.
-pub(crate) fn absolutize(p: &str, cwd: &str) -> String {
-    let p = expand_home(p);
-    if p.starts_with('/') {
-        p
-    } else {
-        format!("{cwd}/{p}")
-    }
-}
-
-/// How many links in a row are followed before the path is judged where it stands.
-const LINK_BOUND: usize = 40;
-
-/// Walk a path from the root, part by part, reading each link as it is met (an unresolved one too). A
-/// `..` takes the parent of what has been resolved so far, not of the words before it, so
-/// `link/../x` is the parent of the link's target. A relative target is taken from the folder that
-/// holds the link. Stops after `LINK_BOUND` links and then takes the rest as it stands.
-fn follow_links(path: &str) -> String {
-    let mut stack: Vec<String> = Vec::new();
-    let mut pending: std::collections::VecDeque<String> =
-        path.split('/').map(|s| s.to_string()).collect();
-    let mut links = 0;
-    while let Some(seg) = pending.pop_front() {
-        match seg.as_str() {
-            "" | "." => {}
-            ".." => {
-                stack.pop();
-            }
-            _ => {
-                stack.push(seg);
-                let cur = format!("/{}", stack.join("/"));
-                let is_link = crate::missing::symlink_metadata(&cur)
-                    .map(|m| m.file_type().is_symlink())
-                    .unwrap_or(false);
-                if !is_link {
-                    continue;
-                }
-                let Ok(t) = fs::read_link(&cur) else { continue };
-                links += 1;
-                if links > LINK_BOUND {
-                    break;
-                }
-                stack.pop();
-                let t = t.to_string_lossy().to_string();
-                if t.starts_with('/') {
-                    stack.clear();
-                }
-                for part in t.split('/').rev() {
-                    pending.push_front(part.to_string());
-                }
-            }
-        }
-    }
-    // What is left after the bound is taken lexically.
-    let rest: Vec<String> = pending.into_iter().collect();
-    let mut all = format!("/{}", stack.join("/"));
-    if !rest.is_empty() {
-        all.push('/');
-        all.push_str(&rest.join("/"));
-    }
-    normalize(&all)
-}
-
-/// Absolute, normalised, and with symlinks followed, an unresolved one included.
-pub(crate) fn resolve(p: &str, cwd: &str) -> String {
-    let lex = follow_links(&absolutize(p, cwd));
-    let mut base = lex.clone();
-    let mut rest: Vec<String> = Vec::new();
-    loop {
-        if let Ok(c) = crate::missing::canonicalize(&base) {
-            let mut out = c.to_string_lossy().to_string();
-            for r in rest.iter().rev() {
-                out.push('/');
-                out.push_str(r);
-            }
-            return normalize(&out);
-        }
-        match base.rfind('/') {
-            Some(0) | None => return lex,
-            Some(i) => {
-                rest.push(base[i + 1..].to_string());
-                base.truncate(i);
-            }
-        }
     }
 }
 
@@ -597,29 +469,6 @@ pub fn state_dir_at_call(table: &Value) -> String {
     }
 }
 
-#[cfg(feature = "test_seam")]
-static OPENED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
-
-/// A text file read by the hook. In the test build every file that was opened is noted, so a test can
-/// count them (T-2).
-pub fn read_counted(path: &Path) -> std::io::Result<String> {
-    let r = crate::missing::read_to_string(path);
-    if r.is_ok() {
-        note_opened(path);
-    }
-    r
-}
-
-#[cfg(feature = "test_seam")]
-pub(crate) fn note_opened(path: &Path) {
-    if let Ok(mut o) = OPENED.lock() {
-        o.push(path.to_path_buf());
-    }
-}
-
-#[cfg(not(feature = "test_seam"))]
-pub(crate) fn note_opened(_: &Path) {}
-
 fn state_base(table: &Value) -> Option<&str> {
     let sd = state_dir(table);
     sd.rsplit_once('/').map(|(b, _)| b)
@@ -997,18 +846,6 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
 
 fn basename(w: &str) -> &str {
     w.rsplit('/').next().unwrap_or(w)
-}
-
-pub(crate) fn git_sub(w: &[String]) -> Option<(usize, &str)> {
-    let mut i = 1;
-    while i < w.len() {
-        match w[i].as_str() {
-            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" => i += 2,
-            x if x.starts_with('-') => i += 1,
-            x => return Some((i, x)),
-        }
-    }
-    None
 }
 
 /// The main checkouts of the code repositories that are not the project folder.
@@ -2256,50 +2093,6 @@ fn unpack_dir(prog: &str, args: &[String]) -> Option<String> {
             .filter(|d| !d.is_empty())
             .map(str::to_string),
         _ => tar_parse(args).1,
-    }
-}
-
-/// `glob_match` on text.
-pub(crate) fn pattern_matches(p: &str, s: &str) -> bool {
-    let p: Vec<char> = p.chars().collect();
-    let s: Vec<char> = s.chars().collect();
-    glob_match(&p, &s)
-}
-
-/// Does the pattern match the whole text? `*` is any run of characters (a slash too), `?` is one
-/// character, `[...]` is a class, a backslash quotes the next character.
-fn glob_match(p: &[char], s: &[char]) -> bool {
-    match p.split_first() {
-        None => s.is_empty(),
-        Some(('*', rest)) => (0..=s.len()).any(|k| glob_match(rest, &s[k..])),
-        Some(('?', rest)) => !s.is_empty() && glob_match(rest, &s[1..]),
-        Some(('\\', rest)) if !rest.is_empty() => {
-            s.first() == Some(&rest[0]) && glob_match(&rest[1..], &s[1..])
-        }
-        Some(('[', rest)) => match rest.iter().skip(1).position(|c| *c == ']') {
-            Some(e) => {
-                let class = &rest[..e + 1];
-                let Some(c) = s.first() else { return false };
-                let (neg, class) = match class.first() {
-                    Some('!') | Some('^') => (true, &class[1..]),
-                    _ => (false, class),
-                };
-                let mut hit = false;
-                let mut k = 0;
-                while k < class.len() {
-                    if k + 2 < class.len() && class[k + 1] == '-' {
-                        hit |= class[k] <= *c && *c <= class[k + 2];
-                        k += 3;
-                    } else {
-                        hit |= class[k] == *c;
-                        k += 1;
-                    }
-                }
-                hit != neg && glob_match(&rest[e + 2..], &s[1..])
-            }
-            None => s.first() == Some(&'[') && glob_match(rest, &s[1..]),
-        },
-        Some((c, rest)) => s.first() == Some(c) && glob_match(rest, &s[1..]),
     }
 }
 
@@ -5141,12 +4934,6 @@ fn run_hook_body(input: Value, process_cwd: &Path, root: Option<&str>) -> String
         caller::write_caller_pass(&input, table);
     }
     render(&allow(), explicit)
-}
-
-/// The files the hook has read so far in this process (test seam build only).
-#[cfg(feature = "test_seam")]
-pub fn opened_files() -> Vec<PathBuf> {
-    OPENED.lock().map(|o| o.clone()).unwrap_or_default()
 }
 
 #[cfg(test)]

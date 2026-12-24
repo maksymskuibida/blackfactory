@@ -586,6 +586,7 @@ fn built_section(p: &Project) -> Section {
 
 fn section(title: &str, none: &str, entries: Vec<Entry>) -> Section {
     Section {
+        folded: false,
         name: t(title, &[]),
         note: if entries.is_empty() {
             t(none, &[])

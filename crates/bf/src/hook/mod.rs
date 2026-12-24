@@ -7,7 +7,6 @@
 
 pub mod around;
 mod refuse;
-pub mod shape;
 mod turn_end;
 
 use crate::absent::Say;
@@ -15,6 +14,7 @@ use crate::around::wake;
 use crate::base::args::{pretty, read_stdin, start_dir, Args};
 pub(crate) use crate::context::open::MakeCx;
 use crate::oldrun::detect;
+pub use crate::project::shape;
 use crate::refusal::R;
 use crate::store::Project;
 use crate::strings::t;

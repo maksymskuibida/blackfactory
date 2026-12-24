@@ -5,12 +5,12 @@
 
 use super::state;
 use crate::hook::shape::{of_log, Shape};
-use crate::store::layout::Layout;
+pub use crate::project::runs::log_file;
 use crate::strings;
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// A log this long or longer is one of a run that was used.
 pub const HEAD_BYTES: usize = 4096;
@@ -127,15 +127,6 @@ pub fn answer(o: &Outcome) -> Option<String> {
     }
 }
 
-/// The log of a run named by its space and intent, as the store lays it out (the flat first intent keeps
-/// its log directly under the workspace folder). A name the store refuses has no log.
-pub fn log_file(root: &Path, space: &str, intent: &str) -> Option<PathBuf> {
-    Layout::new(root.to_path_buf())
-        .with_intent(space, intent)
-        .ok()
-        .map(|l| l.log_file())
-}
-
 fn marked(state_dir: &Path, session: &str) -> bool {
     std::fs::read_to_string(state_dir.join("marked.json"))
         .ok()
@@ -239,8 +230,10 @@ fn kind_of(line: &[u8]) -> Option<String> {
 mod tests {
     use super::state::Entry;
     use super::*;
+    use crate::store::layout::Layout;
     use crate::store::layout::{config_file, flat_log_file};
     use std::fs;
+    use std::path::PathBuf;
 
     const SESSION: &str = "sess-1";
 

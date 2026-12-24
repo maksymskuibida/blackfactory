@@ -8,7 +8,7 @@
 //! any other, so that one is a rule for the agents alone.
 
 use super::super::{out, Args};
-use super::files::{new_files, texts_of};
+use super::files::{from_here, new_files, texts_of};
 use super::{check_cmd, facts_of, gate_page, readback_cmd, run_of, waits};
 use crate::events::{self, Place, TOKEN_HASH};
 use crate::flow::decide::{Act, Ev};
@@ -204,29 +204,44 @@ pub(super) fn cmd_ask(args: &Args, cx: &mut Cx) -> R<()> {
     let (run, dir, f, mut items) = to_read(args, cx)?;
     let q = target_or_no(cx, &run)?;
     let token = token::fresh()?;
-    let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
-    let line = json!({"run": run, "asker": caller.who(), "items": items.len(), "ids": ids, TOKEN_HASH: token::hash(&token)});
-    gather::append(&mut cx.at(&q), vec![(reading::ASKED.to_string(), line)])?;
-    let n = items.len();
-    // The parts are cut from what the read-back prints, also from what the first reader placed elsewhere.
+    // The parts are cut from what the read-back prints now. What a blind reader of this round places elsewhere comes on top. They
+    // hold only what is still to be read, and are written down, so that a number means the same items until the next ask.
     stand(cx, &run, &mut items)?;
-    let blind = readback_cmd::blind_parts(items.clone(), &approved_texts(&f)).len();
-    let parts = readback::split(items).len();
+    let of = |parts: &[Vec<readback::Read>]| -> Vec<Vec<String>> {
+        let ids = |part: &Vec<readback::Read>| part.iter().map(|i| i.id.clone()).collect();
+        parts.iter().map(ids).collect()
+    };
+    let blind = readback_cmd::blind_parts(&items, &approved_texts(&f));
+    let parts = readback_cmd::word_parts(&items);
+    let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    let line = json!({"run": run, "asker": caller.who(), "items": items.len(), "ids": ids,
+        reading::parts_field(false): of(&parts), reading::parts_field(true): of(&blind),
+        TOKEN_HASH: token::hash(&token)});
+    gather::append(&mut cx.at(&q), vec![(reading::ASKED.to_string(), line)])?;
+    let n = items
+        .iter()
+        .filter(|i| i.waits.words || i.waits.blind)
+        .count();
+    let (blind, parts) = (blind.len(), parts.len());
     let damaged = readback::damaged(&f);
-    let v = json!({"run": run, "token": token, "items": n, "parts": parts, "blind_parts": blind, "damaged": damaged});
+    let v = json!({"run": run, "token": token, "items": n, "all": items.len(), "parts": parts, "blind_parts": blind, "damaged": damaged});
     out(args, &v, || {
         let mut said = damaged.clone();
-        said.push(t(
-            "oldrun.reading.asked",
-            &[
-                ("run", &run),
-                ("dir", &crate::remote::shown_dir(dir.as_ref())),
-                ("token", &token),
-                ("items", &n.to_string()),
-                ("parts", &parts.to_string()),
-                ("blind", &blind.to_string()),
-            ],
-        ));
+        let of = [
+            ("run", run.as_str()),
+            ("dir", &crate::remote::shown_dir(dir.as_ref())),
+            ("token", &token),
+            ("items", &n.to_string()),
+            ("all", &items.len().to_string()),
+            ("parts", &parts.to_string()),
+            ("blind", &blind.to_string()),
+        ];
+        let keys: &[&str] = match (n, blind) {
+            (0, _) => &["oldrun.reading.asked.none"],
+            (_, 0) => &["oldrun.reading.asked", "oldrun.reading.asked.no_blind"],
+            _ => &["oldrun.reading.asked", "oldrun.reading.asked.blind"],
+        };
+        said.extend(keys.iter().map(|key| t(key, &of)));
         said.join("\n\n")
     });
     Ok(())
@@ -299,7 +314,7 @@ fn verdicts_in(file: &str) -> R<Vec<Said>> {
 pub(super) fn cmd_read(args: &Args, cx: &mut Cx) -> R<()> {
     let p = cx.project().clone();
     // A file that is a link into the state folder is not read for the caller.
-    let file = args.flag("file").unwrap_or("");
+    let file = &from_here(args, args.flag("file").unwrap_or(""));
     if Path::new(file).exists() {
         p.safe_input(Path::new(file))?;
     }
@@ -340,13 +355,24 @@ pub(super) fn cmd_read(args: &Args, cx: &mut Cx) -> R<()> {
             from_key(key, &[("ids", &ids)])
         })?;
     let line = json!({"run": run, "reading": crate::util::random_hex(6)?, "by": caller.who(), "agent_type": caller.agent_type, "items": verdicts});
+    let recorded_now = verdicts.clone();
     gather::append(&mut there, vec![(reading::RECORDED.to_string(), line)])?;
     let readings = stand(cx, &run, &mut items)?;
-    let v = json!({"run": run, "recorded": said.len(), "readings": readings.json()});
+    // Their own verdicts and the counts. What others failed would tell a reader what the brackets name.
+    let own = recorded_now
+        .iter()
+        .map(|x| json!({"id": x["id"], "pass": x["pass"], "said": x["said"]}));
+    let own: Vec<Value> = own.collect();
+    let v = json!({"run": run, "recorded": said.len(), "own": own, "readings": readings.counts()});
     out(args, &v, || {
         let n = said.len().to_string();
         let mut lines = vec![t("oldrun.reading.recorded", &[("n", &n)])];
-        lines.extend(readings.lines());
+        for x in own.iter().filter(|x| x["pass"] != true) {
+            let text = |k: &str| x[k].as_str().unwrap_or("");
+            let of = [("id", text("id")), ("said", text("said"))];
+            lines.push(t("oldrun.reading.own_fail", &of));
+        }
+        lines.push(readings.sum());
         lines.join("\n")
     });
     Ok(())

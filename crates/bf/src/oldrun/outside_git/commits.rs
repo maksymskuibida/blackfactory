@@ -472,11 +472,16 @@ fn look_into(tip: &Tip, sought: &Sought, names: &Mentions<'_>, main: &OfMain) ->
         let parts = parts(&path);
         let at: Parts = above.iter().chain(&parts).cloned().collect();
         let mockup = mockups.get(&hash);
-        let mut by = names.of_file(&at, &parts, Among::Commits);
+        let is_page = sought.is_page(&path);
+        let mut by = match is_page {
+            true => BTreeSet::new(),
+            false => names.of_file(&at, &parts, Among::Commits),
+        };
         by.extend(mockup.cloned());
         let mut folder = None;
         if by.is_empty() {
-            let Some((n, who)) = last.ask(names, &at, &parts) else {
+            let folder_of = (!is_page).then(|| last.ask(names, &at, &parts));
+            let Some((n, who)) = folder_of.flatten() else {
                 inside.rest.push(hash);
                 continue;
             };

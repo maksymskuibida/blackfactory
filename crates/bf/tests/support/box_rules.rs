@@ -413,6 +413,8 @@ pub type Places = BTreeMap<(String, String, String), String>;
 
 /// The boxes whose files work on the logs. There every write of a file counts as one that may touch a log.
 const LOG_BOXES: [&str; 4] = ["log", "history", "upkeep", "remote"];
+/// The files of other boxes that work on the logs: the writer of the heads.
+const LOG_KEEPERS: [&str; 1] = ["project/head.rs"];
 /// What names the file of a log, and the file of a head.
 const LOG_FILES: [&str; 5] = [
     "log_path",
@@ -494,7 +496,8 @@ pub fn places(sources: &Sources, uses: &Uses, boxes: &Boxes) -> Places {
                 |w: &&str| path == *w || path.strip_prefix(*w).is_some_and(|r| r.starts_with("::"));
             FS_WRITES.iter().any(of).then_some(*at)
         }));
-        let is_log_box = LOG_BOXES.contains(&boxes.box_of(rel).as_str());
+        let is_log_box = LOG_BOXES.contains(&boxes.box_of(rel).as_str())
+            || LOG_KEEPERS.contains(&rel.as_str());
         for at in writes {
             // An import, whose calls are found by themselves.
             let Some(f) = enclosing(&fs, at) else {

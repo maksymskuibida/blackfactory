@@ -1,13 +1,14 @@
 //! What the old runs approved, and which files their words name.
 
 use super::git;
+use super::made::page_of;
 use crate::oldrun::answers::answers_from;
 use crate::oldrun::check::MACHINERY;
 use crate::oldrun::facts::{Approved, Facts};
-use crate::oldrun::idea;
+use crate::oldrun::{idea, is_old};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The words of one record or answer.
 pub(super) struct Text {
@@ -22,6 +23,8 @@ pub(super) struct Text {
 #[derive(Default)]
 pub struct Sought {
     texts: Vec<Text>,
+    /// The folder of the project.
+    root: PathBuf,
     /// The hash of each attached mockup, with its run.
     pub(super) mockups: HashMap<String, String>,
     /// The records whose text neither the folder nor git has, each with its run.
@@ -35,6 +38,7 @@ impl Sought {
     /// can be gone, because the old records are removed before the clean-up. Then its last text in git counts.
     pub fn add(&mut self, f: &Facts, log: &Path, root: &Path) {
         // `<intent>/records` lies beside `<intent>/log/events.jsonl`.
+        self.root = root.to_path_buf();
         let records = log.parent().and_then(Path::parent);
         let records = records.map(|x| x.join("records")).unwrap_or_default();
         let mut f = f.clone();
@@ -143,6 +147,12 @@ impl Sought {
     /// `repos` are the names of the project's repositories and of their folders.
     pub(super) fn mentions(&self, repos: &[String]) -> Mentions<'_> {
         Mentions::of(&self.texts, repos)
+    }
+
+    /// Whether this file is a gate page of an intent of the new flow. No old run approved it, also when a record names a folder
+    /// of the same name.
+    pub(super) fn is_page(&self, path: &str) -> bool {
+        page_of(path).is_some_and(|(space, intent)| !is_old(&self.root, space, intent))
     }
 
     pub(super) fn is_empty(&self) -> bool {

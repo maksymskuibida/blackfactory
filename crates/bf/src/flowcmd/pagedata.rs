@@ -97,6 +97,8 @@ pub struct GateData<'a> {
     /// ([`super::moved`]).
     pub first: &'a [Section],
     pub labels: &'a [(String, String)],
+    /// Long texts that parts named `old` point at, each a name and its lines. The page holds each of them once.
+    pub texts: &'a [(String, Vec<String>)],
 }
 
 /// A section of the page that the engine writes itself.
@@ -104,6 +106,8 @@ pub struct Section {
     pub name: String,
     pub note: String,
     pub entries: Vec<Entry>,
+    /// It stands closed: its name has to say what is in it.
+    pub folded: bool,
 }
 
 /// The text of a record from its first section or item on: its title and head lines are the page's own.
@@ -256,6 +260,19 @@ pub fn render(g: &GateData) -> String {
             entry(&mut out, e);
         }
     }
+    // The texts that the parts named `old` point at.
+    if !g.texts.is_empty() {
+        out.push_str(&format!("\n## {}\n\n", t("flowcmd.page.texts.title", &[])));
+    }
+    for (name, lines) in g.texts {
+        let e = Entry {
+            id: row_id("text", name),
+            kind: "text".into(),
+            sentence: name.clone(),
+            parts: vec![("more".into(), lines.join("\n"))],
+        };
+        entry(&mut out, &e);
+    }
     out
 }
 
@@ -311,6 +328,21 @@ fn item_json(id: &str, kind: &str, sentence: &str, parts: &[(String, String)]) -
                 };
                 if let Some(list) = o.entry(field).or_insert_with(|| json!([])).as_array_mut() {
                     list.push(json!(one));
+                }
+            }
+            // A fold whose text the page holds once: its name, the name of the text, the lines to mark and
+            // those to show, and `open` for one that stands beside the sentence without a fold.
+            "old" => {
+                let mut line = text.lines().chain(std::iter::repeat(""));
+                let mut next = || line.next().unwrap_or("");
+                let mut one =
+                    json!({"name": next(), "of": next(), "marks": next(), "shown": next()});
+                if next() == "open" {
+                    one["open"] = json!(true);
+                }
+                let list = o.entry("fold").or_insert_with(|| json!([]));
+                if let Some(list) = list.as_array_mut() {
+                    list.push(one);
                 }
             }
             _ if FIELDS.contains(&field) => {
@@ -514,7 +546,11 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
             }
             json!([{"id": "", "name": "", "items": items}])
         };
-        json!({"name": s.name, "note": s.note, "groups": groups})
+        let mut out = json!({"name": s.name, "note": s.note, "groups": groups});
+        if s.folded {
+            out["folded"] = json!(true);
+        }
+        out
     };
     let mut sections: Vec<Value> = g.first.iter().map(own).collect();
     let open_note = if g.open.is_empty() {
@@ -572,6 +608,13 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
         if let Some(v) = found {
             out.insert(key.into(), json!(v));
         }
+    }
+    if !g.texts.is_empty() {
+        let texts = g
+            .texts
+            .iter()
+            .map(|(name, lines)| (name.clone(), json!(lines)));
+        out.insert("texts".into(), Value::Object(texts.collect()));
     }
     out.insert("sections".into(), Value::Array(sections));
     Value::Object(out)
@@ -646,6 +689,7 @@ mod tests {
             extra: &[],
             first: &[],
             labels: &[],
+            texts: &[],
             promises: &promises(),
         };
         let text = render(&g);
@@ -678,6 +722,7 @@ mod tests {
             extra: &[],
             first: &[],
             labels: &[],
+            texts: &[],
             promises: &promises(),
         };
         let page = parse("g.md", &render(&g)).unwrap();
@@ -710,6 +755,7 @@ mod tests {
             extra: &[],
             first: &[],
             labels: &[],
+            texts: &[],
             promises: &promises(),
         };
         let text = render(&g);
@@ -741,6 +787,7 @@ mod tests {
             extra: &[],
             first: &[],
             labels: &[],
+            texts: &[],
             promises: &promises(),
         };
         let text = render(&g);
@@ -776,6 +823,7 @@ mod tests {
             extra: &[],
             first: &[],
             labels: &[],
+            texts: &[],
             promises: &promises(),
         };
         let j = render_json(&g, &pages);
@@ -822,6 +870,7 @@ mod tests {
             extra: &[],
             first: &[],
             labels: &[],
+            texts: &[],
             promises: &promises(),
         };
         let j = render_json(&g, &[parse("full.md", FULL).unwrap()]);
@@ -872,6 +921,7 @@ mod tests {
             extra: &[],
             first: &[],
             labels: &[],
+            texts: &[],
             promises: &promises(),
         };
         let j = render_json(&g, &pages);

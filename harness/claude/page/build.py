@@ -59,7 +59,9 @@ the engine read and not a second reading of the text. It is the same content as 
       "options": [{"key": "a", "text": "first"}, {"key": "b", "text": "second", "pick": true}]}]}]}]}
 Head words (date, author, source, intro, crumbs, approve, reasons) are keys at the top; the facts of an item are its
 `facts`, a list of {"k": word, "label": text, "value": text}. `fold` is a list of texts that each stand behind a fold of their
-own: the first line of each is the name of the fold. The engine writes the file and runs `python3 build.py FILE.json --name NAME --out DIR`; the page is then
+own: the first line of each is the name of the fold. A long text that many items show stands once, in `texts` of the file: a name
+and its lines. A fold then is {"name", "of": the name of the text, "marks": the lines it is about, "shown": the lines to show}, with
+lines as `1, 4-6`, counted from 1; without numbers it shows all. With "open": true it stands open, with its name above it. The engine writes the file and runs `python3 build.py FILE.json --name NAME --out DIR`; the page is then
 DIR/NAME/index.html.
 """
 import argparse
@@ -330,6 +332,10 @@ def shape(d, base, words=None):
     labels = {str(k).strip().lower(): str(v).strip() for k, v in (d.get('fact_labels') or d.get('factLabels') or {}).items() if str(v).strip()}
     words = words or {}
 
+    texts = {str(k): [str(x) for x in v] for k, v in (d.get('texts') or {}).items()}
+    if texts:
+        out['texts'] = texts
+
     seen, slugs, sections = {}, {}, []
     for s in d.get('sections', []):
         groups = list(s.get('groups', []))
@@ -343,7 +349,7 @@ def shape(d, base, words=None):
         for g in groups:
             grp = {'id': str(g.get('id', '')).strip(), 'name': str(g.get('name', '')).strip(), 'note': str(g.get('note', '')).strip(), 'items': []}
             for it in g.get('items', []):
-                grp['items'].append(item_of(it, base, out['approve'], seen, slugs, labels, words))
+                grp['items'].append(item_of(it, base, out['approve'], seen, slugs, labels, words, texts))
             if grp['items'] or grp['name']:
                 sec['groups'].append(grp)
         sections.append(sec)
@@ -359,7 +365,7 @@ def shape(d, base, words=None):
     return out
 
 
-def item_of(it, base, approve, seen, slugs, labels, words):
+def item_of(it, base, approve, seen, slugs, labels, words, texts):
     iid, line = str(it.get('id', '')).strip(), it.get('_line')
     if not ID.match(iid):
         refuse(f'The id "{iid}" cannot name a stored mark.', 'A mark is stored under the id of its item, and a stored name may hold letters, digits and _ - . ~ : @ + only, at most 80.',
@@ -404,8 +410,17 @@ def item_of(it, base, approve, seen, slugs, labels, words):
     code = [c for c in code if c.strip()]
     if code:
         o['code'] = code
-    folds = [str(x).strip().partition('\n') for x in it.get('fold', [])]
-    folds = [{'name': name.strip(), 'text': text.strip()} for name, _, text in folds if name.strip() and text.strip()]
+    folds = []
+    for x in it.get('fold', []):
+        if isinstance(x, dict):
+            if x.get('of') not in texts:
+                refuse(f'A fold of item {iid} shows the text "{x.get("of")}", which the data file does not hold.', 'It would open empty.',
+                       'Put that text into `texts`.', line)
+            folds.append({k: str(x.get(k, '')).strip() for k in ('name', 'of', 'marks', 'shown')} | ({'open': True} if x.get('open') is True else {}))
+            continue
+        name, _, text = str(x).strip().partition('\n')
+        if name.strip() and text.strip():
+            folds.append({'name': name.strip(), 'text': text.strip()})
     if folds:
         o['folds'] = folds
     pics = it.get('pictures', it.get('picture', []))
@@ -431,7 +446,7 @@ def item_hash(o):
     if o.get('facts'):
         c['facts'] = [[f['k'], f['value']] for f in o['facts']]      # the word and what it says: another label alone is not a change of text
     if o.get('folds'):
-        c['folds'] = [[f['name'], f['text']] for f in o['folds']]
+        c['folds'] = [[f['name'], f['text']] if 'text' in f else [f['name'], f['of'], f['marks'], f['shown']] for f in o['folds']]
     if o.get('pictures'):
         c['pictures'] = [[hashlib.sha256(p['src'].encode()).hexdigest()[:16], p.get('alt', '')] for p in o['pictures']]
     if o.get('links'):

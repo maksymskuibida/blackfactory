@@ -1,7 +1,7 @@
 //! The files the migrator wrote, as the check and the read-back take them in: the records folder and the ledger
 //! beside it.
 
-use super::super::Args;
+use super::super::{start_dir, Args};
 use crate::refusal::{from_key, Fail, R};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -73,7 +73,17 @@ pub(super) fn new_files(args: &Args, run: &str) -> R<(String, Vec<(String, Strin
     let Some(named) = args.flag("records") else {
         return Err(from_key("oldrun.no_records", &[("run", run)]));
     };
-    Ok((named.to_string(), texts_of(Path::new(named), run)?))
+    let dir = from_here(args, named);
+    let texts = texts_of(Path::new(&dir), run)?;
+    Ok((dir, texts))
+}
+
+/// A path that a flag names. With `-C` a relative one is meant from that folder, as git means it.
+pub(super) fn from_here(args: &Args, named: &str) -> String {
+    match args.flag("C") {
+        Some(_) => start_dir(args).join(named).to_string_lossy().into_owned(),
+        None => named.to_string(),
+    }
 }
 
 /// The same for a folder that is known already.

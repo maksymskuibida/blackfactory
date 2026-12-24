@@ -30,6 +30,7 @@ mod missing;
 pub mod oldrun;
 pub mod policy;
 pub mod programs;
+pub mod project;
 pub mod reader;
 pub mod refusal;
 pub mod remote;

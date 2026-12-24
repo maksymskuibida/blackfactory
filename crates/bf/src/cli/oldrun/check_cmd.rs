@@ -7,7 +7,7 @@ use super::{facts_of, reading_cmd, run_of};
 use crate::flow::fingerprint::LEFT_OUT;
 use crate::flow::page::Page;
 use crate::oldrun::reading::Readings;
-use crate::oldrun::{check, facts, idea, pairs, readback, rules};
+use crate::oldrun::{check, facts, idea, kept, pairs, readback, rules};
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
 use crate::store::Project;
@@ -40,6 +40,8 @@ pub(super) struct Looked {
     pub pairs: pairs::Found,
     /// The items of the records with a part `state:`. No approval covers what stands there.
     pub states: Vec<String>,
+    /// How many lines of the promises are the approved words themselves.
+    pub lines: kept::Counts,
 }
 
 impl Looked {
@@ -56,6 +58,7 @@ impl Looked {
     /// The report as lines for a person, the gaps last.
     pub fn lines(&self) -> Vec<String> {
         let mut out = self.report.lines();
+        out.extend(self.lines.said());
         out.extend(self.pairs.faults.iter().map(pairs::Fault::words));
         let state = |id: &String| strings::t("oldrun.check.gap.state", &[("id", id)]);
         out.extend(self.states.iter().map(state));
@@ -119,12 +122,21 @@ pub(super) fn look(cx: &Cx, f: &facts::Facts, dir: &str, texts: &[(String, Strin
         .as_ref()
         .map(|p| readback::items_told(f, p, &[], &said));
     let mut items = items.unwrap_or_default();
+    let mut lines = kept::Counts::default();
+    for item in items.iter().filter(|i| i.promise) {
+        lines.add(
+            item.conditions
+                .iter()
+                .map(|c| (c.kept, !c.units.is_empty())),
+        );
+    }
     let readings = reading_cmd::stand_and_left(cx, &f.run, &mut items, pages.as_deref())?;
     Ok(Looked {
         report,
         readings,
         pairs: pairs_of(f, dir, texts, &said),
         states,
+        lines,
     })
 }
 
@@ -154,7 +166,7 @@ pub(super) fn cmd_check(args: &Args, cx: &mut Cx) -> R<()> {
         .iter()
         .map(|(id, now)| json!({"rule": id, "now": now}))
         .collect();
-    let v = json!({"run": run, "ok": looked.ok() && readings.complete(), "total": report.total, "accounted": report.accounted(), "gaps": looked.gaps(), "unrecorded": report.unrecorded, "no_record": report.no_record, "rules": rules, "partial": report.partial, "plan_fields": report.plan_fields, "readings": readings.json(), "outside_git": outside, "idea_lost": idea_lost, "note": ids_only});
+    let v = json!({"run": run, "ok": looked.ok() && readings.complete(), "total": report.total, "accounted": report.accounted(), "gaps": looked.gaps(), "unrecorded": report.unrecorded, "no_record": report.no_record, "rules": rules, "partial": report.partial, "plan_fields": report.plan_fields, "lines": looked.lines, "readings": readings.json(), "outside_git": outside, "idea_lost": idea_lost, "note": ids_only});
     out(args, &v, || lines.join("\n"));
     if !looked.ok() {
         return Err(from_key(

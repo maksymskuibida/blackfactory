@@ -40,7 +40,7 @@ pub fn old_run(root: &Path) {
     let new = root.join("new-records");
     fs::create_dir_all(&new).unwrap();
     // The files name both rules, which is enough for the declined one only.
-    let one = bf::oldrun::units::Unit { n: 1, field: "title".into(), under: Vec::new(), text: "One".into() };
+    let one = bf::oldrun::units::Unit { n: 1, field: "title".into(), under: Vec::new(), text: "One".into(), numbered: false };
     let design = "# Design\n\n## Promises\n\n- A-1 | promise | One thing. [R-1 all]\n  pins: R-1 PIN\n\n## Ledger\n\n\
         - L-1 | rule | Accepted: run the tests before each push, never on a Friday.\n  from: P-1\n\
         - L-2 | rule | Declined: never ask.\n  from: P-2\n";

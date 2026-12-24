@@ -3,17 +3,17 @@
 //! fold. The page itself is laid out by [`crate::flowcmd::moved`].
 
 use super::check::{from_ids, p_section_is_not_carried, says_new};
-use super::coverage::{WayOut, Why};
+use super::coverage::{ranges, WayOut, Why};
 use super::facts::{Approved, Facts, JudgedChange};
 use super::pairs::{self, day, Contradiction, Found, Old, Side, Texts};
-use super::plan_fields::Sum;
+use super::plan_fields::{is_of_plan, Sum};
 use super::sentences::collapsed;
 use super::units::{added, lines_of, PINS};
 use crate::flow::page::{Heading, Item, Page};
 use crate::flowcmd::moved::Moved;
 use crate::flowcmd::pagedata::{row_id, Entry, Section};
 use crate::strings::t;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the page is made of besides the records.
 pub struct Given<'a> {
@@ -26,10 +26,33 @@ pub struct Given<'a> {
     pub ways_out: &'a [WayOut],
     /// What no item names and only served the plan of the old flow.
     pub plan_fields: &'a [Sum],
-    /// The old words that an item names, each with a line that says what they are.
-    pub old_words: &'a dyn Fn(&Item) -> Vec<(String, String)>,
+    /// The old words that an item names, each as the place where the page holds them ([`pointer`]).
+    pub old_words: &'a dyn Fn(&Item) -> Vec<String>,
+    /// Which lines of the promises are the approved words.
+    pub conditions: &'a Lines,
+    /// What those places hold, by the name that they are pointed at with.
+    pub lines: Vec<(String, Vec<String>)>,
     /// A record of the old run as text.
     pub text: &'a dyn Fn(&serde_json::Value) -> String,
+}
+
+/// How the condition lines of the promises stand to the words that the human approved.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lines {
+    /// How many are those words, unchanged.
+    pub kept: usize,
+    /// How many of these a reader had to judge all the same ([`super::kept::Why`]).
+    pub alone: usize,
+    pub rewritten: Vec<Rewritten>,
+}
+
+/// A condition line that is not the approved words it stands for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rewritten {
+    pub promise: String,
+    pub words: String,
+    /// The units it names: the old id and the number.
+    pub units: BTreeSet<(String, usize)>,
 }
 
 /// The records of a gate in the order of a moved run.
@@ -62,9 +85,7 @@ pub fn arrange(given: &Given, pages: &[Page]) -> Moved {
             if !added.is_empty() {
                 item.parts.push((ADDED.to_string(), added));
             }
-            let folds = old
-                .into_iter()
-                .map(|(name, text)| (FOLD.to_string(), under(name, &text)));
+            let folds = old.into_iter().map(|place| (OLD.to_string(), place));
             item.parts.extend(folds);
             // A promise under this heading is a gap, and the page must not call it left out.
             if p_section_is_not_carried(&item.section) && !is_promise {
@@ -93,33 +114,155 @@ pub fn arrange(given: &Given, pages: &[Page]) -> Moved {
         .entries
         .iter()
         .filter(|c| shown.contains(c.id.as_str()));
-    let pairs = pairs.map(|c| contradiction(c, given.texts)).collect();
+    // Where the later text holds by the order of the approvals, the human reads one sentence and may open the cases.
+    let is_settled = |c: &&Contradiction| c.picked.is_empty() && c.is_by_time(given.texts);
+    let (by_time, open): (Vec<&Contradiction>, Vec<_>) = pairs.partition(is_settled);
+    let told = |all: Vec<&Contradiction>| -> Vec<Entry> {
+        let one = |c: &Contradiction| contradiction(c, given.texts);
+        all.into_iter().map(one).collect()
+    };
+    let by_time = told(by_time);
+    // What goes in whole values of the old plan is counted, and what somebody wrote stands open.
+    let is_plan = |i: &Item| only_of_plan(i, given.texts);
+    let (plan_only, not_carried): (Vec<Item>, Vec<Item>) =
+        not_carried.into_iter().partition(is_plan);
     let judged = given.facts.changed_by_judge.iter();
     let judged = judged.map(|c| judged_change(given, c)).collect();
-    let parts = [
-        section("pairs", pairs),
+    let as_they_are = |all: Vec<Item>| all.into_iter().map(as_it_is).collect::<Vec<_>>();
+    let mut caution = Vec::new();
+    if !by_time.is_empty() {
+        let n = by_time.len().to_string();
+        let key = match by_time.len() {
+            1 => "oldrun.gate.by_time.one",
+            _ => "oldrun.gate.by_time",
+        };
+        caution.push(t(key, &[("n", &n)]));
+    }
+    let lines = given.conditions;
+    if lines.kept + lines.rewritten.len() > 0 {
+        let of = [
+            ("n", &*lines.kept.to_string()),
+            ("all", &*(lines.kept + lines.rewritten.len()).to_string()),
+            ("k", &*lines.rewritten.len().to_string()),
+        ];
+        let key = match lines.rewritten.len() {
+            0 => "oldrun.gate.kept.all",
+            1 => "oldrun.gate.kept.one",
+            _ => "oldrun.gate.kept",
+        };
+        caution.insert(0, t(key, &of));
+        let away = match lines.alone {
+            0 => None,
+            1 => Some("oldrun.gate.kept.alone.one"),
+            _ => Some("oldrun.gate.kept.alone"),
+        };
+        let of = [("n", &*lines.alone.to_string())];
+        if let Some(key) = away {
+            caution.insert(1, t(key, &of));
+        }
+    }
+    let first = [
+        section("pairs", told(open)),
         section("ways_out", ways_out(given)),
-        section("new", new.into_iter().map(as_it_is).collect()),
-        section("answered", answered.into_iter().map(as_it_is).collect()),
-        section(
-            "not_carried",
-            not_carried.into_iter().map(as_it_is).collect(),
-        ),
-        section("judged", judged),
-        section(
+        section("new", as_they_are(new)),
+        section("answered", as_they_are(answered)),
+        section("not_carried", as_they_are(not_carried)),
+        section("rewritten", rewritten(&lines.rewritten, given.texts)),
+    ];
+    let last = [
+        closed("by_time", by_time),
+        closed("plan_only", as_they_are(plan_only)),
+        closed("judged", judged),
+        closed(
             "plan_fields",
             given.plan_fields.iter().map(plan_field).collect(),
         ),
     ];
+    let first: Vec<Section> = first.into_iter().flatten().collect();
+    let last: Vec<Section> = last.into_iter().flatten().collect();
+    let entries = first.iter().chain(&last).flat_map(|s| &s.entries);
+    let parts = entries.map(|e| &e.parts);
+    let parts = parts.chain(left.iter().flat_map(|p| &p.items).map(|i| &i.parts));
+    let places = parts.flatten().filter(|(name, _)| name == OLD);
+    let used: BTreeSet<&str> = places.filter_map(|(_, x)| x.lines().nth(1)).collect();
+    let texts = given
+        .lines
+        .iter()
+        .filter(|(name, _)| used.contains(name.as_str()));
+    let texts = texts.cloned().collect();
     Moved {
-        first: parts.into_iter().flatten().collect(),
+        texts,
+        first,
+        last,
         pages: left,
-        caution: String::new(),
+        caution: caution.join(" "),
         labels: LABELS
             .iter()
             .map(|(name, key)| (name.to_string(), t(key, &[])))
             .collect(),
     }
+}
+
+/// The rewritten lines of a promise, each with the approved words it stands for open under it.
+fn rewritten(lines: &[Rewritten], texts: &Texts) -> Vec<Entry> {
+    let of_promise = |lines: &[Rewritten]| {
+        let id = lines[0].promise.as_str();
+        let n = lines.len().to_string();
+        let key = match lines.len() {
+            1 => "oldrun.gate.rewritten.of.one",
+            _ => "oldrun.gate.rewritten.of",
+        };
+        Entry {
+            id: row_id("lines", id),
+            kind: "rewritten".into(),
+            sentence: t(key, &[("id", id), ("n", &n)]),
+            parts: lines
+                .iter()
+                .flat_map(|line| beside_its_words(line, texts))
+                .collect(),
+        }
+    };
+    let by_promise = lines.chunk_by(|a, b| a.promise == b.promise);
+    by_promise.map(of_promise).collect()
+}
+
+/// A line and its units, with the title of their text, which can turn them around. Those of a second old text stand below
+/// without the line.
+fn beside_its_words(line: &Rewritten, texts: &Texts) -> Vec<(String, String)> {
+    let mut by_id: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+    for (id, n) in &line.units {
+        by_id.entry(id).or_default().insert(*n);
+    }
+    let place = |(at, (id, units)): (usize, (&str, BTreeSet<usize>))| {
+        let words = if at == 0 { line.words.as_str() } else { "" };
+        let title = texts.get(id).and_then(Old::title_unit);
+        let shown = units.iter().copied().chain(title).collect();
+        let place = pointer(words, id, &units, &shown);
+        (OLD.to_string(), [&*place, OPEN].join("\n"))
+    };
+    by_id.into_iter().enumerate().map(place).collect()
+}
+
+/// Whether an entry leaves out nothing but values of fields that only served the plan of the old flow.
+fn only_of_plan(item: &Item, texts: &Texts) -> bool {
+    let named = lines_of(item).into_iter().flat_map(|l| l.named);
+    let mut units = Vec::new();
+    for of in named {
+        let old = texts.get(&of.id).map(|old| &old.units);
+        let numbers = old.and_then(|all| Some((all, of.numbers(all)?)));
+        let Some((all, numbers)) = numbers else {
+            return false;
+        };
+        units.extend(all.iter().filter(|u| numbers.contains(&u.n)));
+    }
+    !units.is_empty() && units.into_iter().all(is_of_plan)
+}
+
+/// Where the page holds an old text, as the part [`OLD`]: the name of the fold, the name of the text, the numbers of the lines to
+/// mark and of those to show. No numbers are all.
+pub fn pointer(name: &str, of: &str, marks: &BTreeSet<usize>, shown: &BTreeSet<usize>) -> String {
+    // Each stands on a line of its own, and a title or a line of a record may be wrapped.
+    [&*collapsed(name), of, &ranges(marks), &ranges(shown)].join("\n")
 }
 
 /// An item of the records as an entry of a section.
@@ -133,7 +276,10 @@ fn as_it_is(i: Item) -> Entry {
 }
 
 /// The titles of the sections that the engine writes on this page.
-const OURS: [&str; 9] = [
+const OURS: [&str; 12] = [
+    "oldrun.gate.rewritten.title",
+    "oldrun.gate.by_time.title",
+    "oldrun.gate.plan_only.title",
     "oldrun.gate.plan_fields.title",
     "oldrun.gate.ways_out.title",
     "oldrun.gate.answered.title",
@@ -158,13 +304,9 @@ fn rename_ours(page: &mut Page) {
 }
 
 /// The parts of the entries here that are facts on the page, each with the key of its label.
-const LABELS: [(&str, &str); 8] = [
+const LABELS: [(&str, &str); 4] = [
     (FOUND, "oldrun.gate.fact.found"),
     (ADDED, "oldrun.gate.fact.added"),
-    ("one", "oldrun.gate.fact.one"),
-    ("other", "oldrun.gate.fact.other"),
-    ("later", "oldrun.gate.fact.later"),
-    ("proposal", "oldrun.gate.fact.proposal"),
     ("message", "oldrun.gate.fact.message"),
     ("said", "oldrun.gate.fact.said"),
 ];
@@ -189,7 +331,17 @@ fn section(name: &str, entries: Vec<Entry>) -> Option<Section> {
         name: of("title"),
         note: of("note"),
         entries,
+        folded: false,
     })
+}
+
+/// A section that stands closed, with the number of its entries in its name.
+fn closed(name: &str, entries: Vec<Entry>) -> Option<Section> {
+    let n = entries.len().to_string();
+    let mut section = section(name, entries)?;
+    section.name = t("oldrun.gate.counted", &[("name", &section.name), ("n", &n)]);
+    section.folded = true;
+    Some(section)
 }
 
 /// The part with words of the human that stand in a message of theirs.
@@ -201,6 +353,12 @@ const ADDED: &str = "added";
 /// The part that stands behind a fold of its own on the page, named by its first line.
 const FOLD: &str = "fold";
 
+/// The part that stands behind a fold too, and whose text the page holds once for all that show it.
+const OLD: &str = "old";
+
+/// The last line of a pointer whose text is not behind a fold.
+const OPEN: &str = "open";
+
 /// A line that says what a text is, and the text under it with its own lines.
 fn under(line: String, text: &str) -> String {
     [line.as_str(), text].join("\n")
@@ -210,43 +368,77 @@ fn contradiction(c: &Contradiction, texts: &Texts) -> Entry {
     let side = |s: &Side| {
         let words = pairs::told(texts, s);
         let title = texts.get(&s.id).map_or("", Old::title);
+        let (oldest, youngest) = pairs::days(s, texts).unwrap_or_default();
+        let date = match oldest == youngest {
+            true => youngest,
+            false => t(
+                "oldrun.gate.side.days",
+                &[("oldest", &oldest), ("youngest", &youngest)],
+            ),
+        };
         let of = [
             ("id", s.id.as_str()),
-            ("date", &s.date),
+            ("date", &date),
             ("words", &words),
             ("title", title),
         ];
         t("oldrun.gate.side", &of)
     };
     let place = |s: &Side| {
-        let text = texts.get(&s.id).map(|old| old.in_place(&s.words))?;
-        let line = t("oldrun.gate.in_place", &[("id", &s.id)]);
-        (!text.is_empty()).then(|| (FOLD.to_string(), under(line, &text)))
+        let old = texts.get(&s.id)?;
+        let marks = pairs::quoted(texts, s);
+        let name = t("oldrun.gate.in_place", &[("id", &s.id)]);
+        let place = || pointer(&name, &s.id, &marks, &old.shown_with(Some(&marks)));
+        (!marks.is_empty()).then(|| (OLD.to_string(), place()))
     };
-    let later = pairs::later(c, texts).map(|id| t("oldrun.gate.later", &[("id", id)]));
-    let picked = match (c.picked.is_empty(), c.message.is_some()) {
-        (true, _) => t("oldrun.gate.waits", &[("proposed", c.proposed())]),
-        (false, true) => t("oldrun.gate.picked", &[("picked", &c.picked)]),
-        (false, false) => t("oldrun.gate.unconfirmed", &[("picked", &c.picked)]),
+    let picked = |key: &str| Some(t(key, &[("picked", &by_name(&c.picked))]));
+    let state = match (c.picked.is_empty(), c.message.is_some()) {
+        (true, _) => None,
+        (false, true) => picked("oldrun.gate.picked"),
+        (false, false) => picked("oldrun.gate.unconfirmed"),
     };
-    let parts = [
-        ("one", side(&c.one)),
-        ("other", side(&c.other)),
-        ("later", later.unwrap_or_default()),
-        ("proposal", c.proposal.clone()),
-        ("state", picked),
-        ("message", c.message.clone().unwrap_or_default()),
+    let quotes = [
+        ("oldrun.gate.first", &c.one),
+        ("oldrun.gate.second", &c.other),
     ];
+    let quotes = quotes.map(|(key, s)| t(key, &[("text", &side(s))]));
+    let parts = [
+        ("state", state.unwrap_or_default()),
+        ("message", c.message.clone().unwrap_or_default()),
+        ("more", quotes.join("\n")),
+    ];
+    let key = match c.is_in_one_text() {
+        true => "oldrun.gate.pair.inside",
+        false => "oldrun.gate.pair",
+    };
+    let of = [
+        ("one", c.one.id.as_str()),
+        ("other", &c.other.id),
+        ("what", &c.sentence),
+        ("proposal", &by_name(&c.proposal)),
+    ];
+    let places = [&c.one, &c.other].into_iter().filter_map(place);
     Entry {
         id: c.id.clone(),
         kind: pairs::CONTRADICTION.into(),
-        sentence: c.sentence.clone(),
+        sentence: t(key, &of),
         parts: parts
             .map(|(name, text)| (name.to_string(), text))
             .into_iter()
-            .chain([&c.one, &c.other].into_iter().filter_map(place))
+            .chain(places)
             .collect(),
     }
+}
+
+/// A proposal or a pick as a person reads it: one that begins with `one` or `other` names a side of one text.
+fn by_name(words: &str) -> String {
+    let (first, rest) = words.split_at(words.find([' ', ',', ':', '.']).unwrap_or(words.len()));
+    let key = match first {
+        pairs::ONE => "oldrun.gate.side.one",
+        pairs::OTHER => "oldrun.gate.side.other",
+        _ => return words.to_string(),
+    };
+    [&*t(key, &[]), rest].concat()
 }
 
 /// The approved claims that go on the word of the human, each with that word and the old text. The old text goes by a yes to
@@ -267,15 +459,16 @@ fn ways_out(given: &Given) -> Vec<Entry> {
             ("words", words),
         ];
         let named = [("id", way.id.as_str()), ("title", title)];
-        let text = old.map_or(String::new(), |old| old.lines(Some(&way.units)));
-        let fold = under(t("oldrun.gate.ways_out.text", &named), &text);
+        let name = t("oldrun.gate.ways_out.text", &named);
+        let shown = old.map(|old| old.shown_with(Some(&way.units)));
+        let fold = pointer(&name, &way.id, &way.units, &shown.unwrap_or_default());
         Entry {
             id: row_id("goes", &[&*way.id, &*(at + 1).to_string()].join("-")),
             kind: "goes".into(),
             sentence: t(key, &of),
             parts: vec![
                 ("message".into(), way.message.clone()),
-                (FOLD.to_string(), fold),
+                (OLD.to_string(), fold),
             ],
         }
     };
@@ -463,10 +656,12 @@ mod tests {
                 field: field.into(),
                 under: Vec::new(),
                 text: text.into(),
+                ..Unit::default()
             };
             let old = Old {
                 units: all.enumerate().map(unit).collect(),
                 at: "2026-02-03T08:00:00Z".into(),
+                ..Old::default()
             };
             (id.to_string(), old)
         };
@@ -487,8 +682,23 @@ mod tests {
             plan_fields: &[],
             old_words: &|i| match i.id.as_str() {
                 "N-5" => Vec::new(),
-                id => vec![(format!("Old words of {id}"), "Old.".to_string())],
+                id => vec![format!("Old words of {id}\n{id}\n\n")],
             },
+            conditions: &Lines {
+                kept: 3,
+                alone: 1,
+                rewritten: vec![Rewritten {
+                    promise: "N-1".into(),
+                    words: "By day.".into(),
+                    units: [("R-1", 2), ("R-1", 3), ("R-2", 2)]
+                        .map(|(id, n)| (id.to_string(), n))
+                        .into(),
+                }],
+            },
+            lines: vec![
+                ("N-1".into(), vec!["Old.".into()]),
+                ("N-7".into(), vec!["Unused.".into()]),
+            ],
             text: &text,
         };
         arrange(&given, &[page])
@@ -509,23 +719,44 @@ mod tests {
                 "Contradictions",
                 "New promises",
                 "Not carried",
-                "Decided without you"
+                "Rewritten lines"
             ]
         );
+        assert!(
+            m.caution.starts_with(
+                "3 of 4 lines are your approved words, unchanged. 1 line was rewritten"
+            ),
+            "{}",
+            m.caution
+        );
+        assert!(
+            m.caution.contains("One of the unchanged lines"),
+            "{}",
+            m.caution
+        );
+        let line = &m.first[3].entries[0];
+        assert_eq!(line.sentence, "N-1 says 1 line in other words.");
+        assert_eq!(part(line, OLD), "By day.\nR-1\n2-3\n1-3\nopen");
+        assert_eq!(line.parts[1].1, "\nR-2\n2\n1-2\nopen");
+        assert_eq!(line.parts.len(), 2);
         let x = &m.first[0].entries[0];
         assert_eq!(
-            part(x, "one"),
-            "R-1 (Hours), approved on 2026-02-03: At night."
+            x.sentence,
+            "R-1 and R-2: Day or night. Proposed: R-2 holds, because it is shorter."
         );
-        assert_eq!(part(x, FOLD), "Where it stands in R-1\nBeside it, 1 (title): Hours\n2 (not_covered): At night.\nBeside it, 3 (not_covered): Soon.");
-        assert!(
-            part(x, "state").contains("takes the proposal, R-2"),
-            "{}",
-            part(x, "state")
+        assert!(part(x, "more").starts_with(
+            "First text: R-1 (Hours), approved on 2026-02-03: At night.\nSecond text: R-2"
+        ));
+        assert_eq!(part(x, OLD), "Where it stands in R-1\nR-1\n2\n1-3");
+        assert_eq!(
+            part(&m.first[2].entries[0], OLD),
+            "Old words of R-3\nR-3\n\n"
         );
-        assert_eq!(part(&m.first[2].entries[0], FOLD), "Old words of R-3\nOld.");
+        // A text that nothing shows is not on the page.
+        assert_eq!(m.texts, [("N-1".to_string(), vec!["Old.".to_string()])]);
         assert_eq!(m.first[1].entries[0].id, "N-5");
-        let judged = &m.first[3].entries[0];
+        assert!(m.last[0].folded && m.last[0].name == "Decided without you (1)");
+        let judged = &m.last[0].entries[0];
         assert!(
             judged.sentence.contains("A-2 on 2026-03-04")
                 && part(judged, "state").contains("saw it")
@@ -551,7 +782,7 @@ mod tests {
         assert_eq!(ids, ["N-1", "N-9"]);
         assert!(m.pages[0].items[0]
             .parts
-            .contains(&(FOLD.to_string(), "Old words of N-1\nOld.".to_string())));
+            .contains(&(OLD.to_string(), "Old words of N-1\nN-1\n\n".to_string())));
     }
 
     #[test]

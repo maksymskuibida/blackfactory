@@ -27,6 +27,10 @@ pub use head::{
 };
 pub use workspace::{replay_workspace, workspace_count, WorkspaceState};
 
+pub use crate::project::seal::event_hash;
+pub(crate) use crate::project::seal::event_hash_of;
+pub use crate::project::shape::INTENT_BEGUN;
+
 pub(crate) use crate::decisions::decision_turn_ok;
 pub use crate::decisions::{Decide, Words};
 
@@ -52,28 +56,6 @@ pub struct Log {
     /// Byte length of the valid, newline-terminated part of the file.
     pub valid_len: usize,
     pub file_len: usize,
-}
-
-/// The keyed hash of one event: HMAC-SHA256 with the project's key over the previous hash and the
-/// event's own fields. Without the key (it lives outside the project) no line can be made to verify.
-pub fn event_hash(key: &str, prev: &str, ev: &Map<String, Value>) -> String {
-    let mut m = ev.clone();
-    event_hash_of(&util::HmacKey::new(key.as_bytes()), prev, &mut m)
-}
-
-/// The same for an event the caller owns: its `h` is taken out for the hash and put back, so the event
-/// is not copied.
-fn event_hash_of(key: &util::HmacKey, prev: &str, m: &mut Map<String, Value>) -> String {
-    let h = m.remove("h");
-    let body = serde_json::to_string(&*m).unwrap_or_default();
-    if let Some(h) = h {
-        m.insert("h".into(), h);
-    }
-    let mut msg = String::with_capacity(prev.len() + 1 + body.len());
-    msg.push_str(prev);
-    msg.push('\n');
-    msg.push_str(&body);
-    key.hex(msg.as_bytes())
 }
 
 /// Read the log of the intent in hand and compare it with its head. A shared hold on the log lock
@@ -956,9 +938,6 @@ fn parse_lines(lines: &[&str], key: Option<&str>) -> Vec<Option<(Map<String, Val
             .collect()
     })
 }
-
-/// The kind of the first line of an intent's log (the one flow).
-pub const INTENT_BEGUN: &str = "intent.begun";
 
 /// In `head.accept`: the last seal of the log that the human replaced with the one that stood there, and the newest
 /// commit of the remote's state branch whose lines were here then, or a list with those of all branches that were asked.

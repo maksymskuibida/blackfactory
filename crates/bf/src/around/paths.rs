@@ -1,7 +1,7 @@
 //! The file a tool call writes, and whether a pattern names it. A module is named by its folder. What a shell
 //! command writes is not seen here.
 
-use crate::guard;
+use crate::base::paths;
 use crate::store::{self, Project};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -50,7 +50,7 @@ pub fn fits(pattern: &str, file: &str) -> bool {
         if pattern[p] == "**" {
             p += 1;
             back = Some((p, f));
-        } else if f < file.len() && super::hooktable::word_fits(pattern[p], file[f]) {
+        } else if f < file.len() && crate::shellparse::words::word_fits(pattern[p], file[f]) {
             p += 1;
             f += 1;
         } else {
@@ -89,9 +89,9 @@ pub fn written(tool: &str, input: &Value, cwd: &Path, p: &Project) -> Vec<String
         return Vec::new();
     };
     let cwd = cwd.to_string_lossy();
-    let whole = guard::absolutize(file, &cwd);
-    let real = PathBuf::from(guard::resolve(file, &cwd));
-    let mut files = vec![PathBuf::from(guard::normalize(&whole)), real.clone()];
+    let whole = paths::absolutize(file, &cwd);
+    let real = PathBuf::from(paths::resolve(file, &cwd));
+    let mut files = vec![PathBuf::from(paths::normalize(&whole)), real.clone()];
     files.extend(in_main_checkout(&real));
     let mut bases: Vec<PathBuf> = Vec::new();
     for base in std::iter::once(&p.root).chain(p.repos.iter().map(|r| &r.path)) {

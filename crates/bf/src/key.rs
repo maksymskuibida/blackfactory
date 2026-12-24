@@ -148,7 +148,7 @@ fn confirmed(root: &Path, key: &str) -> Option<bool> {
 /// counted down. `None` when the log holds no line.
 fn sealed_by(log: &Path, key: &str, left: &mut u64) -> Option<bool> {
     let mut f = fs::File::open(log).ok()?;
-    crate::guard::note_opened(log);
+    crate::base::opened::note_opened(log);
     let mut at = f.metadata().ok()?.len();
     let mut seen = false;
     // The bytes from `at` on that belong to a line whose start is not read yet.

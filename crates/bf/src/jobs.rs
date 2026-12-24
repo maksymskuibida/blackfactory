@@ -2,18 +2,12 @@
 //! the intent's folder, and its hand-back is `handbacks/<name>` beside it. The shape is free. The engine
 //! reads the head lines when they are there and requires none.
 
+pub use crate::base::names::is_name;
 use crate::refusal::{err, R};
 use crate::store::Project;
 use crate::strings::t;
 use std::fs;
 use std::path::{Path, PathBuf};
-
-/// Whether `name` may name a job: lower-case letters, digits, dots, hyphens and underscores, starting
-/// with a letter or a digit.
-pub fn is_name(name: &str) -> bool {
-    let first = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
-    name.chars().next().is_some_and(first) && name.chars().all(|c| first(c) || ".-_".contains(c))
-}
 
 /// What the head lines of a job or a hand-back say.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

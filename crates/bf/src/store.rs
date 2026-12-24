@@ -1,6 +1,7 @@
 //! The project on disk: where records live, config, policy, and the guard table.
 
 pub mod copies;
+pub mod head;
 pub mod layout;
 pub mod programs;
 
@@ -187,7 +188,7 @@ impl Project {
         // With no intent in hand there is no intent head to read: the repositories keep the branch
         // their file names and the policy's hash is not known here (a command of the workspace).
         let head = if self.layout.has_intent() {
-            crate::events::read_head(self)
+            head::read_head(self)
         } else {
             None
         };

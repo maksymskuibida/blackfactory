@@ -11,6 +11,8 @@
 use crate::around::paths;
 pub use crate::base::names::safe_name;
 use crate::shellparse;
+use crate::shellparse::words::{command_fits, word_fits};
+pub use crate::shellparse::words::{command_words, pattern_words, words_fit};
 use crate::strings::t;
 use crate::util;
 use serde::{Deserialize, Serialize};
@@ -537,79 +539,6 @@ pub struct Call<'a> {
     pub role: &'a str,
     /// The intent the session is tied to, as `space/intent`.
     pub intent: &'a str,
-}
-
-/// The words of a pattern: whitespace apart. A word is text with `*` standing for any run of characters.
-pub fn pattern_words(pattern: &str) -> Vec<&str> {
-    pattern.split_whitespace().collect()
-}
-
-/// Whether one word of a command fits one word of a pattern.
-pub(super) fn word_fits(pattern: &str, word: &str) -> bool {
-    if !pattern.contains('*') {
-        return pattern == word;
-    }
-    let parts: Vec<&str> = pattern.split('*').collect();
-    let (first, last) = (parts[0], parts[parts.len() - 1]);
-    if !word.starts_with(first) || word.len() < first.len() + last.len() {
-        return false;
-    }
-    if !word.ends_with(last) {
-        return false;
-    }
-    let mut at = first.len();
-    let end = word.len() - last.len();
-    for mid in &parts[1..parts.len() - 1] {
-        match word[at..end].find(mid) {
-            Some(i) => at += i + mid.len(),
-            None => return false,
-        }
-    }
-    true
-}
-
-/// Whether the words of one command fit a pattern. The pattern's words are matched from the program word
-/// on; a last pattern word of `*` alone fits any rest, none included.
-pub fn words_fit(pattern: &str, words: &[String]) -> bool {
-    command_fits(pattern, &command_words(words))
-}
-
-/// The same for words that `command_words` gave.
-fn command_fits(pattern: &str, words: &[String]) -> bool {
-    let pw = pattern_words(pattern);
-    if pw.is_empty() {
-        return false;
-    }
-    // A star at the end of the pattern takes the rest of the line.
-    let open_end = pw.last().is_some_and(|w| w.ends_with('*'));
-    let fixed = if pw.last() == Some(&"*") {
-        pw.len() - 1
-    } else {
-        pw.len()
-    };
-    if words.len() < fixed || (!open_end && words.len() != fixed) {
-        return false;
-    }
-    pw[..fixed].iter().zip(words).all(|(p, w)| word_fits(p, w))
-}
-
-/// The words of a simple command from its program word on, with the options of `git` that come before
-/// its subcommand left out (`git -C dir push` reads as `git push`).
-pub fn command_words(words: &[String]) -> Vec<String> {
-    let start = shellparse::program_index(words).unwrap_or(0);
-    let rest = &words[start.min(words.len())..];
-    let program = rest
-        .first()
-        .map(|w| w.rsplit('/').next().unwrap_or(w).to_string())
-        .unwrap_or_default();
-    // One reading of git's options for the table and the guard.
-    let i = match program.as_str() {
-        "git" => crate::guard::git_sub(rest).map_or(1, |(i, _)| i),
-        _ => 1,
-    };
-    let mut out = vec![program];
-    out.extend(rest.iter().skip(i).cloned());
-    out
 }
 
 /// A command line, read once for however many patterns ask about it.

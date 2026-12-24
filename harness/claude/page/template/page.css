@@ -99,6 +99,11 @@ a.d-ref:hover { border-bottom-style: solid; }
 .d-more > summary::before { content: ""; flex: none; width: 6px; height: 6px; margin-right: 2px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); transition: transform .12s; }
 .d-more[open] > summary::before { transform: rotate(45deg); }
 .d-morein { display: flex; flex-direction: column; gap: 8px; padding: 2px 10px 10px; min-width: 0; color: var(--fg-2); line-height: 1.5; }
+.d-morein .d-beside { color: var(--muted); }
+.d-beside .d-lbl { display: inline; }
+/* a line in other words, and under it the words it is to say the same as */
+.d-own { margin: 6px 0 0; }
+.d-old { border-left: 3px solid var(--line, currentColor); padding-left: 10px; color: var(--fg-2); }
 .d-was { border-color: var(--warn-dot); border-style: dashed; }
 .d-was > summary { color: var(--warn-fg); }
 

@@ -147,6 +147,7 @@ pub fn open_with(
         used = ids_of_records(&pages)?;
         records = texts_of(&pages);
         caution = std::mem::take(&mut moved.caution);
+        extra.append(&mut moved.last);
     }
     for s in &mut moved.first {
         set_apart(&mut used, "row", &mut s.entries);
@@ -169,6 +170,7 @@ pub fn open_with(
         extra: &extra,
         first: &moved.first,
         labels: &moved.labels,
+        texts: &moved.texts,
     };
     let md = render(&data);
     let dir = data_dir(cx.project());

@@ -8,9 +8,10 @@ use crate::flow::page::{Item, Page};
 use crate::flowcmd::moved::Moved;
 use crate::oldrun::coverage::WayOut;
 use crate::oldrun::facts::{Approved, Facts};
-use crate::oldrun::gatepage::{arrange, history, Given};
-use crate::oldrun::pairs::{approved_texts, day, Found, Texts};
+use crate::oldrun::gatepage::{arrange, history, pointer, Given, Lines, Rewritten};
+use crate::oldrun::pairs::{approved_texts, day, disputed, Found, Texts};
 use crate::oldrun::plan_fields::{self, Sum};
+use crate::oldrun::readback::conditions;
 use crate::oldrun::rules::Standing;
 use crate::oldrun::sentences::{collapsed, says};
 use crate::oldrun::{check, detect, moving_here, state, units};
@@ -176,6 +177,8 @@ impl Move {
             ways_out: &self.ways_out,
             plan_fields: &self.plan_fields,
             old_words: &|item| self.old_words(&texts, item),
+            conditions: &self.conditions(&texts, pages),
+            lines: self.lines(&texts),
             text: &text_of,
         };
         let of = [
@@ -186,16 +189,58 @@ impl Move {
             true => t("oldrun.gate.some", &of),
             false => String::new(),
         };
-        let caution = [some.as_str(), &self.caution].join(" ");
-        Moved {
-            caution: caution.trim().to_string(),
-            ..arrange(&given, pages)
+        let mut moved = arrange(&given, pages);
+        let words = [&moved.caution, &some, &self.caution];
+        let words = words.into_iter().filter(|x| !x.is_empty());
+        moved.caution = words.map(String::as_str).collect::<Vec<_>>().join(" ");
+        moved
+    }
+
+    /// Which condition lines of the promises are the approved words.
+    fn conditions(&self, texts: &Texts, pages: &[Page]) -> Lines {
+        let mut out = Lines::default();
+        let disputed = disputed(texts, &self.pairs.entries);
+        for item in pages.iter().flat_map(Page::promises) {
+            // A line that names no unit is told apart where the promise stands.
+            let lines = conditions(texts, item, &disputed).into_iter();
+            for line in lines.filter(|l| !l.units.is_empty()) {
+                if line.kept {
+                    out.kept += 1;
+                    out.alone += usize::from(!line.proven);
+                    continue;
+                }
+                out.rewritten.push(Rewritten {
+                    promise: item.id.clone(),
+                    words: line.words,
+                    units: line.units,
+                });
+            }
         }
+        out
+    }
+
+    /// What each approval of the human changed in the text of an id.
+    fn changes_of(&self, id: &str) -> Vec<(String, String)> {
+        let amended = self.facts.approved.iter().find(|a| a.id == id);
+        amended.map(|a| history(a, &text_of)).unwrap_or_default()
+    }
+
+    /// Every approved text and each change of it, line by line, by the name that the folds point at them with.
+    fn lines(&self, texts: &Texts) -> Vec<(String, Vec<String>)> {
+        let mut out = Vec::new();
+        for (id, old) in texts {
+            out.push((id.clone(), old.all_lines()));
+            for (at, (_, text)) in self.changes_of(id).into_iter().enumerate() {
+                let lines = text.lines().map(str::to_string).collect();
+                out.push((change_name(id, at), lines));
+            }
+        }
+        out
     }
 
     /// The units that an item names, and of an old id that it names without units the whole text, each with what an amendment
     /// changed.
-    fn old_words(&self, texts: &Texts, item: &Item) -> Vec<(String, String)> {
+    fn old_words(&self, texts: &Texts, item: &Item) -> Vec<String> {
         let mut named: BTreeMap<String, Option<BTreeSet<usize>>> = BTreeMap::new();
         for line in units::lines_of(item) {
             for of in &line.named {
@@ -225,12 +270,23 @@ impl Move {
                 ("date", day(&old.at)),
                 ("title", old.title()),
             ];
-            out.push((t("oldrun.gate.old_text", &of), old.lines(numbers.as_ref())));
-            let amended = self.facts.approved.iter().find(|a| a.id == id);
-            out.extend(amended.map(|a| history(a, &text_of)).unwrap_or_default());
+            let none = BTreeSet::new();
+            let marks = numbers.as_ref().unwrap_or(&none);
+            let shown = old.shown_with(numbers.as_ref());
+            let name = t("oldrun.gate.old_text", &of);
+            out.push(pointer(&name, &id, marks, &shown));
+            let changes = self.changes_of(&id).into_iter().enumerate();
+            out.extend(
+                changes.map(|(at, (name, _))| pointer(&name, &change_name(&id, at), &none, &none)),
+            );
         }
         out
     }
+}
+
+/// How the page names the change of a text. No id has a blank in it.
+fn change_name(id: &str, at: usize) -> String {
+    [id, &*(at + 1).to_string()].join(" ")
 }
 
 /// A record of the old run as text, one unit on a line.

@@ -8,15 +8,17 @@
 adapter.rs
 base/args.rs
 base/context.rs
+base/home.rs
 base/limits.rs
 base/mod.rs
 base/names.rs
+base/opened.rs
+base/paths.rs
 base/shipped.rs
 base/steps.rs
 loadstats.rs
 missing.rs
 refusal.rs
-session/home.rs
 session/id.rs
 session/proc.rs
 strings.rs
@@ -40,12 +42,13 @@ decisions/names.rs
 
 [shell]  # the reader of shell lines; no table, no file
 shellparse.rs
+shellparse/patterns.rs
+shellparse/words.rs
 
 # Layer 3: Disk
 
 [project]  # where files lie, policy, key, seal, head of a log, locks, git, sandbox
 gitx.rs
-hook/shape.rs
 key.rs
 lock.rs
 lock/raw.rs
@@ -53,9 +56,17 @@ policy.rs
 policy/check.rs
 policy/space.rs
 programs.rs
+project/factory.rs
+project/head.rs
+project/mod.rs
+project/own_files.rs
+project/runs.rs
+project/seal.rs
+project/shape.rs
 sandbox.rs
 store.rs
 store/copies.rs
+store/head.rs
 store/layout.rs
 store/programs.rs
 
@@ -246,6 +257,7 @@ oldrun/facts.rs
 oldrun/gatepage.rs
 oldrun/idea.rs
 oldrun/keeping.rs
+oldrun/kept.rs
 oldrun/mod.rs
 oldrun/narrow.rs
 oldrun/on_main.rs
@@ -254,6 +266,7 @@ oldrun/outside_git/bare.rs
 oldrun/outside_git/commits.rs
 oldrun/outside_git/ends.rs
 oldrun/outside_git/ignored.rs
+oldrun/outside_git/made.rs
 oldrun/outside_git/names.rs
 oldrun/outside_git/settle.rs
 oldrun/pairs.rs

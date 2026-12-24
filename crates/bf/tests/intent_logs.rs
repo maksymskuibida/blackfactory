@@ -412,3 +412,21 @@ fn intent_logs_a_line_changed_after_it_was_sealed_breaks_the_chain() {
     fs::write(ps[0].log_path(), bad).unwrap();
     assert!(!events::load_log(&ps[0]).unwrap().chain_ok);
 }
+
+/// The seal of a known line under a known key, reckoned outside the engine: HMAC-SHA256 over the seal before it, a
+/// line break and the line without its own seal, its fields in the order of their names. Another number here means that
+/// no log written until now can be checked.
+#[test]
+fn intent_logs_the_seal_of_a_known_line_never_changes() {
+    let mut line = json!({"seq": 2, "at": "2026-01-01T00:00:00Z", "kind": "note.x", "prev": "00ff",
+        "text": "a \"word\" – ü\n", "_in": "default/alpha"});
+    let seal = "b1ef4d564ad0a48c1b49ce3ef35f53b7e0d555c594512f7cbb2ff7cfc4e55cd0";
+    let of = |line: &serde_json::Value| {
+        events::event_hash("a known key", "00ff", line.as_object().unwrap())
+    };
+    assert_eq!(of(&line), seal);
+    line["h"] = json!(seal);
+    assert_eq!(of(&line), seal, "the seal is no part of what is sealed");
+    line["text"] = json!("a word");
+    assert_ne!(of(&line), seal);
+}

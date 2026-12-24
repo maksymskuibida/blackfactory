@@ -25,8 +25,6 @@ gates standing
 gates state
 gates verify
 guard lead
-guard project
-guard shell
 history log
 history remote
 history upkeep
@@ -36,18 +34,13 @@ intents rules
 intents standing
 intents state
 lead log
-lead remote
 lead rules
 lead state
 lead verify
 log oldrun
-log project
 log state
 log upkeep
-oldrun state
 project rules
-remote rules
-remote standing
 remote upkeep
 rules standing
 rules state

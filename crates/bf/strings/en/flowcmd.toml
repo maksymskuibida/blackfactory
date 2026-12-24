@@ -5,6 +5,7 @@
 "flowcmd.page.open.title" = "Open list"
 "flowcmd.page.open.note" = "These are the changes and decisions that wait for your word."
 "flowcmd.page.open.none" = "Nothing waits for your word."
+"flowcmd.page.texts.title" = "Texts that the entries point at"
 "flowcmd.page.notes.title" = "Notes"
 "flowcmd.page.notes.note" = "Fixes and small decisions that were made without asking you. Look if you want to, you need not."
 "flowcmd.page.fact.id" = "Id"

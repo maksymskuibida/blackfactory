@@ -28,7 +28,8 @@
 //! ```
 //!
 //! A claim goes whole only when each such line names a later text. An earlier one will do when the human picked it in the entry
-//! of a contradiction ([`super::pairs`]). A part `said:` with words of the human lets go what no text replaced, when a message
+//! of a contradiction ([`super::pairs`]), or when such an entry proposes it as the later one by the age of the sentences: then for
+//! the units that the entry quotes, and no others. A part `said:` with words of the human lets go what no text replaced, when a message
 //! of theirs holds these words and names the old id or a contradiction that it stands in.
 //!
 //! Units are named by numbers and ranges, by `field NAME`, or by `all`. The sentence of an item may name units too.
@@ -52,7 +53,7 @@ pub const TITLE: &str = "title";
 const PIN: usize = 8;
 
 /// One sentence or list entry of an approved text.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Unit {
     pub n: usize,
     /// The field of the record it stands in.
@@ -61,6 +62,9 @@ pub struct Unit {
     /// stands in, and the line that leads in to it. `- ring` says the opposite without its `It must never:`.
     pub under: Vec<String>,
     pub text: String,
+    /// The number at its start is none of its own: it counts the entries of a list in the record.
+    #[serde(skip)]
+    pub numbered: bool,
 }
 
 impl Unit {
@@ -84,12 +88,13 @@ pub fn in_fields<'a>(units: &'a [Unit], these: &BTreeSet<usize>) -> Vec<&'a Unit
 /// The units of the text the human approved last. Empty when the old log holds no text.
 pub fn units(old: &Approved) -> Vec<Unit> {
     let mut out: Vec<Unit> = Vec::new();
-    let mut add = |field: &str, under: Vec<String>, text: String| {
+    let mut add = |field: &str, under: Vec<String>, text: String, numbered: bool| {
         out.push(Unit {
             n: out.len() + 1,
             field: field.to_string(),
             under,
             text,
+            numbered,
         })
     };
     let Some(record) = &old.record else {
@@ -103,7 +108,7 @@ pub fn units(old: &Approved) -> Vec<Unit> {
         own
     };
     if !title.is_empty() {
-        add(TITLE, Vec::new(), title);
+        add(TITLE, Vec::new(), title, false);
     }
     let whole = BTreeMap::from([("text", record)]);
     let fields: Vec<(&str, &Value)> = match record {
@@ -119,13 +124,18 @@ pub fn units(old: &Approved) -> Vec<Unit> {
         _ => whole.into_iter().collect(),
     };
     for (name, value) in fields {
-        pieces(value, "", &[], &mut |under, text| add(name, under, text));
+        pieces(value, "", &[], &mut |under, text, numbered| {
+            add(name, under, text, numbered)
+        });
     }
     out
 }
 
+/// Takes a piece: what stands above it, its text, and whether the number at its start counts the entries of a list.
+type Add<'a> = dyn FnMut(Vec<String>, String, bool) + 'a;
+
 /// Cut a value into its pieces, each with what stands above it. `mark` is the number of the entry that the value is.
-fn pieces(value: &Value, mark: &str, above: &[String], add: &mut dyn FnMut(Vec<String>, String)) {
+fn pieces(value: &Value, mark: &str, above: &[String], add: &mut Add) {
     let inside: Vec<String> = match mark.is_empty() {
         true => above.to_vec(),
         false => above.iter().cloned().chain([mark.to_string()]).collect(),
@@ -137,7 +147,7 @@ fn pieces(value: &Value, mark: &str, above: &[String], add: &mut dyn FnMut(Vec<S
                 let name = format!("{name}:");
                 match is_empty(value) {
                     // A name with nothing under it still says that there is such a thing.
-                    true => add(inside.clone(), name),
+                    true => add(inside.clone(), name, false),
                     false => {
                         let below: Vec<String> = inside.iter().cloned().chain([name]).collect();
                         pieces(value, "", &below, add);
@@ -150,9 +160,9 @@ fn pieces(value: &Value, mark: &str, above: &[String], add: &mut dyn FnMut(Vec<S
             for (at, entry) in list.iter().enumerate() {
                 let mark = format!("{}.", at + 1);
                 let mut last = None;
-                pieces(entry, &mark, &above, &mut |under, text| {
+                pieces(entry, &mark, &above, &mut |under, text, numbered| {
                     last = Some(text.clone());
-                    add(under, text)
+                    add(under, text, numbered)
                 });
                 // An entry that ends with a colon leads in to all that follow.
                 let leads = entry.as_str().is_some_and(is_open);
@@ -175,14 +185,17 @@ fn is_empty(value: &Value) -> bool {
     }
 }
 
-fn of_text(text: &str, mark: &str, above: &[String], add: &mut dyn FnMut(Vec<String>, String)) {
+fn of_text(text: &str, mark: &str, above: &[String], add: &mut Add) {
     let lines: Vec<&str> = text.lines().collect();
     if text.trim().is_empty() && !mark.is_empty() {
-        add(above.to_vec(), mark.to_string());
+        add(above.to_vec(), mark.to_string(), true);
     }
+    // The mark stands at the start of the first piece.
+    let mut numbered = !mark.is_empty();
     for (under, words) in led(&lines, mark) {
         for piece in words {
-            add(above.iter().chain(&under).cloned().collect(), piece);
+            let under = above.iter().chain(&under).cloned().collect();
+            add(under, piece, std::mem::take(&mut numbered));
         }
     }
 }

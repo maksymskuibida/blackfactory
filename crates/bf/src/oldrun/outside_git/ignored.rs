@@ -7,6 +7,7 @@
 //! folder says less, so its files are only counted, but where few files of the copy have it, each is named.
 
 use super::ends::{End, Ends};
+use super::made::{is_fetched, is_made};
 use super::names::{Among, Mentions, Parts};
 use super::{some_of, t, Loose, NAMES_IN_A_LINE};
 use serde::Serialize;
@@ -46,6 +47,11 @@ pub struct Group {
 }
 
 impl Group {
+    /// Whether all of it is installed packages or a cache, so that nobody has to be asked about it.
+    pub(super) fn is_fetched(&self) -> bool {
+        self.folders.iter().all(|x| is_fetched(x))
+    }
+
     /// How many files a line names: the first ones, and more where they are rare.
     pub(super) fn shown(&self) -> usize {
         let shown = self.rare.clamp(NAMES_OF_A_GROUP, RARE_OF_A_GROUP);
@@ -343,7 +349,7 @@ impl<'a, 'f> Ignored<'a, 'f> {
             let few = of.files.len() <= FEW;
             let by = Rc::new(of.by);
             for (f, named) in of.files {
-                match few {
+                match few && !is_made(&f.path) {
                     true => listed.push((f, BTreeSet::clone(&by))),
                     false => {
                         let end = Some(by.clone());

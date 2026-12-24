@@ -1,4 +1,4 @@
-"""What the five comparisons share: the two engines, the scratch folder, reading a tree, and the report.
+"""What the six comparisons share: the two engines, the scratch folder, reading a tree, and the report.
 
 An engine is a folder with the programs `bf` and `compare_probe`, both of a test build, and `bf-release`, as it is
 shipped (`build.sh` makes all three). Both

@@ -12,6 +12,9 @@
 //!   said: the human's answer
 //! ```
 //!
+//! Two places of one text are an entry too. Both sides name its id then, and `proposal` and `picked` say `one` or `other`. An
+//! earlier and a later approval of one id are none: the later text is the only one that can be quoted.
+//!
 //! Both sides quote whole sentences or whole lines of the approved text, because a piece of a sentence can say the opposite of
 //! it: a quote is one or more whole units ([`super::units`]). `picked` and `said` come with the human's answer. `picked` is one of the two ids, `both` when they see no
 //! contradiction, or `neither`. The words of `said` stand in a message of the human that answers the entry. `neither`
@@ -34,6 +37,10 @@ pub const CONTRADICTION: &str = "contradiction";
 const BOTH: &str = "both";
 const NEITHER: &str = "neither";
 
+/// How the proposal and a pick name the two sides when both stand in one approved text.
+pub const ONE: &str = "one";
+pub const OTHER: &str = "other";
+
 /// The parts that an entry has.
 const PARTS: [&str; 5] = ["one", "other", "proposal", "picked", "said"];
 
@@ -42,6 +49,11 @@ const PARTS: [&str; 5] = ["one", "other", "proposal", "picked", "said"];
 pub struct Old {
     pub units: Vec<Unit>,
     pub at: String,
+    /// Since when the human's texts of this id hold each unit, in the order of the units: at the earliest and at the latest. An
+    /// amendment of one sentence makes the others no younger.
+    pub since: Vec<(String, String)>,
+    /// The kind of its record, such as `requirement`.
+    pub kind: String,
 }
 
 /// The approved texts by their old id.
@@ -52,42 +64,90 @@ pub fn approved_texts(facts: &Facts) -> Texts {
     let is_machinery = |kind: &str| MACHINERY.iter().any(|k| kind.eq_ignore_ascii_case(k));
     let approved = facts.approved.iter().filter(|a| !is_machinery(&a.kind));
     let texts = approved.map(|a| {
+        let units = units(a);
         let old = Old {
-            units: units(a),
+            since: since(a, &units),
+            units,
             at: a.at.clone(),
+            kind: a.kind.clone(),
         };
         (a.id.clone(), old)
     });
     texts.filter(|(_, old)| !old.units.is_empty()).collect()
 }
 
+/// For each unit the time of the first of the human's texts that holds it, with no text without it since: at the latest by its
+/// words with the marks before them, and at the earliest by its words alone. An entry above that came or went gives a list
+/// another number, and a new number can also be another date, so between the two nobody can tell. A move to another field
+/// is no change.
+fn since(a: &super::facts::Approved, now: &[Unit]) -> Vec<(String, String)> {
+    let theirs = a.texts.iter().filter(|x| x.by == "human");
+    let earlier: Vec<(&str, Vec<Unit>)> = theirs
+        .map(|x| {
+            let of_then = super::facts::Approved {
+                record: x.record.clone(),
+                title: a.title.clone(),
+                ..Default::default()
+            };
+            (x.at.as_str(), units(&of_then))
+        })
+        .collect();
+    let first = |u: &Unit, words: &dyn Fn(&Unit) -> String| {
+        let of_now = words(u);
+        let holds = |units: &[Unit]| units.iter().any(|u| words(u) == of_now);
+        let held = earlier.iter().rev().take_while(|(_, units)| holds(units));
+        held.last().map_or(a.at.clone(), |(at, _)| at.to_string())
+    };
+    let both = |u: &Unit| (first(u, &bare), first(u, &|u| collapsed(&u.words())));
+    now.iter().map(both).collect()
+}
+
+/// The words of a unit without the marks that its lines begin with.
+fn bare(u: &Unit) -> String {
+    let lines = u.under.iter().chain([&u.text]);
+    let words = lines.flat_map(|line| line.split_whitespace().skip_while(|w| is_label(w)));
+    words.collect::<Vec<_>>().join(" ")
+}
+
 impl Old {
+    /// The number of the title.
+    pub fn title_unit(&self) -> Option<usize> {
+        let first = self.units.first().filter(|u| u.field == TITLE);
+        first.map(|u| u.n)
+    }
+
     /// The title, which can turn around what stands below it (`Out of scope`).
     pub fn title(&self) -> &str {
         let first = self.units.first().filter(|u| u.field == TITLE);
         first.map_or("", |u| u.text.as_str())
     }
 
+    /// The numbers of these units with all others of the same fields, and the title, which can turn around what stands below it
+    /// (`Out of scope`). All of them without `only`.
+    pub fn shown_with(&self, only: Option<&BTreeSet<usize>>) -> BTreeSet<usize> {
+        let first = self.units.iter().take(1).filter(|u| u.field == TITLE);
+        let these: BTreeSet<usize> = match only {
+            Some(these) => these.iter().copied().chain(first.map(|u| u.n)).collect(),
+            None => self.units.iter().map(|u| u.n).collect(),
+        };
+        let all = in_fields(&self.units, &these);
+        all.into_iter().map(|u| u.n).collect()
+    }
+
+    /// Every unit as a line of its own, by its number.
+    pub fn all_lines(&self) -> Vec<String> {
+        self.units.iter().map(unit_line).collect()
+    }
+
     /// The units as lines, each with its number and its field. With `only` some of them, the others of the same fields stand
     /// beside them and are told apart.
     pub fn lines(&self, only: Option<&BTreeSet<usize>>) -> String {
         let is_named = |u: &Unit| only.is_none_or(|n| n.contains(&u.n));
-        // The title can turn around what stands below it (`Out of scope`), so it is shown too.
-        let first = self.units.iter().take(1).filter(|u| u.field == TITLE);
-        let shown: BTreeSet<usize> = match only {
-            Some(these) => these.iter().copied().chain(first.map(|u| u.n)).collect(),
-            None => self.units.iter().map(|u| u.n).collect(),
-        };
-        let lines = in_fields(&self.units, &shown).into_iter().map(|u| {
-            let of = [
-                ("n", &*u.n.to_string()),
-                ("field", &*u.field),
-                ("text", &*u.words()),
-            ];
-            match is_named(u) {
-                true => t("oldrun.pair.unit", &of),
-                false => t("oldrun.pair.unit.beside", &of),
-            }
+        let shown = self.shown_with(only);
+        let shown = self.units.iter().filter(|u| shown.contains(&u.n));
+        let lines = shown.map(|u| match is_named(u) {
+            true => unit_line(u),
+            false => t("oldrun.pair.unit.beside", &[("line", &unit_line(u))]),
         });
         lines.collect::<Vec<_>>().join("\n")
     }
@@ -147,6 +207,15 @@ impl Old {
         let these = self.units[at.clone()].iter().map(|u| u.n).collect();
         self.lines(Some(&these))
     }
+}
+
+fn unit_line(u: &Unit) -> String {
+    let of = [
+        ("n", &*u.n.to_string()),
+        ("field", &*u.field),
+        ("text", &*u.words()),
+    ];
+    t("oldrun.pair.unit", &of)
 }
 
 /// How a quote may begin: with the words of a unit, with or without their marks, or with what stands above it.
@@ -269,7 +338,36 @@ impl Contradiction {
         [&self.one, &self.other]
     }
 
-    /// The id that the proposal is for.
+    /// Whether both sides stand in one approved text. Its id names neither of them, so `one` and `other` do.
+    pub fn is_in_one_text(&self) -> bool {
+        self.one.id == self.other.id
+    }
+
+    /// What names each side in the proposal and in a pick.
+    pub fn names(&self) -> [&str; 2] {
+        match self.is_in_one_text() {
+            true => [ONE, OTHER],
+            false => [&self.one.id, &self.other.id],
+        }
+    }
+
+    /// The side that lost to the pick of the human, when they picked one of the two.
+    pub fn lost(&self) -> Option<&Side> {
+        let [one, other] = self.names();
+        match self.picked.as_str() {
+            "" => None,
+            x if x == one => Some(&self.other),
+            x if x == other => Some(&self.one),
+            _ => None,
+        }
+    }
+
+    /// Whether the order of the approvals answers the entry: the proposal is for the text that was approved later.
+    pub fn is_by_time(&self, texts: &Texts) -> bool {
+        !self.is_in_one_text() && later(self, texts) == Some(self.proposed())
+    }
+
+    /// The name of the side that the proposal is for.
     pub fn proposed(&self) -> &str {
         let first = self.proposal.split_whitespace().next().unwrap_or("");
         first.trim_end_matches([',', ':', '.'])
@@ -277,12 +375,12 @@ impl Contradiction {
 
     /// The text that the human picked and the one that lost to it, when they picked one of the two.
     pub fn outcome(&self) -> Option<(&str, &str)> {
-        match self.picked.as_str() {
-            "" => None,
-            x if x == self.one.id => Some((x, &self.other.id)),
-            x if x == self.other.id => Some((x, &self.one.id)),
-            _ => None,
-        }
+        let lost = self.lost()?;
+        let won = match std::ptr::eq(lost, &self.one) {
+            true => &self.other,
+            false => &self.one,
+        };
+        Some((&won.id, &lost.id))
     }
 
     /// Whether the human picked something else than what the promises were written to.
@@ -400,6 +498,26 @@ pub fn quoted(texts: &Texts, side: &Side) -> BTreeSet<usize> {
     units.into_iter().flatten().map(|u| u.n).collect()
 }
 
+/// The units that the entries quote, and the one before and after each in the same field: what a contradiction is about can go on
+/// in the next sentence. Where a quote stands nowhere, every unit of its text, until the entry is mended.
+pub fn disputed(texts: &Texts, entries: &[Contradiction]) -> BTreeSet<(String, usize)> {
+    let mut out = BTreeSet::new();
+    for side in entries.iter().flat_map(Contradiction::sides) {
+        let Some(old) = texts.get(&side.id) else {
+            continue;
+        };
+        let these = quoted(texts, side);
+        let is_near = |at: usize| {
+            let same = |x: &Unit| these.contains(&x.n) && x.field == old.units[at].field;
+            let near = old.units.iter().skip(at.saturating_sub(1));
+            near.take(at + 2 - at.saturating_sub(1)).any(same)
+        };
+        let near = (0..old.units.len()).filter(|at| these.is_empty() || is_near(*at));
+        out.extend(near.map(|at| (side.id.clone(), old.units[at].n)));
+    }
+    out
+}
+
 /// The day of a time, as an entry writes it.
 pub fn day(at: &str) -> &str {
     at.get(..10).unwrap_or(at)
@@ -455,22 +573,30 @@ fn wrong_in(c: &Contradiction, texts: &Texts) -> Vec<String> {
             continue;
         };
         let is = day(&old.at);
-        if side.date != is {
+        let (oldest, youngest) = days(side, texts).unwrap_or_default();
+        if ![is, &oldest, &youngest].contains(&side.date.as_str()) {
             let of = [("of", side.id.as_str()), ("said", &side.date), ("is", is)];
             out.push(t("oldrun.pair.date", &of));
         }
     }
     let ids = [("one", c.one.id.as_str()), ("other", c.other.id.as_str())];
-    if !c.one.id.is_empty() && c.one.id == c.other.id {
+    // Two places of one text may contradict each other, and one place cannot.
+    let (one, other) = (quoted(texts, &c.one), quoted(texts, &c.other));
+    if !c.one.id.is_empty() && c.is_in_one_text() && !one.is_disjoint(&other) {
         out.push(t("oldrun.pair.one_id", &ids));
     }
     out.extend(wrong_proposal(c, texts));
-    let known = [BOTH, NEITHER, &c.one.id, &c.other.id];
+    let [first, second] = c.names();
+    let known = [BOTH, NEITHER, first, second];
     match (c.picked.is_empty(), c.said.is_empty()) {
         (true, true) => {}
         (false, false) => {
             if !known.contains(&c.picked.as_str()) {
-                let of = [ids[0], ids[1], ("picked", c.picked.as_str())];
+                let of = [
+                    ("one", first),
+                    ("other", second),
+                    ("picked", c.picked.as_str()),
+                ];
                 out.push(t("oldrun.pair.bad_pick", &of));
             }
             if c.message.is_none() {
@@ -482,22 +608,41 @@ fn wrong_in(c: &Contradiction, texts: &Texts) -> Vec<String> {
     out
 }
 
-/// The side whose text the human approved last, when the two were not approved at one time.
+/// Since when the human's approved text holds what this side quotes: its oldest and its youngest unit.
+fn ages(side: &Side, texts: &Texts) -> Option<(String, String)> {
+    let old = texts.get(&side.id)?;
+    let units = quoted(texts, side);
+    let of_units = || units.iter().filter_map(|n| old.since.get(n - 1));
+    let or_all = |x: Option<&String>| x.unwrap_or(&old.at).clone();
+    let oldest = of_units().map(|(earliest, _)| earliest).min();
+    let youngest = of_units().map(|(_, latest)| latest).max();
+    Some((or_all(oldest), or_all(youngest)))
+}
+
+/// The days on which the human approved what this side quotes: that of its oldest sentence and that of its youngest.
+pub fn days(side: &Side, texts: &Texts) -> Option<(String, String)> {
+    let (oldest, youngest) = ages(side, texts)?;
+    Some((day(&oldest).to_string(), day(&youngest).to_string()))
+}
+
+/// The side whose words the human approved last. The words count and not the record they stand in: another sentence of it may
+/// have been amended since. Nothing when the two are of one time, or when only a part of the one side is younger than the other.
 pub fn later<'a>(c: &'a Contradiction, texts: &Texts) -> Option<&'a str> {
-    let at = |side: &Side| texts.get(&side.id).map(|old| old.at.clone());
-    let (one, other) = (at(&c.one)?, at(&c.other)?);
-    match one.cmp(&other) {
-        std::cmp::Ordering::Less => Some(&c.other.id),
-        std::cmp::Ordering::Greater => Some(&c.one.id),
-        std::cmp::Ordering::Equal => None,
+    let (one, other) = (ages(&c.one, texts)?, ages(&c.other, texts)?);
+    let is_after = |x: &(String, String), y: &(String, String)| x.0 > y.1;
+    match (is_after(&one, &other), is_after(&other, &one)) {
+        (true, _) => Some(&c.one.id),
+        (_, true) => Some(&c.other.id),
+        _ => None,
     }
 }
 
 /// A proposal begins with the id it is for, and calls that one the later only when it is.
 fn wrong_proposal(c: &Contradiction, texts: &Texts) -> Option<String> {
-    let ids = [("one", c.one.id.as_str()), ("other", c.other.id.as_str())];
+    let [one, other] = c.names();
+    let ids = [("one", one), ("other", other)];
     let first = c.proposed();
-    if first.is_empty() || !c.sides().iter().any(|s| s.id == first) {
+    if first.is_empty() || !c.names().contains(&first) {
         return Some(t("oldrun.pair.no_proposal", &ids));
     }
     let proposal = c.proposal.to_lowercase();
@@ -638,6 +783,87 @@ mod tests {
     }
 
     #[test]
+    fn a_sentence_is_as_old_as_its_words_and_doubt_makes_neither_side_the_later() {
+        let approved = |id: &str, texts: &[(&str, &str, &str)]| {
+            let text = |(day, by, words): &(&str, &str, &str)| super::super::facts::Text {
+                by: by.to_string(),
+                at: format!("2026-01-{day}T08:00:00Z"),
+                record: Some(json!({"text": words})),
+                ..Default::default()
+            };
+            let texts: Vec<_> = texts.iter().map(text).collect();
+            let last = texts.iter().rev().find(|x| x.by == "human").unwrap();
+            Approved {
+                id: id.into(),
+                at: last.at.clone(),
+                record: last.record.clone(),
+                texts: texts.clone(),
+                ..Approved::default()
+            }
+        };
+        let facts = Facts {
+            approved: vec![
+                approved(
+                    "R-1",
+                    &[
+                        ("02", "human", "Same.\nGone. Back."),
+                        ("03", "judge", "Other."),
+                        ("04", "human", "Same.\nBack."),
+                        ("06", "human", "New.\nSame.\nGone. Back."),
+                    ],
+                ),
+                approved("R-2", &[("05", "human", "Middle.")]),
+                approved("R-3", &[("02", "human", "First.")]),
+            ],
+            ..Facts::default()
+        };
+        let texts = approved_texts(&facts);
+        let side = |id: &str, words: &str| Side {
+            id: id.into(),
+            date: String::new(),
+            words: words.into(),
+        };
+        let of = |words: &str, id: &str, other: &str| {
+            let c = Contradiction {
+                one: side("R-1", words),
+                other: side(id, other),
+                ..Contradiction::default()
+            };
+            later(&c, &texts).map(str::to_string)
+        };
+        let (r1, r2) = (Some("R-1".to_string()), Some("R-2".to_string()));
+        // Amended around it, and with a text of the judge between.
+        assert_eq!(of("Same.", "R-2", "Middle."), r2);
+        assert_eq!(of("New.", "R-2", "Middle."), r1);
+        // It was gone and came back, so it counts from then.
+        assert_eq!(of("Gone.", "R-2", "Middle."), r1);
+        // One of its sentences is older and one younger than the other text, and two are of one time.
+        assert_eq!(of("New. Same.", "R-2", "Middle."), None);
+        assert_eq!(of("Same.", "R-3", "First."), None);
+        // A number is a word: at the end it is another sentence, and at the start it may only count a list.
+        let changed = |was: &str, now: &str| {
+            let texts = [("02", "human", was), ("06", "human", now)];
+            let facts = Facts {
+                approved: vec![
+                    approved("R-1", &texts),
+                    approved("R-2", &[("05", "human", "Middle.")]),
+                ],
+                ..Facts::default()
+            };
+            let c = Contradiction {
+                one: side("R-1", now),
+                other: side("R-2", "Middle."),
+                ..Contradiction::default()
+            };
+            later(&c, &approved_texts(&facts)).map(str::to_string)
+        };
+        assert_eq!(changed("It goes out at 9.", "It goes out at 10."), r1);
+        assert_eq!(changed("Set at: nine.", "Set to: nine."), r1);
+        assert_eq!(changed("3. Juli is the day.", "5. Juli is the day."), None);
+        assert_eq!(changed("3. Juli is the day.", "3. Juli is the day."), r2);
+    }
+
+    #[test]
     fn a_quote_is_told_with_the_line_that_turns_it_around() {
         let old = &texts()["R-3"];
         assert_eq!(old.quoted("ring").unwrap(), "2. It must never: - ring");
@@ -687,7 +913,7 @@ mod tests {
         };
         let old_list = Old {
             units: units(&list),
-            at: String::new(),
+            ..Old::default()
         };
         for words in [
             "It must never: - ring\nIt must never: - blink",

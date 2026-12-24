@@ -284,10 +284,27 @@
     const late = it._sec.folded || key !== 'more' || text.length > LONG;
     return '<details class="d-more"' + (late ? ' data-late="' + key + '"' : '') + '><summary>' + esc(name) + '</summary><div class="d-morein">' + (late ? '' : paras(text, it.id)) + '</div></details>';
   };
+  /* the numbers in `1, 4-6`, and nothing for no numbers */
+  const numbers = text => {
+    if (!text) return null;
+    const out = new Set();
+    text.split(',').forEach(x => { const [a, b] = x.split('-').map(Number); for (let n = a; n <= (b || a); n++) out.add(n); });
+    return out;
+  };
+  /* lines of a text that the page holds once: those the fold is about, and the others of the same place beside them */
+  function linesHtml(f, self) {
+    const marks = numbers(f.marks), shown = numbers(f.shown);
+    return ((D.texts || {})[f.of] || []).map((l, i) => {
+      if (shown && !shown.has(i + 1)) return '';
+      const beside = marks && !marks.has(i + 1);
+      return '<p' + (beside ? ' class="d-beside"' : '') + '>' + (beside && T('beside') ? '<span class="d-lbl">' + esc(T('beside')) + '</span> ' : '') + rich(l, self) + '</p>';
+    }).join('');
+  }
   function fillFold(d) {
     const it = BY[d.closest('[data-item]').dataset.item], key = d.dataset.late;
     d.removeAttribute('data-late');
-    $('.d-morein', d).innerHTML = paras(key === 'more' ? it.more : it.folds[key].text, it.id);
+    const f = key === 'more' ? { text: it.more } : it.folds[key];
+    $('.d-morein', d).innerHTML = f.of ? linesHtml(f, it.id) : paras(f.text, it.id);
   }
   function itemHtml(it) {
     const id = it.id;
@@ -307,7 +324,10 @@
     const links = (it.links || []).filter(l => /^https:\/\//.test(l.href || ''));
     if (links.length) b += '<div class="d-links">' + links.map(l => '<a class="d-link" href="' + esc(l.href) + '" target="_blank" rel="noopener noreferrer">' + esc(l.label || l.href) + '</a>').join('') + '</div>';
     if (it.more) b += foldHtml(T('more'), it.more, 'more', it);
-    (it.folds || []).forEach((f, i) => { b += foldHtml(f.name, f.text, String(i), it); });
+    (it.folds || []).forEach((f, i) => {
+      if (f.open && !it._sec.folded) b += (f.name ? '<p class="d-own">' + rich(f.name, id) + '</p>' : '') + '<div class="d-old"><span class="d-lbl">' + esc(f.of) + '</span>' + linesHtml(f, id) + '</div>';
+      else b += foldHtml(f.name, f.text, String(i), it);
+    });
     const appr = it.approve && T('approve');
     const rev = it.since > 1 ? '<span class="rv-tag tx-r' + tone(it.since) + '">' + esc(T(it.born === it.since ? 'newIn' : 'changedIn', { n: it.since })) + '</span>' : '';
     const title = '<div class="rc-title gr-title"><span class="rd-mark unread"></span><span class="rc-id">' + esc(id) + '</span>' +

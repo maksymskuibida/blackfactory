@@ -88,6 +88,7 @@
   "staleAnswer": "On the text of version {n} you answered: {what}",
   "staleNote": "Written on the text of version {n}",
 
+  "beside": "Beside it",
   "tallyRead": "{read} of {all} read",
   "tallyApprove": "{read} of {all} items you approve are read",
   "tallyAnswers": "{n} of {all} questions answered",

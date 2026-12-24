@@ -9,6 +9,10 @@
 //! is unsure about a word that is not in command position, the word passes.
 #![allow(unused_assignments)]
 
+pub(crate) mod patterns;
+pub(crate) mod words;
+pub use words::program_index;
+
 use std::collections::HashMap;
 
 /// A call of `bf` found in a command line.
@@ -830,11 +834,6 @@ pub struct Parsed {
     pub frame: Vec<usize>,
 }
 
-/// The index of the program word of a simple command (after assignments, keywords and wrappers).
-pub fn program_index(words: &[String]) -> Option<usize> {
-    resolve(words).map(|(i, _)| i)
-}
-
 /// Every simple command a shell would run for `cmd`, in order, with the commands inside `$( )`,
 /// backticks, `sh -c '...'`, `eval` and a script fed to a shell read the same way.
 pub fn commands(cmd: &str) -> Vec<Parsed> {
@@ -1041,7 +1040,7 @@ fn collect(cmds: Vec<Cmd>, via: Option<&str>, depth: usize, calls: &mut Vec<Call
         // file `bf` exists, `{bf,x}`): it is a call that cannot be read. Case is ignored.
         let lower = prog.to_ascii_lowercase();
         let pattern_prog = cmd.group_word == Some(i)
-            || (lower.contains(['*', '?', '[']) && crate::guard::pattern_matches(&lower, "bf"))
+            || (lower.contains(['*', '?', '[']) && patterns::pattern_matches(&lower, "bf"))
             || (lower.contains('{') && (lower.contains(',') || lower.contains("..")));
         if pattern_prog && !engine {
             let mut words = vec!["bf".to_string()];

@@ -14,6 +14,7 @@ mod bare;
 mod commits;
 mod ends;
 mod ignored;
+mod made;
 mod names;
 mod settle;
 
@@ -396,7 +397,10 @@ fn walk_into(top: &Path, from: &str, l: &mut Listed, rules: &Rules) {
             .any(|(_, name)| name == ".git" || name == "HEAD");
         if !folder.is_empty() && git_there && has_git(&at) {
             let at = at.to_string_lossy().trim_end_matches('/').into();
-            l.nested.push(Look::copy(at));
+            // Among installed packages that git ignores it is a dependency.
+            if git != InGit::Ignored || !made::is_fetched(&folder) {
+                l.nested.push(Look::copy(at));
+            }
             continue;
         }
         for (kind, name) in found {
@@ -636,7 +640,10 @@ fn look_at(
         let path = &f.path;
         let inside = parts(path);
         let whole = || -> Parts { above.iter().chain(&inside).cloned().collect() };
+        let is_page = sought.is_page(path);
         let mut by = match many(f) {
+            _ if is_page => BTreeSet::new(),
+            true if made::is_fetched(path) => BTreeSet::new(),
             true => ignored.by_path(&above, &inside),
             false => names.of_file(&whole(), &inside, Among::Loose),
         };
@@ -652,6 +659,9 @@ fn look_at(
         by.extend(mockup.cloned());
         let mut at = path.clone();
         if by.is_empty() {
+            if is_page {
+                continue;
+            }
             if many(f) {
                 ignored.take(f, &above, &inside);
                 continue;

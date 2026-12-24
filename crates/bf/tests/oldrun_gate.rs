@@ -113,9 +113,35 @@ fn names(page: &Value) -> Vec<&str> {
 
 fn items<'a>(page: &'a Value, section: &str) -> Vec<&'a Value> {
     let all = page["sections"].as_array().unwrap();
-    let s = all.iter().find(|s| s["name"] == section).unwrap();
+    // A closed section says how many entries it has.
+    let is_it = |name: &str| name == section || name.starts_with(&format!("{section} ("));
+    let s = all.iter().find(|s| is_it(s["name"].as_str().unwrap())).unwrap();
     let groups = s["groups"].as_array().unwrap().iter();
     groups.flat_map(|g| g["items"].as_array().unwrap()).collect()
+}
+
+/// Have the page tool make a page of this data.
+fn built(fx: &Fx, p: &Value) {
+    let data = fx.root.join("page.json");
+    fs::write(&data, p.to_string()).unwrap();
+    let tool = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page/build.py");
+    let built = std::process::Command::new("python3")
+        .arg("-I")
+        .args([&tool, &data, &PathBuf::from("--out"), &fx.root.join("out")])
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+}
+
+/// The item with the texts that its folds point at, as they open: the name, and the lines that are shown.
+fn opened(page: &Value, item: &Value) -> String {
+    let mut out = item.to_string();
+    for fold in item["fold"].as_array().into_iter().flatten().filter(|f| f.is_object()) {
+        let lines = page["texts"][fold["of"].as_str().unwrap()].as_array().unwrap();
+        out += &format!("\n{}\n", fold["name"].as_str().unwrap());
+        out += &lines.iter().map(|l| l.as_str().unwrap()).collect::<Vec<_>>().join("\n");
+    }
+    out
 }
 
 fn refused(fx: &Fx, kind: &str) -> String {
@@ -136,32 +162,33 @@ fn the_page_of_a_moved_run_shows_what_is_open_first_and_the_old_words_behind_eac
     let proposed = run(&fx, &rule);
     assert_eq!(proposed.code, 0, "{}", proposed.all());
     let p = page(&fx);
-    let expected = ["Contradictions", "New promises", "Not carried", "Decided without you", "Rules proposed for you", "Open list", "Promises"];
+    let expected = ["Contradictions", "New promises", "Not carried", "Rewritten lines", "Rules proposed for you", "Open list", "Decided without you (1)", "Promises"];
     assert_eq!(names(&p), expected);
     assert!(p["intro"].as_str().unwrap().contains("7 have not passed their reading"), "{}", p["intro"]);
     let entry = items(&p, "Contradictions")[0].to_string();
-    assert!(entry.contains("A yes to this gate takes the proposal, R-2."), "{entry}");
+    // R-1 was amended, and not in the sentence that is quoted here: neither text is the later one.
+    assert!(entry.contains("R-1 and R-2: One says night and one says day. Proposed: R-2 holds, because nobody reads at night."), "{entry}");
+    assert!(entry.contains("R-1 (The letter), approved on 2026-01-03: It goes out at night."), "{entry}");
     let judged = items(&p, "Decided without you")[0].to_string();
     assert!(judged.contains("It goes out by day.") && judged.contains("It goes out at noon."), "{judged}");
-    assert!(items(&p, "Not carried")[0].to_string().contains("There is a gift."));
+    assert!(opened(&p, items(&p, "Not carried")[0]).contains("There is a gift."));
     let new = items(&p, "New promises");
     assert_eq!((new.len(), &new[0]["id"], &new[0]["approve"]), (1, &json!("N-9"), &json!(true)));
     let promises = items(&p, "Promises");
     assert_eq!(promises[0]["approve"], true);
-    let folds: Vec<&str> = promises[0]["fold"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
+    let folds = promises[0]["fold"].as_array().unwrap();
     assert_eq!(folds.len(), 2, "{folds:?}");
-    assert!(folds[0].starts_with("What you approved as R-1 (The letter) on 2026-01-04\n1 (title): The letter\n2 (text): "), "{folds:?}");
-    assert!(folds[1].starts_with("Changed by amendment A-1 on 2026-01-04\nBefore:"), "{folds:?}");
+    let shown = opened(&p, promises[0]);
+    assert!(shown.contains("\nWhat you approved as R-1 (The letter) on 2026-01-04\n1 (title): The letter\n2 (text): "), "{shown}");
+    assert!(shown.contains("\nChanged by amendment A-1 on 2026-01-04\nBefore:"), "{shown}");
+    // Two lines are other words. The one of N-1 is not, and the one of N-9 names no old text and is not counted.
+    let intro = p["intro"].as_str().unwrap();
+    assert!(intro.contains(" lines are your approved words, unchanged."), "{intro}");
+    let lines = items(&p, "Rewritten lines");
+    let first = lines[0]["fold"][0].clone();
+    assert_eq!((&first["name"], &first["of"], &first["open"]), (&json!("The letter goes out at night."), &json!("R-1"), &json!(true)));
     // The page tool takes the data as it is.
-    let data = fx.root.join("page.json");
-    fs::write(&data, p.to_string()).unwrap();
-    let tool = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page/build.py");
-    let built = std::process::Command::new("python3")
-        .arg("-I")
-        .args([&tool, &data, &PathBuf::from("--out"), &fx.root.join("out")])
-        .output()
-        .unwrap();
-    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    built(&fx, &p);
     let whole = fs::read_to_string(fx.root.join("out/gate-design/data.json")).unwrap();
     assert!(whole.contains("\"folds\""), "{whole}");
 }
@@ -355,7 +382,7 @@ fn a_claim_that_goes_on_the_word_of_the_human_stands_among_the_open_matters() {
     // The reader sees the whole message, not only the quote.
     let read = run(&fx, &["oldrun", "readback", "default/first", "--records", &to.to_string_lossy(), "R-3"]).all();
     assert!(read.contains("lets this go: R-3 can go. We never sent one."), "{read}");
-    let entry = items(&p, "Dropped on your word")[0].to_string();
+    let entry = opened(&p, items(&p, "Dropped on your word")[0]);
     for part in ["R-3 (The gift) goes, because you said: R-3 can go.", "We never sent one.", "There is a gift."] {
         assert!(entry.contains(part), "{part}: {entry}");
     }
@@ -402,8 +429,95 @@ fn the_fields_of_the_old_plan_go_without_entries_and_the_page_shows_their_values
     let entry = "- R-1 | partial | Links bind nothing here. [R-1 field links] [R-1 field label]\n  pins: R-1 @R-1\n- R-3 | dropped";
     write(&fx, &to, &design.replace("- R-3 | dropped", entry));
     let data = page(&fx);
-    let not_carried = items(&data, "Not carried");
+    // It leaves out nothing else, so it is counted and stands closed.
+    let not_carried = items(&data, "Not carried, only values of the old plan");
     assert!(not_carried.iter().any(|i| i["id"] == "R-1"), "{not_carried:?}");
     let left = items(&data, "Fields of the old plan")[0].to_string();
     assert!(left.contains("links: 3 in 1 texts"), "{left}");
+}
+
+#[test]
+fn a_contradiction_that_the_order_of_approvals_answers_is_counted_in_one_sentence() {
+    let (fx, to) = moving();
+    let later = "\n- X-2 | contradiction | One says short and one says a gift.\n  one: R-1, 2026-01-04\n    It is very short.\n  other: R-3, 2026-01-03\n    There is a gift.\n  proposal: R-1 holds, because it is the later one.\n";
+    let inside_entry = "\n- X-3 | contradiction | Night is not short.\n  one: R-1, 2026-01-04\n    It goes out at night.\n  other: R-1, 2026-01-04\n    It is very short.\n  proposal: other holds, because it says more.\n";
+    write(&fx, &to, &format!("{DESIGN}{later}{inside_entry}"));
+    let p = page(&fx);
+    let open: Vec<&str> = items(&p, "Contradictions").iter().map(|i| i["id"].as_str().unwrap()).collect();
+    assert_eq!(open, ["X-1", "X-3"]);
+    let inside = items(&p, "Contradictions")[1]["text"].as_str().unwrap();
+    assert_eq!(inside, "Inside R-1: Night is not short. Proposed: the second text holds, because it says more.");
+    let settled = p["sections"].as_array().unwrap().iter().find(|s| s["name"] == "The later approved text holds (1)").unwrap();
+    assert_eq!(settled["folded"], true);
+    assert!(p["intro"].as_str().unwrap().contains("the one you approved later holds: 1 case,"), "{}", p["intro"]);
+    // The human picks the other side of a settled one, and it stands open with their words.
+    say(&fx, "X-2: keep the gift.");
+    let inside = &inside_entry;
+    let picked = format!("{DESIGN}{later}  picked: R-3\n  said: X-2: keep the gift.\n{inside}");
+    write(&fx, &to, &picked);
+    let p = page(&fx);
+    assert!(items(&p, "Contradictions")[1].to_string().contains("entered R-3 as your pick"), "{p}");
+    // An older sentence of an amended record is not the later one, whatever the entry says.
+    write(&fx, &to, &picked.replace("R-2 holds, because nobody reads at night.", "R-1 holds, because it is the later one."));
+    assert!(check(&fx, &to).contains("the proposal calls R-1 the later one"), "{}", check(&fx, &to));
+}
+
+#[test]
+fn an_old_text_stands_once_on_the_page_however_many_items_show_it() {
+    let (fx, to) = moving();
+    let more: String = (20..60).map(|n| format!("- N-{n} | promise | The letter is short, case {n}. [R-1 3]\n  pins: R-1 @R-1\n")).collect();
+    write(&fx, &to, &DESIGN.replace("- N-9 |", &format!("{more}- N-9 |")));
+    let p = page(&fx);
+    let whole = p.to_string();
+    assert_eq!(whole.matches("3 (text): It is very short.").count(), 1, "{whole}");
+    assert_eq!(whole.matches("What you approved as R-1").count(), 41);
+}
+
+#[test]
+fn the_page_says_which_lines_are_the_approved_words_and_shows_the_others_beside_them() {
+    let (fx, to) = moving();
+    let more = "- N-9 | promise | The letter has a stamp.\n  1. It is very short. [R-1 3]\n  2. It leaves\n    by day. [R-2 2]\n  3. The stamp is blue.\n  pins: R-1 @R-1, R-2 @R-2\n";
+    let own = DESIGN.replace("The letter goes out at night. [R-1 1-2]\n  1. It is very short. [R-1 3]", "It goes out at night. [R-1 2]\n  1. It is very short. [R-1 3]\n  2. The letter [R-1 1]");
+    let own = own.replace("The letter goes out by day. [R-2 all]", "It goes out by day. [R-2 2]\n  1. The day [R-2 1]").replace("The gift is told of.", "The gift");
+    let design = own.replace("- N-9 | promise | The letter has a stamp.\n", more);
+    write(&fx, &to, &design);
+    let p = page(&fx);
+    let intro = p["intro"].as_str().unwrap();
+    assert!(intro.contains("7 of 8 lines are your approved words, unchanged. 1 line was rewritten"), "{intro}");
+    let lines = items(&p, "Rewritten lines");
+    assert_eq!((lines.len(), lines[0]["text"].as_str().unwrap()), (1, "N-9 says 1 line in other words."));
+    let fold = &lines[0]["fold"][0];
+    assert_eq!(fold, &json!({"name": "2. It leaves by day.", "of": "R-2", "marks": "2", "shown": "1-2", "open": true}));
+    // What names no old text is told where its promise stands, and nowhere as a line in other words.
+    let promise = items(&p, "Promises").iter().find(|i| i["id"] == "N-9").unwrap().to_string();
+    assert!(promise.contains("3. The stamp is blue."), "{promise}");
+    assert!(promise.contains(r#""k":"added""#), "{promise}");
+    built(&fx, &p);
+    // The other form of the page data holds the old words too.
+    let md = fs::read_to_string(to.join("../data/gate-design.md")).unwrap();
+    assert!(md.contains("2 (text): It goes out by day."), "{md}");
+}
+
+#[test]
+fn the_page_counts_the_same_lines_for_a_reader_as_the_read_back_names() {
+    let (fx, to) = moving();
+    let own = "The letter [R-1 1]\n  1. It goes out at night. [R-1 2]\n  2. It is very short. [R-1 3]";
+    let design = DESIGN.replace("The letter goes out at night. [R-1 1-2]\n  1. It is very short. [R-1 3]", own);
+    let count = |design: &str, lines: &[&str]| {
+        write(&fx, &to, design);
+        let said = run(&fx, &["oldrun", "readback", "default/first", "--records", &to.to_string_lossy()]).all();
+        let left: Vec<&str> = said.lines().filter(|l| l.contains("still to be judged where they stand")).collect();
+        assert_eq!(left.len(), lines.len(), "{said}");
+        for (left, line) in left.iter().zip(lines) {
+            assert!(left.contains(line), "{left}");
+        }
+        page(&fx)["intro"].as_str().unwrap().to_string()
+    };
+    // Only the contradiction leaves them to a reader.
+    let intro = count(&design, &["line 1-2. A contradiction quotes"]);
+    assert!(intro.contains("2 of the unchanged lines could be read in another way"), "{intro}");
+    // Another reason comes first, and no line counts twice.
+    let late = design.replace("The letter [R-1 1]\n", "It is about a letter.\n").replace("short. [R-1 3]", "short. [R-1 3]\n  3. The letter [R-1 1]");
+    let intro = count(&late, &["line 1-2. No line up to it names"]);
+    assert!(intro.contains("2 of the unchanged lines could be read in another way"), "{intro}");
 }

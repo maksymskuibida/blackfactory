@@ -6,9 +6,10 @@
 //! This module is pure: it decides nothing about who may read ([`crate::cli`] asks the guard for the caller).
 
 use super::blind;
+use super::kept::Why;
 use super::pairs::{is_contradiction, Texts, CONTRADICTION};
-use super::readback::{Read, Source};
-use super::sentences::says;
+use super::readback::{Condition, Read, Source};
+use super::sentences::says_anew;
 use super::units::{named, Which};
 use crate::flow::page::Page;
 use crate::flowcmd::events::{CLEARED, DECISION_ADDED, FAILS, GATE_OPENED};
@@ -60,6 +61,19 @@ fn lasting(s: &Source) -> Value {
     let title = if s.approved == "answer" { "" } else { &s.title };
     json!({"id": s.id, "kind": s.kind, "approved": s.approved, "title": title, "removed": s.removed,
         "record": record, "units": s.units})
+}
+
+/// The lines that nobody has to compare.
+fn proven(item: &Read) -> BTreeSet<usize> {
+    let lines = item.conditions.iter().enumerate();
+    lines.filter(|(_, c)| c.proven).map(|(n, _)| n).collect()
+}
+
+/// The lines that a contradiction has a reader judge, and that would be proven without it.
+fn disputed(item: &Read) -> BTreeSet<usize> {
+    let of = |c: &Condition| c.kept && c.left == Some(Why::Disputed);
+    let lines = item.conditions.iter().enumerate();
+    lines.filter(|(_, c)| of(c)).map(|(n, _)| n).collect()
 }
 
 /// The hash of each answer among the sources as its question's record shows it, by the question. One whose record is
@@ -114,6 +128,8 @@ pub struct Verdict {
     pub blind: bool,
     /// The units that such a reader gave to each line.
     pub lines: Vec<blind::Units>,
+    /// The lines that the reader was told are proven, so that they compared the others.
+    pub trusted: BTreeSet<usize>,
     pub what: What,
 }
 
@@ -144,6 +160,7 @@ pub fn verdicts(lines: &[Value], run: &str, redo: &BTreeSet<String>) -> Vec<Verd
                     units: serde_json::from_value(item["units"].clone()).unwrap_or_default(),
                     blind: item["blind"] == true,
                     lines: serde_json::from_value(item["lines"].clone()).unwrap_or_default(),
+                    trusted: serde_json::from_value(item["trusted"].clone()).unwrap_or_default(),
                     what: match item["pass"] == true {
                         true => What::Passed,
                         false => What::Failed(text(item, "said")),
@@ -163,6 +180,7 @@ pub fn verdicts(lines: &[Value], run: &str, redo: &BTreeSet<String>) -> Vec<Verd
                 units: BTreeSet::new(),
                 blind: false,
                 lines: Vec::new(),
+                trusted: BTreeSet::new(),
                 what: What::Cleared(text(line, "id"), names(&cleared[FAILS])),
             });
         }
@@ -384,7 +402,10 @@ pub fn stand(items: &mut [Read], verdicts: &[Verdict]) -> Readings {
         let now = answers(item);
         let as_seen = |v: &Verdict| {
             let cleared = matches!(v.what, What::Cleared(..));
-            cleared || now.iter().all(|(id, hash)| v.answers.get(id) == Some(hash))
+            // A contradiction that was entered after the reading is about lines that nobody compared.
+            let is_whole = v.what != What::Passed || v.trusted.is_disjoint(&disputed(item));
+            let same = now.iter().all(|(id, hash)| v.answers.get(id) == Some(hash));
+            cleared || (is_whole && same)
         };
         let of_text: Vec<&Verdict> = verdicts
             .iter()
@@ -396,7 +417,8 @@ pub fn stand(items: &mut [Read], verdicts: &[Verdict]) -> Readings {
             }
         }
         let passed = Passes::of(&of_text);
-        let enough = match is_first_round(item, verdicts) {
+        let first_round = is_first_round(item, verdicts);
+        let enough = match first_round {
             true => passed.both(item),
             false => !passed.words.is_empty(),
         };
@@ -411,6 +433,12 @@ pub fn stand(items: &mut [Read], verdicts: &[Verdict]) -> Readings {
             let of_item = out.fails.entry(item.id.clone()).or_default();
             of_item.push(reading.to_string());
         }
+        let is_open = fails.is_empty() && !enough;
+        // A promise without units is read alike by two, so one who sees the brackets is missing there in any case.
+        item.waits = super::readback::Waits {
+            blind: is_open && first_round && blind::is_for(item) && passed.blind.is_empty(),
+            words: is_open && (passed.words.is_empty() || !blind::is_for(item)),
+        };
         item.reading = if !fails.is_empty() {
             out.failed.push((item.id.clone(), fails.join(" ")));
             "failed"
@@ -442,6 +470,12 @@ impl Readings {
         self.once.len() + self.blind.len()
     }
 
+    /// The counts alone. Which items others failed, and why, would tell a reader what they are to find out.
+    pub fn counts(&self) -> Value {
+        json!({"needed": self.needed, "passed": self.passed, "failed": self.failed.len(),
+            "unread": self.unread.len(), "half_read": self.half_read()})
+    }
+
     pub fn json(&self) -> Value {
         let failed: Vec<&String> = self.failed.iter().map(|(id, _)| id).collect();
         let cleared = self.cleared.iter();
@@ -457,9 +491,9 @@ impl Readings {
             "cleared": cleared, "left": left.collect::<Vec<_>>()})
     }
 
-    /// The counts and whose step is next, as lines for a person.
-    pub fn lines(&self) -> Vec<String> {
-        let mut out = vec![t(
+    /// The counts, as one line for a person.
+    pub fn sum(&self) -> String {
+        t(
             "oldrun.reading.sum",
             &[
                 ("needed", &self.needed.to_string()),
@@ -467,7 +501,12 @@ impl Readings {
                 ("failed", &self.failed.len().to_string()),
                 ("unread", &self.unread.len().to_string()),
             ],
-        )];
+        )
+    }
+
+    /// The counts and whose step is next, as lines for a person.
+    pub fn lines(&self) -> Vec<String> {
+        let mut out = vec![self.sum()];
         for (id, said) in &self.failed {
             out.push(t("oldrun.reading.failed", &[("id", id), ("said", said)]));
         }
@@ -581,7 +620,9 @@ pub fn keeps(line: &str) -> Option<Keeps> {
 /// of a line that names it. A reader who compared by a script cannot say which words keep a unit.
 fn wrong_words(item: &Read, said: &Said) -> Vec<String> {
     let id = item.id.as_str();
-    let mut left = item.units();
+    // A line that is the approved words themselves keeps its units, and nobody has to say how.
+    let others = item.conditions.iter().filter(|c| !c.proven);
+    let mut left: BTreeSet<&(String, usize)> = others.flat_map(|c| &c.units).collect();
     let mut out = Vec::new();
     for k in &said.keeps {
         let of = |u: &(String, usize)| u.0 == k.id && k.numbers.contains(&u.1);
@@ -593,7 +634,7 @@ fn wrong_words(item: &Read, said: &Said) -> Vec<String> {
         }
         let there = |u: &(String, usize)| {
             let mut lines = item.conditions.iter().filter(|c| c.units.contains(u));
-            lines.any(|c| says(&c.words, &k.words))
+            lines.any(|c| says_anew(&c.words, &k.words))
         };
         for u in theirs {
             left.remove(u);
@@ -688,12 +729,29 @@ pub fn recorded(
         let words: Vec<&str> = v.keeps.iter().map(|k| k.words.as_str()).collect();
         out.push(
             json!({"id": v.id, "pass": v.pass, "said": v.sentence, "fp": fp,
-            "answers": answers(item), "units": item.units(), "words": words}),
+            "answers": answers(item), "units": item.units(), "words": words, "trusted": proven(item)}),
         );
     }
     match unfit == Unfit::default() {
         true => Ok(out),
         false => Err(Box::new(unfit)),
+    }
+}
+
+/// The items of each part that the last ask gave out: for the readers who do not see the brackets, or for the others. Nothing
+/// when nobody asked. They stay as they are until the next ask, whatever is recorded or edited meanwhile.
+pub fn parts_asked(lines: &[Value], run: &str, blind: bool) -> Option<Vec<Vec<String>>> {
+    let mut asked = lines.iter().rev();
+    let last = asked.find(|l| l["kind"] == ASKED && l["run"] == run)?;
+    let parts = &last[parts_field(blind)];
+    serde_json::from_value(parts.clone()).ok()
+}
+
+/// The field of an ask that holds its parts.
+pub fn parts_field(blind: bool) -> &'static str {
+    match blind {
+        true => "blind_parts",
+        false => "parts",
     }
 }
 
@@ -707,7 +765,6 @@ pub fn askers<'a>(lines: &'a [Value], run: &str) -> BTreeSet<&'a str> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::readback::Condition;
     use super::*;
 
     fn item(id: &str, sentence: &str, source: &str) -> Read {
@@ -740,6 +797,7 @@ mod tests {
             overruled: Vec::new(),
             elsewhere: Vec::new(),
             messages: Vec::new(),
+            waits: Default::default(),
             conditions: Vec::new(),
         };
         item.mark = mark(&item);
@@ -949,6 +1007,7 @@ mod tests {
         let line = |words: &str, units: &[usize]| Condition {
             words: words.into(),
             units: units.iter().map(|n| ("R-1".to_string(), *n)).collect(),
+            ..Condition::default()
         };
         item.conditions = vec![
             line(sentence, &[]),
@@ -983,6 +1042,7 @@ mod tests {
             units: BTreeSet::new(),
             blind: true,
             lines: Vec::new(),
+            trusted: BTreeSet::new(),
             what: What::Passed,
         }]
     }
@@ -1007,10 +1067,11 @@ mod tests {
             field: "text".into(),
             under: Default::default(),
             text: format!("Unit {n}."),
+            numbered: false,
         };
         let old = super::super::pairs::Old {
             units: (1..=4).map(unit).collect(),
-            at: String::new(),
+            ..Default::default()
         };
         Texts::from([("R-1".to_string(), old)])
     }
@@ -1230,6 +1291,52 @@ mod tests {
                 wrong(keeps)
             );
         }
+        // A line that is the approved words themselves needs none.
+        let mut kept = one.clone();
+        kept.conditions[2].proven = true;
+        let said = [passes(&kept, &KEEPS[..1])];
+        assert!(recorded(&[kept], &said, &texts(), "s/a", &after_blind(&one)).is_ok());
+        // What the reader did not compare counts no more once a contradiction is about it.
+        let mut kept = one.clone();
+        kept.conditions[2].kept = true;
+        kept.conditions[2].proven = true;
+        let read = |keeps: &[&str], item: &Read| {
+            let said = [passes(item, keeps)];
+            let items = recorded(
+                std::slice::from_ref(item),
+                &said,
+                &texts(),
+                "s/a",
+                &after_blind(item),
+            )
+            .unwrap();
+            let line = json!({"kind": RECORDED, "run": "a/b", "reading": "a", "by": "s/a", "items": items});
+            [given_by(item, "s/b", &GIVEN), line]
+        };
+        let (short, mut disputed) = (read(&KEEPS[..1], &kept), kept.clone());
+        assert_eq!(reading(&kept, &short), "passed");
+        disputed.conditions[2].proven = false;
+        disputed.conditions[2].left = Some(Why::Disputed);
+        assert_ne!(reading(&disputed, &short), "passed");
+        let whole = read(&KEEPS, &disputed);
+        assert_eq!(reading(&disputed, &whole), "passed");
+        // Also when another line of the same promise was proven then, and one after the other is disputed.
+        let mut mixed = disputed.clone();
+        (mixed.conditions[1].kept, mixed.conditions[1].proven) = (true, true);
+        let of_mixed = read(&KEEPS[1..], &mixed);
+        assert_eq!(reading(&mixed, &of_mixed), "passed");
+        mixed.conditions[1].proven = false;
+        mixed.conditions[1].left = Some(Why::Disputed);
+        assert_ne!(reading(&mixed, &of_mixed), "passed");
+        // And a contradiction that is gone makes nothing unread.
+        assert_eq!(reading(&kept, &whole), "passed");
+        // When a rewritten line names the same unit too, that one needs its words.
+        let mut both = one.clone();
+        both.conditions[2].proven = true;
+        both.conditions[1].units.insert(("R-1".into(), 3));
+        let said = [passes(&both, &KEEPS[..1])];
+        let unfit = recorded(&[both.clone()], &said, &texts(), "s/a", &after_blind(&both));
+        assert!(unfit.unwrap_err().words[0].contains("R-1 3"));
         // A fail needs no words, and a line that names no unit is none.
         let fail = Said {
             pass: false,

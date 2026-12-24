@@ -257,6 +257,25 @@ fn a_lost_text_of_the_judge_is_not_said_to_be_the_approved_one() {
 }
 
 #[test]
+fn a_lost_idea_text_that_was_left_out_later_sends_nobody_to_another_text_in_git() {
+    let fx = Fx::new().old_run();
+    let entry = |hash: &str| ("idea.md".to_string(), json!({"h": hash, "title": "A small shop"}));
+    let [open, yes] = gate("idea-r1", "idea", &[entry("0000")]);
+    let judged = amend("A-1", json!("judge"), &[entry("1111")]);
+    let gone = amend("A-2", Value::Null, &[gone("idea.md")]);
+    old_log(&fx, &[open, yes, judged, gone]);
+    let records = fx.root.join("factory/spaces/default/intents/next/records");
+    fs::create_dir_all(&records).unwrap();
+    let design = "# Design\n\n## Promises\n\n- N-1 | promise | A shop.\n  from: idea.md\n";
+    fs::write(records.join("design.md"), design).unwrap();
+    let read = fx.must(&["oldrun", "readback", RUN, "--records", &records.to_string_lossy()]).stdout;
+    assert!(read.contains("left it out later") && read.contains("left out later by"), "{read}");
+    assert!(read.contains("The approved text of idea.md was not found"), "{read}");
+    assert!(read.contains("The judge's text of idea.md was not found"), "{read}");
+    assert!(!read.contains("as git has it"), "{read}");
+}
+
+#[test]
 fn a_finding_says_what_the_human_decided_and_whether_it_is_still_work() {
     let fx = Fx::new().old_run();
     let filed = |n: usize| {

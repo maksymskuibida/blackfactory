@@ -12,6 +12,10 @@ use crate::strings::t;
 pub struct Moved {
     /// The sections before the open list.
     pub first: Vec<Section>,
+    /// The sections after the open list, most of them closed.
+    pub last: Vec<Section>,
+    /// The approved texts that the folds show ([`super::pagedata::GateData::texts`]).
+    pub texts: Vec<(String, Vec<String>)>,
     /// The records without the items that stand in those sections.
     pub pages: Vec<Page>,
     /// What the human must know before they approve; empty when there is nothing.
@@ -33,6 +37,7 @@ pub fn proposed_rules(open: &mut Vec<Entry>) -> Option<Section> {
         name: t("flowcmd.page.rules.title", &[]),
         note: t("flowcmd.page.rules.note", &[]),
         entries: rules,
+        folded: false,
     })
 }
 

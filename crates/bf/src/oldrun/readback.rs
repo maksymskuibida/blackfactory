@@ -5,8 +5,10 @@
 //! that stands on something of the old run. An item is read by itself: what another one says is no part of it.
 
 use super::check::{kept, p_section_is_not_carried};
-use super::facts::{Facts, IDEA_FILE};
+use super::coverage::ranges;
+use super::facts::{Dropped, Facts, Text, IDEA_FILE};
 use super::keeping::{finding_id, named_in_from};
+use super::kept::{self, Why};
 use super::pairs::{Said, Texts};
 use super::units::{self, lines_of, Unit};
 use crate::flow::page::{Item, Page};
@@ -21,7 +23,8 @@ pub struct Source {
     pub id: String,
     pub kind: String,
     pub title: String,
-    /// `human`, `judge` (a change the human did not approve), `dropped` (approved once and left out later),
+    /// `human`, `judge` (a change the human did not approve), `dropped` (approved once and left out later, with the
+    /// last text the human approved), `dropped_judge` (the same, with a later text of the judge),
     /// `answer` (the human answered this question), `rule` (`by` says what became of it), `by_hand` (`by` names the old rule file
     /// it stands in, and no log does), `unread` (it cannot be read) or `unknown` (the old
     /// run has nothing of that id).
@@ -71,6 +74,15 @@ pub struct Read {
     pub elsewhere: Vec<String>,
     /// The whole messages of the human that let the claim of this entry go.
     pub messages: Vec<String>,
+    /// Which readers it still waits for. Nobody, until somebody looked.
+    pub waits: Waits,
+}
+
+/// The readers that an item waits for: one who gives the units without seeing the brackets, and one who sees them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Waits {
+    pub blind: bool,
+    pub words: bool,
 }
 
 /// A line of an item with the units it names: the old id and the number.
@@ -78,23 +90,34 @@ pub struct Read {
 pub struct Condition {
     pub words: String,
     pub units: BTreeSet<(String, usize)>,
+    /// It is the words of these units themselves ([`kept`]).
+    pub kept: bool,
+    /// Why a reader judges it all the same, also when a contradiction quotes one of these units or the one beside it.
+    pub left: Option<Why>,
+    /// It is kept, and nobody has to judge it.
+    pub proven: bool,
 }
 
-/// The lines of an item with the units they name. A name that the old run does not have is a gap of the check and is none here.
-fn conditions(texts: &Texts, item: &Item) -> Vec<Condition> {
-    let units_of = |named: &units::Named| {
-        let old = texts.get(&named.id);
-        let numbers = old.and_then(|old| named.numbers(&old.units));
-        let numbers = numbers.unwrap_or_default().into_iter();
-        numbers.map(|n| (named.id.clone(), n)).collect::<Vec<_>>()
-    };
-    let lines = units::lines_of(item).into_iter();
-    lines
-        .map(|line| Condition {
-            units: line.named.iter().flat_map(units_of).collect(),
+/// The lines of an item with the units they name, for the read-back and for the page of a gate. `disputed` are the units that a contradiction leaves to a reader
+/// ([`super::pairs::disputed`]).
+pub fn conditions(
+    texts: &Texts,
+    item: &Item,
+    disputed: &BTreeSet<(String, usize)>,
+) -> Vec<Condition> {
+    let lines = kept::lines(item, texts);
+    let lines = lines.into_iter().map(|line| {
+        let is_disputed = !line.units.is_disjoint(disputed);
+        let left = line.left.or(is_disputed.then_some(Why::Disputed));
+        Condition {
+            proven: line.kept && left.is_none(),
+            kept: line.kept,
+            left,
             words: line.words,
-        })
-        .collect()
+            units: line.units,
+        }
+    });
+    lines.collect()
 }
 
 /// The promises and the items that stand on something of the old run, in the order of the files. `only` names the items to give, or none for all.
@@ -108,6 +131,7 @@ pub fn items_told(facts: &Facts, pages: &[Page], only: &[String], said: Said) ->
     let texts = super::pairs::approved_texts(facts);
     let all: Vec<&Page> = pages.iter().collect();
     let overruled = super::pairs::overruled(&texts, &all, said);
+    let disputed = super::pairs::disputed(&texts, &super::pairs::entries(&all, said));
     let ways_out = super::coverage::look(facts, &all, said).ways_out;
     let mut out = Vec::new();
     for p in pages {
@@ -117,7 +141,7 @@ pub fn items_told(facts: &Facts, pages: &[Page], only: &[String], said: Said) ->
             let Some(mut item) = read(facts, p, i, promises.contains(&i.line)) else {
                 continue;
             };
-            item.conditions = conditions(&texts, i);
+            item.conditions = conditions(&texts, i, &disputed);
             if item.promise {
                 // A text that the item names no units of, and that it is given whole, counts with each unit.
                 let named = item.units();
@@ -229,6 +253,7 @@ fn read(facts: &Facts, page: &Page, item: &Item, promise: bool) -> Option<Read> 
         overruled: Vec::new(),
         elsewhere: Vec::new(),
         messages: Vec::new(),
+        waits: Waits::default(),
     };
     Some(read)
 }
@@ -317,20 +342,7 @@ fn sources(facts: &Facts, id: &str) -> Vec<Source> {
     let mut out = Vec::new();
     out.extend(facts.approved.iter().find(|a| a.id == id).map(approved));
     if let Some(d) = facts.dropped.iter().find(|d| d.id == id) {
-        out.push(Source {
-            id: d.id.clone(),
-            kind: String::new(),
-            title: d.title.clone(),
-            approved: "dropped".into(),
-            by: d.left_out_by.clone(),
-            seq: d.seq,
-            at: String::new(),
-            removed: false,
-            record_missing: false,
-            record: None,
-            units: Vec::new(),
-            beside: Vec::new(),
-        });
+        out.extend(left_out(facts, d));
     }
     if let Some(c) = facts.changed_by_judge.iter().find(|c| c.id == id) {
         out.push(Source {
@@ -434,6 +446,43 @@ fn sources(facts: &Facts, id: &str) -> Vec<Source> {
     out
 }
 
+/// An id that the human left out later stands with the text it had, or a promise on it cannot be judged: the last one
+/// the human approved, and after it one of the judge that came later. A later text that stands as a change of the
+/// judge is left to that source.
+fn left_out(facts: &Facts, d: &Dropped) -> Vec<Source> {
+    let there = || d.texts.iter().rev().filter(|t| !t.removed);
+    let theirs = there().find(|t| t.by != "judge");
+    let changed = facts.changed_by_judge.iter().any(|c| c.id == d.id);
+    let later = there().next().filter(|t| t.by == "judge" && !changed);
+    let source = |approved: &str, text: Option<&Text>| {
+        let record = text.and_then(|t| t.record.clone());
+        let title = record.as_ref().and_then(|r| r["title"].as_str());
+        Source {
+            id: d.id.clone(),
+            kind: d.kind.clone(),
+            title: title.unwrap_or(&d.title).to_string(),
+            approved: approved.into(),
+            by: d.left_out_by.clone(),
+            seq: text.map_or(d.seq, |t| t.seq),
+            at: text.map_or_else(String::new, |t| t.at.clone()),
+            removed: false,
+            record_missing: false,
+            record,
+            units: Vec::new(),
+            beside: Vec::new(),
+        }
+    };
+    let mut out: Vec<Source> = theirs
+        .map(|t| source("dropped", Some(t)))
+        .into_iter()
+        .collect();
+    out.extend(later.map(|t| source("dropped_judge", Some(t))));
+    if out.is_empty() {
+        out.push(source("dropped", None));
+    }
+    out
+}
+
 /// The fields that hold something, or nothing when none does.
 fn said(mut fields: Value) -> Option<Value> {
     let map = fields.as_object_mut()?;
@@ -485,6 +534,29 @@ impl Read {
     /// The units of the approved texts that the item names.
     pub fn units(&self) -> BTreeSet<&(String, usize)> {
         self.conditions.iter().flat_map(|c| &c.units).collect()
+    }
+
+    /// Which lines of a promise are the approved words themselves, and which ones a reader compares with their units.
+    fn lines_to_judge(&self) -> Vec<String> {
+        if !self.promise || self.units().is_empty() {
+            return Vec::new();
+        }
+        let of = |which: &dyn Fn(&Condition) -> bool| -> BTreeSet<usize> {
+            let all = self.conditions.iter().enumerate();
+            all.filter(|(_, c)| which(c)).map(|(n, _)| n).collect()
+        };
+        let proven = of(&|c| c.proven);
+        let rewritten = of(&|c| !c.kept && !c.units.is_empty());
+        let left = Why::ALL.map(|why| {
+            let lines = of(&|c| c.kept && c.left == Some(why));
+            ("oldrun.readback.lines.kept", lines, why.said())
+        });
+        let mut all = vec![("oldrun.readback.lines.proven", proven, String::new())];
+        all.extend(left);
+        all.push(("oldrun.readback.lines.rewritten", rewritten, String::new()));
+        let some = all.into_iter().filter(|(_, lines, _)| !lines.is_empty());
+        some.map(|(key, lines, why)| t(key, &[("lines", &ranges(&lines)), ("why", &why)]))
+            .collect()
     }
 
     /// The item as lines of text: its own words, then those of each source.
@@ -539,6 +611,7 @@ impl Read {
         if self.promise && bare && !self.units().is_empty() {
             out.push(t("oldrun.readback.bare", &[]));
         }
+        out.extend(self.lines_to_judge());
         out.extend(self.elsewhere.iter().cloned());
         out.extend(self.overruled.iter().cloned());
         let whole = |m: &String| t("oldrun.readback.message", &[("message", m)]);
@@ -587,6 +660,7 @@ impl Source {
             "human" if self.by.starts_with("amend:") => "oldrun.readback.source.amended",
             "human" => "oldrun.readback.source",
             "dropped" => "oldrun.readback.source.dropped",
+            "dropped_judge" => "oldrun.readback.source.dropped_judged",
             "judge" if self.removed => "oldrun.readback.source.judged_removed",
             "judge" => "oldrun.readback.source.judged",
             "answer" => "oldrun.readback.source.answer",
@@ -641,13 +715,23 @@ impl Source {
             }
             Some(other) => field(&mut out, "record", other),
             // Git may hold only other texts of the idea file, so nobody is sent to read it "as it was then".
-            None if self.id == IDEA_FILE && self.approved == "human" && !self.at.is_empty() => {
+            None if self.id == IDEA_FILE
+                && (self.approved == "dropped"
+                    || (self.approved == "human" && !self.at.is_empty())) =>
+            {
                 out.push(t("oldrun.readback.source.no_idea", &[]))
             }
-            None if self.id == IDEA_FILE && self.approved == "judge" && !self.removed => {
+            None if self.id == IDEA_FILE
+                && (self.approved == "dropped_judge"
+                    || (self.approved == "judge" && !self.removed)) =>
+            {
                 out.push(t("oldrun.readback.source.no_idea_judged", &[]))
             }
-            None if self.approved == "human" || (self.approved == "judge" && !self.removed) => {
+            None if matches!(
+                self.approved.as_str(),
+                "human" | "dropped" | "dropped_judge"
+            ) || (self.approved == "judge" && !self.removed) =>
+            {
                 out.push(t("oldrun.readback.source.no_text", &[("at", &self.at)]))
             }
             None if matches!(self.approved.as_str(), "answer" | "rule") => {
@@ -993,6 +1077,109 @@ mod tests {
         let text = read[0].lines().join("\n");
         assert!(text.contains("removed by the judge in amend:A-2"), "{text}");
         assert!(!text.contains("only the hash"), "{text}");
+    }
+
+    #[test]
+    fn a_source_that_was_left_out_later_stands_with_its_text() {
+        let round = |n: u64, snapshot: Value| {
+            [
+                json!({"kind": "gate.open", "gate": format!("g{n}"), "gate_kind": "requirements", "round": n,
+                       "snapshot": snapshot}),
+                json!({"kind": "gate.approve", "gate": format!("g{n}"), "quote": "ok"}),
+            ]
+        };
+        let rec =
+            |text: &str| json!({"id": "R-1", "kind": "requirement", "title": "Send", "text": text});
+        let other = json!({"h": "b", "rec": {"id": "R-2", "kind": "requirement", "title": "Two"}});
+        let first = round(
+            1,
+            json!({"R-1": {"h": "a", "rec": rec("Never at night.")}, "R-2": other}),
+        );
+        let judged = json!({"kind": "amend.approve", "amend": "A-1", "by": "judge",
+                            "content": {"R-1": {"h": "j", "rec": rec("Now and then.")}}});
+        let second = round(2, json!({"R-2": other}));
+        let read = |events: Vec<&Value>| {
+            let text: String = events.iter().map(|e| format!("{e}\n")).collect();
+            let facts = facts::read("x/y", Cursor::new(text), None::<Cursor<Vec<u8>>>, "y");
+            let page = parse(
+                "d.md",
+                "# D\n\n## Promises\n\n- N-1 | promise | One.\n  from: R-1\n",
+            )
+            .unwrap();
+            items(&facts, &[page], &[]).remove(0)
+        };
+        let plain = read(first.iter().chain(&second).collect());
+        let said = plain.lines().join("\n");
+        assert!(
+            said.contains("left it out later") && said.contains("text: Never at night."),
+            "{said}"
+        );
+        // The judge's text is shown as theirs, and does not take the place of the human's.
+        let both = read(first.iter().chain([&judged]).chain(&second).collect());
+        let said = both.lines().join("\n");
+        let human = said.find("text: Never at night.").expect(&said);
+        let judge = said.find("NOT BY THE HUMAN").expect(&said);
+        assert!(human < judge && judge < said.find("text: Now and then.").expect(&said));
+        assert_ne!(both.mark, plain.mark);
+    }
+
+    #[test]
+    fn a_reader_is_told_which_lines_are_the_approved_words() {
+        let rec = json!({"id": "R-1", "kind": "requirement", "title": "The letter", "text": "It goes out at 9. It is short. It is blue."});
+        let events = [
+            json!({"kind": "gate.open", "gate": "g1", "gate_kind": "requirements", "snapshot": {"R-1": {"h": "a", "rec": rec}}}),
+            json!({"kind": "gate.approve", "gate": "g1", "quote": "ok"}),
+        ];
+        let text: String = events.iter().map(|e| format!("{e}\n")).collect();
+        let facts = facts::read("x/y", Cursor::new(text), None::<Cursor<Vec<u8>>>, "y");
+        let own = "# D\n\n## Promises\n\n- N-1 | promise | The letter [R-1 1]\n  1. It goes out at 9. [R-1 2]\n  2. It is brief. [R-1 3]\n  3. It is blue. [R-1 4]\n";
+        let said = |more: &str| {
+            let page = parse("d.md", &[own, more].concat()).unwrap();
+            let all = items(&facts, &[page], &[]);
+            all[0].lines().join("\n")
+        };
+        let one = said("");
+        assert!(
+            one.contains("compare with their units: line 0-1, 3."),
+            "{one}"
+        );
+        assert!(
+            one.contains("compare each with its units: line 2."),
+            "{one}"
+        );
+        assert!(!one.contains("still to be judged"), "{one}");
+        // Once a contradiction quotes a unit, a reader judges the line that names it and the one with the unit beside it. The
+        // title stands in a field of its own.
+        let entry = "\n## Contradictions\n\n- X-1 | contradiction | Blue or not.\n  one: R-1, 2026-01-01\n    It is blue.\n  other: R-2, 2026-01-02\n    It is red.\n  proposal: R-1 holds.\n";
+        let two = said(entry);
+        assert!(
+            two.contains("still to be judged where they stand: line 3. A contradiction quotes"),
+            "{two}"
+        );
+        assert!(two.contains("with their units: line 0-1."), "{two}");
+        let first = entry.replace("It is blue.", "It goes out at 9.");
+        let first = said(&first);
+        assert!(first.contains("where they stand: line 1."), "{first}");
+        assert!(first.contains("with their units: line 0, 3."), "{first}");
+        // The sentence that lies between is the rewritten line, and what stands beside it is judged from both sides.
+        let brief = said(&entry.replace("It is blue.", "It is short."));
+        assert!(brief.contains("where they stand: line 1, 3."), "{brief}");
+        // A quote that stands nowhere says nothing of its place, so the whole text is left to the reader.
+        let nowhere = said(&entry.replace("It is blue.", "It is green."));
+        assert!(
+            nowhere.contains("where they stand: line 0-1, 3."),
+            "{nowhere}"
+        );
+        // A line away from the sentence before it is kept, and judged.
+        let own = own.replace("  2. It is brief. [R-1 3]\n", "");
+        let page = parse("d.md", &own).unwrap();
+        let three = items(&facts, &[page], &[])[0].lines().join("\n");
+        assert!(
+            three.contains(
+                "still to be judged where they stand: line 2. The unit before it in its field"
+            ),
+            "{three}"
+        );
     }
 
     #[test]

@@ -5,7 +5,7 @@ use super::files::new_files;
 use super::{facts_of, reading_cmd, run_of};
 use crate::oldrun::pairs::{approved_texts, Texts};
 use crate::oldrun::readback::Read;
-use crate::oldrun::{blind, idea, readback};
+use crate::oldrun::{blind, idea, readback, reading};
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
 use crate::strings;
@@ -24,10 +24,18 @@ fn part_of(args: &Args) -> R<Option<(usize, usize)>> {
         .ok_or_else(|| from_key("oldrun.readback.bad_part", &[("part", named)]))
 }
 
-/// The promises for the readers who are not to see the brackets, in parts.
-pub(super) fn blind_parts(mut items: Vec<Read>, texts: &Texts) -> Vec<Vec<Read>> {
-    items.retain(blind::is_for);
-    readback::split_by(items, &|items| blind_text(items, texts))
+/// The promises that wait for a reader who does not see the brackets, in parts.
+pub(super) fn blind_parts(items: &[Read], texts: &Texts) -> Vec<Vec<Read>> {
+    let all = items.iter().filter(|i| i.waits.blind).cloned().collect();
+    let parts = readback::split_by(all, &|items| blind_text(items, texts));
+    parts.into_iter().filter(|p| !p.is_empty()).collect()
+}
+
+/// The items that wait for a reader who sees them, in parts.
+pub(super) fn word_parts(items: &[Read]) -> Vec<Vec<Read>> {
+    let all = items.iter().filter(|i| i.waits.words).cloned().collect();
+    let parts = readback::split(all).into_iter();
+    parts.filter(|p| !p.is_empty()).collect()
 }
 
 fn blind_text(items: &[Read], texts: &Texts) -> String {
@@ -60,19 +68,19 @@ pub(super) fn cmd_readback(args: &Args, cx: &mut Cx) -> R<()> {
     let _ = reading_cmd::stand(cx, &run, &mut items);
     let (mut n, mut of) = (1, 1);
     if let Some((part, parts)) = asked {
-        let mut split = match &blind {
-            Some(texts) => blind_parts(items, texts),
-            None => readback::split(items),
-        };
-        // The files may have changed since the parts were counted, and then a part holds other items.
-        if split.len() != parts {
-            let now = split.len().to_string();
+        // Counted by the last ask, so that a number means the same items while others record and mend.
+        let q = reading_cmd::target_or_no(cx, &run)?;
+        let lines = cx.at(&q).log()?.events;
+        let asked = reading::parts_asked(&lines, &run, blind.is_some());
+        let Some(asked) = asked.filter(|a| a.len() == parts) else {
+            let asked = reading::parts_asked(&lines, &run, blind.is_some());
+            let now = asked.map_or(0, |a| a.len()).to_string();
             let named = format!("{part}/{parts}");
             let words = [("part", named.as_str()), ("now", &now)];
             return Err(from_key("oldrun.readback.other_parts", &words));
-        }
+        };
         (n, of) = (part, parts);
-        items = split.swap_remove(part - 1);
+        items.retain(|i| asked[part - 1].contains(&i.id));
     }
     if !items.is_empty() || missing.is_empty() {
         let mut damaged = readback::damaged(&f);

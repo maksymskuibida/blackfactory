@@ -50,7 +50,7 @@ pub enum What {
     WholeClaim,
     /// The text that is said to have replaced this one is not approved, or was approved earlier.
     NotLater(String),
-    /// These units go because the human picked the other text, and the entry of that contradiction does not quote them.
+    /// These units go because the human picked the other text, or because an entry says that it is the later one, and the entry of that contradiction does not quote them.
     NotPicked(String),
     /// `[by ID]` stands outside "Not carried".
     ByInPromise,
@@ -232,7 +232,7 @@ pub fn look(facts: &Facts, pages: &[&Page], said: Said) -> Coverage {
             };
             let mut found = named_by(item, &of, &mut texts, &human, &mut out.ways_out);
             if of == Of::Promise {
-                found.extend(on_its_own(item, &new_ids, &old_ids));
+                found.extend(on_its_own(item, &human.texts, &new_ids, &old_ids));
                 found.extend(from_only(facts, item, &texts));
             }
             let place = Some((page.file.clone(), item.line));
@@ -302,7 +302,7 @@ impl Human<'_> {
             .iter()
             .filter(|c| c.outcome() == Some((by, id)));
         let way = |c: &Contradiction| {
-            let side = c.sides().into_iter().find(|s| s.id == id)?;
+            let side = c.lost()?;
             Some(WayOut {
                 id: id.to_string(),
                 units: pairs::quoted(&self.texts, side),
@@ -316,6 +316,37 @@ impl Human<'_> {
         won.filter_map(way).collect()
     }
 
+    /// The units of `id` that an entry quotes against `by`, where the age of the sentences decides for `by` and the human picked
+    /// nothing else. The approval of the whole record may be younger, because another sentence of it was amended.
+    fn settled(&self, id: &str, by: &str) -> BTreeSet<usize> {
+        let of_time = |c: &&Contradiction| {
+            c.picked.is_empty() && c.proposed() == by && c.is_by_time(&self.texts)
+        };
+        let entries = self.entries.iter().filter(of_time);
+        let older = entries.flat_map(Contradiction::sides);
+        let older = older.filter(|side| side.id == id && id != by);
+        older
+            .flat_map(|side| pairs::quoted(&self.texts, side))
+            .collect()
+    }
+
+    /// What stands behind the texts that a line of `id` says took its place. `is_later` says of an approved text whether the
+    /// whole record is the later one, and nothing of another id.
+    fn behind(&self, id: &str, by: &[String], is_later: &dyn Fn(&str) -> Option<bool>) -> Behind {
+        let mut out = Behind::default();
+        for by in by {
+            let ways = self.picked(id, by);
+            let settled = self.settled(id, by);
+            match is_later(by) {
+                Some(true) => out.later = true,
+                Some(false) if !ways.is_empty() => out.picks.extend(ways),
+                Some(false) if !settled.is_empty() => out.settled.extend(settled),
+                _ => out.not_later.push(by.clone()),
+            }
+        }
+        out
+    }
+
     /// The message that holds these words and names the old id, or a contradiction that it stands in.
     fn message(&self, id: &str, words: &str) -> Option<String> {
         let of = self
@@ -325,6 +356,19 @@ impl Human<'_> {
         let ids: Vec<&str> = of.map(|c| c.id.as_str()).chain([id]).collect();
         (self.said)(words, &ids)
     }
+}
+
+/// What lets a line go for other texts.
+#[derive(Default)]
+struct Behind {
+    /// The human picked one of them.
+    picks: Vec<WayOut>,
+    /// The units for which the age of the sentences decides.
+    settled: BTreeSet<usize>,
+    /// Those that nothing sets above it.
+    not_later: Vec<String>,
+    /// One of them was approved later as a whole.
+    later: bool,
 }
 
 /// Take in the units that an item names, and say what is wrong with how it names them.
@@ -342,6 +386,8 @@ fn named_by(
     let (mut of_entry, mut alone) = (BTreeSet::<usize>::new(), BTreeSet::<usize>::new());
     // What goes by a pick, and what a line lets go by one that does not speak of it.
     let (mut picked, mut unpicked) = (Vec::<WayOut>::new(), BTreeSet::<usize>::new());
+    // What goes by an entry that time decides.
+    let mut by_time = BTreeSet::<usize>::new();
     let seq = |texts: &BTreeMap<&str, Text>, id: &str| texts.get(id).map(|x| x.old.seq);
     let own = seq(texts, &item.id);
     let lines = lines_of(item);
@@ -361,16 +407,13 @@ fn named_by(
         if !line.by.is_empty() && *of != Of::NotCarried {
             wrong.push(What::ByInPromise);
         }
-        let (mut picks, mut not_later, mut later) = (Vec::new(), Vec::new(), false);
-        for by in &line.by {
-            let theirs = seq(texts, by);
-            let ways = human.picked(&item.id, by);
-            match theirs.is_some() {
-                true if theirs > own => later = true,
-                true if !ways.is_empty() => picks.extend(ways),
-                _ => not_later.push(by.clone()),
-            }
-        }
+        let theirs = |id: &str| seq(texts, id).map(|theirs| Some(theirs) > own);
+        let Behind {
+            picks,
+            settled,
+            not_later,
+            later,
+        } = human.behind(&item.id, &line.by, &theirs);
         let replaced = !line.by.is_empty() && not_later.is_empty();
         let mut of_line = BTreeSet::<usize>::new();
         if *of == Of::NotCarried {
@@ -413,9 +456,11 @@ fn named_by(
             }
         }
         if !later && replaced {
-            let quoted: BTreeSet<usize> = picks.iter().flat_map(|w| w.units.clone()).collect();
+            let quoted = picks.iter().flat_map(|w| w.units.clone());
+            let quoted: BTreeSet<usize> = quoted.chain(settled.iter().copied()).collect();
             unpicked.extend(of_line.difference(&quoted));
         }
+        by_time.extend(settled.intersection(&of_line));
         for mut way in picks {
             way.units.retain(|n| of_line.contains(n));
             match picked.iter_mut().find(|w| w.why == way.why) {
@@ -441,6 +486,9 @@ fn named_by(
         if unpicked.remove(&title.n) {
             way.units.insert(title.n);
         }
+    }
+    if let Some(title) = title.filter(|_| !by_time.is_empty()) {
+        unpicked.remove(&title.n);
     }
     ways_out.extend(picked.into_iter().filter(|w| !w.units.is_empty()));
     // The human's own word lets go what no text took the place of.
@@ -470,13 +518,15 @@ fn named_by(
     if whole && !alone.is_empty() {
         wrong.push(What::WholeClaim);
     }
-    for (id, pin) in is_pinned {
-        // The first pin of an id that a line names has its use, and any other one says nothing.
-        if !pinned.remove(&id) {
-            wrong.push(What::IdlePin([id, pin].join(" ")));
-        }
-    }
+    wrong.extend(idle_pins(is_pinned, pinned));
     wrong
+}
+
+/// The first pin of an id that a line names has its use, and any other one says nothing.
+fn idle_pins(pins: Vec<(String, String)>, mut named: BTreeSet<String>) -> Vec<What> {
+    let idle = pins.into_iter().filter(|(id, _)| !named.remove(id));
+    idle.map(|(id, pin)| What::IdlePin([id, pin].join(" ")))
+        .collect()
 }
 
 /// The texts that the `from:` part of a promise names and its lines do not. An id that is something else of the old run too,
@@ -511,7 +561,12 @@ fn old_ids(facts: &Facts) -> BTreeSet<&str> {
 }
 
 /// What a promise leans on besides its own words: another record that its words name, or a `see:` that names none.
-fn on_its_own(item: &Item, new_ids: &BTreeSet<&str>, old_ids: &BTreeSet<&str>) -> Vec<What> {
+fn on_its_own(
+    item: &Item,
+    texts: &pairs::Texts,
+    new_ids: &BTreeSet<&str>,
+    old_ids: &BTreeSet<&str>,
+) -> Vec<What> {
     let mut wrong = Vec::new();
     let see = item.parts.iter().filter(|(name, _)| name == SEE);
     let ids = see.flat_map(|(_, text)| text.split(|c: char| c == ',' || c.is_whitespace()));
@@ -532,7 +587,9 @@ fn on_its_own(item: &Item, new_ids: &BTreeSet<&str>, old_ids: &BTreeSet<&str>) -
     }
     let parts = item.parts.iter();
     let parts = parts.filter(|(name, _)| !name.is_empty() && !beside.contains(&name.as_str()));
-    let mut words: Vec<String> = lines_of(item).into_iter().map(|l| l.words).collect();
+    // The approved words themselves may name what they named.
+    let lines = super::kept::lines(item, texts).into_iter();
+    let mut words: Vec<String> = lines.filter(|l| !l.kept).map(|l| l.words).collect();
     words.extend(parts.map(|(_, text)| text.clone()));
     let words = words.join("\n");
     let others = new_ids.iter().filter(|id| **id != item.id);
@@ -913,6 +970,64 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_that_time_decides_lets_go_exactly_the_units_it_quotes() {
+        // R-1 was amended last, and only in its reasons. D-3 stands between, so it is the later one against the text of R-1.
+        let mut f = facts();
+        let day = |n: u32| format!("2026-01-0{n}T08:00:00Z");
+        let mut first = f.approved[0].record.clone().unwrap();
+        first["why"] = json!("Another reason.");
+        let text = |at: String, record: serde_json::Value| super::super::facts::Text {
+            by: "human".into(),
+            at,
+            record: Some(record),
+            ..Default::default()
+        };
+        let now = f.approved[0].record.clone().unwrap();
+        f.approved[0].texts = vec![text(day(1), first), text(day(9), now)];
+        (f.approved[0].seq, f.approved[0].at) = (9, day(9));
+        f.approved[1].at = day(5);
+        let look = |text: &str| {
+            let text = text.replace("PIN", &pin(&units(&f.approved[0])));
+            look(&f, &[&parse("d.md", &text).unwrap()], &nobody)
+        };
+        let entry = ENTRY
+            .replace("  picked: D-3\n  said: as in D-3\n", "")
+            .replace("proposal: R-1.", "proposal: D-3 holds, the later one.")
+            .replace(
+                "R-1, 2026-01-01\n    One.\n",
+                "R-1, 2026-01-09\n    One. Two.\n",
+            );
+        let what = |text: &str| -> Vec<What> {
+            let faults = look(text).faults.into_iter();
+            faults.map(|f| f.what).collect()
+        };
+        let part = "[R-1 1-3] [by D-3]\n  1. The reasons bind nothing. [R-1 4-5]\n  said: x";
+        let gone = dropped(&part.replace("\n  said: x", ""), &entry);
+        // The title goes with the rest. The reasons do not: nothing quotes them, and the claim would go whole.
+        assert_eq!(what(&gone), [What::WholeClaim]);
+        let all = dropped("[R-1 all] [by D-3]", &entry);
+        assert_eq!(what(&all), [What::NotPicked("4-5".into())]);
+        assert!(look(&all).ways_out.is_empty());
+        // Without the entry, against its proposal or with another pick of the human, the approval of the record counts.
+        for other in [
+            dropped("[R-1 all] [by D-3]", ""),
+            all.replace("proposal: D-3 holds, the later one.", "proposal: R-1."),
+            all.replace(
+                "the later one.\n",
+                "the later one.\n  picked: R-1\n  said: no\n",
+            ),
+        ] {
+            assert_eq!(
+                what(&other),
+                [What::NotLater("D-3".into()), What::WholeClaim]
+            );
+        }
+        // Part of a claim goes the same way, while the rest of it is kept.
+        let kept = GOOD.replace("## Not carried", &format!("{entry}\n## Not carried"));
+        assert_eq!(what(&kept), []);
+    }
+
+    #[test]
     fn a_claim_goes_for_an_earlier_text_only_when_the_human_picked_that_one() {
         let entry = ENTRY.replace("    One.\n", "    One. Two. 1. Three. 2. Four.\n");
         let text = dropped("[R-1 all] [by D-3]", &entry);
@@ -1005,6 +1120,22 @@ mod tests {
             let text = GOOD.replacen(from, &format!("{from}, as {id} says"), 1);
             assert_eq!(only(&text), What::OldIdInWords(id.into()));
         }
+        // The approved words themselves may, also with a bracket at their end.
+        let mut f = facts();
+        f.approved[1].record =
+            Some(json!({"title": "As R-1 says", "text": "It is as U-1 has it [draft 3]."}));
+        let of_text = pin(&units(&f.approved[1]));
+        let of = |words: &str| {
+            let text = format!("# D\n\n## P\n\n- N-1 | promise | As R-1 says. [D-3 1]\n  1. {words} [D-3 2]\n  pins: D-3 {of_text}\n");
+            let faults = look(&f, &[&parse("d.md", &text).unwrap()], &nobody).faults;
+            let own = faults.into_iter().filter(|x| x.id == "N-1");
+            own.map(|x| x.what).collect::<Vec<_>>()
+        };
+        assert_eq!(of("It is as U-1 has it [draft 3]."), []);
+        assert_eq!(
+            of("It is like U-1 has it."),
+            [What::OldIdInWords("U-1".into())]
+        );
     }
 
     #[test]

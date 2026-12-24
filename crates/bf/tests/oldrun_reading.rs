@@ -446,10 +446,24 @@ fn the_parts_together_hold_every_item_once_and_a_source_is_printed_once() {
     };
     let all: Vec<String> = (1..=of).flat_map(ids).collect();
     assert_eq!(all, ["N-1", "N-2", "N-3", "R-5", "L-1"]);
-    // The files change, and the number of parts that a reader was given says nothing any more.
+    // The files change and a verdict is recorded, and each part holds the same items until the next ask.
     put(&fx, &records, &DESIGN.replace("[R-4 all]\n", "[R-4 all]\n  from: R-1\n").replace("- N-2 | promise | A new thing.\n  from: new", "- N-2 | promise | A new thing.\n  from: new, R-1"));
+    let all: Vec<String> = (1..=of).flat_map(ids).collect();
+    assert_eq!(all, ["N-1", "N-2", "N-3", "R-5", "L-1"]);
+    let token = token(&fx, RUN, &dir);
     let o = part(of, of);
-    assert!(o.code == 2 && o.all().contains("make 1 parts now"), "{}", o.all());
+    assert!(o.code == 2 && o.all().contains("made 1 parts"), "{}", o.all());
+    let last = items(&fx, RUN, &dir)[4..].to_vec();
+    assert_eq!(read_as(&fx, &fresh(), RUN, &dir, &token, &verdicts(&last, &[])).code, 0);
+    let ids = |o: Out| o.json()["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(part(1, 1)), ["N-1", "N-2", "N-3", "R-5", "L-1"]);
+    // The next ask gives out only what still waits for a reader.
+    let again = ask(&fx, &who("asker", "", ""), RUN, &dir).json();
+    assert_eq!((&again["items"], &again["all"]), (&json!(4), &json!(5)));
+    assert_eq!(ids(part(1, 1)), ["N-1", "N-2", "N-3", "R-5"]);
+    read_all(&fx, RUN, &dir);
+    let none = as_caller(&fx, &who("asker", "", ""), "oldrun ask ", &["oldrun", "ask", RUN, "--records", &dir]);
+    assert!(none.code == 0 && none.stdout.contains("None of the 5 items") && !none.stdout.contains("/0"), "{}", none.all());
     let all = fx.must(&["oldrun", "readback", RUN, "--records", &dir]).stdout;
     // A source that is given whole is printed once, and the units of a text with each item that names them.
     assert_eq!(all.matches("text: only on weekdays").count(), 1, "{all}");
@@ -844,7 +858,7 @@ fn a_reader_without_the_brackets_fails_a_lost_unit_and_shows_a_moved_one_to_the_
     let (fx, records) = moved();
     let dir = text(&records);
     let token = token(&fx, RUN, &dir);
-    let shown = fx.must(&["oldrun", "readback", RUN, "--records", &dir, "--blind", "--part", "1/1"]).stdout;
+    let shown = fx.must(&["oldrun", "readback", RUN, "--records", &dir, "--blind"]).stdout;
     assert!(shown.contains("line 0: It goes out on weekdays and on Sunday.") && shown.contains("2 [text] also on Sunday"), "{shown}");
     // It holds neither what the brackets name nor an item that names no unit.
     for hidden in ["[R-1", "R-1 all", "pins", "N-2", "L-1", "\nR-5"] {
@@ -864,6 +878,10 @@ fn a_reader_without_the_brackets_fails_a_lost_unit_and_shows_a_moved_one_to_the_
     let other = given.replace("; R-1 2", "");
     assert_ne!(given, other);
     assert_eq!(read_as(&fx, &one, RUN, &dir, &token, &other).code, 0);
+    // Another reader learns of that only that something failed.
+    let second = read_as(&fx, &fresh(), RUN, &dir, &token, &blind_verdicts(&all[2..3]));
+    assert!(second.code == 0 && second.stdout.contains("1 failed"), "{}", second.all());
+    assert!(!second.all().contains("N-1") && !second.all().contains("R-1"), "{}", second.all());
     let said = check(&fx, &dir).all();
     let lost = "N-1 was failed by its reader: The assignment differs. The promise names R-1 2, and the reader without";
     assert!(said.contains(lost), "{said}");
@@ -877,7 +895,7 @@ fn a_reader_without_the_brackets_fails_a_lost_unit_and_shows_a_moved_one_to_the_
     assert!(old.code == 2 && old.all().contains("the mark of another text"), "{}", old.all());
     let now = items(&fx, RUN, &dir);
     assert_eq!(read_as(&fx, &fresh(), RUN, &dir, &token, &verdicts(&now[..1], &[])).code, 0);
-    assert!(check(&fx, &dir).all().contains("Unread: N-2, N-3, R-5, L-1."), "{}", check(&fx, &dir).all());
+    assert!(check(&fx, &dir).all().contains("Unread: N-2, R-5, L-1."), "{}", check(&fx, &dir).all());
 }
 
 /// Open a gate whose page shows the list, and have the human say yes to it.
@@ -1025,21 +1043,21 @@ fn a_large_group_names_the_first_file_of_each_end_of_a_path_and_the_record_that_
 }
 
 /// The run of `moved` with everything read and approved, whose question has this context, and with this many files of one
-/// name in the ignored folder `build/`.
+/// name in the ignored folder `shots/`.
 fn ready_with_builds(context: &str, many: usize, file: &str) -> Fx {
     let (fx, drawing) = ready_with_a_drawing();
     fs::remove_file(&drawing).unwrap();
     let question = QUESTION.replace("context = \"\"", &format!("context = \"{context}\""));
     fs::write(fx.project().records_dir().join("Q-1.toml"), question).unwrap();
     read_all(&fx, RUN, &text(&fx.root.join("factory/spaces/default/intents/next/records")));
-    fs::write(fx.root.join(".gitignore"), ".bf/\n.claude/\nbuild/\n").unwrap();
+    fs::write(fx.root.join(".gitignore"), ".bf/\n.claude/\nshots/\n").unwrap();
     builds(&fx, "p", many, file);
     fx
 }
 
 fn builds(fx: &Fx, folder: &str, many: usize, file: &str) {
     for n in 0..many {
-        let file = fx.root.join(format!("build/{folder}{n:03}/{file}"));
+        let file = fx.root.join(format!("shots/{folder}{n:03}/{file}"));
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, "x").unwrap();
     }
@@ -1051,20 +1069,20 @@ fn a_large_group_with_one_end_of_a_path_still_names_the_first_five_files() {
     assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
     let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
     for n in 0..5 {
-        assert!(list.contains(&format!("build/p{n:03}/parts/: one.html")), "{n}: {list}");
+        assert!(list.contains(&format!("shots/p{n:03}/parts/: one.html")), "{n}: {list}");
     }
     assert!(list.contains("and 205 more"), "{list}");
 }
 
 #[test]
 fn an_answer_for_a_large_group_does_not_count_for_a_named_folder_inside_it() {
-    let fx = ready_with_builds("Like index.html, and all of build/looks/.", 210, "index.html");
+    let fx = ready_with_builds("Like index.html, and all of shots/looks/.", 210, "index.html");
     let main = who("asker", "", "");
     assert_eq!(outside_ask(&fx, &main).code, 0);
     word(&fx, "Keep D-1 as it is.", &["--keep", "D-1"]);
     fx.must(&["oldrun", "done", RUN]);
     builds(&fx, "looks/q", 210, "one.png");
-    done_refuses(&fx, "210 ignored files under build/");
+    done_refuses(&fx, "210 ignored files under shots/");
 }
 
 #[test]
@@ -1076,10 +1094,67 @@ fn a_path_end_that_first_appears_in_a_large_group_after_the_answer_is_asked_abou
     word(&fx, "Keep D-1 as it is.", &["--keep", "D-1"]);
     fx.must(&["oldrun", "done", RUN]);
     // It was listed with its content. Now it has another one, and too many files fit the end for that.
-    fs::write(fx.root.join("build/a000/parts/three.html"), "later").unwrap();
+    fs::write(fx.root.join("shots/a000/parts/three.html"), "later").unwrap();
     builds(&fx, "z", 5, "parts/three.html");
-    done_refuses(&fx, "216 ignored files under build/");
+    done_refuses(&fx, "216 ignored files under shots/");
     assert_eq!(outside_ask(&fx, &main).code, 0);
     let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
-    assert!(list.contains("build/a000/parts/: three.html"), "{list}");
+    assert!(list.contains("shots/a000/parts/: three.html"), "{list}");
+}
+
+#[test]
+fn a_gate_page_and_installed_packages_ask_nobody_and_a_build_and_what_git_does_not_ignore_do() {
+    let (fx, drawing) = ready_with_a_drawing();
+    fs::remove_file(&drawing).unwrap();
+    // The old run names a folder of the name that the new intent has its gate pages in.
+    let question = QUESTION.replace("context = \"\"", "context = \"All of data/, and a page like looks/home.html.\"");
+    fs::write(fx.project().records_dir().join("Q-1.toml"), question).unwrap();
+    read_all(&fx, RUN, &text(&fx.root.join("factory/spaces/default/intents/next/records")));
+    fs::write(fx.root.join(".gitignore"), ".bf/\n.claude/\nnode_modules/\ndist/\n").unwrap();
+    let put = |file: &str| {
+        let file = fx.root.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "x").unwrap();
+    };
+    assert!(fx.root.join("factory/spaces/default/intents/next/data/gate-design.json").is_file());
+    put("web/node_modules/p/looks/home.html");
+    let look = fx.must(&["oldrun", "outside", RUN]).stdout;
+    assert!(!look.contains("Approved,") && look.contains("web/node_modules/p/looks/home.html"), "{look}");
+    fx.must(&["oldrun", "done", RUN]);
+    fx.must(&["oldrun", "start", RUN, "--to", "next"]);
+    // What a build left is counted, and the human is asked about it.
+    put("web/dist/looks/home.html");
+    let look = fx.must(&["oldrun", "outside", RUN]).stdout;
+    assert!(!look.contains("Approved,"), "{look}");
+    done_refuses(&fx, "1 ignored files under dist/");
+    fs::remove_dir_all(fx.root.join("web/dist")).unwrap();
+    // A folder of such a name that git does not ignore is a person's.
+    for file in ["pods/looks/home.html", ".gradle/looks/home.html", "data/a.json"] {
+        put(file);
+        done_refuses(&fx, &file[..file.rfind('/').unwrap()]);
+        fs::remove_file(fx.root.join(file)).unwrap();
+    }
+    fx.must(&["oldrun", "done", RUN]);
+}
+
+#[test]
+fn with_a_folder_of_the_project_named_a_relative_path_is_meant_from_there() {
+    let (fx, records) = moved();
+    let dir = text(&records);
+    let root = fx.root.to_string_lossy().to_string();
+    let near = "factory/spaces/default/intents/next/records";
+    let outside = tempfile::tempdir().unwrap();
+    let from_outside = |args: &[&str]| fx.bf_env(outside.path(), &[&["-C", &root], args].concat(), "", &[]);
+    let there = check(&fx, &dir).all();
+    let said = from_outside(&["oldrun", "check", RUN, "--records", near]);
+    assert!(said.all().contains("items passed") && there.contains("items passed"), "{}", said.all());
+    // The file of a reader too, whose pass names it as it is written.
+    let token = token(&fx, RUN, &dir);
+    let all = items(&fx, RUN, &dir);
+    fs::write(fx.root.join("mine.md"), blind_verdicts(&all)).unwrap();
+    let key = fx.project().read_key().unwrap();
+    bf::guard::caller::write_pass_in(&key, &fx.state_dir(), &format!("oldrun read {token} mine.md"), &reader()).unwrap();
+    let args = ["oldrun", "read", RUN, "--records", near, "--token", &token, "--file", "mine.md"];
+    let read = from_outside(&args);
+    assert_eq!(read.code, 0, "{}", read.all());
 }

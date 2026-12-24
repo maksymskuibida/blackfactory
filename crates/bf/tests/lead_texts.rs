@@ -474,7 +474,10 @@ fn the_texts_of_a_move_say_what_a_promise_keeps_and_who_reads_it() {
     let read = |rel: &str| fs::read_to_string(repo(rel)).unwrap();
     let migrator = read("harness/claude/agents/migrator.md");
     for part in [
-        "rewritten to fit the project, and nothing is carried word for word as a promise",
+        "The move makes new records out of the approved words",
+        "**Keep the approved words.**",
+        "## When a line is rewritten",
+        "Kept words can be out of date",
         "One promise for each old claim record",
         "`bf oldrun units RUN ID`",
         "[R-12 field acceptance]",
@@ -517,6 +520,7 @@ fn the_texts_of_a_move_say_what_a_promise_keeps_and_who_reads_it() {
             "agents that wrote none of the files",
             "nothing but the reading",
             "read again",
+            "rewritten-lines.md",
             "every promise, every entry that is not carried, and the answers and rules that the ledger keeps",
             "two readers",
             "only when",

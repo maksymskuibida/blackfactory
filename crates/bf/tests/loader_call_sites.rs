@@ -76,11 +76,15 @@ const LOADER_BODIES: [(&str, &str); 8] = [
 const LOADER_FILES: [&str; 2] = ["events/memo.rs", "events/workspace.rs"];
 /// The functions of `cli.rs` that hold the arms of the dispatch.
 const DISPATCH_FNS: [&str; 2] = ["dispatch", "dispatch_stamped"];
-/// The two functions outside `events/` and `statecache/` that call `lock::raw` (the append section reaches
-/// them with no context), as (file, function).
-const RAW_CALLERS: [(&str, &str); 2] = [
+/// The functions outside `events/` and `statecache/` that call `lock::raw`, as (file, function): two that the append
+/// section reaches with no context, and the locks of a log and of its head where the head is written.
+const RAW_CALLERS: [(&str, &str); 6] = [
     ("session/files.rs", "mark_conductor"),
     ("guardtable.rs", "write_guard"),
+    ("project/head.rs", "lock"),
+    ("project/head.rs", "lock_shared"),
+    ("project/head.rs", "lock_repos"),
+    ("project/head.rs", "write_note_with"),
 ];
 /// The pass-throughs to a raw loader in `statecache/loaded.rs`, which rule 1 lets off as the fill and cold
 /// paths, so a call of one from anywhere else would be a raw load the scan cannot see: (name, file under

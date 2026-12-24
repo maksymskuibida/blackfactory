@@ -7,11 +7,11 @@ head cli/repo.rs note_main_branch
 head events.rs accept_head
 head events.rs accept_workspace
 head events.rs append_core
-head events/head.rs create_head
+head project/head.rs create_head
 head events/head.rs ensure_head
-head events/head.rs update_head_by
-head events/head.rs write_head
-head events/head.rs write_head_at
+head project/head.rs update_head_by
+head project/head.rs write_head
+head project/head.rs write_head_at
 head events/rebuild.rs not_after_a_new_key
 head events/rebuild.rs write
 head events/takein.rs run
@@ -25,8 +25,8 @@ head remote/sync.rs put_heads
 write events.rs append_core
 write events.rs chain_again
 write events/before_the_key.rs note
-write events/head.rs write_head_at
-write events/head.rs write_note_with
+write project/head.rs write_head_at
+write project/head.rs write_note_with
 write events/memo.rs remember
 write events/rebuild.rs put_back
 write events/rebuild.rs take
@@ -62,4 +62,4 @@ program guard.rs -
 program key.rs -
 program sandbox.rs -
 program scan.rs -
-program session/home.rs -
+program base/home.rs -

@@ -100,6 +100,12 @@ pub enum Gap {
     FindingAnswered { id: String },
     /// An amendment that is still open and no item keeps.
     Amendment { id: String, title: String },
+    /// A note under a heading of the records. It is on the gate page and in no item, so no reader would judge it.
+    Note {
+        file: String,
+        line: usize,
+        heading: String,
+    },
     /// A human finding that only the judge accepted and no item keeps.
     FindingJudged { id: String },
     /// A change that only the judge approved and no item keeps.
@@ -327,6 +333,18 @@ fn gap_line(g: &Gap) -> String {
             "oldrun.check.gap.no_source",
             &[("id", id), ("file", file), ("line", &line.to_string())],
         ),
+        Gap::Note {
+            file,
+            line,
+            heading,
+        } => strings::t(
+            "oldrun.check.gap.note",
+            &[
+                ("file", file),
+                ("line", &line.to_string()),
+                ("heading", heading),
+            ],
+        ),
         Gap::Unit(fault) => fault.words(),
         Gap::Rule { id, how } => strings::t("oldrun.check.gap.rule", &[("id", id), ("how", how)]),
         Gap::RuleNowhere { id, text, .. } if text.trim().is_empty() => {
@@ -387,17 +405,7 @@ pub fn run(facts: &Facts, files: &[File], rules: &Standing, human: Said) -> Repo
             .collect(),
         ..Report::default()
     };
-    let mut pages: Vec<Page> = Vec::new();
-    let mut of_records: Vec<bool> = Vec::new();
-    for f in files {
-        match page::parse(f.name, f.text) {
-            Ok(p) => {
-                pages.push(p);
-                of_records.push(f.is_record);
-            }
-            Err(e) => report.gaps.push(unreadable(&e)),
-        }
-    }
+    let (pages, of_records) = parsed(files, &mut report.gaps);
     // The gate that shows the design refuses an id used twice, so it is a gap here already.
     if let Err(e) = page::promise_set(&pages) {
         report.gaps.push(unreadable(&e));
@@ -523,7 +531,42 @@ pub fn run(facts: &Facts, files: &[File], rules: &Standing, human: Said) -> Repo
     report.by_hand = facts.by_hand.clone();
     let all: Vec<&page::Item> = items().collect();
     report.gaps.extend(open_gaps(facts, &all));
+    report.gaps.extend(notes(&pages, &of_records));
     report
+}
+
+/// The files that parse, each with whether it is one of the records, and a gap for each other one.
+fn parsed(files: &[File], gaps: &mut Vec<Gap>) -> (Vec<Page>, Vec<bool>) {
+    let mut pages = Vec::new();
+    let mut of_records = Vec::new();
+    for f in files {
+        match page::parse(f.name, f.text) {
+            Ok(p) => {
+                pages.push(p);
+                of_records.push(f.is_record);
+            }
+            Err(e) => gaps.push(unreadable(&e)),
+        }
+    }
+    (pages, of_records)
+}
+
+/// The notes under the headings of the files that a gate shows.
+fn notes(pages: &[Page], of_records: &[bool]) -> Vec<Gap> {
+    let shown = pages.iter().zip(of_records).filter(|(_, shown)| **shown);
+    let headings = shown.flat_map(|(p, _)| {
+        let all = p.sections.iter();
+        all.flat_map(|s| std::iter::once(s).chain(&s.groups))
+            .map(move |h| (p, h))
+    });
+    headings
+        .filter(|(_, h)| !h.note.is_empty())
+        .map(|(p, h)| Gap::Note {
+            file: p.file.clone(),
+            line: h.line,
+            heading: h.name.clone(),
+        })
+        .collect()
 }
 
 /// What an item names of the things that no promise has to carry: each answer, each rule that it names as a rule, and
@@ -978,6 +1021,25 @@ mod tests {
             "oldrun.check.rule.in_force",
             &[("id", "P-1"), ("file", "CLAUDE.md")]
         )));
+    }
+
+    #[test]
+    fn a_note_of_the_records_is_a_gap_and_other_prose_is_not() {
+        let f = facts();
+        let of = |text: &str| check(&f, text).gaps;
+        let note = |line: usize, heading: &str| Gap::Note {
+            file: "design.md".into(),
+            line,
+            heading: heading.into(),
+        };
+        let more =
+            "\n## More\n\nnote: All of it holds by day only.\n\n### Group\n\nnote: And here too.\n";
+        let at = GOOD.lines().count() + 2;
+        assert_eq!(
+            of(&[GOOD, more].concat()),
+            [note(at, "More"), note(at + 4, "Group")]
+        );
+        assert!(of(&[GOOD, "\n## More\n\nWords that no page shows.\n"].concat()).is_empty());
     }
 
     #[test]
