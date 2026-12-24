@@ -31,7 +31,7 @@ use crate::store::Project;
 use crate::strings::{raw, t};
 use crate::util;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One file the judge is to look at.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,24 +166,134 @@ fn refuse_turned_down(
     }
     for id in &named {
         let about = proposed.get(id).copied().unwrap_or(About::Brings);
-        let is_no = |m: &&Said| {
-            let own = m.message == *said;
-            let read = reading(&m.text, id, about);
-            match (own, read) {
-                (true, read) => read == Some(Reading::Declines),
-                (false, Some(_)) => !plain_yes(&m.text, id, about) && before(said, &m.message, all),
-                // A bare answer to a question about it.
-                (false, None) => {
-                    reading(&m.question, id, about).is_some() && before(said, &m.message, all)
-                }
-            }
-        };
-        let human = |m: &&Said| !crate::gates::recorded_text_is_host(&m.text);
-        if all.iter().filter(human).any(|m| is_no(&m)) {
+        let mut own = all.iter().filter(|m| m.message == *said);
+        let no_itself = own.any(|m| reading(&m.text, id, about) == Some(Reading::Declines));
+        let names = |text: &str| reading(text, id, about).is_some();
+        let agrees = |text: &str| plain_yes(text, id, about);
+        if no_itself || newer_against(said, all, &names, &agrees).is_some() {
             return Err(from_key("rulefiles.ask.turned_down", &[("id", id)]));
         }
     }
     Ok(())
+}
+
+/// The newest message of the human after `from` that names a thing, when one of those stands against what was said before: it
+/// names the thing and does not agree, or it is a bare answer to a question about it.
+fn newer_against<'a>(
+    from: &Message,
+    all: &'a [Said],
+    names: &dyn Fn(&str) -> bool,
+    agrees: &dyn Fn(&str) -> bool,
+) -> Option<&'a Said> {
+    let about = |m: &&Said| {
+        !crate::gates::recorded_text_is_host(&m.text)
+            && (names(&m.text) || names(&m.question))
+            && before(from, &m.message, all)
+    };
+    let newer: Vec<&Said> = all.iter().filter(about).collect();
+    let is_against = |m: &&Said| !names(&m.text) || !agrees(&m.text);
+    if !newer.iter().any(is_against) {
+        return None;
+    }
+    let later = |a: &'a Said, b: &'a Said| match before(&a.message, &b.message, all) {
+        true => b,
+        false => a,
+    };
+    newer.into_iter().reduce(later)
+}
+
+/// Which texts name an entry about a rule file: by its id, and a file that was changed by hand by its name too.
+struct Naming {
+    files: super::list::FileNames,
+    proposed: BTreeMap<String, About>,
+}
+
+impl Naming {
+    fn of(p: &Project) -> Naming {
+        Naming {
+            files: super::list::FileNames::of(p),
+            proposed: super::list::proposed(p),
+        }
+    }
+
+    fn is_rule(&self, id: &str) -> bool {
+        self.proposed.contains_key(id) || super::list::is_outside(id)
+    }
+
+    fn read(&self, text: &str, id: &str) -> Option<Reading> {
+        let about = self.proposed.get(id).copied();
+        reading(text, id, about.unwrap_or(About::Brings))
+    }
+
+    fn names(&self, text: &str, id: &str) -> bool {
+        let by_file = !self.proposed.contains_key(id) && !self.files.held(text, id).is_empty();
+        by_file || self.read(text, id).is_some()
+    }
+}
+
+/// Every message of the human that the two logs hold, but for `said` itself, which its own checks read.
+fn others(cx: &mut Cx, said: &Message) -> R<Vec<Said>> {
+    let p = cx.project().clone();
+    let mut all = all_messages(cx, &load_whole(&p, Place::Workspace)?.events)?;
+    all.retain(|m| m.message != *said);
+    Ok(all)
+}
+
+/// Refuse to settle a proposed rule, or a rule file changed by hand, on the message `said` when a newer one names it and says
+/// something else. It is the check of [`ask`], so older words count the same way in both.
+pub fn refuse_older(cx: &mut Cx, said: &Message, ids: &[String]) -> R<()> {
+    let naming = Naming::of(cx.project());
+    let ids: Vec<&String> = ids.iter().filter(|id| naming.is_rule(id)).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let all = others(cx, said)?;
+    for id in ids {
+        let agrees = |text: &str| match naming.proposed.get(id) {
+            None => naming.files.keep_edit(text, id),
+            Some(About::Overtaken) => true,
+            Some(_) => naming.read(text, id) == Some(Reading::Declines),
+        };
+        let names = |text: &str| naming.names(text, id);
+        if let Some(newer) = newer_against(said, &all, &names, &agrees) {
+            let words = match newer.question.is_empty() {
+                true => newer.text.trim().to_string(),
+                false => t(
+                    "rules.answer.picked",
+                    &[("question", &newer.question), ("text", &newer.text)],
+                ),
+            };
+            return Err(from_key(
+                "rules.answer.newer",
+                &[("id", id), ("message", &words)],
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The rules, of these with the line that showed each, that any message of the human since then names. The list as seen
+/// closes none of them, whatever the message says. Only the id is a name here: people speak of `CLAUDE.md` for other reasons too.
+pub fn named_since(
+    cx: &mut Cx,
+    said: &Message,
+    shown: &[(String, Message)],
+) -> R<BTreeSet<String>> {
+    let naming = Naming::of(cx.project());
+    let mut shown: Vec<&(String, Message)> = shown.iter().collect();
+    shown.retain(|(id, _)| naming.is_rule(id));
+    if shown.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let all = others(cx, said)?;
+    let is_named = |(id, from): &&&(String, Message)| {
+        newer_against(from, &all, &|text| naming.read(text, id).is_some(), &|_| {
+            false
+        })
+        .is_some()
+    };
+    let named = shown.iter().filter(is_named);
+    Ok(named.map(|(id, _)| id.clone()).collect())
 }
 
 /// Whether `a` was said before `b`. In one log the numbers say it, whatever the clock did. Two messages of which a sync

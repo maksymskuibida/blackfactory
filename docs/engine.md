@@ -147,6 +147,9 @@ Records one message of the human, once, with every act it carries. Human's word.
 - It refuses a word with no act, an unknown gate or id, a change that is not open and an entry that is not on the list.
 - It refuses an approval with no effect: a page not linked, a gate already approved or a final gate whose conditions do not hold.
 - It refuses words that are not a fresh message of the human written after what it answers.
+- `--decline`, and `--keep` of a proposed rule or of a rule file changed by hand, refuse an older message when a newer one names that id or file and does not say the same, and show the newer one. It is the check of `bf verdict ask --proposal`.
+- `--seen` leaves every rule open that another message of the human named since the list showed it, whatever that message says, and names those rules. What counts as a name, and what the option does not check, stands under "Known limits".
+- No other act looks for a newer message. "Approved.", then "Stop, I do not approve this.": the older quote still approves the gate, and a final gate then finishes the work. See "Known limits".
 - It prints the words it took, the whole message, and a caution when the message also holds a word that points the other way. `bf gate show` prints them for an approved gate.
 
 **What a word approves.** One rule, for approving a gate or a change, for `--keep`, for `--seen` and for `--loosen-judge`. The engine reads the whole message, not only the quoted part.
@@ -158,6 +161,7 @@ Records one message of the human, once, with every act it carries. Human's word.
 - Ids that the message names limit what it approves to those ids. "D-1 is fine" does not close the rest of the list with `--seen`, unless other words of the message say that the list was seen.
 - With `--except` or `--redo` beside something that is approved, the message must hold a word of approval, also when it holds no word of refusal. "N-2 is hard to read." approves nothing.
 - When every id that the message names is agreed to with `--keep` or `--change`, a gate beside it needs a yes of its own: a word of approval or the name of the gate in a part of the sentence that names no id, or both of them together, as in "Approve the plan and keep D-1."
+- For a gate, `--loosen-judge` and `--absent` a word of refusal counts whatever it is about, also in the answer to a proposed rule: "OK. I do not want RP-1." with `--gate` approves nothing. With `--decline RP-1` the answer to the rule is recorded all the same, and the refusal says so.
 - An entry about a rule file is named by its id, by the path of the file or by the last part of the path. The last part counts only where no other rule file has it.
 - Words that name only some items of a page, as in "N-2 is fine", do not approve its gate, whether the item is a promise or not.
 - Everything else is refused. The refusal says why and asks for the approval in a message of its own, or for the command that names what is left out.
@@ -180,6 +184,7 @@ The word still covers the rest of what the page showed, and the answer and `bf s
 
 - `bf gate open NAME --kind design|look|final [--file PATH] [--dir NAME=PATH]` keeps a snapshot of the promises and writes the page data. Main session.
 - `bf gate approve NAME --quote W [--except IDS]` is a short form of `bf word --gate`, and takes its other flags too. Human's word.
+- It takes an older quote also when a newer message says the opposite: "Approved.", then "Stop, I do not approve this.": the older quote still approves, and at a final gate it finishes the work. Quote the newest message about the gate.
 - `bf gate list` and `bf gate show NAME` read the gates, their snapshots and page links. Anyone.
 - A gate name has at most 60 letters, digits, `-`, `_` and `.`.
 - No gate opens while an edited promise has no verdict.
@@ -680,7 +685,10 @@ What the engine cannot see or stop, in one list. The rule file that the installe
 - A picked answer is read without its question: "Drop RP-1", picked under "What should I not do with the rules?", closes the proposal RP-1 with `--decline`. Claude writes both the question and the answers. The line of the message in the log keeps the question beside the pick, and the output of `bf word` shows both.
 - When the quoted words name no id ("Keep the Friday rule.") and the rule was written in other words into another file than its proposal is for, a later "I do not want RP-1." does not stop the verdict on that file. Nothing says that the two are the same rule.
 - A later message that speaks of a proposed rule without its id, such as "Drop that one after all.", does not stop a verdict that was asked for before it. Only an id with a dash, one space or nothing between its two parts counts as one: "RP-1", "RP 1" and "RP1" do, and "RP-2 and 1", "RP #1", "RP-01" or a range such as "RP-0 to RP-4" do not name RP-1.
+- `--seen` does not check that the quoted words say the list was seen, except for a proposed change of a rule file, which closes only on words that say so and nothing else about it. "What a nice day." closes the other entries that the list had shown. Another message since the list holds back only a rule (`RP-...` or `RC-...`) that it names by its id, written "RP-1", "RP 1" or "RP1". A file name or a looser spelling does not count.
 - A word of approval counts for the whole message, whatever it is said of: "N-2 is fine." with `--except N-2` approves the rest.
+- Any message without a word of refusal approves what the command names: "What a nice day.", "Yes, drop RP-1." and "OK, decline RP-1." with `--gate` approve the gate. The engine shows the message with the approval, and Claude has to quote words that are about the gate.
+- A newer message does not stop an older approval of a gate. "Approved.", then "Stop, I do not approve this.": `bf word --gate` or `bf gate approve` with the older quote still approves, and at a final gate it finishes the work. Only words on proposed rules, on rule files changed by hand and on the list as seen are held against other messages.
 
 **Commands that the guard does not read**
 
@@ -702,6 +710,7 @@ What the engine cannot see or stop, in one list. The rule file that the installe
 - The notes on the last watch and on the scheduled task lie in the state folder of one machine. A cloud machine that is rebuilt empty has lost them, so no line says there that the watch is gone. The scheduled task still wakes the session.
 - `bf job show` and `bf pulse` tell who the lead is by the session alone. An agent that reads a job after the watch is gone can get the line "No watch runs", and the lead then hears of it late.
 - On a machine without the project's key the guard names no caller, so an agent there gets the sentences for a lead in `bf next` too.
+- A text that the human declined as a proposal can still be set as a rule of one intent by the main session. The engine does not compare the two. The rule holds at once and shows on the list for the human.
 - The engine does not notice that the lead took a rule out of a record without the human's word. The entry leaves the list with it.
 - A session can break `factory/config.toml` or move the logs away. The guard then sees no project whose state folder still has to be made again.
 - An agent can move the session it works in with `bf space use NAME --quote W`, when the human's recorded words fit. The session then works on no intent until it is tied again.

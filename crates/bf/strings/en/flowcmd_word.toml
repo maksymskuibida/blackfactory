@@ -64,6 +64,10 @@
 "flowcmd.word.keep_beside_gate" = "The word \"keep\" is a yes for `--keep` only while no gate is open, and the gate {name} is open."
 "flowcmd.word.only_refusing.worked_when" = "`bf word` records each of the two answers."
 
+# Before the reason and the steps of a refusal, when the answer to a proposed rule in the same message is recorded.
+"flowcmd.word.recorded_beside.because" = "the no to {ids} is recorded, with any other answer of the command on an entry of the list. The rest, such as the gate, is not: {because}"
+"flowcmd.word.recorded_beside.do_this" = "This message is used up. Ask the human about the rest in a message of its own that says no to nothing."
+
 "flowcmd.word.only_left_out.refused" = "take this message as a yes to the rest"
 "flowcmd.word.only_left_out.because" = "a word for the rest is missing: the command leaves out {ids}, and the message holds no word of approval"
 "flowcmd.word.only_left_out.do_this.1" = "Ask the human about the rest. The words that count are `approval_words` in the policy file."

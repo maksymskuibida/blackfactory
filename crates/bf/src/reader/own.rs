@@ -280,12 +280,16 @@ impl Seen {
     /// Whether the id was shown before the message at `turn` where the human could see it. `also` are the lines that
     /// the word did not know.
     pub fn before(&self, id: &str, turn: u64, also: &[(u64, u64)]) -> bool {
+        self.last_before(id, turn, also).is_some()
+    }
+
+    /// The last line that showed the id before the message at `turn`, as [`Self::before`] counts them.
+    pub fn last_before(&self, id: &str, turn: u64, also: &[(u64, u64)]) -> Option<u64> {
         let unknown = self.unknown.get(&turn).map_or(&[][..], Vec::as_slice);
-        self.at.get(id).is_some_and(|places| {
-            places
-                .iter()
-                .any(|at| *at < turn && !in_ranges(unknown, *at) && !in_ranges(also, *at))
-        })
+        let places = self.at.get(id)?.iter().copied();
+        let known =
+            places.filter(|at| *at < turn && !in_ranges(unknown, *at) && !in_ranges(also, *at));
+        known.max()
     }
 }
 

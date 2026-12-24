@@ -12,7 +12,7 @@
 
 use super::clauses::{clauses_of, phrases, seen_words};
 pub(crate) use super::clauses::{says_keep, sentences_of};
-use super::declined::{self, Declined};
+use super::declined::{self, Declined, Turn};
 use super::events::{
     decide_of, gate_kind_name, positions, reminder_given, word_recorded, REMINDER_GIVEN,
     WORD_RECORDED,
@@ -38,6 +38,8 @@ use crate::rulefiles::plain_answer;
 use crate::statecache::Cx;
 use crate::strings::t;
 use std::collections::BTreeSet;
+
+mod whole;
 
 /// What one message of the human settles.
 #[derive(Clone, Debug, Default)]
@@ -86,7 +88,7 @@ pub struct WordDone {
     /// What the word said was seen and what came after the message: these stay open.
     pub came_later: Vec<String>,
     /// Proposed rules that the gate or the list had shown and that these words do not answer: these stay open.
-    pub rules_left: Vec<String>,
+    pub rules_left: declined::Left,
     /// Promises of the gate that it does not approve, because a list or another page showed a newer text of them.
     pub newer_shown: Vec<String>,
     /// Entries the word keeps that the human asked to redo before: the redo stands until it is recorded.
@@ -478,7 +480,7 @@ fn no_effect(name: &str, before: &Standing) -> crate::refusal::Fail {
 }
 
 /// What the word leaves out of what it approves, promises and entries.
-fn left_out_of(acts: &[Act]) -> BTreeSet<String> {
+pub(super) fn left_out_of(acts: &[Act]) -> BTreeSet<String> {
     let of = |a: &Act| match a {
         Act::ApproveGate { except: ids, .. } | Act::LeaveOpen { entries: ids } => ids.clone(),
         _ => Vec::new(),
@@ -693,28 +695,28 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let about = answered.map(|x| x.about()).unwrap_or_default();
     let all_ids = ids_ever(&g, &before, &others);
     let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
-    let human = &cx.project().policy.human;
-    let no = Declined::of(cx, w, &before, &question, &text)?;
-    refuse_refusing(&text, &acts, w, &all_ids, &names, human, &no)?;
-    // What the human said is judged by itself: Claude wrote the question, so its words are none of the human's. An
-    // answer in a question box must fit its question too.
     let picked = answered.is_some_and(|x| x.picked);
-    for words in [Some(&text), picked.then_some(&about)]
-        .into_iter()
-        .flatten()
-    {
-        refuse_other_names(words, &acts, &g, &all_ids, &names, &waiting)?;
-        refuse_unnamed(words, &acts, &names)?;
-        refuse_part_only(
-            words,
-            &acts,
-            &g,
-            &before,
-            &all_ids,
-            &names,
-            &human.approval_words,
-        )?;
-    }
+    let said_there = Turn {
+        seq: turn,
+        text: &text,
+        question: &question,
+        picked,
+        lines: &lines,
+    };
+    let no = Declined::of(cx, w, &before, said_there)?;
+    let whole = whole::Whole {
+        text: &text,
+        about: picked.then_some(&about),
+        acts: &acts,
+        w,
+        g: &g,
+        before: &before,
+        all_ids: &all_ids,
+        names: &names,
+        waiting: &waiting,
+        no: &no,
+    };
+    whole.judge(cx)?;
 
     // The question is Claude's, so an id in it alone is not named by the human. An entry that was never shown is kept by
     // its id alone, not by the file that it is about.
@@ -725,7 +727,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         }
     }
     let mut unsealed = unsealed_covered(&acts, &before, &lines, &cx.workspace_lines()?, turn);
-    let rules_left = declined::left_open(cx, w, &mut unsealed, &text, picked);
+    let rules_left = declined::left_open(cx, w, &mut unsealed, said_there)?;
     let then = standing_with(&g, &with_word(&g, turn, &acts, again.as_ref()));
     refuse_later(&acts, &then, &unsealed)?;
     // A message that a sync moved behind the opening of the gate does not speak of it.
@@ -744,27 +746,12 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
             &[("name", name)],
         ));
     }
-    let kept = |id: &String| w.keep.contains(id) && then.redo_asked.contains(id);
-    let redo_stands: Vec<String> = then
-        .redo_asked
-        .iter()
-        .filter(|e| kept(e))
-        .cloned()
-        .collect();
+    let asked = then.redo_asked.iter().filter(|id| w.keep.contains(id));
+    let redo_stands: Vec<String> = asked.cloned().collect();
     // What the human said was seen is the list as it stood when they spoke.
     let mut came_later: Vec<String> = Vec::new();
     if w.seen {
-        let left_out = left_out_of(&acts);
-        came_later.extend(before.open_list.iter().filter_map(|o| match o {
-            Open::Entry(id) if left_out.contains(id) => None,
-            Open::Entry(id) if joins(id) => {
-                (!unsealed.contains(id) || then.open_list.contains(o)).then(|| id.clone())
-            }
-            Open::Entry(_) => then.open_list.contains(o).then(|| match o {
-                Open::Entry(id) | Open::Change(id) | Open::Redo(id) => id.clone(),
-            }),
-            _ => None,
-        }));
+        came_later = declined::still_open(&acts, &before, &then, &unsealed);
         let closed = declined::closed_as_seen(&before, &came_later, &rules_left)?;
         refuse_seen_beyond(&text, &acts, &g, &closed, &all_ids, &names)?;
     }
@@ -1385,10 +1372,7 @@ pub fn done_text(d: &WordDone) -> String {
             &[("ids", &join(&d.came_later))],
         ));
     }
-    if !d.rules_left.is_empty() {
-        let ids = join(&d.rules_left);
-        lines.push(t("rules.answer.left_open", &[("ids", &ids)]));
-    }
+    lines.extend(d.rules_left.lines());
     if d.reminder {
         lines.push(t("flowcmd.word.done.reminder", &[]));
     }

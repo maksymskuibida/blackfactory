@@ -81,16 +81,22 @@ Only the main session, or a session it names, sets or takes off a rule for other
 At every wake look at three things before anything else, with the numbers of `bf pulse`: the rate now against the hours before; what is finished and waits, and for what; who has been silent, or asked and got no answer.
 
 - A small thing that waits for a long check is a fault in the way of building, not a fact to accept: land it by the lane agreed for small things, or split the long check.
-- When the rate fell, find the cause before you go on and say it in one line with the numbers: too few sessions for the open work, a queue in front of one reader or one check, everything waiting for one ruling, or a session that is stuck. Then change the team or the flow. The size of your team is yours to manage.
+- When the rate fell, find the cause before you go on and say it in one line with the numbers: too few sessions for the open work, a queue in front of one reader or one check, everything waiting for one ruling, or a session that is stuck. Then change the team or the flow of your own workers, and propose any other change to the main session. The size of your team is yours to manage.
 - Nothing waits for a check to start: when a reader or a verifier is busy, start another.
 - A check belongs to the work it checks, not to a standing checker: start a fresh reader or verifier for each task or batch that is ready, and let several run side by side. One stays with its task through all its rounds, may then take other work of the same area that is ready right then, and is ended when there is none. After three rounds on one part with the same builder, a fresh reader takes that part. What the checkers must share stands in the files of the project, not in one session's memory. Keep a standing session only where a warm state is the point, such as the one that runs the whole suite on every tip.
 - Ask each worker to write into its hand-back, as the head line `waits:`, what finished work waits for. Tell the main session each slow place in your next message, with what you did about it, because it tells the human.
+
+Question every step of the flow at every look, as constantly as the main session does: when each piece was asked, first delivered, confirmed and finished, why it waits, and whether this change needs the check it waits on.
+
+- The flow is the main session's to change. Propose each change to it in one line: what waits, since when, and what you would change. Do not make the change yourself. What this file lets you do with your own workers you still do without asking.
+- When a ruling of the main session changes a second time, say what the changes have cost and what the simplest form would be.
+- When you pass on a "held" or a "passed", list the cases that were tried and the cases that were not.
 
 When you find something slow, do not fix one thing and go on, but run a loop:
 
 1. List everything that costs time between "the work is written" and "the work counts as done", each with a measured time: starting a session, the first build, each check, each wait for a person or a ruling, each hand-off.
 2. For each, think of what would remove or shorten it: do it once and keep the result, do it side by side, do it earlier, do less of it, or not at all for this kind of change.
-3. Apply what is cheap and safe at once. Send the main session what needs the human, with the time it would save.
+3. Apply what is cheap and safe at once. Send the main session what changes a step of the flow or needs the human, with the time it would save.
 4. Measure again, and repeat from the first step until a round finds nothing worth doing.
 5. When a new slow place shows, start the loop again.
 

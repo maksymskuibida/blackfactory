@@ -469,9 +469,9 @@ fn seen_and_keep_leave_the_accepted_text() {
     r.write("CLAUDE.md", "Four.\n");
     r.ends();
     assert_eq!(r.word("I saw the list.", &["--seen"]).code, 0);
-    let left = r.list();
-    assert_eq!(left.len(), 1, "{left:?}");
-    assert_eq!(left[0]["id"], "RP-4");
+    // So does RP-2, because another message named it since the list showed it.
+    let left: Vec<Value> = r.list().iter().map(|x| x["id"].clone()).collect();
+    assert_eq!(left, [json!("RP-2"), json!("RP-4")]);
     assert_eq!(r.read("CLAUDE.md"), CLAUDE);
     assert_eq!(r.accepted("CLAUDE.md").as_deref(), Some(CLAUDE));
 }

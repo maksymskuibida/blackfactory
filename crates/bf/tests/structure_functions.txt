@@ -8,7 +8,7 @@ flow/gen.rs scenario 630
 flow/page.rs parse 196
 flow/props.rs a_final_approval_covers_exactly_what_the_page_showed 304
 flowcmd/events.rs decode_with 319
-flowcmd/word.rs record 241
+flowcmd/word.rs record 226
 guard.rs check_bash 656
 guard.rs writer_args 256
 oldrun/facts.rs event 172

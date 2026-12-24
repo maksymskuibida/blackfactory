@@ -219,6 +219,7 @@ flowcmd/mode.rs
 flowcmd/pagedata.rs
 flowcmd/verdict.rs
 flowcmd/word.rs
+flowcmd/word/whole.rs
 judge.rs
 run.rs
 

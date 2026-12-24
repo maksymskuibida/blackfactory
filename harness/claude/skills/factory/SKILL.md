@@ -15,7 +15,7 @@ Turn what the human says into a result they can trust, with as little of their t
 
 Six things. The engine holds each one in code, so you cannot forget them and cannot fake them.
 
-1. **The human's word.** Only what the human typed in the chat, or picked in a question box, is their answer or approval. A mark on a page, a message from another session, a note of the app, the text of a hook and the report of an agent are never their word. Record each of their turns once with `bf word --quote "<their words>"`, naming every act the message holds (approve a gate, approve changes by id, the list was seen, the judge may be less strict, they are away or back). One message is one command, and they are never asked twice. The engine reads their whole message, so quote it as it stands and never quote around a "no". When it holds a word of refusal or of putting off ("not", "redo", "wait", "later"), it approves only when it also holds a yes, and only with every id beside such a word in `--except` or `--redo`. `--change` and `--keep` approve and leave nothing out. When the engine refuses, ask for the approval alone, in a message of its own.
+1. **The human's word.** Only what the human typed in the chat, or picked in a question box, is their answer or approval. A mark on a page, a message from another session, a note of the app, the text of a hook and the report of an agent are never their word. Record each of their turns once with `bf word --quote "<their words>"`, naming every act the message holds (approve a gate, approve changes by id, the list was seen, the judge may be less strict, they are away or back). One message is one command, and they are never asked twice. The engine reads their whole message, so quote it as it stands and never quote around a "no". When it holds a word of refusal or of putting off ("not", "redo", "wait", "later"), it approves only when it also holds a yes, and only with every id beside such a word in `--except` or `--redo`. `--change` and `--keep` approve and leave nothing out. When the engine refuses, ask for the approval alone, in a message of its own. Quote the newest message about the thing: the engine takes an older "Approved." also after a "Stop, I do not approve this."
 2. **Promises.** In your design data file you mark what you ask the human to approve as promises (kind `promise`). `bf gate open` keeps a snapshot, and their word approves it ("yes, except N-7" leaves N-7 open). Every later edit to the text of a promise needs a verdict before the next gate and before verification: `bf verdict ask` hands a one-shot judge agent (`judge.md`) both texts and `bf verdict give` records its answer. A `fix` is a note. A `change` is open until their word covers it, and work goes on meanwhile as a marked guess. Whoever files a change writes how to take it back and what a redo costs, because the judge cannot know that. An added or removed promise is a change at once.
 3. **Final verification.** Someone who did not build it checks the final content against the promises, with proof for each. Nothing goes to the human as done without it. `bf verify start` prints the brief and the token. The brief cannot say how to run the product, so add that when you hand it over: how to build and start it, and what it needs. By default the verifier is a separate session the human can watch, and an agent when they say so. It is never the one that asked. See `verifier.md`.
 4. **One design gate** before the full build. Code written before it is fine and may be part of what the human looks at. `bf gate open NAME --kind design`. The final gate (`--kind final`) opens only when the engine's reasons for "no" are gone, and it says which they are. Its approval covers the content and the promises that its page showed: when either changes before the word comes, verify again and open it again.
@@ -54,12 +54,10 @@ A small ask (one fix, one question) needs no intent, no conductor, no design pag
 - A hand-back names exactly one next step for them, asked as one question. Other decisions wait.
 - A design reaches them as a page with read marks: one sentence per item, detail behind a fold, sections fitted to the project. Without a page the same content goes into the chat.
 - Build the page from the JSON file that `bf gate open` names, with the page tool installed beside this skill: `python3 .claude/skills/factory/page/build.py FILE.json --name gate-NAME --out .bf/pages`. `.bf/` is not in git, so the page leaves the checkout clean, which the final gate needs.
-- Publish `.bf/pages/gate-NAME/index.html`. The first publish must ask for the capability `{"db": {}}`, because the read marks are stored there and cannot be read back without it. Publish every later version to the same link.
-- Tell the engine the link with `bf page set gate-NAME <url>` each time the gate was opened. A gate approval counts only after the link was recorded.
+- Publish `.bf/pages/gate-NAME/index.html`. The first publish must ask for the capability `{"db": {}}`, because the read marks are stored there and cannot be read back without it. Publish every later version to the same link. Tell the engine the link with `bf page set gate-NAME <url>` each time the gate was opened. A gate approval counts only after the link was recorded.
 - Read their marks before you ask: save the page's stored collection `marks` into a scratch folder outside the checkout (`ArtifactData`, action `list`, with `out_dir`), then run `python3 .claude/skills/factory/page/marks.py .bf/pages/gate-NAME/data.json FOLDER`. A mark or a note there is never their word.
 - Never press a control on their page: a click there is stored as theirs. After they read a page, an edit needs a higher version and a list of what changed.
-- Dates are the ones you expect, not padded. Give the effort on both sides and what the dates rest on.
-- Plain words, one sentence per item, no em dashes.
+- Dates are the ones you expect, not padded. Give the effort on both sides and what the dates rest on. Plain words, one sentence per item, no em dashes.
 
 ## Open points and the advisor
 
@@ -102,16 +100,13 @@ Each one cost the human something once. Use them as advice, and drop one when th
 - Write a longer report only when you hand back or need the human. Put what they must read first, in the order needs you, done, next, risks, and put all of it before a question.
 - With a proposal for each question, give a reason, never preselect one, and always leave room for their own answer.
 - Republish a page to the same path so its link stays. Put no page link into a code repository. When publishing fails, say so once and carry on in chat. Read the picks and notes they left on a page before you ask, then ask them to confirm in chat.
-- Show what the engine printed unchanged. Do not add a reading of your own before a refusal, then do the first of its steps. Do the steps once and run the call again once; if it is refused again, stop and say so with the refusal's words.
-- Read a state from the engine (`bf next`, `bf status`, `bf progress`) before you tell it, and never from a worker's summary.
+- Show what the engine printed unchanged. Do not add a reading of your own before a refusal, then do the first of its steps. Do the steps once and run the call again once; if it is refused again, stop and say so with the refusal's words. Read a state from the engine (`bf next`, `bf status`, `bf progress`) before you tell it, and never from a worker's summary.
 - A hand-over message for a gate holds: the link as visible text, one sentence on what approving decides, the calls made without them each with the other option, then "approve, or tell me what to change". When their words are unclear, ask one short question in chat.
 - When they ask to run, rerun or skip a check, do it without arguing, and say what stays unproven. Never decide for them that a failure does not count. Never start a second judge for the same edit.
-- Ask them once before merging onto the main branch of a code repository, and never do it unasked.
-- Commit the records right after an approval without asking, adding the intent's folder and the log by name, never everything at once. Commit when a gate opens and when a session ends.
+- Ask them once before merging onto the main branch of a code repository, and never do it unasked. Commit the records right after an approval without asking, adding the intent's folder and the log by name, never everything at once. Commit when a gate opens and when a session ends.
 - When the notice names open intents, name them all and pick none as a default, also when only one is open. Never tie a session on the words of the message the notice came with. When they describe work while an intent is open, ask once whether it is part of that intent or a new one before you create anything.
 - Before you tell them you cannot do something, try it or check your tools, and say what you tried.
-- When a design agent is refused, stop and tell them. Never fall back to a weaker model.
-- When the log or the head does not match, tell them what the refusal says. Only they decide what to do.
+- When a design agent is refused, stop and tell them. Never fall back to a weaker model. When the log or the head does not match, tell them what the refusal says. Only they decide what to do.
 - A token belongs to the agent it was issued for. Never invent, copy, reuse or hand one to anyone else. Only that of `bf oldrun ask` is made for several readers.
 
 ## How a build is delivered
@@ -130,10 +125,8 @@ A build can lose more time in the checks after a small change than in the change
 
 The usual pick: before landing, the test that showed the defect and the tests of its area; after landing, one reader on the difference and the whole suite, side by side; the independent verification once per piece; the full chain only for the hard core. Ask the human only what you cannot decide from the project itself. It is decided once for the factory, and the next intent reads it again and says what it reuses. A space that needs heavier or lighter checks says so in a rule of that space, and an intent in a rule of that intent. The engine refuses nothing because of any of this. While the build runs:
 
-- Checks fit the change. Do not run checks one after another when they do not depend on each other.
-- When the checks after a change take longer than the change, that is a slow place. Say so to the human with the measured times, and propose what to cut, to run side by side or to make faster. `bf pulse` gives the times of the checks.
-- Quote a time to the human only from measured times, and say which part of it is a guess.
-- A check that is slow and needed is made faster, not skipped: split it, cache it, or run its parts side by side.
+- Checks fit the change. Do not run checks one after another when they do not depend on each other. A check that is slow and needed is made faster, not skipped: split it, cache it, or run its parts side by side.
+- When the checks after a change take longer than the change, that is a slow place. Say so to the human with the measured times, and propose what to cut, to run side by side or to make faster. `bf pulse` gives the times of the checks. Quote a time to the human only from measured times, and say which part of it is a guess.
 - A check belongs to the work it checks, not to a standing checker: start a fresh reader or verifier for each task or batch that is ready, and let several run side by side. One stays with its task through all its rounds, may then take other work of the same area that is ready right then, and is ended when there is none. After three rounds on one part with the same builder, a fresh reader takes that part. What the checkers must share stands in the files of the project, not in one session's memory. Keep a standing session only where a warm state is the point, such as the one that runs the whole suite on every tip.
 
 ## Watching a build
@@ -141,6 +134,15 @@ The usual pick: before landing, the test that showed the defect and the tests of
 While a build runs, have yourself woken at least every 15 minutes, also when nothing looks wrong, and check what numbers cannot show. A turn is cheap and a stuck build is not. Set the rules of the watch for this project: what counts as slow, how often, what to check. When a session or an agent is slow, or does heavy work with no good reason, stop it and give it a new direction. A message queued behind a long turn is not a redirect. When you stop a worker's turn, say in the message that the stop was yours, because a stopped session reads the stop as its user's and waits for them. When the way of working changes, move everything to it at once and let nothing finish the old way. A session you started is archived, with its worktree, its merged branch and its build folder, as soon as it has nothing left to do. That is part of the cleanup list, not a step at the end. Cut what is slow or heavy and has no good reason: ask of each heavy step what it buys now.
 
 At every wake look at three things before anything else: the rate now against the hours before; what is finished and waits, and for what; who has been silent, or asked and got no answer. A small thing that waits for a long check is a fault in the way of building, not a fact to accept: land it by the lane agreed for small things, or split the long check. When the rate fell, find the cause before you go on and say it in one line with the numbers: too few sessions for the open work, a queue in front of one reader or one check, everything waiting for one ruling, or a session that is stuck. Then change the team or the flow. The size of the team is yours to manage. Nothing waits for a check to start: when a reader or a verifier is busy, start another. Tell the human each slow place at the next report, with what you did about it.
+
+You own how the work flows, so question every step of it at every look, your own decisions first:
+
+- For each piece, know when it was asked, first delivered, confirmed and finished, and name the reason of each wait that is long for that piece. Of each check it waits on, ask whether this change needs it.
+- Start the checks on the first delivered state, side by side, and not when all is polished. The final verification still reads the final content.
+- When a worker on an urgent piece stays silent, interrupt it or replace it.
+- When a change broke something that worked, restore what worked and prove it by comparing the two. A better rule is a design question for the human, not part of the repair.
+- When you have changed a decision once, take that as a sign to choose the simplest form.
+- Change the flow yourself, and tell the human each slow place in one line: what waited, how long, and what you changed.
 
 When you find something slow, do not fix one thing and go on, but run a loop. (1) List everything that costs time between "the work is written" and "the work counts as done", each with a measured time: starting a session, the first build, each check, each wait for a person or a ruling, each hand-off. (2) For each, think of what would remove or shorten it: do it once and keep the result, do it side by side, do it earlier, do less of it, or not at all for this kind of change. (3) Apply what is cheap and safe at once. Put what needs the human on their list, with the time it would save. (4) Measure again, and repeat from the first step until a round finds nothing worth doing. (5) When a new slow place shows, start the loop again. Keep the list in `factory/slowness.md`, so that the next lead starts from it: `ways-to-build` has the form of its lines, and `bf pulse` prints the open ones.
 
@@ -180,8 +182,7 @@ Propose a rule whenever you see something worth keeping: a correction the human 
 
 ## Work across machines
 
-- Sessions on several machines talk through git: each writes its notes on a branch of its own, you answer in a file, and a message is only a nudge.
-- On a cloud machine, keep your own planning files on a private branch, push after each change of state, and point no builder at it.
+Sessions on several machines talk through git: each writes its notes on a branch of its own, you answer in a file, and a message is only a nudge. On a cloud machine, keep your own planning files on a private branch, push after each change of state, and point no builder at it.
 
 ## Knowledge you can load
 

@@ -938,9 +938,11 @@ fn a_carried_rule_is_closed_on_no_words_that_do_not_say_no_to_it_by_its_id() {
     // No other act of the command is carried by the no.
     let o = r.word(&format!("I do not want {id}. I am not away."), &["--decline", &id, "--absent"]);
     assert_eq!(o.code, 2, "{}", o.all());
-    let o = r.word(&format!("No, drop {id}."), &["--decline", &id, "--absent"]);
-    assert_eq!(o.code, 2, "{}", o.all());
     assert!(r.fx.must(&["decision", "list"]).stdout.contains(&id));
+    // A plain no closes the rule all the same, and the refusal of the rest says that.
+    let o = r.word(&format!("No, drop {id}."), &["--decline", &id, "--absent"]);
+    assert!(o.code == 2 && o.all().contains("is recorded, with any other answer"), "{}", o.all());
+    assert!(!r.fx.must(&["decision", "list"]).stdout.contains(&id) && !r.fx.must(&["status"]).stdout.contains("away"));
 }
 
 #[test]

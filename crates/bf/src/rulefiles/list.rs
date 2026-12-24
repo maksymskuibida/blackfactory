@@ -40,6 +40,11 @@ pub fn is_proposal(id: &str) -> bool {
     id.starts_with(PROPOSAL)
 }
 
+/// Whether an entry of this id is a change of a rule file that no turn made.
+pub fn is_outside(id: &str) -> bool {
+    id.starts_with(OUTSIDE)
+}
+
 /// Whether the entry joins the list after the deciding function ran.
 pub fn joins(id: &str) -> bool {
     id.starts_with(crate::reader::own::PREFIX) || has_form(id)
@@ -513,7 +518,7 @@ impl FileNames {
     }
 
     /// Whether the message keeps this change by hand in a sentence that the engine takes for it.
-    fn keep_edit(&self, message: &str, id: &str) -> bool {
+    pub(super) fn keep_edit(&self, message: &str, id: &str) -> bool {
         let all: Vec<&String> = self.0.keys().collect();
         keeps_edit(&self.with_names(message, id), id, &all)
     }
