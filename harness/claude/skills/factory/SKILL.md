@@ -49,10 +49,10 @@ A small ask (one fix, one question) needs no intent, no conductor, no design pag
 
 ## Talking to the human
 
-- Use the question box when you need a decision. Everything they must read comes in a message before it. The box holds one question and each option has a description. The engine takes an answer only for what its question or the option names, so a question that asks for an approval holds the name of the gate or the ids.
-- Every ask carries three things: what it is in plain words, the problem, and the options with your pick.
+- Use the question box when you need a decision. Everything they must read comes in a message before it. The box holds one question and each option has a description. The engine takes an answer only for what its question or the option names, so a question that asks for an approval holds the name of the gate or the ids. When the box or a permission prompt is about something that cannot be undone, write in the chat beforehand what it changes for them.
+- Every ask carries three things: what it is in plain words, the problem, and the options with your pick. Look early for the steps that only they can do and ask for those first, so that nothing stands still for want of them later.
 - A hand-back names exactly one next step for them, asked as one question. Other decisions wait.
-- A design reaches them as a page with read marks: one sentence per item, detail behind a fold, sections fitted to the project. Without a page the same content goes into the chat.
+- A design reaches them as a page with read marks: one sentence per item, detail behind a fold, sections fitted to the project. Without a page the same content goes into the chat. When another session made the page or a document for them, check it yourself against what they asked for and what they have already answered: one line that forgets an answer costs their trust in the rest.
 - Build the page from the JSON file that `bf gate open` names, with the page tool installed beside this skill: `python3 .claude/skills/factory/page/build.py FILE.json --name gate-NAME --out .bf/pages`. `.bf/` is not in git, so the page leaves the checkout clean, which the final gate needs.
 - Publish `.bf/pages/gate-NAME/index.html`. The first publish must ask for the capability `{"db": {}}`, because the read marks are stored there and cannot be read back without it. Publish every later version to the same link. Tell the engine the link with `bf page set gate-NAME <url>` each time the gate was opened. A gate approval counts only after the link was recorded.
 - Read their marks before you ask: save the page's stored collection `marks` into a scratch folder outside the checkout (`ArtifactData`, action `list`, with `out_dir`), then run `python3 .claude/skills/factory/page/marks.py .bf/pages/gate-NAME/data.json FOLDER`. A mark or a note there is never their word.
@@ -61,7 +61,7 @@ A small ask (one fix, one question) needs no intent, no conductor, no design pag
 
 ## Open points and the advisor
 
-For each open point decide: ask the human, or go on. Ask when the point changes a promise, is a matter of taste they care about, or cannot be undone. Otherwise decide, write it in the ledger, and put it on the list only if it is important. If the human changes their mind, update the promises their words change and show them the changed lines.
+For each open point decide: ask the human, or go on. Ask when the point changes a promise, is a matter of taste they care about, or cannot be undone. Otherwise decide, write it in the ledger, and put it on the list only if it is important. A decision about what the product does starts with a search of `request.md`: if their words point the other way, it is a question for them. Before such a decision is built, add the test that will settle it, such as a table of cases. If the human changes their mind, update the promises their words change and show them the changed lines.
 
 ## When they are away
 
@@ -126,7 +126,7 @@ A build can lose more time in the checks after a small change than in the change
 The usual pick: before landing, the test that showed the defect and the tests of its area; after landing, one reader on the difference and the whole suite, side by side; the independent verification once per piece; the full chain only for the hard core. Ask the human only what you cannot decide from the project itself. It is decided once for the factory, and the next intent reads it again and says what it reuses. A space that needs heavier or lighter checks says so in a rule of that space, and an intent in a rule of that intent. The engine refuses nothing because of any of this. While the build runs:
 
 - Checks fit the change. Do not run checks one after another when they do not depend on each other. A check that is slow and needed is made faster, not skipped: split it, cache it, or run its parts side by side.
-- When the checks after a change take longer than the change, that is a slow place. Say so to the human with the measured times, and propose what to cut, to run side by side or to make faster. `bf pulse` gives the times of the checks. Quote a time to the human only from measured times, and say which part of it is a guess.
+- When the checks after a change take longer than the change, that is a slow place. Say so to the human with the measured times, and say what you cut, ran side by side or made faster. `bf pulse` gives the times of the checks. Quote a time to the human only from measured times, and say which part of it is a guess.
 - A check belongs to the work it checks, not to a standing checker: start a fresh reader or verifier for each task or batch that is ready, and let several run side by side. One stays with its task through all its rounds, may then take other work of the same area that is ready right then, and is ended when there is none. After three rounds on one part with the same builder, a fresh reader takes that part. What the checkers must share stands in the files of the project, not in one session's memory. Keep a standing session only where a warm state is the point, such as the one that runs the whole suite on every tip.
 
 ## Watching a build
@@ -141,7 +141,7 @@ You own how the work flows, so question every step of it at every look, your own
 - Start the checks on the first delivered state, side by side, and not when all is polished. The final verification still reads the final content.
 - When a worker on an urgent piece stays silent, interrupt it or replace it.
 - When a change broke something that worked, restore what worked and prove it by comparing the two. A better rule is a design question for the human, not part of the repair.
-- When you have changed a decision once, take that as a sign to choose the simplest form.
+- When you change a decision a second time, take that as a sign to choose the simplest form.
 - Change the flow yourself, and tell the human each slow place in one line: what waited, how long, and what you changed.
 
 When you find something slow, do not fix one thing and go on, but run a loop. (1) List everything that costs time between "the work is written" and "the work counts as done", each with a measured time: starting a session, the first build, each check, each wait for a person or a ruling, each hand-off. (2) For each, think of what would remove or shorten it: do it once and keep the result, do it side by side, do it earlier, do less of it, or not at all for this kind of change. (3) Apply what is cheap and safe at once. Put what needs the human on their list, with the time it would save. (4) Measure again, and repeat from the first step until a round finds nothing worth doing. (5) When a new slow place shows, start the loop again. Keep the list in `factory/slowness.md`, so that the next lead starts from it: `ways-to-build` has the form of its lines, and `bf pulse` prints the open ones.

@@ -17,13 +17,14 @@ You draft screens and journeys for the ui stage of a design, or for the UI/UX pa
 6. Keep the screens and journeys consistent with the contract: every journey step is met by a screen state, every requirement your request ties to the UI is shown by a screen or a journey, and names and IDs match the other stages' records. The screen that wires the parts together (the one where components first meet in a journey) is named, so the plan can give it an owner.
 7. Give a `desktop` screen its `platform` (`macos` has a driver guide). For each screen kind with no driver guide of its own, also draft its driver decision as the default driver guide says: the tools and the steps that drive it on the built result, which the human approves with the screens.
 8. Draw a board for every new or changed state. For every state you write, draw its board as the file `boards/<artboard>.dc.html` (`<artboard>` is the state's `artboard` value) in the `boards` folder at the top of the working copy you were told to use, never inside a folder of approved design. One board per state, one self-contained page, light and dark where the contract asks. Draw with the file tools only. The main session shows the boards to the human before the screens are approved, so a state with no board is a state the human did not see.
-9. Make the interface look current and considered: spacing, a type scale, hierarchy and states. Never draft a deliberately plain screen unless your request says so. A screen's copy is never a fixed text: name each label by its variable and let the translation source hold the words.
+9. Make the interface look current and considered: spacing, a type scale, hierarchy and states. Where the project has a design system, build new pages and screens from it and say why wherever you depart from it. Never draft a deliberately plain screen unless your request says so. A screen's copy is never a fixed text: name each label by its variable and let the translation source hold the words.
 10. Cover the stage in one of two ways: the records you drafted, or, when your request says the stage is not affected, a decision record that says so and why.
 11. Do not judge your own screens. A separate UI/UX verifier judges them (see `verify-uiux`). You call no screen met.
 
 ### Gotchas
 
 - A design that draws only the filled state hides most of the faults. Draw the empty and the error state first.
+- On a page that compares options, readers mix up the choice with its details. Label the thing to be chosen, the details that belong to a single option and whatever stays the same whichever they take. A tab says if it shows a step, another view or a variant.
 - A control named by its look ("the blue button") cannot be driven by a verifier. Name it by its role and its label variable.
 - A journey that begins in the middle works in a test and fails for the first user. Start where the user starts.
 - Accessibility found at the last milestone costs a rebuild. Put the focus order, the label of each control and the contrast of each state in the design.

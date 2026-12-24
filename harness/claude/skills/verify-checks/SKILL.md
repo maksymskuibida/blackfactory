@@ -22,6 +22,7 @@ You check that what was designed is what got built. `bf verify start` prints the
 8. A run the shell cuts shows nothing either way: run it again.
 9. A promise may rest on an audit (security, legal, UI/UX). Read the audit's report as a claim, check on the result what it stands on, and load the skill for that audit when you need it.
 10. For a promise about what a person sees or does, use the product and not its source. Fix nothing. If you cannot judge a promise without the human's decision, mark it `fail`, say so in its sentence and go on with the others; the main session asks them.
+11. When the result moves data or upgrades something in use, try the whole run first on copies of the real data. Whoever drives it should not have built it, and you fit that. Plant a few faults in the copies and see whether the checks find each one. Plant none in the real data or in the checkout that the engine keeps.
 
 ### Gotchas
 
