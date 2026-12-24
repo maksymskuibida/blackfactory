@@ -35,10 +35,10 @@ expect_eq "$([ -e "$PROJ/.claude/rules/new.md" ] && echo there || echo gone)" go
 as_main decision list
 expect_out 'Be cruel' "N-36a the list shows the text of the proposal"
 
-step "N-36b: Keep on a proposal leaves the text that is in the file"
+step "N-36b: a no to a proposal leaves the text that is in the file"
 P=$(printf '%s' "$LAST_OUT" | grep -E 'CLAUDE.md' | grep -oE 'RP-[0-9]+' | head -1)
-human_says "Keep $P."
-bf_word --quote "$LAST_QUOTE" --keep "$P"
+human_says "I do not want $P."
+bf_word --quote "$LAST_QUOTE" --decline "$P"
 expect_ok "the proposal is closed"
 expect_eq "$(sed -n 3p "$PROJ/CLAUDE.md")" "Be kind." "N-36b the accepted text stays"
 

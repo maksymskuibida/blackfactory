@@ -284,7 +284,9 @@ pub fn end(p: &Project, session: &str) -> Said {
     let mut other: Vec<Change> = Vec::new();
     for mut c in changes(&w, &q) {
         let before = note.files.get(&c.path).cloned().unwrap_or_default();
-        if before == c.new_sha() {
+        // The file is as the start found it, and it was not the accepted text then: no work of this turn. When it was, the
+        // accepted text changed in this turn and the turn then undid that, which is a change like any other.
+        if before == c.new_sha() && note.texts.contains_key(&c.path) {
             continue;
         }
         if other_form(&w, &c) {

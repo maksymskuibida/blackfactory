@@ -30,6 +30,13 @@ fn ask(fx: &Fx, by: &Caller, run: &str, dir: &str) -> Out {
     as_caller(fx, by, "oldrun ask ", &["oldrun", "ask", run, "--records", dir, "--json"])
 }
 
+/// What an ask prints for a person.
+pub fn asked(fx: &Fx, run: &str, dir: &str) -> String {
+    let o = as_caller(fx, &who("asker", "", ""), "oldrun ask ", &["oldrun", "ask", run, "--records", dir]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    o.stdout
+}
+
 fn token(fx: &Fx, run: &str, dir: &str) -> String {
     let o = ask(fx, &who("asker", "", ""), run, dir);
     assert_eq!(o.code, 0, "{}", o.all());
@@ -480,6 +487,35 @@ fn the_parts_together_hold_every_item_once_and_a_source_is_printed_once() {
 }
 
 #[test]
+fn an_ask_counts_the_same_items_as_the_check_also_after_items_were_added() {
+    let (fx, records) = moved();
+    let dir = text(&records);
+    let same = |all: usize, open: usize| {
+        let said = ask(&fx, &who("asker", "", ""), RUN, &dir);
+        assert_eq!((&said.json()["all"], &said.json()["items"]), (&json!(all), &json!(open)));
+        let told = check(&fx, &dir).all();
+        let sum = format!("{} of {all} items passed, 0 failed, {open} are unread.", all - open);
+        assert!(told.contains(&sum), "{told}");
+        let words = as_caller(&fx, &who("asker", "", ""), "oldrun ask ", &["oldrun", "ask", RUN, "--records", &dir]).stdout;
+        let told = format!("Of the {all} items of {RUN} that have to be read, {open} still wait for a reader");
+        assert_eq!(words.contains(&told), open > 0, "{words}");
+    };
+    same(5, 5);
+    // A promise on old text, a new one, an entry that is not carried and one of the ledger, before anybody read and after.
+    let more = "- N-4 | promise | It goes out. [R-4 all]\n  pins: R-4 @R-4\n- N-5 | promise | Another new thing.\n  from: new\n\n## Not carried\n\n- R-1 | dropped | R-2 says more. [R-1 all] [by R-2]\n  pins: R-1 @R-1\n";
+    let design = DESIGN.replace("\n## Not carried\n\n", more);
+    put(&fx, &records, &design);
+    same(8, 8);
+    read_all(&fx, RUN, &dir);
+    same(8, 0);
+    let added = design.replace("- N-5 |", "- N-6 | promise | One more thing.\n  from: new\n- N-5 |");
+    put(&fx, &records, &added);
+    same(9, 1);
+    fs::write(records.join("../ledger.md"), format!("{LEDGER}- L-3 | answer | Never more than three.\n  from: Q-1\n")).unwrap();
+    same(10, 2);
+}
+
+#[test]
 fn an_edit_of_one_promise_makes_that_one_unread_and_no_other() {
     let (fx, records) = moved();
     let dir = text(&records);
@@ -529,12 +565,14 @@ fn an_item_that_leaves_the_reading_is_named_by_the_check_and_at_the_end_of_the_m
     // The failed item loses its old id, and the one that passed is deleted.
     more("- L-3 | note | Yes to that.\n");
     let o = check(&fx, &dir);
-    assert_eq!(o.code, 0, "{}", o.all());
+    // The end of the move refuses over them, so the check does too, before the human approves anything.
+    assert!(o.code == 2 && o.all().contains("`bf oldrun done` refuses over them"), "{}", o.all());
     let failed = "L-3 left the reading after a reader failed it: it stands in ../ledger.md, line 8";
     for part in [failed, "The reader said: Compared with its sources.", "is in the new files any more: L-4.", "5 of 5 items passed"] {
         assert!(o.stdout.contains(part), "{part}: {}", o.stdout);
     }
-    let json = fx.must(&["oldrun", "check", RUN, "--records", &dir, "--json"]).json();
+    let json = first_value(&fx.bf(&["oldrun", "check", RUN, "--records", &dir, "--json"]).stdout);
+    assert_eq!(json["ok"], false);
     let left = json!([{"id": "L-3", "file": "../ledger.md", "line": 8, "failed": true},
         {"id": "L-4", "file": null, "line": null, "failed": false}]);
     assert_eq!(json["readings"]["left"], left);
@@ -545,7 +583,14 @@ fn an_item_that_leaves_the_reading_is_named_by_the_check_and_at_the_end_of_the_m
     let o = check(&fx, &dir);
     assert!(o.stdout.contains("L-3 left the reading after a reader failed it: no item of that id"), "{}", o.stdout);
     assert!(o.stdout.contains("any more: L-4, L-5."), "{}", o.stdout);
-    approve_design(&fx, RUN, "next");
+    // The human approves no page that does not name them.
+    let gate = fx.bf(&["gate", "open", "design", "--kind", "design", "--intent", "next"]);
+    assert!(gate.code == 2 && gate.all().contains("L-3 left the reading after") && gate.all().contains("L-4, L-5"), "{}", gate.all());
+    // With an unread item beside them the check does not say that the migrator is done.
+    more("- L-6 | note | R-4 once more.\n  from: R-4\n");
+    let o = check(&fx, &dir);
+    assert!(o.code == 2 && o.all().contains("L-4, L-5") && o.all().contains("1 are unread") && !o.all().contains("The migrator is done"), "{}", o.all());
+    more("");
     // The move does not end over them until the main session lets each one go, which the human sees and can take back.
     let refused = |words: &str| {
         let o = fx.bf(&["oldrun", "done", RUN]);
@@ -559,12 +604,36 @@ fn an_item_that_leaves_the_reading_is_named_by_the_check_and_at_the_end_of_the_m
         assert_eq!(o.code, 0, "{}", o.all());
         assert!(o.stdout.contains(&format!("{id} may stay out of the reading")), "{}", o.stdout);
     }
+    assert_eq!(check(&fx, &dir).code, 0);
     let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
     assert!(list.contains("L-3, a part of the move") && list.contains("Compared with its sources."), "{list}");
     // The human has the last word on each before the move ends.
     refused("the human has not answered that on their list: D-1, D-2, D-3");
     approve_design(&fx, RUN, "next");
     fx.must(&["oldrun", "done", RUN]);
+}
+
+/// The value of a command that prints data and then refuses.
+fn first_value(out: &str) -> Value {
+    serde_json::Deserializer::from_str(out).into_iter::<Value>().next().unwrap().unwrap()
+}
+
+/// No gate shows the ledger, so an entry for the human there is a gap from the start and not only at the end.
+#[test]
+fn an_entry_for_the_human_in_the_ledger_is_a_gap_of_the_check() {
+    let (fx, records) = moved();
+    let dir = text(&records);
+    read_all(&fx, RUN, &dir);
+    assert_eq!(check(&fx, &dir).code, 0);
+    let design = fs::read_to_string(records.join("design.md")).unwrap();
+    let cut = design.find("## Not carried").unwrap();
+    let ledger = fs::read_to_string(records.join("../ledger.md")).unwrap();
+    fs::write(records.join("../ledger.md"), format!("{ledger}\n{}", &design[cut..])).unwrap();
+    fs::write(records.join("design.md"), &design[..cut]).unwrap();
+    let o = check(&fx, &dir);
+    assert!(o.code == 2 && o.all().contains("R-5 stands under \"Not carried\" in the ledger"), "{}", o.all());
+    let done = fx.bf(&["oldrun", "done", RUN]);
+    assert!(done.code == 2 && done.all().contains("gaps"), "{}", done.all());
 }
 
 #[test]
@@ -600,8 +669,8 @@ fn a_move_is_not_done_before_the_human_approved_what_is_not_carried_as_it_stands
     fs::write(records.join("../ledger.md"), format!("{LEDGER}\n## Not carried{entries}")).unwrap();
     read_all(&fx, RUN, &dir);
     let shut = fx.bf(&["gate", "open", "design", "--kind", "design", "--intent", "next"]);
-    assert!(shut.code == 2 && shut.all().contains("finds 1 gaps"), "{}", shut.all());
-    no("finds 1 gaps");
+    assert!(shut.code == 2 && shut.all().contains("finds 2 gaps"), "{}", shut.all());
+    no("finds 2 gaps");
     assert!(check(&fx, &dir).all().contains("R-5 (requirement, Title R-5) is approved, and no item"));
     fs::write(records.join("../ledger.md"), LEDGER).unwrap();
     put(&fx, &records, &other);
@@ -773,6 +842,14 @@ fn outside_ask(fx: &Fx, by: &Caller) -> Out {
     as_caller(fx, by, "oldrun outside-ask ", &["oldrun", "outside-ask", RUN])
 }
 
+/// What stands behind the folds of the entries about files, newest entry last.
+fn folds(fx: &Fx) -> String {
+    let log = fs::read_to_string(fx.root.join("factory/spaces/default/intents/next/log/events.jsonl")).unwrap();
+    let lines = log.lines().map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap());
+    let folds = lines.filter_map(|l| l["outside_git"]["listed"].as_array().cloned()).flatten();
+    folds.map(|x| x.as_str().unwrap().to_string() + "\n").collect()
+}
+
 const SESSION: &str = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
 
 /// The human says these words, and the main session records them as this act.
@@ -803,7 +880,9 @@ fn a_move_is_not_done_before_the_human_answered_for_the_files_that_lie_in_no_com
     let again = outside_ask(&fx, &main);
     assert!(again.code == 0 && again.stdout.contains("already: D-1"), "{}", again.all());
     let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
-    assert!(list.contains("D-1") && list.contains("looks/a.html in "), "{list}");
+    assert!(list.contains("that no branch of the project has: 1. Places: 1, each behind a fold"), "{list}");
+    // A short fold stands whole in the terminal.
+    assert!(list.contains("not committed there: 1\n    In looks/ (1):\n    looks/a.html\n"), "{list}");
     done_refuses(&fx, "the human has not answered yet");
     let start = fx.bf_env(&fx.root, &["oldrun", "start", RUN, "--to", "next"], "", &[("CLAUDE_CODE_SESSION_ID", SESSION)]);
     assert_eq!(start.code, 0, "{}", start.all());
@@ -841,7 +920,7 @@ fn a_move_is_not_done_while_ignored_files_may_be_meant_or_a_copy_cannot_be_read(
     fs::write(fx.root.join(".gitignore"), ".bf/\n.claude/\nout/\n").unwrap();
     fs::create_dir_all(fx.root.join("web/out")).unwrap();
     fs::write(fx.root.join("web/out/one.png"), "1").unwrap();
-    done_refuses(&fx, "1 ignored files under out/");
+    done_refuses(&fx, "1 files under out/");
     fs::remove_file(fx.root.join("web/out/one.png")).unwrap();
     let copy = fx.root.join(".claude/worktrees/look");
     git(&fx.root, &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()]);
@@ -878,10 +957,11 @@ fn a_reader_without_the_brackets_fails_a_lost_unit_and_shows_a_moved_one_to_the_
     let other = given.replace("; R-1 2", "");
     assert_ne!(given, other);
     assert_eq!(read_as(&fx, &one, RUN, &dir, &token, &other).code, 0);
-    // Another reader learns of that only that something failed.
+    // Another reader learns nothing of that, and gets the numbers of their own verdicts.
     let second = read_as(&fx, &fresh(), RUN, &dir, &token, &blind_verdicts(&all[2..3]));
-    assert!(second.code == 0 && second.stdout.contains("1 failed"), "{}", second.all());
+    assert!(second.code == 0 && second.stdout.contains("Your verdicts are recorded: 1, of them 1 passed and 0 failed."), "{}", second.all());
     assert!(!second.all().contains("N-1") && !second.all().contains("R-1"), "{}", second.all());
+    assert!(!second.all().contains("items passed"), "{}", second.all());
     let said = check(&fx, &dir).all();
     let lost = "N-1 was failed by its reader: The assignment differs. The promise names R-1 2, and the reader without";
     assert!(said.contains(lost), "{said}");
@@ -930,11 +1010,12 @@ fn an_answer_counts_only_for_files_that_the_entry_named() {
     assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
     let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
     let page = yes_to_a_gate(&fx, "files");
-    for said in [&list, &page] {
-        for name in ["looks/a.html in ", "looks/b.html in ", "5.html, 6.html", "web/deep/: 7.html", "under g44/"] {
-            assert!(said.contains(name), "{name}: {said}");
-        }
+    for name in ["looks/a.html", "looks/b.html", "In web/ (6):", "web/6.html", "In web/deep/ (1):", "web/deep/7.html", "Under g44/ (1)"] {
+        assert!(page.contains(name), "{name}: {page}");
     }
+    // The list in the terminal has a line for each place, and names no file of a long one.
+    assert!(list.contains("that a record may mean: 45\n") && !list.contains("g44"), "{list}");
+    assert!(list.lines().all(|l| l.len() < 600), "{list}");
     fx.must(&["oldrun", "done", RUN]);
 }
 
@@ -980,7 +1061,7 @@ fn a_large_group_of_ignored_files_is_known_by_its_folders_and_the_end_says_what_
     assert_eq!(outside_ask(&fx, &main).code, 0);
     word(&fx, "Keep D-1 as it is.", &["--keep", "D-1"]);
     many("web/other/out", 1);
-    done_refuses(&fx, "202 ignored files under out/");
+    done_refuses(&fx, "202 files under out/");
     assert_eq!(outside_ask(&fx, &main).code, 0);
     word(&fx, "Keep D-2 as it is.", &["--keep", "D-2"]);
     let copy = fx.root.join(".claude/worktrees/look");
@@ -1009,12 +1090,9 @@ fn an_ignored_file_whose_bare_name_a_record_gives_is_shown_before_an_answer_coun
         let look = fx.must(&["oldrun", "outside", RUN]).stdout;
         assert!(look.contains("such as build/x/home-final.html"), "{look}");
         assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
-        let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
         let page = yes_to_a_gate(&fx, "files");
-        for said in [&list, &page] {
-            assert!(said.contains("build/x/: home-final.html"), "{said}");
-            assert_eq!(said.contains("build/p019/: index.html"), named == "all", "{said}");
-        }
+        assert!(page.contains("build/x/home-final.html"), "{page}");
+        assert_eq!(page.contains("build/p019/index.html"), named == "all", "{page}");
         fx.must(&["oldrun", "done", RUN]);
         // Another file of a rare name is another question, in a large group too.
         put("build/p001/home-final.html".into());
@@ -1038,8 +1116,9 @@ fn a_large_group_names_the_first_file_of_each_end_of_a_path_and_the_record_that_
         }
     }
     assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
-    let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
-    assert!(list.contains("that a record may mean, such as default/first Q-1 (build/p00/parts/: one.html, two.html, build/p01/parts/: one.html, two.html, build/p02/parts/: one.html and 205 more)"), "{list}");
+    let all = folds(&fx);
+    let lines = "Under build/ (210), which a record may mean, such as default/first Q-1:\nIn build/p00/parts/ (2):\nbuild/p00/parts/one.html\nbuild/p00/parts/two.html\nIn build/p01/parts/ (2):\nbuild/p01/parts/one.html\nbuild/p01/parts/two.html\nIn build/p02/parts/ (1):\nbuild/p02/parts/one.html\nAnd 205 more.\n";
+    assert!(all.contains(lines), "{all}");
 }
 
 /// The run of `moved` with everything read and approved, whose question has this context, and with this many files of one
@@ -1067,11 +1146,11 @@ fn builds(fx: &Fx, folder: &str, many: usize, file: &str) {
 fn a_large_group_with_one_end_of_a_path_still_names_the_first_five_files() {
     let fx = ready_with_builds("Approved is parts/one.html.", 210, "parts/one.html");
     assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
-    let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
+    let all = folds(&fx);
     for n in 0..5 {
-        assert!(list.contains(&format!("shots/p{n:03}/parts/: one.html")), "{n}: {list}");
+        assert!(all.contains(&format!("shots/p{n:03}/parts/one.html\n")), "{n}: {all}");
     }
-    assert!(list.contains("and 205 more"), "{list}");
+    assert!(all.contains("And 205 more."), "{all}");
 }
 
 #[test]
@@ -1082,7 +1161,7 @@ fn an_answer_for_a_large_group_does_not_count_for_a_named_folder_inside_it() {
     word(&fx, "Keep D-1 as it is.", &["--keep", "D-1"]);
     fx.must(&["oldrun", "done", RUN]);
     builds(&fx, "looks/q", 210, "one.png");
-    done_refuses(&fx, "210 ignored files under shots/");
+    done_refuses(&fx, "210 files under shots/");
 }
 
 #[test]
@@ -1096,10 +1175,11 @@ fn a_path_end_that_first_appears_in_a_large_group_after_the_answer_is_asked_abou
     // It was listed with its content. Now it has another one, and too many files fit the end for that.
     fs::write(fx.root.join("shots/a000/parts/three.html"), "later").unwrap();
     builds(&fx, "z", 5, "parts/three.html");
-    done_refuses(&fx, "216 ignored files under shots/");
+    done_refuses(&fx, "216 files under shots/");
     assert_eq!(outside_ask(&fx, &main).code, 0);
-    let list = fx.must(&["decision", "list", "--intent", "next"]).stdout;
-    assert!(list.contains("shots/a000/parts/: three.html"), "{list}");
+    let all = folds(&fx);
+    let last = all.rsplit("Under shots/").next().unwrap();
+    assert!(last.contains("shots/a000/parts/three.html\n"), "{all}");
 }
 
 #[test]
@@ -1126,7 +1206,7 @@ fn a_gate_page_and_installed_packages_ask_nobody_and_a_build_and_what_git_does_n
     put("web/dist/looks/home.html");
     let look = fx.must(&["oldrun", "outside", RUN]).stdout;
     assert!(!look.contains("Approved,"), "{look}");
-    done_refuses(&fx, "1 ignored files under dist/");
+    done_refuses(&fx, "1 files under dist/");
     fs::remove_dir_all(fx.root.join("web/dist")).unwrap();
     // A folder of such a name that git does not ignore is a person's.
     for file in ["pods/looks/home.html", ".gradle/looks/home.html", "data/a.json"] {
@@ -1157,4 +1237,143 @@ fn with_a_folder_of_the_project_named_a_relative_path_is_meant_from_there() {
     let args = ["oldrun", "read", RUN, "--records", near, "--token", &token, "--file", "mine.md"];
     let read = from_outside(&args);
     assert_eq!(read.code, 0, "{}", read.all());
+}
+
+/// The run of `moved` with everything read and approved, whose question has this context, and no drawing.
+fn ready_with(context: &str) -> Fx {
+    ready_with_builds(context, 0, "")
+}
+
+fn put_file(root: &std::path::Path, file: &str, text: &str) {
+    let file = root.join(file);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
+}
+
+/// Files in a folder such as `bin` or `node_modules` are one line of the entry. Each is asked about with its content, whether
+/// the record names it, the folder, a folder around it or one inside it, or a name that it has.
+#[test]
+fn files_among_packages_are_one_line_and_a_change_to_any_is_asked_about() {
+    let cases = [
+        ("All of tools/, and tools/bin/.", "tools/bin/deploy.sh"),
+        ("All of tools/.", "tools/bin/deploy.sh"),
+        ("Run bin/deploy.sh.", "tools/bin/deploy.sh"),
+        ("All of .design-cache/.", ".design-cache/home.html"),
+        ("See node_modules/p/fix.js.", "node_modules/p/fix.js"),
+        ("All of .design-cache/looks/, each with an index.html.", ".design-cache/looks/f/index.html"),
+        ("All of web/.", "web/node_modules/p/index.js"),
+        ("The start is in index.js.", "web/node_modules/p/index.js"),
+    ];
+    for (context, file) in cases {
+        let fx = ready_with(context);
+        let (folder, name) = file.rsplit_once('/').unwrap();
+        let (_, ending) = name.rsplit_once('.').unwrap();
+        put_file(&fx.root, file, "one");
+        // The name of a file says enough in some cases, and its folder in the others.
+        let named = context.contains(name);
+        for n in 0..8 {
+            let more = if named { format!("{folder}/{n}/{name}") } else { format!("{folder}/{n}.{ending}") };
+            put_file(&fx.root, &more, "one");
+        }
+        assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0, "{context}");
+        let all = folds(&fx);
+        // One that the record gives by its whole path stands by name, and the others are counted.
+        match context.contains(file) {
+            true => assert!(all.contains(&format!("\n{file}\n")), "{context}: {all}"),
+            false => assert!(all.contains("Only counted: ") && all.contains("still noticed."), "{context}: {all}"),
+        }
+        assert!(all.lines().count() < 6 && all.lines().all(|l| l.len() < 600), "{context}: {all}");
+        word(&fx, "Keep D-1 as it is.", &["--keep", "D-1"]);
+        fx.must(&["oldrun", "done", RUN]);
+        fx.must(&["oldrun", "start", RUN, "--to", "next"]);
+        put_file(&fx.root, file, "two");
+        done_refuses(&fx, folder);
+        // Later packages with the same names take nothing away.
+        for n in 10..20 {
+            put_file(&fx.root, &format!("zz/node_modules/{n}/{name}"), "x");
+        }
+        done_refuses(&fx, folder);
+    }
+}
+
+/// Committed in a worktree on no branch, a file in a build folder goes with the worktree as any other does.
+#[test]
+fn a_committed_file_among_packages_keeps_the_move_open() {
+    let cases = [
+        ("All of tools/.", "tools/bin/deploy.sh"),
+        ("All of design/.", "design/build/plan.html"),
+        ("All of web/.", "web/node_modules/p/fix.js"),
+    ];
+    for (context, file) in cases {
+        let fx = ready_with(context);
+        let copy = fx.root.join(".claude/worktrees/look");
+        git(&fx.root, &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()]);
+        put_file(&copy, file, "x");
+        git(&copy, &["add", "-A"]);
+        git(&copy, &["commit", "-q", "-m", "it"]);
+        done_refuses(&fx, &format!("{file}, committed only in the worktree"));
+    }
+}
+
+/// An old branch can have no ignore file, and then git calls each installed package a new file.
+#[test]
+fn thousands_of_packages_are_one_line() {
+    let fx = ready_with("All of web/, and the start is in index.js.");
+    for n in 0..1000 {
+        put_file(&fx.root, &format!("web/node_modules/p{n:03}/index.js"), "x");
+    }
+    put_file(&fx.root, "web/looks/a.html", "x");
+    assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
+    let all = folds(&fx);
+    let line = "Only counted: 1000 files in web/node_modules/, where packages, a cache or a build are kept: web/node_modules/p000/index.js, ";
+    assert!(all.contains(line) && all.contains("web/node_modules/p004/index.js and 995 more. A change"), "{all}");
+    assert!(all.contains("In web/looks/ (1):\nweb/looks/a.html\n"), "{all}");
+    assert!(all.lines().count() < 8, "{all}");
+}
+
+/// The name of a fold does not grow with the places.
+#[test]
+fn a_file_in_many_places_has_a_short_line() {
+    let fx = ready_with("See looks/home.html.");
+    let clone = fx.root.parent().unwrap().join("tried");
+    git(&fx.root, &["clone", "-q", ".", clone.to_str().unwrap()]);
+    git(&clone, &["checkout", "-q", "-b", "b00"]);
+    put_file(&clone, "looks/home.html", "x");
+    git(&clone, &["add", "-A"]);
+    git(&clone, &["-c", "user.name=O", "-c", "user.email=o@example.invalid", "commit", "-q", "-m", "it"]);
+    for n in 1..61 {
+        git(&clone, &["checkout", "-q", "-b", &format!("b{n:02}")]);
+        git(&clone, &["-c", "user.name=O", "-c", "user.email=o@example.invalid", "commit", "-q", "--allow-empty", "-m", "more"]);
+    }
+    // A file that no record names is only counted there.
+    put_file(&clone, "other.txt", "x");
+    git(&clone, &["add", "-A"]);
+    git(&clone, &["-c", "user.name=O", "-c", "user.email=o@example.invalid", "commit", "-q", "-m", "other"]);
+    fx.must(&["cleanup", "add", "clone", clone.to_str().unwrap(), "--why", "tried", "--intent", "next"]);
+    done_refuses(&fx, "and 56 more");
+    assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
+    let all = folds(&fx);
+    assert!(all.contains("and 56 more: 1\n") && all.contains("Not listed, only counted") && all.lines().all(|l| l.len() < 900), "{all}");
+}
+
+/// Nobody answers for a file that a record means and that they were not shown: it stands by name beside the count.
+#[test]
+fn a_file_that_a_record_names_whole_stands_by_name_beside_the_count() {
+    for committed in [false, true] {
+        let fx = ready_with("All of web/ is approved, and web/dist/z-look.html above all.");
+        let copy = fx.root.join(".claude/worktrees/look");
+        git(&fx.root, &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()]);
+        for n in 0..10 {
+            put_file(&copy, &format!("web/dist/{n}.js"), "x");
+        }
+        put_file(&copy, "web/dist/z-look.html", "x");
+        if committed {
+            git(&copy, &["add", "-A"]);
+            git(&copy, &["commit", "-q", "-m", "it"]);
+        }
+        assert_eq!(outside_ask(&fx, &who("asker", "", "")).code, 0);
+        let all = folds(&fx);
+        assert!(all.contains("In web/dist/ (1):\nweb/dist/z-look.html\n"), "{committed}: {all}");
+        assert!(all.contains("Only counted: 10 files in web/dist/"), "{committed}: {all}");
+    }
 }

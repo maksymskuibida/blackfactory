@@ -125,13 +125,29 @@ fn rule_texts(e: &Entry) -> Vec<String> {
         .collect()
 }
 
-/// Both texts of an open change, for a list in the terminal. Nothing for any other entry.
+/// How many lines of a fold a list in the terminal shows. Of a longer one it shows the name.
+const LINES_OF_A_FOLD: usize = 12;
+
+/// The folds of an entry, for a list in the terminal: a short one whole, and of a long one where the files are and how many.
+fn folds_shown(parts: &[(String, String)]) -> Vec<String> {
+    let folds = parts.iter().filter(|(name, _)| name == "fold");
+    let shown = folds.flat_map(|(_, text)| {
+        let n = match text.lines().count() {
+            n if n <= LINES_OF_A_FOLD => n,
+            _ => 1,
+        };
+        text.lines().take(n)
+    });
+    shown.map(|x| ["    ", x].concat()).collect()
+}
+
+/// Both texts of an open change, for a list in the terminal, and the folds of any other entry.
 pub fn both_texts(e: &Entry) -> Vec<String> {
     if e.kind == "rules" {
         return rule_texts(e);
     }
     let Some(id) = e.id.strip_prefix(CHANGE_PREFIX) else {
-        return Vec::new();
+        return folds_shown(&e.parts);
     };
     let of = |name: &str| e.parts.iter().find(|(n, _)| n == name).map(|(_, v)| v);
     [
@@ -168,6 +184,7 @@ pub fn filed_entry(id: &str, text: Option<&EntryText>, redo: bool) -> Entry {
     if redo {
         parts.push(("state".into(), t("flowcmd.entry.redo_asked", &[])));
     }
+    parts.extend(e.folds.iter().map(|x| ("fold".to_string(), x.clone())));
     Entry {
         id: id.to_string(),
         kind: if e.kind.is_empty() {

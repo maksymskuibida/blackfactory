@@ -2,6 +2,7 @@
 //! project, so they show in every intent. The deciding function never sees them: they join its list afterwards, as
 //! the lines without a seal do. None of them holds a gate or keeps an intent from being finished.
 
+use super::plain_answer::{by_name, keeps_edit, About};
 use super::propose::{self, changes, other_form, state, waiting, Change};
 use super::quick::{self, Quick};
 use super::rule::{is_archived, text_now, Level, Step};
@@ -63,7 +64,7 @@ fn keeps_new(c: &Change, id: &str) -> String {
     t(key, &[("path", &c.path), ("id", id)])
 }
 
-/// What "keep" leaves in the file of a proposal. It writes nothing, so that is what stands there now: the accepted
+/// What a "no" leaves in the file of a proposal. It writes nothing, so that is what stands there now: the accepted
 /// text, unless something else came into the file since or the file is not watched here.
 fn keeps_proposal(w: Option<&Watch>, q: &Quick, path: &str) -> String {
     let now = w.map(|w| state(w, q, path));
@@ -150,6 +151,44 @@ fn proposed_words(w: &propose::Waiting, q: &Quick) -> String {
     out.join(" ")
 }
 
+/// The proposals on the list, each with what it does.
+pub fn proposed(p: &Project) -> BTreeMap<String, About> {
+    let q = quick::fresh(p).unwrap_or_default();
+    let all = on_the_list(p, &q).into_iter();
+    all.map(|w| (w.id.clone(), about(&w))).collect()
+}
+
+fn about(w: &propose::Waiting) -> About {
+    match (&w.step.replaces, &w.step.rule) {
+        _ if w.overtaken => About::Overtaken,
+        (Some(_), None) => About::TakesOut,
+        (None, None) if only_loses(w.old.as_deref(), w.new.as_deref()) => About::TakesOut,
+        _ => About::Brings,
+    }
+}
+
+/// Whether a new text of a whole file is the old one without some of its lines.
+fn only_loses(old: Option<&str>, new: Option<&str>) -> bool {
+    let lines = |text: Option<&str>| -> Vec<String> {
+        let all = text.unwrap_or_default().lines().map(str::trim);
+        all.filter(|l| !l.is_empty()).map(str::to_string).collect()
+    };
+    let (old, new) = (lines(old), lines(new));
+    let mut left = old.iter();
+    new.len() < old.len() && new.iter().all(|line| left.any(|l| l == line))
+}
+
+/// The two answers to a proposal in full. "Keep" could be read as either one, so the list says how it is taken. Empty for one
+/// that can no longer be made, because there only a "no" is left.
+fn answers(w: &propose::Waiting) -> String {
+    let key = match about(w) {
+        About::Overtaken => return String::new(),
+        About::TakesOut => "rules.answer.both_gone",
+        About::Brings => "rules.answer.both",
+    };
+    t(key, &[("id", &w.id)])
+}
+
 /// What waits and is on the list: the proposals into an archived space come back when the space does.
 fn on_the_list(p: &Project, q: &Quick) -> Vec<propose::Waiting> {
     let mut all = waiting(p, q);
@@ -183,7 +222,9 @@ pub fn entries(p: &Project) -> Vec<(String, EntryText)> {
             }
         };
         let keeps = keeps_proposal(watch.as_ref(), &q, &w.path);
-        let what = format!("{what}\n{keeps}");
+        let lines = [what, answers(&w), keeps];
+        let what = lines.iter().filter(|l| !l.is_empty());
+        let what = what.cloned().collect::<Vec<_>>().join("\n");
         // Of one step in the rules the rule is all that changes, so the list spares the rest of the file.
         let none = t("rules.entry.not_there", &[]);
         let none = Some(none.as_str());
@@ -323,7 +364,11 @@ pub fn refuse_redo(p: &Project, ids: &[String]) -> R<()> {
         });
     };
     let keeps = keeps_proposal(watch_of(p, &q).as_ref(), &q, &found.path);
-    let places = [("id", id.as_str()), ("keeps", &keeps)];
+    let places = [
+        ("id", id.as_str()),
+        ("answers", &answers(found)),
+        ("keeps", &keeps),
+    ];
     Err(from_key("rulefiles.redo.proposal", &places))
 }
 
@@ -413,9 +458,64 @@ impl FileNames {
     }
 
     /// Whether the text names the entry, by its id or by a file.
-    fn names(&self, text: &str, id: &str) -> bool {
+    pub fn names(&self, text: &str, id: &str) -> bool {
         let whole = id.to_lowercase();
         !self.held(text, id).is_empty() || words_in(text).any(|w| w == whole)
+    }
+
+    /// The text with a word of its own in the place of each name of a file ([`by_name`]). A name of several entries stands for
+    /// `first`. What is glued to a name stays, so that it is read too.
+    fn with_names(&self, text: &str, first: &str) -> String {
+        let is_open = |c: char| "\"'`(\u{201c}\u{201e}\u{ab}".contains(c);
+        let id_of = |name: &str| {
+            let name = name.trim_start_matches("./").to_lowercase();
+            let is = |id: &str| self.0.get(id).is_some_and(|names| names.contains(&name));
+            match is(first) {
+                true => Some(first),
+                false => self.0.keys().map(String::as_str).find(|id| is(id)),
+            }
+        };
+        let word = |word: &str| {
+            let start = word.trim_start_matches(is_open);
+            let marks = &word[..word.len() - start.len()];
+            // The longest beginning that is a name, with nothing but signs behind it: a name can end in a sign itself.
+            let core = start.trim_end_matches(|c: char| !c.is_alphanumeric()).len();
+            let ends = (core..=start.len())
+                .rev()
+                .filter(|at| start.is_char_boundary(*at));
+            let found = ends
+                .filter(|at| *at > 0)
+                .find_map(|at| Some((at, id_of(&start[..at])?)));
+            let Some((at, id)) = found else {
+                return word.to_string();
+            };
+            let (name, tail) = (by_name(id), &start[at..]);
+            // Quotation marks around the name alone are no words of somebody else.
+            let pairs = [
+                ("\"", '"'),
+                ("'", '\''),
+                ("\u{201c}", '\u{201d}'),
+                ("\u{201e}", '\u{201c}'),
+            ];
+            let pair = pairs.iter().find(|(open, _)| *open == marks);
+            match pair.and_then(|(_, close)| tail.strip_prefix(*close)) {
+                Some(tail) => format!("{name}{tail}"),
+                None => format!("{marks}{name}{tail}"),
+            }
+        };
+        let line = |line: &str| {
+            line.split_whitespace()
+                .map(word)
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        text.lines().map(line).collect::<Vec<_>>().join("\n")
+    }
+
+    /// Whether the message keeps this change by hand in a sentence that the engine takes for it.
+    fn keep_edit(&self, message: &str, id: &str) -> bool {
+        let all: Vec<&String> = self.0.keys().collect();
+        keeps_edit(&self.with_names(message, id), id, &all)
     }
 
     /// Whether a word is the name of such a file.
@@ -429,7 +529,8 @@ impl FileNames {
 /// file. No judge looks at a Keep, so words such as "go on" are none.
 ///
 /// The whole message is read. It holds "keep" or one of the policy's words of approval, and no word of refusal or of
-/// putting off, whatever that word is about. A name counts only as a whole: `docs/CLAUDE.md` is another file than `CLAUDE.md`.
+/// putting off, whatever that word is about, and each part of it is a sentence that the engine knows: "Keep CLAUDE.md" can
+/// mean the text from before, so only the id of the change or "the change of" the file names it. A name counts only as a whole: `docs/CLAUDE.md` is another file than `CLAUDE.md`.
 pub fn refuse_keep(
     p: &Project,
     ids: &[String],
@@ -443,7 +544,7 @@ pub fn refuse_keep(
     };
     let files = FileNames::of(p);
     let human = &p.policy.human;
-    let lists = crate::decisions::Words::of(human);
+    let lists = human.words();
     let refusal = lists.refusal_in(message);
     let approves = crate::decisions::first_hit(message, &human.approval_words).is_some();
     let says_yes = approves || says_keep(message);
@@ -458,14 +559,17 @@ pub fn refuse_keep(
             return Err(from_key("rulefiles.keep_other", &places));
         }
         let names_it = |text: &str| files.names(text, &id);
-        // A file with a word of refusal in its name can be kept by the id of its entry only.
+        // Only the id serves for a file with a word of refusal in its name, and for one whose name is not read as one word. What a
+        // refusal shows has to be taken.
         let in_name = crate::decisions::first_hit(&c.path, &human.refusal_words).is_some();
-        let say = if in_name { &id } else { &c.path };
+        let by_id = in_name || files.with_names(&c.path, &id) != by_name(&id) || !names_it(&c.path);
+        let say = if by_id { &id } else { &c.path };
         let keeps = keeps_new(&c, &id);
         if let Some(word) = &refusal {
             let places = [
                 ("path", c.path.as_str()),
                 ("word", word),
+                ("id", id.as_str()),
                 ("say", say),
                 ("keeps", &keeps),
             ];
@@ -475,13 +579,28 @@ pub fn refuse_keep(
             let places = [
                 ("id", id.as_str()),
                 ("path", c.path.as_str()),
+                ("say", say),
                 ("keeps", &keeps),
             ];
             return Err(from_key("rulefiles.keep_unnamed", &places));
         }
         if !says_yes {
-            let places = [("path", c.path.as_str()), ("say", say), ("keeps", &keeps)];
+            let places = [
+                ("path", c.path.as_str()),
+                ("id", id.as_str()),
+                ("say", say),
+                ("keeps", &keeps),
+            ];
             return Err(from_key("rulefiles.keep_no_yes", &places));
+        }
+        if !files.keep_edit(message, &id) {
+            let places = [
+                ("id", id.as_str()),
+                ("path", c.path.as_str()),
+                ("say", say),
+                ("keeps", &keeps),
+            ];
+            return Err(from_key("rulefiles.keep_unclear", &places));
         }
     }
     Ok(())

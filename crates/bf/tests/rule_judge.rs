@@ -255,7 +255,8 @@ fn only_a_bound_judge_gives_the_verdict() {
     assert!(text.contains("changed after the ask"), "{text}");
     r.write("CLAUDE.md", BRIEF);
     let (old, t) = (new(), new());
-    no(give(&r, JUDGE, &old, &yes));
+    let text = no(give(&r, JUDGE, &old, &yes));
+    assert!(text.contains("a newer ask about the same file ended it"), "{text}");
     assert_ne!(r.accepted("CLAUDE.md").as_deref(), Some(BRIEF));
     // Once, and not twice.
     assert_eq!(give(&r, JUDGE, &t, &yes).code, 0);
@@ -303,7 +304,7 @@ fn a_late_verdict_puts_the_text_in() {
     r.write("CLAUDE.md", &longer);
     r.ends();
     r.shows_the_list();
-    assert_eq!(r.word("Keep RP-2.", &["--keep", "RP-2"]).code, 0);
+    assert_eq!(r.word("I do not want RP-2.", &["--decline", "RP-2"]).code, 0);
     r.fx.human("Use no dashes in the text.");
     let o = ask(&r, &["--proposal", "RP-2"], "Use no dashes");
     let t = token(&o);
@@ -444,7 +445,7 @@ fn words_from_before_a_keep_do_not_put_the_proposal_in_force() {
     r.write("CLAUDE.md", BRIEF);
     r.ends();
     r.shows_the_list();
-    assert_eq!(r.word("Keep RP-1.", &["--keep", "RP-1"]).code, 0);
+    assert_eq!(r.word("I do not want RP-1.", &["--decline", "RP-1"]).code, 0);
     let text = no(ask(&r, &["--proposal", "RP-1"], WORDS));
     assert!(text.contains("closed a proposal"), "{text}");
     r.write("CLAUDE.md", BRIEF);

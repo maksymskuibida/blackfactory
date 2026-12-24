@@ -19,12 +19,6 @@
 
 # `git stash` in a working copy.
 
-# A `find` that deletes or edits and starts where it walks into other working copies.
-"guard_intents.find.refused" = "run a `find` that deletes or edits from `{start}`, a folder above the working copies"
-"guard_intents.find.because" = "from there the `find` walks into every intent's working copy, and its deletes and edits would reach files that are not this unit's"
-"guard_intents.find.step" = "Start the `find` inside your own copy: `find src -name '*.orig' -delete`, or `cd <your copy> && find . -name '*.orig' -delete`. A `find` that only lists stays allowed."
-"guard_intents.find.worked" = "The `find` starts inside the working copy."
-
 # A command line that names a lock file or the folder of the places of heavy checks.
 
 # A command line that takes more work to judge than the guard may spend on one call.

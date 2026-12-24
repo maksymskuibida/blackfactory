@@ -344,6 +344,9 @@ def shape(d, base, words=None):
         sec = {'name': str(s.get('name', '')).strip(), 'note': str(s.get('note', '')).strip(), 'groups': []}
         if s.get('folded'):
             sec['folded'] = True
+        # a line that is seen while the section is closed
+        if str(s.get('face', '')).strip():
+            sec['face'] = str(s['face']).strip()
         if not sec['name']:
             refuse('A section has no name.', 'The name is its heading and its chip in the navigation.', 'Give every section a name.')
         for g in groups:

@@ -14,7 +14,7 @@ use crate::around::who::Who;
 use crate::events::hooklog;
 use crate::hook::shape::{self, Shape};
 use crate::refusal::{from_key, Fail};
-use crate::shellparse::{checked_command, commands, engine_calls};
+use crate::shell::{checked_command, commands, engine_calls};
 use crate::statecache::Cx;
 use crate::strings::t;
 use serde_json::{json, Value};

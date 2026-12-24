@@ -18,6 +18,11 @@ import unicodedata
 # The part of a promise that names the old approved ids it stands on. `from: new` marks a promise with no source.
 SOURCE_PART = "from"
 SOURCE_NEW_WORD = "new"
+# The units of an old text that a line keeps stand in brackets behind it: `[R-12 1-2, 4]`, `[R-12 field why]`,
+# `[Q-4 all]`. `[by D-3]` names the text that replaced one, and keeps nothing.
+UNITS_RE = re.compile(r"\[((?:[A-Z]{1,2}-\d+|idea\.md))\s+(?:all\b|field\s|\d)[^\]]*\]")
+# Kinds of approved record that claim nothing by themselves: a plain item may keep them, and no promise has to.
+BACKGROUND_KINDS = {"idea", "idea-file", "markets", "legal", "question"}
 # The section that lists approved ids that were not carried, one line each (id, kind, one sentence of why).
 NOT_CARRIED_SECTION = re.compile(r"not\s+carried", re.I)
 # Words that decide which ledger list a unit or a checkpoint stands in.
@@ -33,8 +38,8 @@ CHECKPOINT_LETTER = "K"
 QUOTE_WORDS = 6
 # Kinds of approved record that carry meaning, and kinds that are plan machinery of the old flow.
 MEANING_KINDS = {"idea", "idea-file", "requirement", "decision", "component", "threat", "target",
-                 "markets", "legal", "journey", "screen", "plan_settings"}
-MACHINERY_KINDS = {"unit", "check", "checkpoint", "handoff", "question"}
+                 "markets", "legal", "journey", "screen"}
+MACHINERY_KINDS = {"unit", "check", "checkpoint", "handoff", "plan_settings", "question"}
 # Fallback kind by id letters, when the log holds no record for an approved id.
 LETTER_KINDS = {"I": "idea", "R": "requirement", "D": "decision", "C": "component", "T": "target",
                 "TH": "threat", "M": "markets", "L": "legal", "J": "journey", "S": "screen",
@@ -46,6 +51,7 @@ MACHINERY_WORDS = {
     "check": r"checks?",
     "checkpoint": r"checkpoints?",
     "handoff": r"hand-?overs?|handoffs?",
+    "plan_settings": r"plan[ _]settings",
 }
 
 ID_RE = re.compile(r"(?<![A-Za-z0-9_.-])(?:[A-Z]{1,2}-\d+|idea\.md)(?![A-Za-z0-9_-])")
@@ -101,6 +107,18 @@ def expand_ids(text):
             for n in range(lo, hi + 1):
                 out.add("%s-%d" % (a, n))
     return out
+
+
+def unit_ids(item):
+    """The old ids whose units the item keeps: the brackets behind its sentence and its plain lines."""
+    return set(UNITS_RE.findall(" ".join([item.sentence] + item.part(""))))
+
+
+def source_ids(item):
+    """(old ids the item stands on, by its brackets or its source part; marked new)."""
+    text = " ".join(item.part(SOURCE_PART))
+    ids = expand_ids(text) | unit_ids(item)
+    return ids, not ids and text.strip().lower().startswith(SOURCE_NEW_WORD)
 
 
 # ---------------------------------------------------------------- the old run

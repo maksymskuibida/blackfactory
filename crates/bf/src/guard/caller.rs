@@ -26,7 +26,7 @@ use crate::adapter::DATA;
 use crate::cli::Args;
 use crate::judge::PASS_SECS;
 use crate::refusal::{from_key, R};
-use crate::shellparse::{commands, engine_calls};
+use crate::shell::{commands, engine_calls};
 use crate::store::Project;
 use crate::util;
 use serde_json::{json, Value};

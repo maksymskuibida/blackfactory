@@ -1,4 +1,0 @@
-# Strings of the guard once a file list is a recommendation (D-115, D-116).
-
-"guard_recommended.protected.step" = "Change only files inside your working copy that are not protected."
-"guard_recommended.protected.worked" = "The path is a file of your working copy outside the protected paths."

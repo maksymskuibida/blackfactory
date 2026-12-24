@@ -14,28 +14,20 @@ use super::{load_whole, read_head_at, write_head_at, Head, Log, Place, RepoHead}
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::witness;
 use crate::statecache::Cx;
-use crate::store::{layout, Project};
+use crate::store::machine::{self, holds_a_line, WhyNot};
+use crate::store::Project;
 use crate::strings::t;
 use crate::util;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::Arc;
 
-/// What the last rebuild of this process said "no" to, for the answers that come after it.
-static WHY_NOT: Mutex<Option<WhyNot>> = Mutex::new(None);
-
-#[derive(Clone, Default)]
-struct WhyNot {
-    why: String,
-    /// The faults that `why` prints, when the human may take the logs.
-    faults: Vec<Fault>,
-    /// Whether a sync is the way out.
-    apart: bool,
-    /// Whether the human may take the logs as they stand.
-    takeable: bool,
-}
+pub(crate) use crate::base::numbers::ranges;
+pub use crate::store::machine::{
+    is_awaited, is_awaited_at, is_due, is_due_at, may_be_taken, waits_for_a_sync, why_not,
+};
 
 /// How long the hook at the start of a session looks at the history. The harness stops the hook soon after.
 const IN_A_HOOK: std::time::Duration = std::time::Duration::from_secs(6);
@@ -50,78 +42,6 @@ const LEFT_OUT: &str = "left_out";
 const GONE: &str = "gone";
 /// How many versions with such lines are named one by one.
 const NAMED: usize = 10;
-
-/// Why the state folder of this machine is not there yet, when that is what makes it a reader. Whoever asks prints it, so
-/// the faults in it count as told.
-pub fn why_not(p: &Project) -> Option<String> {
-    if p.read_key().is_none() || !is_due(p) {
-        return None;
-    }
-    let kept = WHY_NOT.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let Some(no) = kept else {
-        return Some(t("rebuild.not_tried", &[]));
-    };
-    if no.takeable {
-        let _ = super::told::printed(p, &no.faults);
-    }
-    Some(no.why)
-}
-
-/// Whether this machine has the key and its state folder still has to be made again. What the human says until then
-/// waits in the spool.
-pub fn is_awaited(p: &Project) -> bool {
-    p.read_key().is_some() && is_due(p)
-}
-
-/// The same with no project opened, for the guard.
-pub fn is_awaited_at(root: &Path) -> bool {
-    let state = Project::state_dir_of_root(root);
-    state.is_some_and(|state| is_due_at(&state, root) && crate::key::read(&state, root).is_some())
-}
-
-/// Whether the rebuild of this process said that this clone and the remote both have lines of their own. Then the sync
-/// joins them with the key alone, and the rebuild comes after it.
-pub fn waits_for_a_sync() -> bool {
-    let kept = WHY_NOT.lock().unwrap_or_else(|e| e.into_inner());
-    kept.as_ref().is_some_and(|no| no.apart)
-}
-
-/// Whether the rebuild of this process said "no" to a log that the human may take as it stands.
-pub fn may_be_taken() -> bool {
-    let kept = WHY_NOT.lock().unwrap_or_else(|e| e.into_inner());
-    kept.as_ref().is_some_and(|no| no.takeable)
-}
-
-fn holds_a_line(log: &Path) -> bool {
-    fs::metadata(log).is_ok_and(|m| m.len() > 0)
-}
-
-/// Whether the state folder says nothing of a project that has a log. The caller knows that this machine has the
-/// key. While the head of the workspace log is there, this is one look at the folder.
-pub fn is_due_at(state: &Path, root: &Path) -> bool {
-    if layout::workspace_head(state).exists() {
-        return false;
-    }
-    if holds_a_line(&layout::workspace_log(root)) {
-        return true;
-    }
-    // An older project may have no workspace log yet. Its intents tell.
-    let mut any = false;
-    for (space, intent) in layout::intents_of(root) {
-        let Ok(l) = layout::Layout::new(root.to_path_buf()).with_intent(&space, &intent) else {
-            continue;
-        };
-        if l.head_file(state).exists() {
-            return false;
-        }
-        any |= crate::hook::shape::of_log(&l.log_file()) == crate::hook::shape::Shape::Light;
-    }
-    any
-}
-
-pub fn is_due(p: &Project) -> bool {
-    is_due_at(&p.state_dir(), &p.root)
-}
 
 /// What a rebuild did.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,25 +73,6 @@ impl Done {
         }
         line
     }
-}
-
-/// Numbers in order, with those that follow each other as one range.
-pub(crate) fn ranges(numbers: &[usize]) -> String {
-    let mut out: Vec<(usize, usize)> = Vec::new();
-    for n in numbers {
-        match out.last_mut() {
-            Some((_, to)) if *to + 1 == *n => *to = *n,
-            _ => out.push((*n, *n)),
-        }
-    }
-    let shown = out.into_iter().map(|(from, to)| match from == to {
-        true => from.to_string(),
-        false => t(
-            "rebuild.left_out.range",
-            &[("from", &from.to_string()), ("to", &to.to_string())],
-        ),
-    });
-    shown.collect::<Vec<_>>().join(", ")
 }
 
 /// The lines that were left out, in words: the log, the commit and the numbers, and none of their text, which anybody
@@ -230,7 +131,9 @@ pub fn run(p: &Project) -> R<Option<Done>> {
             Ok(all) => {
                 let (why, texts) = (why_of(e), super::told::in_words(&all));
                 let of = [("why", why.as_str()), ("all", &texts)];
-                no.faults = all;
+                no.told = Some(Arc::new(move |p| {
+                    let _ = super::told::printed(p, &all);
+                }));
                 answer = Err(from_key("rebuild.refuse.wrong", &of));
             }
             Err(first) => {
@@ -239,12 +142,10 @@ pub fn run(p: &Project) -> R<Option<Done>> {
             }
         }
     }
-    let mut why = WHY_NOT.lock().unwrap_or_else(|e| e.into_inner());
-    *why = answer.as_ref().err().map(|e| WhyNot {
+    machine::keep(answer.as_ref().err().map(|e| WhyNot {
         why: why_of(e),
         ..no
-    });
-    drop(why);
+    }));
     if matches!(answer, Ok(Some(_))) {
         let _ = finish_the_taking(p);
     }

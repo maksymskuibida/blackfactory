@@ -4,7 +4,7 @@
 //! where it cannot tell what a command touches, the command runs.
 
 use super::*;
-use crate::shellparse::Parsed;
+use crate::shell::Parsed;
 use crate::store::layout;
 use std::path::Path;
 
@@ -41,16 +41,6 @@ pub(super) fn table_of(table: &Value) -> Value {
         layout::engine_places(Path::new(root))
     };
     t["protected"] = json!(closed);
-    for k in [
-        "protected_write",
-        "worktrees",
-        "work_prefixes",
-        "repos",
-        "bindings",
-    ] {
-        t[k] = json!([]);
-    }
-    t["work_prefix"] = json!("");
     // Not fenced, and still a place where the engine runs a command it is given.
     t["runs_in"] = table["repos"].clone();
     t
@@ -346,13 +336,13 @@ fn filter_lets_state_through(table: &Value, wanted: &[String]) -> bool {
         return false;
     };
     wanted.iter().any(|w| {
-        let filter = crate::shellparse::FindFilter {
+        let filter = crate::shell::FindFilter {
             path: false,
             pattern: w.rsplit('/').next().unwrap_or(w).to_string(),
             fold: true,
         };
         brace_expand(&filter.pattern).iter().any(|p| {
-            let f = crate::shellparse::FindFilter {
+            let f = crate::shell::FindFilter {
                 path: false,
                 pattern: p.clone(),
                 fold: true,
@@ -499,14 +489,14 @@ fn taken_whole(
         "find" => {
             let opens = feeds
                 || args.iter().any(|a| a == "-delete")
-                || crate::shellparse::exec_commands(args).iter().any(|w| {
-                    crate::shellparse::program_index(w)
+                || crate::shell::exec_commands(args).iter().any(|w| {
+                    crate::shell::program_index(w)
                         .is_none_or(|i| !NAMES_ONLY.contains(&basename(&w[i])))
                 });
             if !opens {
                 return Vec::new();
             }
-            let filters = crate::shellparse::find_filters(args);
+            let filters = crate::shell::find_filters(args);
             let depth = args
                 .windows(2)
                 .find(|w| w[0] == "-maxdepth")
@@ -565,7 +555,7 @@ pub(super) fn sought_word(words: &[String]) -> Option<usize> {
         "--fixed-strings",
         "--files-with-matches",
     ];
-    let i = crate::shellparse::program_index(words)?;
+    let i = crate::shell::program_index(words)?;
     let from = match basename(&words[i]) {
         "grep" | "egrep" | "fgrep" | "rg" => i + 1,
         "git" if words.get(i + 1).is_some_and(|w| w == "grep") => i + 2,
@@ -593,7 +583,7 @@ pub(super) fn opens_the_state_home(p: &Parsed, calls_the_engine: bool) -> bool {
     {
         return true;
     }
-    let program = crate::shellparse::program_index(&p.words);
+    let program = crate::shell::program_index(&p.words);
     let name = program.map_or("", |i| basename(&p.words[i]));
     let only_says = matches!(name, "echo" | "printf" | "test" | "[" | "[[" | "ls");
     let sets_itself = |w: &String| {
@@ -713,7 +703,7 @@ fn attached_or_last(a: &str, letter: char, takes: &[char]) -> bool {
 
 /// Whether the command takes the names of files from its standard input. `xargs` stands before the program it runs.
 fn takes_names(p: &Parsed) -> bool {
-    let program = crate::shellparse::program_index(&p.words);
+    let program = crate::shell::program_index(&p.words);
     p.words.iter().take(program.map_or(0, |i| i + 1)).any(|w| {
         matches!(
             basename(w),
@@ -741,11 +731,10 @@ enum Printed {
 fn use_of_printed(parsed: &[Parsed]) -> Printed {
     let mut out = Printed::Text;
     for p in parsed {
-        let program = crate::shellparse::program_index(&p.words);
+        let program = crate::shell::program_index(&p.words);
         let name = program.map_or("", |i| basename(&p.words[i]));
         // What these get after an option is the text of a comment, a reason or a pull request.
-        let writes_texts =
-            matches!(name, "gh" | "glab" | "git") || crate::shellparse::is_engine(name);
+        let writes_texts = matches!(name, "gh" | "glab" | "git") || crate::shell::is_engine(name);
         let message_at = commit_message_words(&p.words);
         for (k, w) in p.named().enumerate().filter(|(_, w)| is_printed(w)) {
             let after_an_option = k > 0 && p.words.get(k - 1).is_some_and(|o| o.starts_with('-'));
@@ -815,7 +804,7 @@ pub(super) fn feeds_names(cmd: &str, parsed: &[Parsed]) -> bool {
         || parsed.iter().any(|p| {
             p.words.iter().any(|w| basename(w) == "xargs")
                 || (p.piped
-                    && crate::shellparse::program_index(&p.words).is_some_and(|i| {
+                    && crate::shell::program_index(&p.words).is_some_and(|i| {
                         matches!(basename(&p.words[i]), "parallel" | "cpio" | "read")
                     }))
         })
@@ -857,7 +846,7 @@ pub(super) fn state_reach_denial(
             }
         }
     }
-    let i = crate::shellparse::program_index(&p.words)?;
+    let i = crate::shell::program_index(&p.words)?;
     let prog = basename(&p.words[i]);
     let args = &p.words[i + 1..];
     for t in taken_whole(table, prog, args, dir, feeds) {
@@ -1141,14 +1130,14 @@ pub(super) fn with_the_folder_named(cmd: &str, cwd: &str) -> String {
 /// The folders that a line sends the engine to: the value of `-C` of its calls and, where it calls the engine, the
 /// targets of `cd`. The project there is the one the call works on, whichever the harness names.
 pub(super) fn folders_of_the_engine(cmd: &str, cwd: &str) -> Vec<PathBuf> {
-    let calls = crate::shellparse::engine_calls(cmd);
+    let calls = crate::shell::engine_calls(cmd);
     if calls.is_empty() {
         return Vec::new();
     }
     let known = |d: &String| !d.contains(['$', '`', '*']);
     let mut stands = vec![cwd.to_string()];
-    for p in crate::shellparse::commands(cmd) {
-        let Some(i) = crate::shellparse::program_index(&p.words) else {
+    for p in crate::shell::commands(cmd) {
+        let Some(i) = crate::shell::program_index(&p.words) else {
             continue;
         };
         if !matches!(p.words[i].as_str(), "cd" | "pushd") {
@@ -1188,7 +1177,7 @@ pub(super) fn lines_for_the_engine(
     {
         given.extend(args.multi.get("command").into_iter().flatten().cloned());
     }
-    if let Some(run) = crate::shellparse::checked_command(words) {
+    if let Some(run) = crate::shell::checked_command(words) {
         given.push(
             run.iter()
                 .map(|w| shell_word(w))
@@ -1307,9 +1296,9 @@ fn listed_repos(root: &Path) -> Vec<String> {
 /// The words of a call that are the call's own: without the command after `--` that the engine is given to run, which
 /// is judged as a line of its own.
 pub(super) fn own_words(words: &[String]) -> &[String] {
-    let engine = crate::shellparse::program_index(words)
-        .filter(|i| crate::shellparse::is_engine(&words[*i]))
-        .filter(|i| crate::shellparse::checked_command(&words[*i..]).is_some());
+    let engine = crate::shell::program_index(words)
+        .filter(|i| crate::shell::is_engine(&words[*i]))
+        .filter(|i| crate::shell::checked_command(&words[*i..]).is_some());
     let end = engine.and_then(|i| words[i..].iter().position(|w| w == "--").map(|k| i + k));
     &words[..end.unwrap_or(words.len())]
 }
@@ -1336,7 +1325,7 @@ fn hook_words(words: &[String]) -> bool {
 /// A call of the command that records a turn, or of a hook of the engine, behind any program the parse does
 /// not know, behind a variable, through cargo, or under another name of the engine's file.
 pub(super) fn posing_denial(cmd: &str, parsed: &[Parsed]) -> Option<Decision> {
-    use crate::shellparse as sp;
+    use crate::shell as sp;
     for p in parsed {
         let Some(i) = sp::program_index(&p.words) else {
             continue;
@@ -1376,7 +1365,7 @@ pub(super) fn posing_denial(cmd: &str, parsed: &[Parsed]) -> Option<Decision> {
 /// is given, so whoever runs it by hand can be any session and any agent. The word `guard` is an ordinary one,
 /// so it counts only as the subcommand of the engine: straight after its name and its flags.
 pub(super) fn makes_a_pass(cmd: &str, parsed: &[Parsed]) -> bool {
-    use crate::shellparse as sp;
+    use crate::shell as sp;
     let is_guard = |w: &[String]| as_the_engine_reads(w).first().is_some_and(|s| s == "guard");
     if sp::engine_calls(cmd).iter().any(|c| is_guard(&c.words)) {
         return true;
@@ -1427,7 +1416,7 @@ fn may_be_the_engine(program: &str, made: bool) -> bool {
 /// `git submodule foreach`. Only those that could pose as the human are given.
 pub(super) fn carried_lines(words: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let start = crate::shellparse::program_index(words).unwrap_or(words.len());
+    let start = crate::shell::program_index(words).unwrap_or(words.len());
     for w in &words[..start.min(words.len())] {
         out.extend(w.split_once('=').map(|(_, v)| v.to_string()));
     }

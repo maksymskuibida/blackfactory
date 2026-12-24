@@ -29,6 +29,7 @@
 
 use super::fingerprint::{self, Promise};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// The longest id, and what an id may hold: a mark is stored in a document named after the item.
 pub const ID_MAX: usize = 80;
@@ -40,7 +41,7 @@ pub const PROMISE_KIND: &str = "promise";
 const COPIED_PARTS: [&str; 4] = ["code", "quote", "more", "steps"];
 
 /// One item: `- ID | kind | Sentence.` and what is indented under it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Item {
     pub id: String,
     pub kind: String,
@@ -56,6 +57,9 @@ pub struct Item {
     /// The `##` section and the `###` group the item stands in, as written (empty before the first).
     pub section: String,
     pub group: String,
+    /// For a promise, everything that a reader of the file sees standing over it, as written ([`super::above`]). No fingerprint
+    /// covers it.
+    pub above: Arc<Vec<Arc<str>>>,
 }
 
 /// A `##` section or a `###` group of a file: its heading as written and its note.
@@ -270,11 +274,10 @@ pub fn parse(file: &str, text: &str) -> Result<Page, ParseError> {
                         id: cells[0].to_string(),
                         kind: cells[1].to_string(),
                         sentence: cells[2].to_string(),
-                        parts: Vec::new(),
-                        code: Vec::new(),
                         line: n,
                         section: section.clone(),
                         group: group.clone(),
+                        ..Item::default()
                     });
                     current = Some(page.items.len() - 1);
                     open_part = None;
@@ -363,7 +366,7 @@ pub fn parse(file: &str, text: &str) -> Result<Page, ParseError> {
         open_part = Some(item.parts.len() - 1);
         open_indent = indent;
     }
-    Ok(page)
+    Ok(super::above::note(page, text))
 }
 
 fn clip(text: &str) -> String {
@@ -372,7 +375,7 @@ fn clip(text: &str) -> String {
 
 impl Page {
     /// The kinds that the head line `approve:` names, in lower case.
-    fn approved_kinds(&self) -> Vec<String> {
+    pub(super) fn approved_kinds(&self) -> Vec<String> {
         self.head
             .iter()
             .filter(|(k, _)| k == "approve")
@@ -391,7 +394,7 @@ impl Page {
     }
 }
 
-fn is_promise(item: &Item, named: &[String]) -> bool {
+pub(super) fn is_promise(item: &Item, named: &[String]) -> bool {
     let kind = item.kind.to_ascii_lowercase();
     kind == PROMISE_KIND || named.contains(&kind)
 }

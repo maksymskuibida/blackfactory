@@ -26,6 +26,7 @@ const DIRS: &[&str] = &[
     "events",
     "session",
     "spacefiles",
+    "words",
 ];
 
 /// The files of the sweep, under `src/`.
@@ -45,7 +46,7 @@ const FILES: &[&str] = &[
     "run",
     "sandbox",
     "scan",
-    "shellparse",
+    "shell",
     "statusline",
     "store",
     "strings",
@@ -66,7 +67,7 @@ const FILES: &[&str] = &[
 /// more fails the test, so the list cannot hold a dead entry.
 const EXCEPTIONS: &[(&str, &str, &str)] = &[
     (
-        "gates.rs",
+        "words/host.rs",
         "The app was quit while you were working. Please continue from where you left off.",
         "the sentence the host writes when the app was quit, matched against a prompt",
     ),

@@ -8,11 +8,13 @@
 //! compare_probe fold              one case as JSON on each line (`lines`, and for the lines of an intent also
 //!                                 `promises`, `content`, `mode`); what the engine makes of it, on one line
 //! compare_probe generate N SEED   N such cases, from the generator of the flow's own tests
+//! compare_probe shell             one shell line as a JSON text on each line; the commands and the calls of the engine
+//!                                 that the reader of shell lines finds in it, on one line
 //! compare_probe paths             one path with the places it is asked in, or the start of a log, as JSON on each
 //!                                 line; what the engine takes it for, on one line
 //! ```
 
-use bf::events::{Fold, Log, Words};
+use bf::events::{Fold, Log};
 use bf::flow::decide::{decide, Content, Ev, Input, JudgeMode, RepoContent};
 use bf::flow::{decide, fingerprint};
 use bf::flowcmd::events as lines;
@@ -33,9 +35,10 @@ fn main() {
         (Some("guard"), ..) => each_line(guard),
         (Some("fold"), ..) => each_line(fold),
         (Some("paths"), ..) => each_line(paths),
+        (Some("shell"), ..) => each_line(shell),
         (Some("generate"), Some(count), Some(seed)) => generate(count, seed),
         _ => {
-            eprintln!("usage: compare_probe guard | fold | paths | generate N SEED");
+            eprintln!("usage: compare_probe guard | fold | shell | paths | generate N SEED");
             std::process::exit(2);
         }
     }
@@ -59,6 +62,15 @@ fn guard(asked: &Value) -> Value {
         cwd,
         asked["root"].as_str()
     ))
+}
+
+/// Everything that the reader of shell lines gives of one line: each command with its subshells, and each call.
+fn shell(asked: &Value) -> Value {
+    let line = asked.as_str().unwrap_or("");
+    json!([
+        format!("{:?}", bf::shell::commands(line)),
+        format!("{:?}", bf::shell::engine_calls(line)),
+    ])
 }
 
 /// What a path is: a file of the factory, a rule file, the name of a job, a word of a command. Or, for the text of a
@@ -98,7 +110,7 @@ fn paths(asked: &Value) -> Value {
 
 fn fold(case: &Value) -> Value {
     let events: Vec<Value> = case["lines"].as_array().cloned().unwrap_or_default();
-    let words = Words::of(&bf::policy::HumanPol::default());
+    let words = bf::policy::HumanPol::default().words();
     let mut fold = Fold::new(&words);
     fold.extend(&events);
     let state = fold.into_state();

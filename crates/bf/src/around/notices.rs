@@ -7,7 +7,7 @@
 //! flag the project holds, and "a new place" is one `stat`.
 
 use crate::around::hooktable::command_words;
-use crate::shellparse::{self, Parsed};
+use crate::shell::{self, Parsed};
 use crate::strings::t;
 use std::path::{Path, PathBuf};
 
@@ -59,7 +59,7 @@ pub fn for_command(line: &str, cwd: &Path, facts: &dyn Facts) -> Vec<Notice> {
     }
     let mut out: Vec<Notice> = Vec::new();
     let mut at = cwd.to_path_buf();
-    for p in shellparse::commands(line) {
+    for p in shell::commands(line) {
         let w = command_words(&p.words);
         let prog = w.first().map(String::as_str).unwrap_or("");
         if prog == "cd" {
@@ -112,7 +112,7 @@ fn join(base: &Path, d: &str) -> PathBuf {
 
 /// The folder a git or gh command acts in: its `-C dir` if it has one, else where the call is.
 fn target_dir(p: &Parsed, at: &Path) -> PathBuf {
-    let i = shellparse::program_index(&p.words).unwrap_or(0);
+    let i = shell::program_index(&p.words).unwrap_or(0);
     let rest = &p.words[i.min(p.words.len())..];
     if rest.first().map(|w| w.rsplit('/').next().unwrap_or(w)) == Some("git") {
         let mut j = 1;
@@ -321,7 +321,7 @@ fn named_target(p: &Parsed, line: &str) -> Named {
         }
     }
     if value.is_none() && line.contains(ENV) {
-        value = shellparse::commands(line)
+        value = shell::commands(line)
             .iter()
             .flat_map(|c| c.words.iter())
             .filter_map(|w| w.strip_prefix(ENV))

@@ -1,7 +1,7 @@
 //! Which intents are runs of the old flow, by the first line of their logs.
 
-use super::shape;
 use crate::store::layout::Layout;
+use crate::store::shape;
 use std::path::{Path, PathBuf};
 
 /// The log of a run named by its space and intent, as the store lays it out (the flat first intent keeps

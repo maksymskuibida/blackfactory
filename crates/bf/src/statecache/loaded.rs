@@ -93,7 +93,7 @@ struct HeldSummary {
 }
 
 fn words_of(p: &Project) -> Words {
-    Words::of(&p.policy.human)
+    p.policy.human.words()
 }
 
 /// The hash of the words the state was read with: a changed policy throws the part away.

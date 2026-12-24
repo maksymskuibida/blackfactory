@@ -10,7 +10,7 @@ use crate::flowcmd::gather;
 use crate::guard::caller;
 use crate::oldrun::facts::Facts;
 use crate::oldrun::outside_git::{
-    folders_of, gone_units, look, Folder, Matter, OutsideGit, Sought,
+    folders_of, folds, gone_units, look, Folder, Matter, OutsideGit, Sought,
 };
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
@@ -217,11 +217,16 @@ pub(super) fn cmd_outside_ask(args: &Args, cx: &mut Cx) -> R<()> {
         });
         return Ok(());
     }
-    let all: Vec<&str> = missing.iter().map(|m| m.whole.as_str()).collect();
+    let mut listed = folds(&missing);
+    let places = listed.len();
+    listed.extend(found.counted());
     let of = [
         ("run", run.as_str()),
-        ("some", &all.join("; ")),
-        ("others", &found.others()),
+        (
+            "n",
+            &missing.iter().map(|m| m.count).sum::<usize>().to_string(),
+        ),
+        ("folds", &places.to_string()),
         ("command", &all_of(Some(&run))),
     ];
     let entry = NewDecision {
@@ -233,7 +238,7 @@ pub(super) fn cmd_outside_ask(args: &Args, cx: &mut Cx) -> R<()> {
         who: t("oldrun.outside_ask.entry.who", &of),
     };
     let hashes: BTreeSet<&String> = missing.iter().flat_map(|m| &m.hashes).collect();
-    let files = json!({"run": run, "files": hashes});
+    let files = json!({"run": run, "files": hashes, "listed": listed});
     let entry = decision::add_outside(&mut cx.at(&q), entry, files)?;
     let v = json!({"run": run, "entry": entry, "matters": missing.len()});
     out(args, &v, || {

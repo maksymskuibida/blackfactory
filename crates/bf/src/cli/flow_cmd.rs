@@ -96,6 +96,7 @@ fn word_in(args: &Args) -> R<WordIn> {
         gate,
         changes: ids(args, "change"),
         keep: ids(args, "keep"),
+        decline: ids(args, "decline"),
         redo: ids(args, "redo"),
         seen: args.has("seen"),
         loosen_mode: args.has("loosen-judge"),
@@ -225,7 +226,7 @@ fn rule_verdict(args: &Args, caller: &verdict::Called, cx: &mut Cx) -> R<()> {
             .iter()
             .map(|i| json!({"path": i.path, "proposal": i.proposal, "was": i.was, "now": i.now}))
             .collect();
-        let v = json!({"token": a.token, "items": items, "message": a.message});
+        let v = json!({"token": a.token, "items": items, "message": a.message, "ended": a.ended});
         out(args, &v, || ask::ask_text(&a));
         return Ok(());
     }

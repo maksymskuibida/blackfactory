@@ -26,8 +26,8 @@ pub mod sessions;
 pub mod sync;
 mod taken;
 pub mod waiting;
-pub mod witness;
 
+pub use crate::history::witness;
 pub use crate::project::factory::{
-    copy_first, is_branch_name, shown_dir, shown_name, Factory, Upstream,
+    any_remote, copy_first, is_branch_name, shown_dir, shown_name, Factory, Upstream,
 };

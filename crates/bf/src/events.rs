@@ -10,7 +10,6 @@ mod before_the_key;
 pub(crate) mod copies;
 pub mod head;
 pub mod hooklog;
-pub mod kinds;
 mod memo;
 pub(crate) mod parts;
 pub mod rebuild;
@@ -21,6 +20,7 @@ pub mod told;
 pub mod workspace;
 
 pub use crate::base::steps::{is_whole_check_step, WHOLE_CHECK_STEPS};
+pub use crate::log::kinds::{self, lead::*, LEAD_KINDS, NEW_KINDS};
 pub use head::{
     create_head, ensure_head, read_head, read_head_at, read_note, update_head, write_head,
     write_head_at, write_note, write_note_accepted, Head, Place, RepoHead,
@@ -29,7 +29,7 @@ pub use workspace::{replay_workspace, workspace_count, WorkspaceState};
 
 pub use crate::project::seal::event_hash;
 pub(crate) use crate::project::seal::event_hash_of;
-pub use crate::project::shape::INTENT_BEGUN;
+pub use crate::store::shape::INTENT_BEGUN;
 
 pub(crate) use crate::decisions::decision_turn_ok;
 pub use crate::decisions::{Decide, Words};
@@ -967,187 +967,6 @@ pub const DAMAGED: &str = "damaged";
 /// In `rulefile.accepted`: the human took a log in which this machine's key had not sealed this text.
 pub const TAKEN: &str = "taken";
 
-/// An entry of the hook table was set: the whole entry, as the table holds it, in `entry`. Workspace log. When it was
-/// set on the human's word, `word` holds `quote`, `message`, `log` and `turn`.
-/// Numbers: `word.turn`, the message in the log that `word.log` names.
-pub const HOOK_ADDED: &str = "hook.added";
-/// An entry was taken out or ended: the whole entry in `entry`, its `id` and `why`. Workspace log. With
-/// `word`, as above.
-/// Numbers: `word.turn`, the message in the log that `word.log` names.
-pub const HOOK_REMOVED: &str = "hook.removed";
-/// The lead named one more session that sets rules, and took one off again. Workspace log.
-pub const SETTER_ADDED: &str = "hook.setter.added";
-pub const SETTER_DROPPED: &str = "hook.setter.dropped";
-/// A duty was set, dropped, and shown with a record or a piece of evidence. The intent's log.
-pub const DUTY_ADDED: &str = "duty.added";
-pub const DUTY_DROPPED: &str = "duty.dropped";
-pub const DUTY_PROVED: &str = "duty.proved";
-/// A job was handed back with `bf job handback`: the lines on its duties as they were written. The intent's log.
-pub const HANDED_BACK: &str = "job.handback";
-/// A check that ran on a remote machine, as Claude recorded it. The intent's log.
-pub const REMOTE_CHECK: &str = "check.remote";
-
-/// The one list of the lines of the lead's tools, and of the state folder, a joined log and the rule files. The
-/// replay reads past them: they decide nothing, use no message and count as no work of the factory. Of the
-/// lead's tools, a line that sets or takes off a rule on the human's word names the message in `word.turn`, in the
-/// log that `word.log` names. That is its only number of a line, and neither field may stand at the top of the line:
-/// the replay would count the message as used. What the other kinds name is said at each below.
-pub const LEAD_KINDS: &[&str] = &[
-    HOOK_ADDED,
-    HOOK_REMOVED,
-    SETTER_ADDED,
-    SETTER_DROPPED,
-    DUTY_ADDED,
-    DUTY_DROPPED,
-    DUTY_PROVED,
-    HANDED_BACK,
-    REMOTE_CHECK,
-    STATE_CARRIED,
-    LOG_JOINED,
-    WAITING_TAKEN,
-    STATE_BRANCH,
-    LINE_TAKEN_OUT,
-    RULEFILE_ACCEPTED,
-    RULEFILE_PROPOSED,
-    RULEFILE_ASKED,
-    RULEFILE_JUDGED,
-    RULEFILE_CLOSED,
-];
-
-// The sealed lines of the state folder, of a joined log and of the rule files. All but `log.joined` go to the workspace
-// log.
-// A field that holds the number (`seq`) of a line says so here, because a sync that joins two logs moves those
-// numbers.
-// None of these lines may carry a field named `turn` or `batch`: the replay reads those as the use of a message.
-
-/// It stands where a taking took a line out that had no good seal, so that the others keep their numbers. It says nothing.
-/// No numbers.
-pub const LINE_TAKEN_OUT: &str = "log.taken_out";
-/// The state folder of a machine from before these lines was carried over, once. `hooks`: how many entries.
-/// No numbers.
-pub const STATE_CARRIED: &str = "state.carried";
-/// A sync joined two sides that both hold a message of the human. It stands in the joined log itself, the log of an
-/// intent. `sessions`: the sessions of both sides.
-/// Numbers: `first` and `last`, the moved lines in the same log.
-pub const LOG_JOINED: &str = "log.joined";
-/// A sync took in a waiting branch. `branch`: its name. `commit`: the whole hash of the commit it stood at. Workspace
-/// log. No number of a line.
-pub const WAITING_TAKEN: &str = "waiting.taken";
-/// The branch that carries the factory's state, in `branch`, as the sync of a machine with the key found it. The first
-/// sync writes it, and the next one after the branch changed. The newest line holds. Workspace log. No number of a line.
-pub const STATE_BRANCH: &str = "state.branch";
-/// A text of a rule file that is in force. `path`: from the top of the factory's repository. `text`: the whole
-/// text, absent when the accepted change deleted the file. `sha256`: the hash of the text, absent with it.
-/// `from`: where it comes from, one word: `first` (first sight), `engine` (a text this engine ships), `verdict`
-/// or `human`.
-/// `message_log`: the log that holds the human's message the text rests on (`space/intent`, or `workspace`), and
-/// `message_at`, when it was recorded, with `from` = `verdict` or `human`. `session`: who recorded that word, with
-/// `from` = `human`. `changed`: true where a first sight came only at the end of a turn that had changed the file. `link`: where the file led, when it was accepted as a link to another file. `sight`: one name for all lines of a first sight, which has a line without a text for a rule
-/// folder and for a file that is not there.
-/// Numbers: `message`, that message in the log that `message_log` names, and `judged`, the line `rulefile.judged`
-/// in the same log, with `from` = `verdict` only.
-///
-/// A text that starts with a NUL byte stands for something that is no text: `raw:` and the hash of a file that is no
-/// text or too large, or `link:` and where a link leads that leads to no file.
-pub const RULEFILE_ACCEPTED: &str = "rulefile.accepted";
-/// A change that no verdict covers, kept before the accepted text goes back. `id`: `RP-1` and on. `path`.
-/// `old` and `new`: both texts, absent where there is no file. `old_sha256`, `new_sha256`. `session`. `why`: the
-/// judge's sentence, when there is one. `left_sha256`: the text that stayed in the file, where that is not `old`.
-/// No numbers; the `id` is counted by the engine.
-pub const RULEFILE_PROPOSED: &str = "rulefile.proposed";
-/// The judge is asked about changes of rule files. `who`: who asked. `pairs`: for each file `path`, `old_sha256`,
-/// `new_sha256` and, for a proposal, its `proposal` id. `quote`. `token_hash`: the hash of the one-use token.
-/// `message_log`: the log that holds the quoted message (`space/intent`, or `workspace`).
-/// `message_at`: when the message was recorded.
-/// Numbers: `message`, the quoted message in the log that `message_log` names.
-pub const RULEFILE_ASKED: &str = "rulefile.asked";
-/// The judge's answer, or a refused try. `who`: who answered. `answers`: for each file `path`, `old_sha256`,
-/// `new_sha256`, `asked` (true or false), `why` and, for a proposal, its `proposal` id. `refused`: why a try was
-/// refused, and then no `answers`.
-/// Numbers: `ask`, the line `rulefile.asked` in the same log.
-pub const RULEFILE_JUDGED: &str = "rulefile.judged";
-/// A word of the human closed entries about rule files. They show in every intent, so the line that closes them
-/// lies in the workspace log. `ids`: the entries. `word_log`: the log of the word (`space/intent`).
-/// `message_log` and `message_at`: the log of the human's message and when it was recorded.
-/// Numbers: `word`, the line `word.recorded` in the log that `word_log` names, and `message`, the human's message in
-/// the log that `message_log` names. An id `RP-1` in `ids` follows its
-/// proposal when a sync gives that a new one.
-pub const RULEFILE_CLOSED: &str = "rulefile.closed";
-
-/// The field of a line that a sync moved: the seal it had first. No number.
-pub const FIRST_SEAL: &str = "first_h";
-/// The field of a line that a sync moved: the lines from elsewhere that were put before it, as a list of ranges
-/// `{"from", "to"}`, both ends included. Numbers: both, in the log the line lies in.
-pub const PUT_BEFORE: &str = "put_before";
-/// The field of `verify.started` and of `verdict.asked` that holds the SHA-256 of the act's token. No number.
-pub const TOKEN_HASH: &str = "token_hash";
-/// The field of `intent.archived` that holds how many lines the intent's log had then: the tokens given out up to
-/// there are over. The number of a line, in the log of the intent that the line names.
-pub const INTENT_LINES: &str = "intent_lines";
-
-/// Every event kind this version adds to the list (C-4): spaces, intents, sessions, rules, the
-/// changes of a space's files, code knowledge, costs and fix designs. A kind of today is not here.
-pub const NEW_KINDS: &[&str] = &[
-    "space.created",
-    "space.archived",
-    // What the commands of an old run said about it (`bf oldrun`).
-    "oldrun.started",
-    "oldrun.done",
-    "oldrun.aside",
-    "space.unarchived",
-    "space.edit.listed",
-    "space.edit.accepted",
-    "space.edit.dropped",
-    "space.edit.put_back",
-    "intent.created",
-    "intent.archived",
-    "intent.unarchived",
-    "session.switched",
-    "intent.current.set",
-    "message.used",
-    "rule.proposed",
-    "rule.accepted",
-    "rule.declined",
-    "rule.retired",
-    "knowledge.asked",
-    "knowledge.refreshed",
-    "knowledge.put",
-    "repo.synced",
-    "repo.sync.stopped",
-    "repo.sync.allowed",
-    "cost.recorded",
-    "fix.designed",
-    "policy.listed",
-    "policy.accepted",
-    "checks.inherited",
-    "link.checked",
-    "cleanup.added",
-    "cleanup.removed",
-    "cleanup.stays",
-    "policy.noticed",
-    HOOK_ADDED,
-    HOOK_REMOVED,
-    SETTER_ADDED,
-    SETTER_DROPPED,
-    DUTY_ADDED,
-    DUTY_DROPPED,
-    DUTY_PROVED,
-    HANDED_BACK,
-    REMOTE_CHECK,
-    // The human took the workspace log as it stands, in a session that works on no intent.
-    "head.accept",
-    STATE_CARRIED,
-    LOG_JOINED,
-    WAITING_TAKEN,
-    STATE_BRANCH,
-    LINE_TAKEN_OUT,
-    RULEFILE_ACCEPTED,
-    RULEFILE_PROPOSED,
-    RULEFILE_ASKED,
-    RULEFILE_JUDGED,
-    RULEFILE_CLOSED,
-];
-
 /// Where an event is appended: to the log of an intent, or to the workspace log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -2049,7 +1868,7 @@ impl State {
 pub fn replay(p: &Project) -> R<State> {
     crate::loadstats::bump(crate::loadstats::Kind::Replays, 1);
     let log = load_log(p)?;
-    let mut st = replay_log_with(&log, &Words::of(&p.policy.human));
+    let mut st = replay_log_with(&log, &p.policy.human.words());
     derive(p, &mut st);
     Ok(st)
 }
@@ -2093,7 +1912,7 @@ fn human_elsewhere_with(p: &Project, ws: &WorkspaceState) -> bool {
 
 pub fn replay_log(log: &Log) -> State {
     let h = crate::store::HumanPol::default();
-    replay_log_with(log, &Words::of(&h))
+    replay_log_with(log, &h.words())
 }
 
 /// The replay of a log as a fold over its events: events appended later extend it, and `derive` runs on a
@@ -2786,7 +2605,7 @@ fn judge_the_taking(cx: &Cx, waiting: &[Value], quote: &str, faults: &[told::Fau
     let mut p = cx.project().clone();
     p.policy = crate::store::programs::unchecked(&p.policy);
     let p = &p;
-    let st = replay_log_with(&log, &Words::of(&p.policy.human));
+    let st = replay_log_with(&log, &p.policy.human.words());
     let (turn, _) =
         crate::decisions::decide_turn(&mut cx.at(p), &st, 0, Decide::Approve, kind, quote)?;
     told::words_take_a_log(p, &st, turn, faults)?;
@@ -2829,7 +2648,7 @@ mod tests {
 
     fn replay_log(log: &Log) -> State {
         let h = crate::store::HumanPol::default();
-        replay_log_with(log, &Words::of(&h))
+        replay_log_with(log, &h.words())
     }
 
     /// A line of the one flow's word: a turn, its quote, the position it must lie after, one approval.

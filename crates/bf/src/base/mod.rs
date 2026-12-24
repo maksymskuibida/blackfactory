@@ -6,6 +6,7 @@ pub mod context;
 pub mod home;
 pub mod limits;
 pub mod names;
+pub mod numbers;
 pub mod opened;
 pub(crate) mod paths;
 pub(crate) mod shipped;

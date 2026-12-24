@@ -43,6 +43,8 @@ pub struct Going {
     pub path: String,
     pub hash: String,
     pub places: BTreeSet<Place>,
+    /// As in [`super::Named`].
+    pub meant: bool,
 }
 
 /// A file, or a folder that a record names, and every place that has it in a commit.
@@ -444,6 +446,7 @@ struct Found {
     hash: String,
     folder: Option<String>,
     mockup: bool,
+    meant: bool,
     by: BTreeSet<String>,
 }
 
@@ -491,6 +494,7 @@ fn look_into(tip: &Tip, sought: &Sought, names: &Mentions<'_>, main: &OfMain) ->
         }
         inside.found.push(Found {
             mockup: mockup.is_some(),
+            meant: folder.is_none() && (mockup.is_some() || names.is_whole(&at, &parts)),
             path,
             hash,
             folder,
@@ -520,7 +524,7 @@ pub(super) fn look(tips: &[Tip], sought: &Sought, names: &Mentions<'_>, main: &O
     });
     let mut found: BTreeMap<(String, String), Committed> = BTreeMap::new();
     let mut counted = HashSet::new();
-    let mut going: BTreeMap<(String, String), BTreeSet<Place>> = BTreeMap::new();
+    let mut going: BTreeMap<(String, String), (BTreeSet<Place>, bool)> = BTreeMap::new();
     let mut said = Said::default();
     let is_branch = |tip: &Tip| matches!(tip.place, Place::Branch { .. });
     // What a branch of the project has does not go with a clone or a worktree. The branch counts it.
@@ -570,7 +574,8 @@ pub(super) fn look(tips: &[Tip], sought: &Sought, names: &Mentions<'_>, main: &O
                 places: BTreeSet::new(),
             });
             let places = going.entry((x.path.clone(), x.hash.clone())).or_default();
-            places.insert(tip.place.clone());
+            places.0.insert(tip.place.clone());
+            places.1 |= x.meant;
             if counted.insert((x.path.clone(), x.hash)) {
                 row.files += 1;
                 if x.folder.is_some() {
@@ -593,9 +598,14 @@ pub(super) fn look(tips: &[Tip], sought: &Sought, names: &Mentions<'_>, main: &O
     said.named = found.into_values().collect();
     let on_a_branch = |p: &Place| matches!(p, Place::Branch { .. });
     let going = going.into_iter();
-    let going = going.filter(|(_, places)| !places.iter().any(on_a_branch));
+    let going = going.filter(|(_, (places, _))| !places.iter().any(on_a_branch));
     said.going = going
-        .map(|((path, hash), places)| Going { path, hash, places })
+        .map(|((path, hash), (places, meant))| Going {
+            path,
+            hash,
+            places,
+            meant,
+        })
         .collect();
     said.named.iter_mut().for_each(|x| x.such_as.sort());
     said

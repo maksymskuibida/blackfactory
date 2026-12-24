@@ -162,8 +162,14 @@ fn the_page_of_a_moved_run_shows_what_is_open_first_and_the_old_words_behind_eac
     let proposed = run(&fx, &rule);
     assert_eq!(proposed.code, 0, "{}", proposed.all());
     let p = page(&fx);
-    let expected = ["Contradictions", "New promises", "Not carried", "Rewritten lines", "Rules proposed for you", "Open list", "Decided without you (1)", "Promises"];
+    let expected = ["Contradictions", "Rules proposed for you", "Open list", "Rewritten lines (3)", "Not carried (2)", "Decided without you (1)", "New promises", "Promises"];
     assert_eq!(names(&p), expected);
+    let closed: Vec<bool> = p["sections"].as_array().unwrap().iter().map(|s| s["folded"] == true).collect();
+    assert_eq!(closed, [false, false, false, true, true, true, false, false]);
+    assert_eq!(p["sections"][4]["face"], "For another reason, which each entry gives: 2, by kind background (1), dropped (1).");
+    // The closed fold says how many lines there are of each kind, and the intro what a yes takes with it.
+    assert_eq!(p["sections"][3]["face"], "Promises with such lines: 3. Lines on words that a contradiction quotes, or right beside them: 2. Lines that say one text in other words: 1.");
+    assert!(p["intro"].as_str().unwrap().contains("A yes to this gate also takes what stands under \"Not carried\" (2), a closed section"), "{}", p["intro"]);
     assert!(p["intro"].as_str().unwrap().contains("7 have not passed their reading"), "{}", p["intro"]);
     let entry = items(&p, "Contradictions")[0].to_string();
     // R-1 was amended, and not in the sentence that is quoted here: neither text is the later one.
@@ -229,7 +235,7 @@ fn a_pick_counts_only_with_whole_sentences_of_a_message_that_answers_the_entry()
         assert!(check(&fx, &to).contains(no), "{words}");
     }
     say(&fx, "R-1 it is. At night.");
-    let entry = items(&page(&fx), "Contradictions")[0].to_string();
+    let entry = items(&page(&fx), "Contradictions you answered")[0].to_string();
     assert!(entry.contains("entered R-1 as your pick") && entry.contains("R-1 it is. At night."), "{entry}");
 }
 
@@ -246,7 +252,7 @@ fn a_picked_answer_counts_by_the_question_that_named_the_entry() {
     });
     let o = fx.bf_stdin(&fx.root, &["hook", "ask-answer"], &payload.to_string());
     assert_eq!(o.code, 0, "{}", o.all());
-    let entry = items(&page(&fx), "Contradictions")[0].to_string();
+    let entry = items(&page(&fx), "Contradictions you answered")[0].to_string();
     assert!(entry.contains("By day (your answer to: Which text holds in X-1?)"), "{entry}");
 }
 
@@ -266,8 +272,38 @@ fn a_pick_against_the_proposal_makes_only_the_promises_on_those_texts_unread() {
     assert!(said.contains("Unread: N-1, N-2."), "{said}");
     // The reader sees the pick, and that the promise may still say the text that lost.
     let read = run(&fx, &["oldrun", "readback", "default/first", "--records", &to.to_string_lossy()]).all();
-    let told = "X-1 | R-1: It goes out at night. | R-2: It goes out by day. | They picked R-1: R-1 after all. At night.";
+    let told = "X-1: THE HUMAN PICKED between two texts. This holds: R-1: It goes out at night. | This does not: R-2: It goes out by day. | Their words: R-1 after all. At night.";
     assert_eq!(read.matches(told).count(), 2, "{read}");
+    // The reader without the brackets judges by the pick too, and not by the text that was printed last.
+    let blind = || run(&fx, &["oldrun", "readback", "default/first", "--records", &to.to_string_lossy(), "--blind"]).all();
+    assert_eq!(blind().matches(told).count(), 2, "{}", blind());
+    // The card says the pick, and no more what was proposed and why.
+    let card = |p: &Value| items(p, "Contradictions you answered")[0]["text"].as_str().unwrap().to_string();
+    crate::oldrun_reading::read_all(&fx, "default/first", &to.to_string_lossy());
+    let p = page(&fx);
+    assert_eq!(card(&p), "R-1 and R-2: One says night and one says day. You picked R-1.");
+    // It is closed, so the first lines of the page send the human to it.
+    assert!(p["intro"].as_str().unwrap().contains("\nContradictions that the session entered as answered by you, in a closed section below: 1. Look"), "{}", p["intro"]);
+    // Both readers are told of it also where the proposal was for that text.
+    let earlier = DESIGN.replace("R-2 holds, because nobody reads at night.", "R-1 holds, because it is told twice.");
+    write(&fx, &to, &format!("{earlier}  picked: R-1\n  said: At night.\n"));
+    assert_eq!(blind().matches(told).count(), 2, "{}", blind());
+    let read = || run(&fx, &["oldrun", "readback", "default/first", "--records", &to.to_string_lossy()]).all();
+    assert_eq!(read().matches(told).count(), 2, "{}", read());
+    // So is a promise that names another unit of the same text.
+    let other = "- N-8 | promise | It is very short. [R-1 3]\n  pins: R-1 @R-1\n- N-9 |";
+    write(&fx, &to, &format!("{}  picked: R-1\n  said: At night.\n", DESIGN.replace("- N-9 |", other)));
+    assert_eq!((blind().matches(told).count(), read().matches(told).count()), (3, 3), "{}", read());
+    write(&fx, &to, &format!("{DESIGN}  picked: both\n  said: At night.\n"));
+    assert_eq!(blind().matches("THE HUMAN LET BOTH TEXTS HOLD").count(), 2, "{}", blind());
+    // A pick that no message holds is told to nobody as theirs.
+    write(&fx, &to, &format!("{DESIGN}  picked: R-2\n  said: Never typed.\n"));
+    assert!(!blind().contains("THE HUMAN PICKED") && !read().contains("THE HUMAN PICKED"), "{}", read());
+    // While they have not picked, both judge by the proposal, and the order of the texts says nothing where it decides.
+    write(&fx, &to, &earlier);
+    let open = "follow the proposal. This holds: R-1: It goes out at night. | This does not: R-2: It goes out by day.";
+    assert_eq!((blind().matches(open).count(), read().matches(open).count()), (2, 2), "{}", read());
+    assert!(!blind().contains("THE HUMAN PICKED"), "{}", blind());
 }
 
 #[test]
@@ -284,7 +320,7 @@ fn a_promise_in_place_of_two_texts_rests_on_the_answer_of_the_human() {
     assert!(!names(&p).contains(&"New promises"), "{:?}", names(&p));
     assert_eq!(items(&p, "Promises from your answers")[0]["id"], "N-9");
     let read = run(&fx, &["oldrun", "readback", "default/first", "--records", &to.to_string_lossy(), "N-9"]).all();
-    assert!(read.contains("They let neither hold: About X-1. Neither, in the evening.") && !read.contains("never approved it"), "{read}");
+    assert!(read.contains("What holds is in their words: About X-1. Neither, in the evening.") && !read.contains("never approved it"), "{read}");
 }
 
 #[test]
@@ -345,7 +381,7 @@ fn a_contradiction_that_a_gate_has_shown_does_not_vanish_with_the_answer_of_the_
     let shown = "The contradiction X-1 was shown to the human at a gate";
     assert!(check(&fx, &to).contains(shown), "{}", check(&fx, &to));
     let said = refused(&fx, "design");
-    assert!(said.contains("in the records no more") && said.contains("X-1"), "{said}");
+    assert!(said.contains("in the new files no more") && said.contains("X-1"), "{said}");
     let done = run(&fx, &["oldrun", "done", "default/first"]);
     assert!(done.code == 2 && done.all().contains(shown), "{}", done.all());
     // Under another kind it is no entry either.
@@ -376,7 +412,10 @@ fn a_claim_that_goes_on_the_word_of_the_human_stands_among_the_open_matters() {
     say(&fx, "R-3 can go. We never sent one.");
     write(&fx, &to, &gone);
     let p = page(&fx);
-    assert_eq!(names(&p)[..3], ["Contradictions", "Dropped on your word", "New promises"]);
+    assert_eq!(names(&p)[..2], ["Contradictions", "Dropped on your word"]);
+    assert!(p["sections"][1].get("folded").is_none(), "{}", p["sections"][1]);
+    let closed = p["sections"].as_array().unwrap().iter().find(|s| s["name"] == "Not carried (2)").unwrap();
+    assert_eq!(closed["face"], "On your word: 1. For another reason, which each entry gives: 1, by kind background (1).");
     let left = items(&p, "Not carried").iter().map(|i| i.to_string()).collect::<String>();
     assert!(left.contains(r#"{"k":"found","value":"R-3 can go."}"#), "{left}");
     // The reader sees the whole message, not only the quote.
@@ -450,13 +489,13 @@ fn a_contradiction_that_the_order_of_approvals_answers_is_counted_in_one_sentenc
     let settled = p["sections"].as_array().unwrap().iter().find(|s| s["name"] == "The later approved text holds (1)").unwrap();
     assert_eq!(settled["folded"], true);
     assert!(p["intro"].as_str().unwrap().contains("the one you approved later holds: 1 case,"), "{}", p["intro"]);
-    // The human picks the other side of a settled one, and it stands open with their words.
+    // The human picks the other side of a settled one, and it stands with their words among those they answered.
     say(&fx, "X-2: keep the gift.");
     let inside = &inside_entry;
     let picked = format!("{DESIGN}{later}  picked: R-3\n  said: X-2: keep the gift.\n{inside}");
     write(&fx, &to, &picked);
     let p = page(&fx);
-    assert!(items(&p, "Contradictions")[1].to_string().contains("entered R-3 as your pick"), "{p}");
+    assert!(items(&p, "Contradictions you answered")[0].to_string().contains("entered R-3 as your pick"), "{p}");
     // An older sentence of an amended record is not the later one, whatever the entry says.
     write(&fx, &to, &picked.replace("R-2 holds, because nobody reads at night.", "R-1 holds, because it is the later one."));
     assert!(check(&fx, &to).contains("the proposal calls R-1 the later one"), "{}", check(&fx, &to));
@@ -520,4 +559,60 @@ fn the_page_counts_the_same_lines_for_a_reader_as_the_read_back_names() {
     let late = design.replace("The letter [R-1 1]\n", "It is about a letter.\n").replace("short. [R-1 3]", "short. [R-1 3]\n  3. The letter [R-1 1]");
     let intro = count(&late, &["line 1-2. No line up to it names"]);
     assert!(intro.contains("2 of the unchanged lines could be read in another way"), "{intro}");
+}
+
+#[test]
+fn both_readers_see_what_stands_over_a_promise_and_the_ask_names_the_files_with_contradictions() {
+    let (fx, to) = moving();
+    let dir = to.to_string_lossy().to_string();
+    let design = DESIGN.replace("## Promises\n", "## Promises\n\n### What we decided against\n");
+    write(&fx, &to, &design);
+    let read = |more: &[&str]| {
+        let all = [&["oldrun", "readback", "default/first", "--records", &dir][..], more].concat();
+        run(&fx, &all).all()
+    };
+    let told = "what stands over it in its file:\n    | # Design\n    | ## Promises\n    | ### What we decided against\n";
+    for (more, others) in [(&[][..], 3), (&["--blind"], 2)] {
+        // The lines are printed once, and the promises below point at them.
+        assert_eq!(read(more).matches(told).count(), 1, "{}", read(more));
+        assert_eq!(read(more).matches("the same lines as over N-").count(), others, "{}", read(more));
+    }
+    assert!(read(&["N-2"]).contains(told), "{}", read(&["N-2"]));
+    // A verdict from a read-back with another heading is not taken: the mark is another one.
+    let mark = |text: &str| text.lines().find(|l| l.contains("mark:")).unwrap().to_string();
+    let before = mark(&read(&["--blind"]));
+    write(&fx, &to, DESIGN);
+    assert_ne!(mark(&read(&["--blind"])), before);
+    // Whatever changes over a promise after the reading makes it unread, and nothing else.
+    crate::oldrun_reading::read_all(&fx, "default/first", &dir);
+    assert!(check(&fx, &to).contains("7 of 7 items passed"), "{}", check(&fx, &to));
+    for line in ["#### Against", "**Against**", "What we decided against:", "note: Against.", "- B-1 | note | None of the following holds."] {
+        write(&fx, &to, &DESIGN.replace("- N-3 | promise", &format!("\n{line}\n\n- N-3 | promise")));
+        assert!(check(&fx, &to).contains("Unread: N-3, N-9."), "{line}: {}", check(&fx, &to));
+        let more = format!("the same lines as over N-2, and after them:\n    | {line}\n");
+        assert_eq!((read(&[]).matches(&more).count(), read(&["--blind"]).matches(&more).count()), (1, 1), "{}", read(&[]));
+    }
+    write(&fx, &to, &DESIGN.replace("# Design\n", "# Design\nversion: 2\nchanges:\n- Another one.\n"));
+    assert!(check(&fx, &to).contains("7 of 7 items passed"), "{}", check(&fx, &to));
+    for all in [design.clone(), DESIGN.replace("# Design\n", "# What we decided against\n")] {
+        write(&fx, &to, &all);
+        assert!(check(&fx, &to).contains("Unread: N-1, N-2, N-3, N-9."), "{}", check(&fx, &to));
+    }
+    // The reader without the brackets sees no units and pins of an item over the promise either, in no form.
+    let note = "- B-1 | note | It was at night, as a [draft] says. [R-1 2] [by R-2]\n  1. And short. [R-1 3,\n    4]\n  pins: R-1 @R-1\n\n- N-1 | promise";
+    write(&fx, &to, &DESIGN.replace("- N-1 | promise", note));
+    for form in [&["--blind"][..], &["--blind", "--json"]] {
+        let said = read(form);
+        assert!(said.contains("It was at night, as a [draft] says.") && said.contains("1. And short."), "{said}");
+        for hidden in ["[R-1", "[by", "pins:", "4]"] {
+            assert!(!said.contains(hidden), "{hidden}: {said}");
+        }
+    }
+    assert!(read(&[]).contains("| - B-1 | note | It was at night, as a [draft] says. [R-1 2] [by R-2]"), "{}", read(&[]));
+    write(&fx, &to, &design);
+    let ask = || crate::oldrun_reading::asked(&fx, "default/first", &dir);
+    let said = ask();
+    assert!(said.contains("stand as entries in") && said.contains("design.md, each with its proposal"), "{said}");
+    write(&fx, &to, design.split("\n## Contradictions").next().unwrap());
+    assert!(ask().contains("The files hold no entry of a contradiction."), "{}", ask());
 }

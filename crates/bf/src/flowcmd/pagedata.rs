@@ -108,6 +108,8 @@ pub struct Section {
     pub entries: Vec<Entry>,
     /// It stands closed: its name has to say what is in it.
     pub folded: bool,
+    /// A line under the name that is seen while the section is closed, or nothing.
+    pub face: String,
 }
 
 /// The text of a record from its first section or item on: its title and head lines are the page's own.
@@ -170,22 +172,22 @@ const FACTS: [(&str, &str); 8] = [
     ("cost", "flowcmd.page.fact.cost"),
 ];
 
-/// The lines under the title: what the gate is, and the caution when there is one.
+/// The lines under the title: what the gate is, and the caution when there is one, each on a line of its own.
 fn intro(g: &GateData, vals: &[(&str, &str)]) -> String {
     [t("flowcmd.page.intro", vals), g.caution.to_string()]
         .iter()
         .filter(|s| !s.is_empty())
         .cloned()
         .collect::<Vec<_>>()
-        .join(" ")
+        .join("\n")
 }
 
 /// The sections that the engine writes itself, as text of the record format.
 fn sections_text(out: &mut String, sections: &[Section]) {
     for s in sections {
         out.push_str(&format!("\n## {}\n", s.name));
-        if !s.note.is_empty() {
-            out.push_str(&format!("note: {}\n", s.note));
+        for note in [&s.face, &s.note].into_iter().filter(|x| !x.is_empty()) {
+            out.push_str(&format!("note: {}\n", note));
         }
         out.push('\n');
         for e in &s.entries {
@@ -216,7 +218,8 @@ pub fn render(g: &GateData) -> String {
             kinds.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
-    out.push_str(&format!("intro: {}\n", intro(g, &vals)));
+    // A head line of the record format is one line.
+    out.push_str(&format!("intro: {}\n", intro(g, &vals).replace('\n', " ")));
     out.push_str(&format!(
         "gate-question: {}\n",
         t("flowcmd.page.question", &vals)
@@ -549,6 +552,9 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
         let mut out = json!({"name": s.name, "note": s.note, "groups": groups});
         if s.folded {
             out["folded"] = json!(true);
+        }
+        if !s.face.is_empty() {
+            out["face"] = json!(s.face);
         }
         out
     };

@@ -50,7 +50,7 @@ pub fn fits(pattern: &str, file: &str) -> bool {
         if pattern[p] == "**" {
             p += 1;
             back = Some((p, f));
-        } else if f < file.len() && crate::shellparse::words::word_fits(pattern[p], file[f]) {
+        } else if f < file.len() && crate::shell::words::word_fits(pattern[p], file[f]) {
             p += 1;
             f += 1;
         } else {

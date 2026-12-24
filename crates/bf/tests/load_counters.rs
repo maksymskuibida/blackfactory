@@ -10,7 +10,7 @@ use bf::loadstats::{get, Kind};
 #[test]
 fn a_guard_parse_counts_its_steps() {
     let before = get(Kind::GuardParseSteps);
-    let cmds = bf::shellparse::commands("echo a; echo $(echo b)");
+    let cmds = bf::shell::commands("echo a; echo $(echo b)");
     assert!(cmds.len() >= 2);
     assert!(get(Kind::GuardParseSteps) > before);
 }
@@ -61,7 +61,7 @@ fn one_guard_decision_counts_one_guard_parse() {
 fn a_known_command_gives_an_exact_count_of_guard_parse_steps() {
     let steps = |cmd: &str| {
         let before = get(Kind::GuardParseSteps);
-        let _ = bf::shellparse::commands(cmd);
+        let _ = bf::shell::commands(cmd);
         get(Kind::GuardParseSteps) - before
     };
     let one_cmd = steps("echo a");

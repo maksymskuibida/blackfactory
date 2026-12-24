@@ -13,16 +13,10 @@ use super::sentences::says_anew;
 use super::units::{named, Which};
 use crate::flow::page::Page;
 use crate::flowcmd::events::{CLEARED, DECISION_ADDED, FAILS, GATE_OPENED};
+pub use crate::log::kinds::oldrun::{READING_ASKED as ASKED, READING_RECORDED as RECORDED};
 use crate::strings::t;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Somebody asked for a reading. `run`, `asker`, `items` (how many there were to read), `ids` (which ones), and the token's hash.
-/// No numbers.
-pub const ASKED: &str = "oldrun.reading.asked";
-/// A reader's verdicts. `run`, `reading` (a name for this line, which a clearing uses), `by`, `agent_type`, and `items`: for each its `id`, `pass`, `said`, `fp`, the
-/// fingerprint of the texts that were read, and `answers`, the hash of each answer as it was shown. No numbers: the ids are those of the new files.
-pub const RECORDED: &str = "oldrun.reading.recorded";
 
 /// The field of a clearing that lets an item go which left the reading.
 pub const GONE: &str = "gone";
@@ -92,10 +86,23 @@ pub fn answers(item: &Read) -> BTreeMap<String, String> {
     out
 }
 
+/// The hash of what stands over a promise in its file. The lines themselves can be many, and would stand in the log with each verdict.
+fn over(item: &Read) -> Option<String> {
+    let lines = item.judged_above()?;
+    Some(crate::util::sha256_hex(json!(lines).to_string().as_bytes()))
+}
+
 /// What the read-back prints for the texts of an item, and a verdict names: a hash of all that a reader sees, also of what the
 /// reader without the brackets gave elsewhere. So nobody passes a promise from a read-back that did not show that yet.
 pub fn mark(item: &Read) -> String {
-    let all = json!([fingerprint(item), answers(item), item.elsewhere]);
+    let picks: Vec<&String> = item.picks.iter().map(|p| &p.words).collect();
+    let all = json!([
+        fingerprint(item),
+        answers(item),
+        item.elsewhere,
+        picks,
+        over(item)
+    ]);
     let hash = crate::util::sha256_hex(all.to_string().as_bytes());
     hash.chars().take(MARK).collect()
 }
@@ -130,7 +137,16 @@ pub struct Verdict {
     pub lines: Vec<blind::Units>,
     /// The lines that the reader was told are proven, so that they compared the others.
     pub trusted: BTreeSet<usize>,
+    /// The hash of what stood over the promise in its file ([`over`]). None for another item, and in a log from before that was read.
+    pub above: Option<String>,
     pub what: What,
+}
+
+impl Verdict {
+    /// Whether it was given with the same lines over the item as now, which can turn its own around.
+    fn is_under(&self, item: &Read) -> bool {
+        self.above.is_none() || self.above == over(item)
+    }
 }
 
 /// The verdicts on the run in the lines of the new intent's log with what cleared them, oldest first. A clearing whose
@@ -161,6 +177,7 @@ pub fn verdicts(lines: &[Value], run: &str, redo: &BTreeSet<String>) -> Vec<Verd
                     blind: item["blind"] == true,
                     lines: serde_json::from_value(item["lines"].clone()).unwrap_or_default(),
                     trusted: serde_json::from_value(item["trusted"].clone()).unwrap_or_default(),
+                    above: item["above"].as_str().map(str::to_string),
                     what: match item["pass"] == true {
                         true => What::Passed,
                         false => What::Failed(text(item, "said")),
@@ -181,6 +198,7 @@ pub fn verdicts(lines: &[Value], run: &str, redo: &BTreeSet<String>) -> Vec<Verd
                 blind: false,
                 lines: Vec::new(),
                 trusted: BTreeSet::new(),
+                above: None,
                 what: What::Cleared(text(line, "id"), names(&cleared[FAILS])),
             });
         }
@@ -241,7 +259,9 @@ pub fn left(
             let of_item = || verdicts.iter().filter(|v| v.id == id);
             let last = of_item().rev().find(|v| !v.reading.is_empty());
             let of_text: Vec<&Verdict> = of_item()
-                .filter(|v| last.is_some_and(|l| l.fp == v.fp))
+                .filter(|v| {
+                    last.is_some_and(|l| l.fp == v.fp && [&None, &l.above].contains(&&v.above))
+                })
                 .collect();
             let said: Vec<&str> = open_fails(&of_text).iter().map(|(_, said)| *said).collect();
             out.push(Left {
@@ -376,9 +396,17 @@ impl<'a> Passes<'a> {
 /// text that names no unit which that text did not name: the first round finds what one reader overlooks, and a mend
 /// changes little.
 fn is_first_round(item: &Read, verdicts: &[Verdict]) -> bool {
-    let mut texts: BTreeMap<&str, Vec<&Verdict>> = BTreeMap::new();
-    for v in verdicts.iter().filter(|v| v.id == item.id) {
-        texts.entry(&v.fp).or_default().push(v);
+    // Two readers who saw the promise under other headings did not read the same.
+    let mut texts: BTreeMap<_, Vec<&Verdict>> = BTreeMap::new();
+    let of_item = verdicts.iter().filter(|v| v.id == item.id);
+    let (cleared, read): (Vec<&Verdict>, Vec<&Verdict>) =
+        of_item.partition(|v| matches!(v.what, What::Cleared(..)));
+    for v in read {
+        texts.entry((&v.fp, &v.above)).or_default().push(v);
+    }
+    // A clearing names the readings it answers, and not what stood over the item.
+    for ((fp, _), of_text) in &mut texts {
+        of_text.extend(cleared.iter().filter(|v| v.fp == **fp));
     }
     let knew = |v: &Verdict| item.units().into_iter().all(|u| v.units.contains(u));
     let read = |of_text: &Vec<&Verdict>| {
@@ -405,7 +433,7 @@ pub fn stand(items: &mut [Read], verdicts: &[Verdict]) -> Readings {
             // A contradiction that was entered after the reading is about lines that nobody compared.
             let is_whole = v.what != What::Passed || v.trusted.is_disjoint(&disputed(item));
             let same = now.iter().all(|(id, hash)| v.answers.get(id) == Some(hash));
-            cleared || (is_whole && same)
+            cleared || (is_whole && same && v.is_under(item))
         };
         let of_text: Vec<&Verdict> = verdicts
             .iter()
@@ -468,12 +496,6 @@ impl Readings {
     /// How many items one reader passed and wait for the other one.
     pub fn half_read(&self) -> usize {
         self.once.len() + self.blind.len()
-    }
-
-    /// The counts alone. Which items others failed, and why, would tell a reader what they are to find out.
-    pub fn counts(&self) -> Value {
-        json!({"needed": self.needed, "passed": self.passed, "failed": self.failed.len(),
-            "unread": self.unread.len(), "half_read": self.half_read()})
     }
 
     pub fn json(&self) -> Value {
@@ -680,7 +702,7 @@ pub fn recorded(
         let fp = fingerprint(item);
         if verdicts
             .iter()
-            .any(|x| x.id == v.id && x.by == by && x.fp != fp)
+            .any(|x| x.id == v.id && x.by == by && (x.fp != fp || !x.is_under(item)))
         {
             unfit.read_before.push(v.id.clone());
             continue;
@@ -708,13 +730,13 @@ pub fn recorded(
                     };
                     out.push(
                         json!({"id": v.id, "pass": differs.is_empty(), "said": said, "fp": fp,
-                        "answers": answers(item), "units": item.units(), "blind": true, "lines": compared.lines}),
+                        "answers": answers(item), "units": item.units(), "blind": true, "lines": compared.lines, "above": over(item)}),
                     );
                 }
             }
             continue;
         }
-        let blind_read = |x: &Verdict| x.id == v.id && x.fp == fp && x.blind;
+        let blind_read = |x: &Verdict| x.id == v.id && x.fp == fp && x.blind && x.is_under(item);
         if v.pass
             && blind::is_for(item)
             && is_first_round(item, verdicts)
@@ -729,7 +751,7 @@ pub fn recorded(
         let words: Vec<&str> = v.keeps.iter().map(|k| k.words.as_str()).collect();
         out.push(
             json!({"id": v.id, "pass": v.pass, "said": v.sentence, "fp": fp,
-            "answers": answers(item), "units": item.units(), "words": words, "trusted": proven(item)}),
+            "answers": answers(item), "units": item.units(), "words": words, "trusted": proven(item), "above": over(item)}),
         );
     }
     match unfit == Unfit::default() {
@@ -795,6 +817,8 @@ mod tests {
                 beside: Vec::new(),
             }],
             overruled: Vec::new(),
+            picks: Vec::new(),
+            above: Vec::new(),
             elsewhere: Vec::new(),
             messages: Vec::new(),
             waits: Default::default(),
@@ -1043,6 +1067,7 @@ mod tests {
             blind: true,
             lines: Vec::new(),
             trusted: BTreeSet::new(),
+            above: None,
             what: What::Passed,
         }]
     }
@@ -1067,6 +1092,7 @@ mod tests {
             field: "text".into(),
             under: Default::default(),
             text: format!("Unit {n}."),
+            names: None,
             numbered: false,
         };
         let old = super::super::pairs::Old {
@@ -1091,6 +1117,50 @@ mod tests {
         let said = [gives(item, lines)];
         let items = recorded(std::slice::from_ref(item), &said, &texts(), by, &[]).unwrap();
         json!({"kind": RECORDED, "run": "a/b", "reading": by, "by": by, "items": items})
+    }
+
+    #[test]
+    fn another_heading_makes_a_promise_unread_and_two_readings_under_two_headings_are_not_both_ways(
+    ) {
+        let mut old = promise("One.");
+        old.above = vec!["## Promises".to_string()];
+        let mut new = old.clone();
+        new.above = vec![
+            "# What we decided against".to_string(),
+            "## Promises".to_string(),
+        ];
+        new.mark = mark(&new);
+        let (words, blind) = (passed_by(&old, "s/a"), given_by(&old, "s/b", &GIVEN));
+        let both = [blind.clone(), words];
+        assert_eq!(
+            (reading(&old, &both), reading(&new, &both)),
+            ("passed".into(), "unread".into())
+        );
+        // After both ways one reader is enough, as after an edit, and one who read it under the other heading is refused.
+        let later = [both.to_vec(), vec![passed_by(&new, "s/c")]].concat();
+        assert_eq!(reading(&new, &later), "passed");
+        let all = verdicts(&both, "a/b", &BTreeSet::new());
+        let again = recorded(
+            std::slice::from_ref(&new),
+            &[gives(&new, &GIVEN)],
+            &texts(),
+            "s/b",
+            &all,
+        );
+        assert_eq!(again.unwrap_err().read_before, ["N-1"]);
+        assert_ne!(reading(&new, &[blind, passed_by(&new, "s/c")]), "passed");
+        // A fail without the brackets that was cleared counts as that reading, so one reader is enough for the next text.
+        let fail = given_by(&old, "s/b", &["0 | none", "1 | none", "2 | none"]);
+        assert_eq!(fail["items"][0]["pass"], false);
+        let clear = json!({"kind": DECISION_ADDED, "id": "D-4", CLEARED: {"run": "a/b", "id": "N-1", "fp": fingerprint(&old), FAILS: ["s/b"]}});
+        let mended = [fail, clear, passed_by(&old, "s/a"), passed_by(&new, "s/c")];
+        assert_eq!(reading(&new, &mended), "passed");
+        // A verdict of a log from before headings were read stands.
+        let mut before = both.clone();
+        for line in &mut before {
+            line["items"][0].as_object_mut().unwrap().remove("above");
+        }
+        assert_eq!(reading(&new, &before), "passed");
     }
 
     #[test]
@@ -1245,7 +1315,7 @@ mod tests {
             assert!(said(&lines).0, "{lines:?}");
         }
         // The reader does not see what the brackets name.
-        let shown = blind::text(&one, &texts());
+        let shown = blind::text(&one, None, &texts());
         assert!(
             shown.contains("line 2: 2. Never at night.") && shown.contains("4 [text] Unit 4."),
             "{shown}"

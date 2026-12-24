@@ -108,7 +108,7 @@ fn a_proposal_in_the_middle_of_a_build_lands_on_the_list_and_leaves_the_file_alo
         "not in force",
         "only when you ask for it in your own words",
         "closes it without effect",
-        "\nKeep leaves the accepted text in CLAUDE.md.",
+        "\nA no leaves the accepted text in CLAUDE.md.",
     ] {
         assert!(said.contains(part), "{part}: {said}");
     }
@@ -126,14 +126,14 @@ fn a_proposal_in_the_middle_of_a_build_lands_on_the_list_and_leaves_the_file_alo
 }
 
 #[test]
-fn asking_for_a_proposed_rule_puts_it_in_force_and_keep_does_not() {
+fn asking_for_a_proposed_rule_puts_it_in_force_and_a_no_does_not() {
     let r = judged();
-    for (n, close) in ["keep", "seen", "gate"].into_iter().enumerate() {
+    for (n, close) in ["no", "seen", "gate"].into_iter().enumerate() {
         let id = propose(&r, "factory", &format!("Rule {n}."))["id"].clone();
         let id = id.as_str().unwrap().to_string();
         r.shows_the_list();
         let o = match close {
-            "keep" => r.word(&format!("Keep {id}."), &["--keep", &id]),
+            "no" => r.word(&format!("I do not want {id}."), &["--decline", &id]),
             "seen" => r.word("I saw the list.", &["--seen"]),
             _ => {
                 let records = r.fx.project().records_dir();
@@ -146,6 +146,11 @@ fn asking_for_a_proposed_rule_puts_it_in_force_and_keep_does_not() {
             }
         };
         assert_eq!(o.code, 0, "{close}: {}", o.all());
+        // A yes to a gate says nothing of the rule.
+        assert_eq!(r.row(&id).is_some(), close == "gate", "{close}");
+        if close == "gate" {
+            assert_eq!(r.word("I saw the list.", &["--seen"]).code, 0);
+        }
         assert!(r.row(&id).is_none(), "{close}");
         assert_eq!(r.read("CLAUDE.md"), CLAUDE);
         assert_eq!(r.accepted("CLAUDE.md").as_deref(), Some(CLAUDE));
@@ -204,6 +209,33 @@ fn a_rule_put_in_force_loses_no_other_one() {
     assert!(r.lines_open().is_empty());
 }
 
+#[test]
+fn keep_asks_for_a_proposed_change_and_one_sentence_is_enough() {
+    let r = judged();
+    propose(&r, "factory", "Rule A.");
+    r.starts();
+    r.write("CLAUDE.md", "One.\n");
+    r.ends();
+    r.shows_the_list();
+    let list = r.fx.must(&["decision", "list"]).stdout;
+    for (id, words) in [("RP-1", "Keep RP-1."), ("RP-2", "Yes to RP-2.")] {
+        for form in [format!("\"I do not want {id}\""), format!("\"Keep {id}\"")] {
+            assert!(list.contains(&form), "{form}: {list}");
+        }
+        r.fx.human(words);
+        for flag in ["--keep", "--decline"] {
+            let text = no(r.word(words, &[flag, id]));
+            assert!(text.contains(&format!("bf verdict ask --proposal {id}")), "{text}");
+        }
+        assert!(r.row(id).is_some());
+        // The same words are enough for the judge.
+        let t = token(&ask(&r, &["--proposal", id], words));
+        assert_eq!(give(&r, JUDGE, &t, &asked("CLAUDE.md")).code, 0);
+        assert!(r.row(id).is_none());
+    }
+    assert_eq!(r.accepted("CLAUDE.md").as_deref(), Some("One.\n"));
+}
+
 impl Rules {
     /// The ids of the proposals on the list.
     fn lines_open(&self) -> Vec<Value> {
@@ -213,14 +245,14 @@ impl Rules {
 }
 
 #[test]
-fn words_from_before_a_keep_put_no_proposed_rule_in_force() {
+fn words_from_before_a_no_put_no_proposed_rule_in_force() {
     let r = judged();
     propose(&r, "factory", "Rule A.");
     propose(&r, "factory", "Rule B.");
     let early = "Rule A sounds good to me.";
     r.fx.human(early);
     r.shows_the_list();
-    assert_eq!(r.word("Keep RP-1.", &["--keep", "RP-1"]).code, 0);
+    assert_eq!(r.word("I do not want RP-1.", &["--decline", "RP-1"]).code, 0);
     // The accepted text moved on, so the rule would come with another text than the one that was closed.
     r.fx.human("I want rule B.");
     let t = token(&ask(&r, &["--proposal", "RP-2"], "I want rule B."));
@@ -284,7 +316,12 @@ fn a_reader_s_proposal_goes_to_its_own_file() {
     assert!(said.contains(RULE) && said.contains("not sealed"), "{said}");
     let row_id = row["id"].as_str().unwrap();
     n.r.shows_the_list();
-    assert_eq!(n.r.word("Keep that one.", &["--keep", row_id]).code, 0);
+    // The words have to name it, for either option.
+    for (words, flag) in [("Keep that one.", "--keep"), ("I do not want that one.", "--decline")] {
+        assert_eq!(n.r.word(words, &[flag, row_id]).code, 2, "{words}");
+    }
+    let words = format!("I do not want {row_id}.");
+    assert_eq!(n.r.word(&words, &["--decline", row_id]).code, 0);
     assert!(n.r.row("from-").is_none());
     let again = propose(&n.r, "factory", RULE);
     assert_eq!(again["closed"], true, "{again}");

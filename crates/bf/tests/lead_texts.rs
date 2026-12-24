@@ -341,7 +341,7 @@ fn the_skills_say_how_a_rule_is_proposed_and_what_wakes_a_lead() {
     for part in [
         "`bf rule propose --level factory|space|intent",
         "Do it at any time",
-        "close it without effect",
+        "closes it without effect",
         "an item of kind `rule` in a record",
         "Prefer `space`",
         "only for what every space must follow",

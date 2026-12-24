@@ -8,7 +8,7 @@ use crate::adapter::DATA;
 use crate::around::hooktable::{command_words, words_fit};
 use crate::base::args::Args;
 use crate::refusal::R;
-use crate::shellparse;
+use crate::shell;
 use crate::store::{layout, Project};
 use crate::strings::t;
 use crate::util;
@@ -45,7 +45,7 @@ pub fn starts_session(tool: &str, input: &Value) -> bool {
     if line.is_empty() {
         return false;
     }
-    shellparse::commands(line).iter().any(|c| {
+    shell::commands(line).iter().any(|c| {
         DATA.remote_session_commands
             .iter()
             .any(|p| words_fit(p, &c.words))
@@ -54,7 +54,7 @@ pub fn starts_session(tool: &str, input: &Value) -> bool {
 
 /// The call of a sync that pushes in a command line, read as the engine itself reads its words.
 fn sync_call(line: &str) -> Option<Args> {
-    shellparse::commands(line).iter().find_map(|c| {
+    shell::commands(line).iter().find_map(|c| {
         let w = command_words(&c.words);
         let (program, words) = w.split_first()?;
         let args = Args::parse(words);

@@ -7,6 +7,9 @@ use crate::store::Project;
 use std::fs;
 use std::path::PathBuf;
 
+/// The first part of the name of a branch that waits, for a machine that may not push to the state branch.
+pub const WAITING_FOLDER: &str = "bf-waiting";
+
 /// The factory's repository: the workspace repository, or the project's repository where the factory lives
 /// inside it. Every git command of the sync runs at its top, in the main checkout.
 pub struct Factory<'a> {
@@ -169,6 +172,23 @@ impl<'a> Factory<'a> {
         let o = self.git(&["cat-file", "blob", &spec])?;
         Ok(o.ok.then_some(o.stdout))
     }
+}
+
+/// The remote a repository would be pushed to when its branch tracks none yet.
+pub fn any_remote(f: &Factory) -> R<Option<String>> {
+    let list = f.must(&["remote"])?;
+    let names: Vec<&str> = list
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    Ok(if names.contains(&"origin") {
+        Some("origin".to_string())
+    } else if names.len() == 1 {
+        Some(names[0].to_string())
+    } else {
+        None
+    })
 }
 
 /// The name of a branch, a remote or a ref in a command that is printed, quoted when it needs it. A name can come from a

@@ -227,7 +227,7 @@ fn workspace_log_warm_human_elsewhere_is_the_text_pass_before_and_after_the_cach
 }
 
 fn words(p: &Project) -> events::Words {
-    events::Words::of(&p.policy.human)
+    p.policy.human.words()
 }
 
 type Marks = (Vec<(u64, String, bool)>, Vec<(u64, (String, String, String))>);

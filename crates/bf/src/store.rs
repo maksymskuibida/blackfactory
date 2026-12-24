@@ -3,7 +3,9 @@
 pub mod copies;
 pub mod head;
 pub mod layout;
+pub mod machine;
 pub mod programs;
+pub mod shape;
 
 pub use crate::policy::*;
 use crate::refusal::{err, refuse, R};
@@ -158,7 +160,7 @@ impl Project {
     /// note whether the file on disk still equals it. (`state_base` may be set after `open`.)
     pub fn reload_policy(&mut self) -> R<()> {
         self.reload_policy_held()?;
-        if !crate::reader::holds_key(self) {
+        if !machine::holds_key(self) {
             self.take_policy_as_it_stands()?;
         }
         Ok(())

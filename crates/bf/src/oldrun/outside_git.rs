@@ -21,7 +21,7 @@ mod settle;
 pub use commits::{Committed, Going, Place, Unnamed};
 pub use ignored::{Group, InNamed};
 pub use names::Sought;
-pub use settle::Matter;
+pub use settle::{folds, Matter};
 
 use super::facts::{Facts, Unit};
 use crate::around::worktrees::{self, resolved};
@@ -73,6 +73,9 @@ pub struct Named {
     pub git: InGit,
     /// It has the content of an attached mockup.
     pub mockup: bool,
+    /// A record gives its whole path in the working copy, or it is a mockup: the entry of the human always names it.
+    #[serde(skip)]
+    pub meant: bool,
     /// The records and questions that name it, each with its run: `space/intent ID`.
     pub by: BTreeSet<String>,
 }
@@ -658,6 +661,7 @@ fn look_at(
         };
         by.extend(mockup.cloned());
         let mut at = path.clone();
+        let meant = !by.is_empty() && (mockup.is_some() || names.is_whole(&whole(), &inside));
         if by.is_empty() {
             if is_page {
                 continue;
@@ -681,6 +685,7 @@ fn look_at(
                 such_as: Vec::new(),
                 git: f.git,
                 mockup: mockup.is_some(),
+                meant,
                 by,
             },
         ));
@@ -693,6 +698,7 @@ fn look_at(
             such_as: Vec::new(),
             git: f.git,
             mockup: false,
+            meant: false,
             by,
         };
         (f, one)

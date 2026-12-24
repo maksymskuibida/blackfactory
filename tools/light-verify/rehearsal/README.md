@@ -20,13 +20,16 @@ Run Python with `python3 -I`.
 
 What `coverage.py` expects of the new records:
 
-- A promise (kind `promise`, or a kind named by the head line `approve:`) has a part `from:` with the old ids it
-  stands on, or `from: new`.
+- A promise (kind `promise`, or a kind named by the head line `approve:`) names the old ids it stands on, in the
+  brackets behind its lines (`[R-12 1-2]`, `[R-12 field why]`, `[R-12 all]`) or in a part `from:`, or says `from: new`.
+  `[by D-3]`, `see:` and `pins:` name no source.
 - Approved ids of the meaning kinds (idea, requirement, decision, component, threat, target, markets, legal,
-  journey, screen, plan settings, and the idea file) are each a source, or a line in a section whose name holds
-  "Not carried" (item id = the old id, the sentence says why).
+  journey, screen, and the idea file) are each a source, or a line in a section whose name holds
+  "Not carried" (item id = the old id, the sentence says why). The brackets of any item keep an idea, a markets or a
+  legal text.
+- It goes by ids and not by units: that each unit of an id is named is what `bf oldrun check` sees.
 - The human's answers (by `Q-n`), accepted and declined rules (by id), and open human findings (by `K-n:rN.M` or
   `rN.M`) appear by id, or by six words in a row of the human's own words.
 - A ledger (`ledger.md` beside the records folder, or `--ledger`, or a `ledger*.md` in the folder) lists units and
   checkpoints under sections or items that say built, in flight or left (ids written out, or as ranges such as
-  `U-1..U-9`), and states the counts of units, checks, checkpoints and hand-overs the old log approved.
+  `U-1..U-9`), and states the counts of units, checks, checkpoints, hand-overs and plan settings the old log approved.

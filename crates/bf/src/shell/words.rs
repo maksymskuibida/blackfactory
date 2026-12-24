@@ -1,6 +1,6 @@
 //! The words of a simple command, and whether they fit a pattern of words.
 
-use super::resolve;
+use super::wrappers::resolve;
 
 /// The index of the program word of a simple command (after assignments, keywords and wrappers).
 pub fn program_index(words: &[String]) -> Option<usize> {

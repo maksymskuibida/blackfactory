@@ -7,7 +7,6 @@ approval state
 cli hooks
 cli lead
 cli verify
-context history
 context intents
 context log
 context oldrun
@@ -26,8 +25,6 @@ gates state
 gates verify
 guard lead
 history log
-history remote
-history upkeep
 hooks lead
 intents log
 intents rules
@@ -37,18 +34,15 @@ lead log
 lead rules
 lead state
 lead verify
-log oldrun
 log state
 log upkeep
 project rules
-remote upkeep
 rules standing
 rules state
 
 # Pairs of top-level modules that use each other inside one box. Only delete lines, or carry one over in a move:
 # `module context guardtable (was guardtable statecache)` when a module has a new name, `module history remote (inside
 # remote)` when code of one module moved into the folder of its box.
-module absent gates
 module gitx store
 module guardtable statecache
 module key store

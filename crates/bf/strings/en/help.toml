@@ -39,10 +39,11 @@ bf space edit drop
   Remove the copy and change nothing."""
 
 "help.of.word" = """
-bf word --quote "WORDS" [--gate NAME [--except IDS]] [--change IDS] [--seen] [--keep IDS] [--redo IDS] [--absent|--back] [--loosen-judge]
+bf word --quote "WORDS" [--gate NAME [--except IDS]] [--change IDS] [--seen] [--keep IDS] [--redo IDS] [--decline IDS] [--absent|--back] [--loosen-judge]
   Record one message of the human once, with every act it holds. IDS is a list with commas.
   --gate approves a gate, and --except leaves the named promises of it open.
   --change approves changes. --keep and --redo answer entries of the open list, and --seen says that the list was seen.
+  --decline closes a proposed change of a rule file that the human does not want.
   --absent and --back say that the human is away or back. --loosen-judge lets the judge be less strict."""
 
 "help.of.gate" = """

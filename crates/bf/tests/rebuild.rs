@@ -386,7 +386,12 @@ fn every_kind_of_sealed_line_is_in_the_shared_list() {
     twice.dedup();
     assert_eq!(twice.len(), listed.len(), "a kind stands twice");
     // Every kind that a constant of the log names, those of the lead's tools included.
-    let source = include_str!("../src/events.rs");
+    let source = [
+        include_str!("../src/events.rs"),
+        include_str!("../src/log/kinds/lead.rs"),
+        include_str!("../src/log/kinds/oldrun.rs"),
+    ]
+    .concat();
     let named = source.lines().filter_map(|l| {
         let (_, value) = l.strip_prefix("pub const ")?.split_once(": &str = \"")?;
         let value = value.strip_suffix("\";")?;

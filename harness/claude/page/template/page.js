@@ -209,7 +209,7 @@
       (ver ? '<span class="status info"><i></i>' + esc(ver) + '</span>' : '');
     cr.hidden = !cr.innerHTML;
     $('#dp-title').textContent = D.title || '';
-    const intro = $('#dp-intro'); intro.innerHTML = rich(D.intro || ''); intro.hidden = !D.intro;
+    const intro = $('#dp-intro'); intro.innerHTML = String(D.intro || '').split('\n').map(l => rich(l)).join('<br>'); intro.hidden = !D.intro;
     const cap = k => k.charAt(0).toUpperCase() + k.slice(1);
     const facts = (D.facts || []).map(f => {
       const label = f.k ? T('fact' + cap(f.k)) : f.label;
@@ -325,7 +325,7 @@
     if (links.length) b += '<div class="d-links">' + links.map(l => '<a class="d-link" href="' + esc(l.href) + '" target="_blank" rel="noopener noreferrer">' + esc(l.label || l.href) + '</a>').join('') + '</div>';
     if (it.more) b += foldHtml(T('more'), it.more, 'more', it);
     (it.folds || []).forEach((f, i) => {
-      if (f.open && !it._sec.folded) b += (f.name ? '<p class="d-own">' + rich(f.name, id) + '</p>' : '') + '<div class="d-old"><span class="d-lbl">' + esc(f.of) + '</span>' + linesHtml(f, id) + '</div>';
+      if (f.open) b += (f.name ? '<p class="d-own">' + rich(f.name, id) + '</p>' : '') + '<div class="d-old"><span class="d-lbl">' + esc(f.of) + '</span>' + linesHtml(f, id) + '</div>';
       else b += foldHtml(f.name, f.text, String(i), it);
     });
     const appr = it.approve && T('approve');
@@ -349,7 +349,7 @@
       return '<section class="card gr-sec d-sec" id="' + s._id + '"><div class="sx-head"><h2 class="sx-h2"><button class="sx-fold" type="button" aria-expanded="' + !s.folded + '" aria-controls="' + s._id + '-b">' +
         '<span class="sx-chev">' + CHEV + '</span><span class="sx-name">' + esc(s.name) + '</span></button></h2>' +
         (T('markAll') ? '<button class="sx-mark" type="button" data-markall>' + esc(T('markAll')) + '</button>' : '') +
-        '<div class="sx-counts"><span>' + esc(N('items', its.length)) + '</span>' + (appr && N('toApprove', appr) ? '<span class="d-apprc">' + FLAG + esc(N('toApprove', appr)) + '</span>' : '') + '<span data-unread></span></div></div>' +
+        '<div class="sx-counts"><span>' + esc(N('items', its.length)) + '</span>' + (appr && N('toApprove', appr) ? '<span class="d-apprc">' + FLAG + esc(N('toApprove', appr)) + '</span>' : '') + '<span data-unread></span></div></div>' + (s.face ? '<p class="d-sub">' + rich(s.face) + '</p>' : '') +
         '<div class="secbody" id="' + s._id + '-b"' + (s.folded ? ' hidden' : '') + '>' + (s.note ? '<p class="d-sub">' + rich(s.note) + '</p>' : '') + groups + '</div></section>';
     }).join('');
     const g = $('#dp-gate');

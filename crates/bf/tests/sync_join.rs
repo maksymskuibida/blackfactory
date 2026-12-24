@@ -1550,8 +1550,8 @@ fn words_are_ordered_by_when_they_were_said_after_two_machines_joined_a_log() {
         assert_eq!(o.code, 0, "{}", o.all());
     };
     let keeps = |m: &Machine| {
-        m.human("Keep RP-1.");
-        m.must(&["word", "--quote", "Keep RP-1.", "--keep", "RP-1"]);
+        m.human("I do not want RP-1.");
+        m.must(&["word", "--quote", "I do not want RP-1.", "--decline", "RP-1"]);
     };
     // The log counts in seconds.
     let later = || std::thread::sleep(std::time::Duration::from_millis(1_100));
@@ -2449,8 +2449,8 @@ fn a_change_from_outside_a_turn_that_only_the_other_list_showed_cannot_be_kept()
     assert!(!o.all().contains("word of refusal"), "{}", o.all());
     assert_eq!(waits(), list);
     b.shows(&["next"]);
-    b.human("Now I saw it, keep CLAUDE.md.");
-    let o = keep("Now I saw it, keep CLAUDE.md");
+    b.human(&format!("Now I saw it, keep {id}."));
+    let o = keep(&format!("Now I saw it, keep {id}"));
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(waits().is_empty());
 }
@@ -2789,8 +2789,8 @@ fn a_newer_keep_wins(accepted_first: bool) {
     let b = n.machine("b");
     a.human("Tell them to be brave.");
     later();
-    b.human("Keep RP-1.");
-    b.must(&["word", "--quote", "Keep RP-1.", "--keep", "RP-1"]);
+    b.human("I do not want RP-1.");
+    b.must(&["word", "--quote", "I do not want RP-1.", "--decline", "RP-1"]);
     a.proposal_in_force("RP-1", "CLAUDE.md", "to be brave");
     assert_eq!(a.in_force("CLAUDE.md").as_deref(), Some(BRAVE_RULES));
     assert_eq!(a.rule("CLAUDE.md"), BRAVE_RULES);
@@ -3368,9 +3368,9 @@ fn a_newer_keep_of_a_carried_rule_wins_whatever_layer_the_other_machine_names() 
             }
             a.human("Carry the rule about the tests over.");
             later();
-            let keep = format!("Keep {on_b}.");
+            let keep = format!("I do not want {on_b}.");
             b.human(&keep);
-            b.must(&["word", "--quote", &keep, "--keep", &on_b]);
+            b.must(&["word", "--quote", &keep, "--decline", &on_b]);
             a.proposal_in_force(&on_a, PATH, "the rule about the tests");
             assert!(a.in_force(PATH).is_some());
             let (one, two) = if accepted_first { (&a, &b) } else { (&b, &a) };

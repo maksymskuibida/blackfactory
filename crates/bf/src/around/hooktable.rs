@@ -10,9 +10,9 @@
 
 use crate::around::paths;
 pub use crate::base::names::safe_name;
-use crate::shellparse;
-use crate::shellparse::words::{command_fits, word_fits};
-pub use crate::shellparse::words::{command_words, pattern_words, words_fit};
+use crate::shell;
+use crate::shell::words::{command_fits, word_fits};
+pub use crate::shell::words::{command_words, pattern_words, words_fit};
 use crate::strings::t;
 use crate::util;
 use serde::{Deserialize, Serialize};
@@ -558,7 +558,7 @@ impl<'a> Line<'a> {
     /// Whether any command of the line fits the pattern.
     pub fn fits(&self, pattern: &str) -> bool {
         let read = || {
-            let commands = shellparse::commands(self.text).into_iter();
+            let commands = shell::commands(self.text).into_iter();
             commands.map(|p| command_words(&p.words)).collect()
         };
         !self.text.is_empty()
@@ -585,7 +585,7 @@ fn forms_that_fit(pattern: &str) -> Vec<String> {
         w.replace(apart, "*")
     };
     let mut forms: Vec<String> = Vec::new();
-    for c in shellparse::commands(pattern) {
+    for c in shell::commands(pattern) {
         let words: Vec<String> = command_words(&c.words).iter().map(word).collect();
         let form = words.join(" ");
         if !form.starts_with('*') && fits_itself(&form) && !forms.contains(&form) {

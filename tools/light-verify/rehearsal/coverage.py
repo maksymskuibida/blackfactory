@@ -9,9 +9,10 @@ gap. It writes nothing and shares no code with the engine or with the migrator. 
 1 when there is at least one, 2 when it cannot read its input.
 
 What the new records must show (the exact names are constants at the top of oldlog.py):
-  * every approved id that carries meaning is named in the part `from:` of a promise, or stands as a line of the
-    section "Not carried" (item id = the old id, the sentence says why);
-  * a promise with no `from:` is a gap, unless it says `from: new`;
+  * every approved id that carries meaning is named by a promise, in the brackets behind its lines (`[R-12 1-2]`)
+    or in its part `from:`, or stands as a line of the section "Not carried" (item id = the old id, the sentence says
+    why). A background text (idea, markets, legal) may be kept by the brackets of any other item;
+  * a promise that names no old id is a gap, unless it says `from: new`;
   * every id named as a source exists in the old log, and was approved (or is an answered question, a rule or a
     human finding);
   * every answer of the human, every rule accepted or declined and every human finding still open appears, by id
@@ -51,15 +52,6 @@ class Gaps(object):
         return sum(1 for g in self.items if g["kind"] == kind)
 
 
-def source_ids(item):
-    """(ids named in the source part, marked new)."""
-    vals = item.part(ol.SOURCE_PART)
-    text = " ".join(vals)
-    ids = ol.expand_ids(text)
-    new = bool(vals) and not ids and text.strip().lower().startswith(ol.SOURCE_NEW_WORD)
-    return ids, new, bool(vals)
-
-
 def check(factory, intent, records_dir, ledger_file=None):
     f = ol.facts(factory, intent)
     if ledger_file is None:
@@ -87,20 +79,29 @@ def check(factory, intent, records_dir, ledger_file=None):
     answered_q = {a["question"] for a in f["answers"]}
     rule_ids = {r["id"] for r in f["rules"]["accepted"] + f["rules"]["declined"]} | set(f["rules"]["proposed"])
     finding_ids = {r["id"] for r in f["findings"]}
+    # What the human picked between two old texts that contradict each other has an id of the new records.
+    picked = {it.id for page in pages + led_pages for it in page.items if it.kind.lower() == "contradiction"}
     covered, new_marked = set(), 0
     for it in promises:
-        ids, new, has = source_ids(it)
-        if not has or (not ids and not new):
-            gaps.add("promise-without-source", it.id, "%s line %d: no `%s:` part naming old ids, and not marked `%s: %s`: %s" % (os.path.basename(it.file), it.line, ol.SOURCE_PART, ol.SOURCE_PART, ol.SOURCE_NEW_WORD, clip(it.sentence, 70)))
+        ids, new = ol.source_ids(it)
+        if not ids and not new:
+            gaps.add("promise-without-source", it.id, "%s line %d: no old id in brackets or in a `%s:` part, and not marked `%s: %s`: %s" % (os.path.basename(it.file), it.line, ol.SOURCE_PART, ol.SOURCE_PART, ol.SOURCE_NEW_WORD, clip(it.sentence, 70)))
         if new:
             new_marked += 1
-        for sid in sorted(ids):
+        for sid in sorted(ids - picked):
             if sid not in f["log_ids"] and sid not in finding_ids and sid not in rule_ids:
                 gaps.add("source-invented", sid, "promise %s names a source that is nowhere in the old log" % it.id)
             elif sid not in approved and sid not in answered_q and sid not in rule_ids and sid not in finding_ids:
                 gaps.add("source-never-approved", sid, "promise %s names a source the human never approved" % it.id)
             else:
                 covered.add(sid)
+
+    # ---- background texts, which any item may keep ----
+    background = {i for i, a in approved.items() if a["kind"] in ol.BACKGROUND_KINDS}
+    for page in pages + led_pages:
+        for it in page.items:
+            if not ol.NOT_CARRIED_SECTION.search(it.section + " " + it.group):
+                covered |= ol.unit_ids(it) & background
 
     # ---- the section "Not carried" ----
     not_carried = {}

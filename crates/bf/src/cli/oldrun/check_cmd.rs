@@ -40,6 +40,8 @@ pub(super) struct Looked {
     pub pairs: pairs::Found,
     /// The items of the records with a part `state:`. No approval covers what stands there.
     pub states: Vec<String>,
+    /// The entries of what is not carried that stand outside the records, where no gate shows them.
+    pub in_ledger: Vec<String>,
     /// How many lines of the promises are the approved words themselves.
     pub lines: kept::Counts,
 }
@@ -47,12 +49,12 @@ pub(super) struct Looked {
 impl Looked {
     /// How many gaps the files have.
     pub fn gaps(&self) -> usize {
-        self.report.gaps.len() + self.pairs.faults.len() + self.states.len()
+        self.report.gaps.len() + self.pairs.faults.len() + self.states.len() + self.in_ledger.len()
     }
 
     /// Whether the files account for everything.
     pub fn ok(&self) -> bool {
-        self.report.ok() && self.pairs.faults.is_empty() && self.states.is_empty()
+        self.gaps() == 0 && self.report.ok()
     }
 
     /// The report as lines for a person, the gaps last.
@@ -62,6 +64,8 @@ impl Looked {
         out.extend(self.pairs.faults.iter().map(pairs::Fault::words));
         let state = |id: &String| strings::t("oldrun.check.gap.state", &[("id", id)]);
         out.extend(self.states.iter().map(state));
+        let ledger = |id: &String| strings::t("oldrun.check.gap.ledger", &[("id", id)]);
+        out.extend(self.in_ledger.iter().map(ledger));
         out
     }
 }
@@ -94,6 +98,17 @@ fn with_state(dir: &str, pages: &[Page]) -> Vec<String> {
     items.map(|i| i.id.clone()).collect()
 }
 
+/// The entries under "Not carried" that stand in no record. A contradiction there is a fault of [`pairs::look`].
+fn in_ledger(dir: &Path, pages: &[Page]) -> Vec<String> {
+    let others = pages.iter().filter(|p| !is_record(dir, &p.file));
+    let items = others.flat_map(|p| &p.items);
+    let entries = items.filter(|i| check::p_section_is_not_carried(&i.section));
+    entries
+        .filter(|i| !pairs::is_contradiction(i))
+        .map(|i| i.id.clone())
+        .collect()
+}
+
 /// Look at the files: what they lack, how they are read and what contradicts itself.
 pub(super) fn look(cx: &Cx, f: &facts::Facts, dir: &str, texts: &[(String, String)]) -> R<Looked> {
     let p = cx.project();
@@ -117,6 +132,8 @@ pub(super) fn look(cx: &Cx, f: &facts::Facts, dir: &str, texts: &[(String, Strin
     let pages = crate::flowcmd::gather::parse_records(texts);
     let states = pages.as_ref().ok().map(|(pages, _)| with_state(dir, pages));
     let states = states.unwrap_or_default();
+    let ledger = pages.as_ref().ok();
+    let ledger = ledger.map(|(pages, _)| in_ledger(Path::new(dir), pages));
     let pages = pages.ok().map(|(pages, _)| pages);
     let items = pages
         .as_ref()
@@ -136,6 +153,7 @@ pub(super) fn look(cx: &Cx, f: &facts::Facts, dir: &str, texts: &[(String, Strin
         readings,
         pairs: pairs_of(f, dir, texts, &said),
         states,
+        in_ledger: ledger.unwrap_or_default(),
         lines,
     })
 }
@@ -166,7 +184,7 @@ pub(super) fn cmd_check(args: &Args, cx: &mut Cx) -> R<()> {
         .iter()
         .map(|(id, now)| json!({"rule": id, "now": now}))
         .collect();
-    let v = json!({"run": run, "ok": looked.ok() && readings.complete(), "total": report.total, "accounted": report.accounted(), "gaps": looked.gaps(), "unrecorded": report.unrecorded, "no_record": report.no_record, "rules": rules, "partial": report.partial, "plan_fields": report.plan_fields, "lines": looked.lines, "readings": readings.json(), "outside_git": outside, "idea_lost": idea_lost, "note": ids_only});
+    let v = json!({"run": run, "ok": looked.ok() && readings.complete() && readings.left.is_empty(), "total": report.total, "accounted": report.accounted(), "gaps": looked.gaps(), "unrecorded": report.unrecorded, "no_record": report.no_record, "rules": rules, "partial": report.partial, "plan_fields": report.plan_fields, "lines": looked.lines, "readings": readings.json(), "outside_git": outside, "idea_lost": idea_lost, "note": ids_only});
     out(args, &v, || lines.join("\n"));
     if !looked.ok() {
         return Err(from_key(
@@ -174,8 +192,10 @@ pub(super) fn cmd_check(args: &Args, cx: &mut Cx) -> R<()> {
             &[("gaps", &looked.gaps().to_string())],
         ));
     }
-    if !readings.complete() {
-        return Err(reading_cmd::open("oldrun.check", &run, readings));
+    // First what the migrator has to mend, because the "no" for what is unread says that its part is done.
+    reading_cmd::none_left("oldrun.check", &run, readings)?;
+    match readings.complete() {
+        true => Ok(()),
+        false => Err(reading_cmd::open("oldrun.check", &run, readings)),
     }
-    Ok(())
 }

@@ -1,9 +1,9 @@
 //! The one way off a branch. Every text that sends somebody to the state branch prints this: which lines of the logs
 //! stay behind on the branch that is left, and commands that work in this clone as it is now.
 
-use super::compare::any_remote;
+use super::any_remote;
 use super::{shown_dir, shown_name, witness, Factory};
-use crate::events::rebuild::ranges;
+use crate::base::numbers::ranges;
 use crate::refusal::R;
 use crate::store::Project;
 use crate::strings::t;

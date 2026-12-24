@@ -13,7 +13,8 @@
 "oldrun.pair.one_id" = "both sides quote the same words of {one}. A contradiction is between two ids or between two places of one text. An earlier approval of the same id is none: write the promise to the later text."
 "oldrun.pair.date" = "the entry gives {of} the date \"{said}\", and its text was approved on {is}."
 "oldrun.pair.no_proposal" = "the entry makes no proposal. Add `proposal:`, begin it with {one} or {other}, and say why that one holds."
-"oldrun.pair.not_later" = "the proposal calls {of} the later one, and the human did not approve the quoted words of it last. A record that was amended elsewhere makes its other sentences no younger."
+"oldrun.pair.not_later" = "the proposal calls {of} the later one, or speaks of the time beside it, and the human did not approve the quoted words of it last. A record that was amended elsewhere makes its other sentences no younger. Propose the other text, or give a reason that does not speak of the time."
+"oldrun.pair.dates" = "the proposal calls {of} the later one, which is right, and the dates of the entry do not show it. Give the time since when the quoted words stand, and not when the record was approved last: `one: {one}, {one_at}` and `other: {other}, {other_at}`."
 "oldrun.pair.not_theirs" = "the words \"{said}\" stand in no message of the human that answers this entry. Copy whole sentences of the message. It has to name the entry or one of its two ids, or answer a question that does."
 "oldrun.pair.half_pick" = "an answer needs both `picked:` and `said:`, what they picked and their words."
 "oldrun.pair.bad_pick" = "`{picked}` is no pick. Write {one}, {other}, `both` or `neither`."
@@ -25,5 +26,5 @@
 "oldrun.pair.in_place" = "{field}: {text}"
 "oldrun.pair.left_out" = "the entry stands under \"Not carried\". Give the contradictions a section of their own."
 
-# How a proposal says that its text was approved last, each way after a bar. A person reads none of this.
-"oldrun.pair.ways_to_say_later" = "the later one | is later | approved later | approved last"
+# The words by which a proposal says that its text is the younger one, each after a bar. A person reads none of this.
+"oldrun.pair.ways_to_say_later" = "later | latest | last | newer | newest | younger | youngest | recent"

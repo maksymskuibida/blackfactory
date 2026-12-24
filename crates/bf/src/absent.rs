@@ -7,6 +7,7 @@ use crate::refusal::R;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::{raw, t};
+pub(crate) use crate::words::host::{is_subagent, legacy_question, nested_form};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
@@ -99,11 +100,6 @@ fn was_release_word(text: &str) -> bool {
     let t = text.trim();
     let t = t.strip_suffix(['.', '!']).unwrap_or(t).trim_end();
     !word.is_empty() && t.to_lowercase() == word.to_lowercase()
-}
-
-pub(crate) fn nested_form(prompt: &str) -> bool {
-    let p = prompt.trim_start();
-    DATA.nested_forms.iter().any(|f| p.starts_with(f))
 }
 
 /// The replay of a recorded human turn: while the flag is on, the first turn of a conductor session
@@ -276,28 +272,8 @@ impl Say {
     }
 }
 
-pub(crate) fn is_subagent(payload: &Value) -> bool {
-    DATA.subagent_fields.iter().any(|k| {
-        payload
-            .get(*k)
-            .map(|v| !v.is_null() && v != &json!(false) && v != &json!(""))
-            .unwrap_or(false)
-    })
-}
-
 pub(crate) fn release_question() -> String {
     t("absent.release_question", &[])
-}
-
-/// The question that older runs asked: an answer to it still counts, it is never shown.
-pub(crate) fn legacy_question() -> String {
-    t(
-        "absent.release_question.legacy",
-        &[
-            ("yes", &t("absent.answer_yes", &[])),
-            ("stay", &t("absent.answer_stay", &[])),
-        ],
-    )
 }
 
 fn asked(say: &mut Say) {

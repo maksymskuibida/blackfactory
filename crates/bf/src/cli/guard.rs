@@ -18,7 +18,7 @@ pub(crate) fn cmd_guard(args: &Args, make_cx: &MakeCx) -> R<()> {
     if !args.has(&guard::JUDGE_ARG[2..]) {
         let input = read_stdin();
         let o = guard::run_hook_isolated(&input, root.as_deref());
-        crate::shellparse::keep_readings();
+        crate::shell::keep_readings();
         // A notice rides on an allowed call: it is said, and it never refuses.
         let o = crate::hook::around::with_notice(&o, root.as_deref(), &input, make_cx);
         println!("{o}");

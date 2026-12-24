@@ -34,9 +34,10 @@
 //!
 //! Units are named by numbers and ranges, by `field NAME`, or by `all`. The sentence of an item may name units too.
 
-use super::facts::Approved;
-use super::sentences::Sentences;
+use super::facts::{Approved, Facts};
+use super::sentences::{is_label, Sentences};
 use crate::flow::page::Item;
+use crate::strings::t;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -62,6 +63,10 @@ pub struct Unit {
     /// stands in, and the line that leads in to it. `- ring` says the opposite without its `It must never:`.
     pub under: Vec<String>,
     pub text: String,
+    /// The title of the record that the unit names, when it is nothing but the id of one ([`titled`]). It is an aid for
+    /// who reads the unit and no part of the approved text, so no pin and no mark depends on it.
+    #[serde(skip)]
+    pub names: Option<String>,
     /// The number at its start is none of its own: it counts the entries of a list in the record.
     #[serde(skip)]
     pub numbered: bool,
@@ -74,6 +79,35 @@ impl Unit {
         let all: Vec<&str> = above.chain([self.text.as_str()]).collect();
         all.join(" ")
     }
+
+    /// The same for a list that a reader or a writer works from: with the title behind a unit that is only an id.
+    pub fn told(&self) -> String {
+        let words = self.words();
+        match &self.names {
+            Some(title) => t("oldrun.unit.names", &[("text", &words), ("title", title)]),
+            None => words,
+        }
+    }
+
+    /// The word that may be an id, when all before it are only marks and names of fields.
+    fn lone_word(&self) -> Option<&str> {
+        let mut words = self.text.split_whitespace().rev();
+        let last = words.next()?;
+        words.all(is_label).then_some(last)
+    }
+}
+
+/// The units of an approved text, each that is nothing but the id of another record with the title of that record.
+/// An id alone says nothing to who reads it.
+pub fn titled(old: &Approved, facts: &Facts) -> Vec<Unit> {
+    let mut all = units(old);
+    for unit in &mut all {
+        let named = unit.lone_word();
+        let named = named.and_then(|id| facts.approved.iter().find(|a| a.id == id));
+        let title = named.map(|a| a.title.trim().to_string());
+        unit.names = title.filter(|title| !title.is_empty());
+    }
+    all
 }
 
 /// These units and all others of the fields they stand in, in their order. What turns a sentence around can stand anywhere above
@@ -94,6 +128,7 @@ pub fn units(old: &Approved) -> Vec<Unit> {
             field: field.to_string(),
             under,
             text,
+            names: None,
             numbered,
         })
     };
@@ -527,6 +562,36 @@ mod tests {
         let mut none = old(json!(""));
         none.record = None;
         assert!(units(&none).is_empty());
+    }
+
+    #[test]
+    fn a_unit_that_is_only_an_id_is_told_with_the_title_behind_it() {
+        let first = old(
+            json!({"title": "T", "links": ["R-2", "X-9", "R-3"], "protects": "R-2", "text": "As said in R-2"}),
+        );
+        let other = |id: &str, title: &str| Approved {
+            id: id.into(),
+            title: title.into(),
+            ..Approved::default()
+        };
+        let facts = Facts {
+            approved: vec![first.clone(), other("R-2", "The gift"), other("R-3", " ")],
+            ..Facts::default()
+        };
+        let all = titled(&first, &facts);
+        let told: Vec<String> = all.iter().map(Unit::told).collect();
+        let expected = [
+            "T",
+            "1. R-2 (\"The gift\")",
+            "2. X-9",
+            "3. R-3",
+            "R-2 (\"The gift\")",
+            "As said in R-2",
+        ];
+        assert_eq!(told, expected);
+        // The title is no part of the approved text: the pin and what a program reads stay as they are.
+        assert_eq!(pin(&all), pin(&units(&first)));
+        assert_eq!(json!(all), json!(units(&first)));
     }
 
     #[test]

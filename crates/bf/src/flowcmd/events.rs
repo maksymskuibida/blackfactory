@@ -14,40 +14,15 @@ use crate::events::PUT_BEFORE;
 use crate::flow::decide::{
     in_ranges, Act, Content, Ev, GateKind, JudgeMode, RepoContent, Shown, VerdictKind, VerifyItem,
 };
+pub use crate::log::kinds::flow::{
+    BEGUN, CHANGE_FILED, CLEANUP_ADDED, CLEANUP_REMOVED, CLEANUP_STAYS, CLEARED, DECISION_ADDED,
+    ENTRY_REDONE, FAILS, GATE_OPENED, LIST_SHOWN, MODE_SET, OLD_RUN, OUTSIDE_GIT, PAGE_PUBLISHED,
+    POLICY_NOTICED, REMINDER_GIVEN, VERDICT_ASKED, VERDICT_GIVEN, VERDICT_REFUSED,
+    VERIFY_ABANDONED, VERIFY_RECORDED, VERIFY_STARTED, WORD_RECORDED,
+};
 use crate::strings::t;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-
-pub const BEGUN: &str = "intent.begun";
-pub const GATE_OPENED: &str = "gate.opened";
-pub const PAGE_PUBLISHED: &str = "page.published";
-pub const DECISION_ADDED: &str = "decision.added";
-/// The field of a decision that says which run of the old flow it set aside.
-pub const OLD_RUN: &str = "oldrun";
-/// The field of a decision that says which failed readings of a moved run it clears: `run`, the `id` of the item, `fp`,
-/// the fingerprint of the texts that were read, and [`FAILS`], the names of the readings that failed it.
-pub const CLEARED: &str = "reading_cleared";
-pub const FAILS: &str = "fails";
-/// The field of a decision that names the files of an old run which git does not keep: the run and a short hash of each
-/// file, so that the answer of the human counts for these files and for no later ones.
-pub const OUTSIDE_GIT: &str = "outside_git";
-pub const POLICY_NOTICED: &str = "policy.noticed";
-pub const MODE_SET: &str = "mode.set";
-pub const ENTRY_REDONE: &str = "entry.redone";
-pub const REMINDER_GIVEN: &str = "reminder.given";
-pub const VERDICT_GIVEN: &str = "verdict.given";
-pub const WORD_RECORDED: &str = "word.recorded";
-pub const CLEANUP_ADDED: &str = "cleanup.added";
-pub const CLEANUP_REMOVED: &str = "cleanup.removed";
-pub const CLEANUP_STAYS: &str = "cleanup.stays";
-pub const VERIFY_STARTED: &str = "verify.started";
-pub const VERIFY_RECORDED: &str = "verify.recorded";
-pub const VERIFY_ABANDONED: &str = "verify.abandoned";
-pub const VERDICT_ASKED: &str = "verdict.asked";
-pub const VERDICT_REFUSED: &str = "verdict.refused";
-pub const CHANGE_FILED: &str = "change.filed";
-/// What a list put in front of the human that no line had said before: open changes and lines without a seal.
-pub const LIST_SHOWN: &str = "list.shown";
 
 /// The words a page shows for an entry of the open list or of the notes that was filed without the human:
 /// a decision of Claude's or a change of the policy file.
@@ -63,6 +38,24 @@ pub struct EntryText {
     /// Both texts of a change of a rule file.
     pub was: String,
     pub now: String,
+    /// Long lists that stand behind folds: the first line of each is its name.
+    pub folds: Vec<String>,
+}
+
+/// The words of a decision. One about files that git does not keep has their names as folds.
+fn decision_text(ev: &Value) -> EntryText {
+    let listed = ev[OUTSIDE_GIT]["listed"].as_array();
+    let folds = listed.into_iter().flatten().filter_map(|x| x.as_str());
+    EntryText {
+        kind: "decision".into(),
+        what: s(ev, "what").to_string(),
+        why: s(ev, "why").to_string(),
+        undo: s(ev, "undo").to_string(),
+        cost: s(ev, "redo_cost").to_string(),
+        who: s(ev, "who").to_string(),
+        folds: folds.map(str::to_string).collect(),
+        ..EntryText::default()
+    }
 }
 
 /// One opening of a gate, as the log recorded it.
@@ -802,18 +795,7 @@ pub fn decode_with(
                     .get("important")
                     .and_then(|b| b.as_bool())
                     .unwrap_or(false);
-                out.entries.insert(
-                    id.clone(),
-                    EntryText {
-                        kind: "decision".into(),
-                        what: s(ev, "what").to_string(),
-                        why: s(ev, "why").to_string(),
-                        undo: s(ev, "undo").to_string(),
-                        cost: s(ev, "redo_cost").to_string(),
-                        who: s(ev, "who").to_string(),
-                        ..EntryText::default()
-                    },
-                );
+                out.entries.insert(id.clone(), decision_text(ev));
                 out.events.push(Ev::Decision { id, important });
             }
             POLICY_NOTICED => {

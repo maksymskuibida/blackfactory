@@ -4,9 +4,11 @@
 
 use super::layer;
 use super::list::{newly_named, settings_changed};
+use super::plain_answer::{plain_yes, reading, About, Reading};
 use super::propose::{other_form, own_proposals, put_in, state, Change};
 use super::quick::{self, Ask, Message, Pair, Quick};
 use super::rule::{is_archived, text_now, Step};
+use super::stands::has_piece;
 use super::turn::watch_of;
 use super::watch::{is_raw, shown, Watch};
 use super::{accepted_line, sha_of};
@@ -29,6 +31,7 @@ use crate::store::Project;
 use crate::strings::{raw, t};
 use crate::util;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 /// One file the judge is to look at.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +50,8 @@ pub struct Asked {
     pub items: Vec<Item>,
     /// The human's whole message with the quote marked in it.
     pub message: String,
+    /// The files with an older ask that waited for its verdict. This ask ended it.
+    pub ended: Vec<String>,
 }
 
 /// A message of the human as a log holds it.
@@ -82,6 +87,16 @@ fn messages(log: &str, events: &[Value]) -> Vec<Said> {
         .collect()
 }
 
+/// All messages of the workspace log and of the intent.
+fn all_messages(cx: &mut Cx, workspace: &[Value]) -> R<Vec<Said>> {
+    let p = cx.project().clone();
+    let mut all = messages(&Place::Workspace.show(&p), workspace);
+    if p.layout.has_intent() {
+        all.extend(messages(&Place::Intent.show(&p), &cx.log_lines()?));
+    }
+    Ok(all)
+}
+
 /// The newest message of this session's human that holds the quote. Text that a program, a hook or another session
 /// wrote is none. The message is not used up, so it may have decided something else before.
 /// It comes with all messages of both logs, whose lines say what each of them knew.
@@ -96,10 +111,7 @@ fn find_quote(
     if q.is_empty() {
         return Err(from_key("rulefiles.ask.no_words", &[]));
     }
-    let mut all = messages(&Place::Workspace.show(&p), workspace);
-    if p.layout.has_intent() {
-        all.extend(messages(&Place::Intent.show(&p), &cx.log_lines()?));
-    }
+    let all = all_messages(cx, workspace)?;
     let fits = |m: &&Said| {
         m.text.contains(q)
             && m.session == session
@@ -116,6 +128,62 @@ fn find_quote(
     let said = newest.cloned();
     let said = said.ok_or_else(|| from_key("rulefiles.ask.no_quote", &[]))?;
     Ok((said, all))
+}
+
+/// Refuse a change that the human turned down in the words themselves or later. Later are a word that closed the proposal, and a message
+/// or a picked answer that names it and is no plain yes: nobody can show the judge what came after the ask.
+fn refuse_turned_down(
+    p: &Project,
+    q: &Quick,
+    said: &Message,
+    changes: &[(Change, Option<String>)],
+    all: &[Said],
+) -> R<()> {
+    let proposed = super::list::proposed(p);
+    let mut named: Vec<String> = Vec::new();
+    for (change, id) in changes {
+        // An ask about a file can bring a proposed rule in any words, and no comparing of texts finds them all. So there every
+        // proposal for the file counts, and every one that the quoted message names. An ask with the id counts its own only, unless the message names
+        // others and not this one: then it is one of those in other words.
+        let quoted = all.iter().find(|m| m.message == *said);
+        let also = |path: &str, other: &str| {
+            let names = |id: &str| {
+                let holds = |text: &String| reading(text, id, About::Brings).is_some();
+                quoted.is_some_and(|m| holds(&m.text) || holds(&m.question))
+            };
+            match id {
+                None => path == change.path || names(other),
+                Some(own) => names(other) && !names(own),
+            }
+        };
+        let ids = ids_of(p, q, change, &also);
+        let mut closed = ids.iter().filter_map(|id| q.closed.get(id));
+        if closed.any(|last| before(said, last, all)) {
+            return Err(from_key("rulefiles.ask.closed", &[("path", &change.path)]));
+        }
+        named.extend(ids);
+        named.extend(id.clone());
+    }
+    for id in &named {
+        let about = proposed.get(id).copied().unwrap_or(About::Brings);
+        let is_no = |m: &&Said| {
+            let own = m.message == *said;
+            let read = reading(&m.text, id, about);
+            match (own, read) {
+                (true, read) => read == Some(Reading::Declines),
+                (false, Some(_)) => !plain_yes(&m.text, id, about) && before(said, &m.message, all),
+                // A bare answer to a question about it.
+                (false, None) => {
+                    reading(&m.question, id, about).is_some() && before(said, &m.message, all)
+                }
+            }
+        };
+        let human = |m: &&Said| !crate::gates::recorded_text_is_host(&m.text);
+        if all.iter().filter(human).any(|m| is_no(&m)) {
+            return Err(from_key("rulefiles.ask.turned_down", &[("id", id)]));
+        }
+    }
+    Ok(())
 }
 
 /// Whether `a` was said before `b`. In one log the numbers say it, whatever the clock did. Two messages of which a sync
@@ -183,28 +251,47 @@ fn proposal(
     })
 }
 
-/// The messages with which the human closed an entry on this text for this file: a proposal, sealed or not, or the
-/// change as it stood in the file outside a turn. One rule is the same text whatever else the file holds by now.
-fn closed_by(p: &Project, q: &Quick, c: &Change) -> Vec<Message> {
+/// The ids under which the human knows this change: the proposals, sealed or not, that bring this text or whose step is made in it
+/// beside others, and the change as it stood in the file outside a turn. One rule is the same text whatever else the file
+/// holds by now. `also` says of the path and the id of any other proposal whether it counts too.
+fn ids_of(p: &Project, q: &Quick, c: &Change, also: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
     let new = c.new_sha();
     // Without the lines on the layer: the same rule has another one where the old run is not known.
     let plain = |text: Option<&str>| text.map(layer::without);
     let mine = plain(c.new.as_deref());
-    let brings =
-        |step: &Step| step.is_one() && plain(text_now(q, &c.path, step, None).as_deref()) == mine;
+    let (was, now) = (
+        c.old.as_deref().unwrap_or(""),
+        c.new.as_deref().unwrap_or(""),
+    );
+    let comes = |rule: &Option<String>| {
+        let rule = rule.as_deref();
+        rule.is_none_or(|rule| has_piece(now, rule) && !has_piece(was, rule))
+    };
+    let goes = |rule: &Option<String>| {
+        let rule = rule.as_deref();
+        rule.is_none_or(|rule| has_piece(was, rule) && !has_piece(now, rule))
+    };
+    let brings = |step: &Step| {
+        let whole = || plain(text_now(q, &c.path, step, None).as_deref()) == mine;
+        step.is_one() && ((comes(&step.rule) && goes(&step.replaces)) || whole())
+    };
     let sealed = q
         .proposals
         .iter()
-        .filter(|x| x.path == c.path && (x.new_sha == new || brings(&x.step)))
+        .filter(|x| {
+            also(&x.path, &x.id) || (x.path == c.path && x.new_sha == new) || brings(&x.step)
+        })
         .map(|x| x.id.clone());
     let own = own_proposals(p)
         .into_iter()
-        .filter(|x| x.path == c.path && (sha_of(x.new.as_deref()) == new || brings(&x.step)))
+        .filter(|x| {
+            let same = x.path == c.path && sha_of(x.new.as_deref()) == new;
+            also(&x.path, &x.id) || same || brings(&x.step)
+        })
         .map(|x| x.id);
     sealed
         .chain(own)
         .chain(std::iter::once(super::list::outside_id(c)))
-        .filter_map(|id| q.closed.get(&id).cloned())
         .collect()
 }
 
@@ -220,6 +307,17 @@ fn named(w: &Watch, path: &str) -> R<String> {
         .into_iter()
         .find(|x| w.is_rule(x))
         .ok_or_else(|| from_key("rulefiles.ask.no_rule", &[("path", given)]))
+}
+
+/// The files of these items with an ask that has no verdict yet.
+fn waiting_for(q: &Quick, items: &[Item]) -> Vec<String> {
+    let open = q.asks.iter().filter(|a| a.open).flat_map(|a| &a.pairs);
+    let open: BTreeSet<&str> = open.map(|x| x.path.as_str()).collect();
+    let paths = items.iter().map(|i| &i.path);
+    paths
+        .filter(|p| open.contains(p.as_str()))
+        .cloned()
+        .collect()
 }
 
 /// `bf verdict ask --rule <path> --proposal <id> --quote <words>`: record who asked about which texts on which words,
@@ -314,10 +412,8 @@ pub fn ask(
             back: None,
         };
         // The human answered this very text already. Older words do not turn that answer around.
-        let closed = closed_by(&p, &q, &change);
-        if closed.iter().any(|last| before(&said.message, last, &all)) {
-            return Err(from_key("rulefiles.ask.closed", &[("path", &item.path)]));
-        }
+        let change = [(change, item.proposal.clone())];
+        refuse_turned_down(&p, &q, &said.message, &change, &all)?;
         let judged = q.not_asked.iter().rev().find(|n| {
             n.path == item.path && n.old_sha == old && n.new_sha == new && n.message == said.message
         });
@@ -328,6 +424,7 @@ pub fn ask(
             ));
         }
     }
+    let ended = waiting_for(&q, &items);
     let token = token::fresh()?;
     let pairs: Vec<Value> = items
         .iter()
@@ -367,6 +464,7 @@ pub fn ask(
         mark,
         items,
         message,
+        ended,
     })
 }
 
@@ -417,6 +515,10 @@ pub fn ask_text(a: &Asked) -> String {
         a.message.trim_end(),
     ));
     out.push(t("rulefiles.ask.next", &[("token", &a.token)]));
+    if !a.ended.is_empty() {
+        let files = a.ended.join(", ");
+        out.push(t("rulefiles.ask.ended", &[("files", &files)]));
+    }
     out.join("\n")
 }
 
@@ -481,10 +583,24 @@ pub fn give(cx: &mut Cx, caller: &Called, token: &str, text: &str) -> R<Given> {
     // From the look at the texts to the lines nothing else is accepted.
     let _lock = Place::Workspace.lock(&p)?;
     let q = quick::fresh(&p)?;
-    let Some(ask) = asked_of(&q, token).filter(|a| a.open) else {
+    let Some(ask) = asked_of(&q, token) else {
         return Err(give_refusal(&[Reason::NoToken]));
     };
-    let judged = match judge(&p, &q, &ask, caller, text) {
+    if !ask.open {
+        return Err(from_key("rulefiles.give.over", &[]));
+    }
+    let events = load_whole(&p, Place::Workspace)?.events;
+    let all = all_messages(cx, &events)?;
+    let judged = judge(&p, &q, &ask, caller, text).and_then(|judged| {
+        let of = |c: &Change| {
+            let pair = ask.pairs.iter().find(|x| x.path == c.path);
+            (c.clone(), pair.and_then(|x| x.proposal.clone()))
+        };
+        let changes: Vec<_> = judged.accept.iter().map(of).collect();
+        refuse_turned_down(&p, &q, &ask.message, &changes, &all)?;
+        Ok(judged)
+    });
+    let judged = match judged {
         Ok(x) => x,
         Err(e) => {
             let line = json!({"ask": ask.seq, "who": "", "refused": reason_of(&e)});

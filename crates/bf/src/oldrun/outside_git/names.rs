@@ -470,6 +470,11 @@ impl<'a> Mentions<'a> {
             .collect()
     }
 
+    /// Whether a text gives the whole path of the file in its working copy.
+    pub(super) fn is_whole(&self, whole: &Parts, inside: &Parts) -> bool {
+        !self.of_file(whole, inside, Among::Ignored).is_empty()
+    }
+
     /// Every place where a text has this name: the text, and what stands before and after it. Nothing says yet whether
     /// the name stands there on its own.
     pub(super) fn named<'b>(

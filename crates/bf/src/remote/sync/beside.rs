@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::hook::shape::{self, Shape};
-use crate::remote::compare::any_remote;
+use crate::remote::any_remote;
 
 /// Where a sync takes the lines from, when that is not the state branch.
 #[derive(Clone, Debug, PartialEq, Eq)]

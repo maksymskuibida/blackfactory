@@ -145,8 +145,6 @@
 "sweep_core.guard.state_denial.2" = "it holds the keys that seal the log and the receipts, the heads of the logs and the one-use tokens; whoever could read or write it could forge the human's word and a receipt"
 "sweep_core.guard.state_denial.3" = "Use the engine's own commands: `bf status` shows how the work stands, and `bf doctor` checks the key and the log."
 "sweep_core.guard.state_denial.4" = "The command names no path in the state folder, takes no folder above it whole, and holds no pattern that can match it."
-"sweep_core.guard.check_write.1" = "write {rel} in a code repository"
-"sweep_core.guard.check_write.2" = "git hooks and git config belong to git and the human"
 "sweep_core.guard.check_write.7" = "write {rel}"
 "sweep_core.guard.check_write.11" = "the engine's own log, receipts, evidence and signed table are written by the engine only, because they carry the human's word"
 "sweep_core.guard.check_write.12" = "Let the engine write it: `bf decision add`, `bf verify record` and the other commands of `bf help` append to the log."

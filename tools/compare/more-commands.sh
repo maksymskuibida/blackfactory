@@ -114,6 +114,38 @@ plain repo list --json
 plain status
 plain doctor
 
+step "a main branch that was set back"
+# The engine keeps a note of the newest commit that it saw on a main branch, beside the state of the intents.
+note_after() { cp "$STATE"/*/main-note.json "$WORK/note-$1.json" 2>/dev/null || bad "the note of the main branch is found"; }
+take_in_again() {
+  sed -i '/^\[\[repo\]\]/,$d' "$PROJECT/factory/workspace.toml"
+  plain repo add app ./app
+  plain repo list --json
+}
+# First the note learns the newer commit. Then the repository is taken in once more while it stands at the older one, and
+# the note must not go back with it.
+take_in_again
+note_after newer
+git -C "$PROJECT/app" reset -q --hard HEAD~1
+take_in_again
+note_after set-back
+cmp -s "$WORK/note-newer.json" "$WORK/note-set-back.json" || bad "the note of the main branch stays at the newer commit"
+# Then it stands at the newer one again.
+git -C "$PROJECT/app" merge -q --ff-only origin/main
+plain repo sync app
+
+step "a log that the human takes as it stands"
+LOG=$(find "$PROJECT/factory" -path '*table*' -name events.jsonl | head -1)
+[ -s "$LOG" ] || bad "the log of the intent is found"
+sed -i '$d' "$LOG"
+plain status
+plain head accept --quote "Nobody said this."
+human_in_plain "Take the log."
+plain head accept --quote "Take the log."
+note_after accepted
+plain log --verify --all
+plain status
+
 step "a run of the earlier flow"
 for old in old_project old_project_fix old_project_flight; do
   PROJECT=$WORK/$old/project

@@ -603,7 +603,7 @@ pub fn words_take_a_log(p: &Project, st: &State, turn: u64, faults: &[Fault]) ->
         return Ok(());
     };
     let human = &p.policy.human;
-    if let Some(word) = crate::decisions::Words::of(human).refusal_in(&turn.text) {
+    if let Some(word) = human.words().refusal_in(&turn.text) {
         let of = [("word", word.as_str()), ("message", turn.text.as_str())];
         return Err(from_key("events.take.refusing", &of));
     }
@@ -639,9 +639,7 @@ pub fn words_take_a_log(p: &Project, st: &State, turn: u64, faults: &[Fault]) ->
     about.extend(taking);
     let newer = st.turns.iter().rfind(|t| {
         let speaks = crate::decisions::first_hit(&t.text, &about).is_some()
-            || crate::decisions::Words::of(human)
-                .refusal_in(&t.text)
-                .is_some();
+            || human.words().refusal_in(&t.text).is_some();
         t.seq > turn.seq && speaks && !crate::gates::recorded_text_is_host(&t.text)
     });
     match newer {

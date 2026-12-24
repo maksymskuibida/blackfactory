@@ -3,7 +3,7 @@
 use super::super::{out, Args};
 use super::{facts_of, run_of};
 use crate::oldrun::coverage::is_machinery;
-use crate::oldrun::units::{pin, units};
+use crate::oldrun::units::{pin, titled};
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
 use crate::strings::t;
@@ -35,7 +35,7 @@ pub(super) fn cmd_units(args: &Args, cx: &mut Cx) -> R<()> {
     let mut said = Vec::new();
     let mut all: Vec<Value> = Vec::new();
     for a in asked {
-        let units = units(a);
+        let units = titled(a, &f);
         let (pin, n) = (pin(&units), units.len().to_string());
         let of = [
             ("id", a.id.as_str()),
@@ -51,7 +51,7 @@ pub(super) fn cmd_units(args: &Args, cx: &mut Cx) -> R<()> {
         said.push(t(key, &of));
         said.extend(units.iter().map(|u| {
             let n = u.n.to_string();
-            let of = [("n", n.as_str()), ("field", &u.field), ("text", &u.words())];
+            let of = [("n", n.as_str()), ("field", &u.field), ("text", &u.told())];
             t("oldrun.units.unit", &of)
         }));
         let pin = (!units.is_empty()).then_some(pin);

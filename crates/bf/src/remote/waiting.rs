@@ -8,7 +8,7 @@ use crate::store::Project;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
-pub const FOLDER: &str = "bf-waiting";
+pub use crate::project::factory::WAITING_FOLDER as FOLDER;
 
 /// A waiting branch as the last fetch left it.
 #[derive(Clone, Debug, PartialEq, Eq)]

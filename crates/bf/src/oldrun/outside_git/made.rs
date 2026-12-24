@@ -55,6 +55,13 @@ pub(super) fn is_made(path: &str) -> bool {
     is_fetched(path) || folders(path).any(|x| BUILT.contains(&&*x))
 }
 
+/// How much of a path is the outermost folder of packages, of a cache or of a build, with its slash. Nothing for a file in
+/// none.
+pub(super) fn made_folder(path: &str) -> &str {
+    let mut ends = path.match_indices('/').map(|(at, _)| at + 1);
+    &path[..ends.find(|n| is_made(&path[..*n])).unwrap_or(0)]
+}
+
 /// The space and the intent whose gate pages this file is one of.
 pub(super) fn page_of(path: &str) -> Option<(&str, &str)> {
     let parts: Vec<&str> = path.split('/').collect();
@@ -96,6 +103,14 @@ mod tests {
         ] {
             assert!(!is_made(path), "{path}");
         }
+    }
+
+    #[test]
+    fn the_outermost_such_folder_is_told() {
+        let deep = "web/dist/node_modules/p/.cache/a.js";
+        assert_eq!(made_folder(deep), "web/dist/");
+        assert_eq!(made_folder("node_modules/a.js"), "node_modules/");
+        assert_eq!(made_folder("web/looks/dist"), "");
     }
 
     #[test]

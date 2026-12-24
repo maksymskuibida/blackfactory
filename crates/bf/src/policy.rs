@@ -1,5 +1,6 @@
 //! The space policy and settings: the policy types and the default policy file (component: the space policy and settings).
 
+use crate::words::decide::Words;
 use serde::{Deserialize, Serialize};
 
 pub mod check;
@@ -203,6 +204,16 @@ pub struct HumanPol {
 }
 fn words(l: &[&str]) -> Vec<String> {
     l.iter().map(|s| s.to_string()).collect()
+}
+impl HumanPol {
+    /// The word lists, as the engine reads a message with them.
+    pub fn words(&self) -> Words {
+        Words {
+            approve: self.approval_words.clone(),
+            refuse: self.refusal_words.clone(),
+            harmless: self.harmless_phrases.clone(),
+        }
+    }
 }
 impl Default for HumanPol {
     fn default() -> Self {

@@ -10,6 +10,9 @@
 //! that was opened, a change that is open, an entry that is on the list) and that the acts have an effect,
 //! by asking the function the same question with the word added.
 
+use super::clauses::{clauses_of, phrases, seen_words};
+pub(crate) use super::clauses::{says_keep, sentences_of};
+use super::declined::{self, Declined};
 use super::events::{
     decide_of, gate_kind_name, positions, reminder_given, word_recorded, REMINDER_GIVEN,
     WORD_RECORDED,
@@ -22,7 +25,7 @@ use super::snapshot::take;
 use crate::around::intent_rules::items_of;
 use crate::decisions::names::{holds_name, Known};
 use crate::decisions::{
-    decide_turn_in, first_hit, same_light_gate_waiting, without, Judging, Kind, Words,
+    decide_turn_in, first_hit, same_light_gate_waiting, without, Judging, Kind,
 };
 use crate::flow::decide::{
     abandoned_entry, decide, Act, ChangeKind, Ev, Open, OpenChange, Outdated, Standing,
@@ -31,6 +34,7 @@ use crate::flow::page::Page;
 use crate::reader::own;
 use crate::refusal::{from_key, refuse_owned, R};
 use crate::rulefiles::list::{self as rules, joins};
+use crate::rulefiles::plain_answer;
 use crate::statecache::Cx;
 use crate::strings::t;
 use std::collections::BTreeSet;
@@ -46,6 +50,8 @@ pub struct WordIn {
     pub changes: Vec<String>,
     /// Entries of the list to keep as they are.
     pub keep: Vec<String>,
+    /// Proposed changes of rule files that the human does not want. To close such an entry is to keep things as they are.
+    pub decline: Vec<String>,
     /// Entries of the list to redo.
     pub redo: Vec<String>,
     /// The human says the open list was seen.
@@ -79,6 +85,8 @@ pub struct WordDone {
     pub reminder: bool,
     /// What the word said was seen and what came after the message: these stay open.
     pub came_later: Vec<String>,
+    /// Proposed rules that the gate or the list had shown and that these words do not answer: these stay open.
+    pub rules_left: Vec<String>,
     /// Promises of the gate that it does not approve, because a list or another page showed a newer text of them.
     pub newer_shown: Vec<String>,
     /// Entries the word keeps that the human asked to redo before: the redo stands until it is recorded.
@@ -236,7 +244,7 @@ fn removed_on_page(g: &Gathered, gate: &str) -> Vec<String> {
         .collect()
 }
 
-fn refuse_ids(key: &str, ids: &[String]) -> crate::refusal::Fail {
+pub(super) fn refuse_ids(key: &str, ids: &[String]) -> crate::refusal::Fail {
     from_key(key, &[("ids", &ids.join(", "))])
 }
 
@@ -583,7 +591,8 @@ fn as_filed(w: &WordIn) -> WordIn {
             .collect()
     };
     WordIn {
-        keep: filed(&w.keep),
+        keep: filed(&[&w.keep[..], &w.decline].concat()),
+        decline: filed(&w.decline),
         redo: filed(&w.redo),
         ..w.clone()
     }
@@ -595,6 +604,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let mut g = gather_any(cx, Want::default())?;
     let mut before = decide(&g.input());
     own::join(cx, &mut g, &mut before)?;
+    plain_answer::only_proposed(cx.project(), &w.decline)?;
     rules::refuse_redo(cx.project(), &w.redo)?;
     // What joins the list after the function ran can be named too.
     let mut others = own::decision_ids(cx.project());
@@ -680,14 +690,12 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         .collect();
     let answered = st.turns.iter().find(|x| x.seq == turn);
     let question = answered.map(|x| x.asked.clone()).unwrap_or_default();
-    rules::refuse_keep(cx.project(), &w.keep, &w.quote, &question, &text)?;
     let about = answered.map(|x| x.about()).unwrap_or_default();
     let all_ids = ids_ever(&g, &before, &others);
     let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
     let human = &cx.project().policy.human;
-    let open_gate = before.gates.iter().find(|i| i.is_open());
-    let open_gate = open_gate.map(|i| i.name.as_str());
-    refuse_refusing(&text, &acts, w, &all_ids, &names, human, open_gate)?;
+    let no = Declined::of(cx, w, &before, &question, &text)?;
+    refuse_refusing(&text, &acts, w, &all_ids, &names, human, &no)?;
     // What the human said is judged by itself: Claude wrote the question, so its words are none of the human's. An
     // answer in a question box must fit its question too.
     let picked = answered.is_some_and(|x| x.picked);
@@ -716,7 +724,8 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
             *named = named_here.cloned().collect();
         }
     }
-    let unsealed = unsealed_covered(&acts, &before, &lines, &cx.workspace_lines()?, turn);
+    let mut unsealed = unsealed_covered(&acts, &before, &lines, &cx.workspace_lines()?, turn);
+    let rules_left = declined::left_open(cx, w, &mut unsealed, &text, picked);
     let then = standing_with(&g, &with_word(&g, turn, &acts, again.as_ref()));
     refuse_later(&acts, &then, &unsealed)?;
     // A message that a sync moved behind the opening of the gate does not speak of it.
@@ -756,21 +765,11 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
             }),
             _ => None,
         }));
-        // Words about a list that had shown none of this say nothing of it.
-        let on_list = |o: &&Open| matches!(o, Open::Entry(_));
-        if !came_later.is_empty()
-            && came_later.len() == before.open_list.iter().filter(on_list).count()
-        {
-            return Err(refuse_ids("flowcmd.word.list_later", &came_later));
-        }
-        let open = before.open_list.iter().filter_map(|o| match o {
-            Open::Entry(id) if !came_later.contains(id) => Some(id),
-            _ => None,
-        });
-        let closed: Vec<&String> = open.collect();
+        let closed = declined::closed_as_seen(&before, &came_later, &rules_left)?;
         refuse_seen_beyond(&text, &acts, &g, &closed, &all_ids, &names)?;
     }
 
+    came_later.retain(|id| !rules_left.contains(id));
     let newer_shown = newer_shown(&acts, &g, &then);
 
     // The reminder is due when this word ends the absent flag and something is left on the list, the lines
@@ -834,6 +833,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         acts,
         reminder,
         came_later,
+        rules_left,
         newer_shown,
         redo_stands,
         outdated,
@@ -932,39 +932,6 @@ fn newer_shown(acts: &[Act], g: &Gathered, then: &Standing) -> Vec<String> {
         .collect()
 }
 
-/// The parts of a text between the signs in `ends`. A sign ends a part only before a space or the end, so an id such
-/// as `N-1.2` stays whole. A line that ends with a colon goes on in the next one.
-fn split_at<'a>(text: &'a str, ends: &str) -> Vec<(usize, &'a str)> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    for (i, c) in text.char_indices() {
-        let next = text[i + c.len_utf8()..].chars().next();
-        let line_ends = c == '\n' && !text[start..i].trim_end().ends_with(':');
-        if line_ends || (ends.contains(c) && next.is_none_or(char::is_whitespace)) {
-            out.push((start, &text[start..i]));
-            start = i + c.len_utf8();
-        }
-    }
-    out.push((start, &text[start..]));
-    out
-}
-
-/// The whole sentences of a message that the quoted words touch: "yes" out of "N-2: yes" speaks of N-2.
-pub(crate) fn sentences_of<'a>(text: &'a str, quote: &str) -> Vec<&'a str> {
-    let Some(from) = text.find(quote.trim()) else {
-        return Vec::new();
-    };
-    let to = from + quote.trim().len();
-    split_at(text, ".!?")
-        .into_iter()
-        .filter(|(at, s)| {
-            let (a, b) = (from.max(*at), to.min(at + s.len()));
-            a < b && !text[a..b].trim().is_empty()
-        })
-        .map(|(_, s)| s)
-        .collect()
-}
-
 /// Refuse a command that settles more ids than the message names, once it names one: "N-1 is fine" is no yes to
 /// N-2, and "keep D-1" says nothing of D-2. A message that names none of them is about what it answers.
 fn refuse_unnamed(words: &str, acts: &[Act], names: &Names) -> R<()> {
@@ -1045,31 +1012,6 @@ fn refuse_seen_beyond(
     ))
 }
 
-/// The words that say that the list was seen.
-fn seen_words() -> Vec<String> {
-    phrases("flowcmd.word.seen_words")
-}
-
-/// The phrases of a text of the strings.
-fn phrases(key: &str) -> Vec<String> {
-    let all = t(key, &[]);
-    all.split('|').map(str::to_string).collect()
-}
-
-/// The clauses of a message, without the empty ones.
-pub(crate) fn clauses_of(message: &str) -> Vec<&str> {
-    split_at(message, ".!?,;:")
-        .into_iter()
-        .map(|(_, c)| c)
-        .filter(|c| !c.trim().is_empty())
-        .collect()
-}
-
-/// Whether the word "keep" stands in a text. Beside `--keep` it can be the yes.
-pub(crate) fn says_keep(text: &str) -> bool {
-    first_hit(text, &["keep".to_string()]).is_some()
-}
-
 /// The ids of the page of the gate of these acts.
 fn page_ids(acts: &[Act], g: &Gathered) -> BTreeSet<String> {
     let gate = acts.iter().find_map(|a| match a {
@@ -1093,7 +1035,7 @@ fn refusals_in(
     human: &crate::policy::HumanPol,
 ) -> Vec<(String, String)> {
     let clauses = clauses_of(message);
-    let lists = Words::of(human);
+    let lists = human.words();
     let refusing = |c: &str| lists.refusal_in(c);
     let only_ids = |c: &&str| {
         let answers = refusing(c).is_some() || first_hit(c, &human.approval_words).is_some();
@@ -1150,8 +1092,9 @@ fn refuse_refusing(
     all_ids: &BTreeSet<String>,
     names: &Names,
     human: &crate::policy::HumanPol,
-    open_gate: Option<&str>,
+    no: &Declined,
 ) -> R<()> {
+    let open_gate = no.open_gate;
     let mut left: BTreeSet<&String> = BTreeSet::new();
     let mut agreed: BTreeSet<&String> = BTreeSet::new();
     // The gate, the list as seen and a looser judge cover more than the ids the command names.
@@ -1193,6 +1136,10 @@ fn refuse_refusing(
     let mut refused = None;
     for (word, text) in refusals_in(message, all_ids, names, human) {
         let beside: Vec<&String> = all_ids.iter().filter(|id| said(names, &text, id)).collect();
+        if no.says(&beside, &agreed) {
+            continue;
+        }
+        no.refuse_unnamed(&beside)?;
         let of_agreed = match beside.is_empty() {
             true => !covers_rest && approving,
             false => beside.iter().all(|id| agreed.contains(*id)),
@@ -1438,6 +1385,10 @@ pub fn done_text(d: &WordDone) -> String {
             &[("ids", &join(&d.came_later))],
         ));
     }
+    if !d.rules_left.is_empty() {
+        let ids = join(&d.rules_left);
+        lines.push(t("rules.answer.left_open", &[("ids", &ids)]));
+    }
     if d.reminder {
         lines.push(t("flowcmd.word.done.reminder", &[]));
     }
@@ -1464,7 +1415,10 @@ mod tests {
         assert_eq!(sentences_of("N-2:\nyes", "yes"), ["N-2:\nyes"]);
         assert_eq!(sentences_of("Fine\nyes", "yes"), ["yes"]);
         assert_eq!(sentences_of("N-1 yes,\nN-2 no", "N-1 yes"), ["N-1 yes,"]);
-        let clauses: Vec<&str> = split_at(first, ",;:").into_iter().map(|(_, c)| c).collect();
+        let clauses: Vec<&str> = super::super::clauses::split_at(first, ",;:")
+            .into_iter()
+            .map(|(_, c)| c)
+            .collect();
         assert_eq!(clauses, ["Approve the plan", " N-1.2 looks great", " yes"]);
     }
 

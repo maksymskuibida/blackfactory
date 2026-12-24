@@ -8,7 +8,7 @@ use crate::flow::page::{Item, Page};
 use crate::flowcmd::moved::Moved;
 use crate::oldrun::coverage::WayOut;
 use crate::oldrun::facts::{Approved, Facts};
-use crate::oldrun::gatepage::{arrange, history, pointer, Given, Lines, Rewritten};
+use crate::oldrun::gatepage::{arrange, history, pointer, Given, Kind, Lines, Rewritten};
 use crate::oldrun::pairs::{approved_texts, day, disputed, Found, Texts};
 use crate::oldrun::plan_fields::{self, Sum};
 use crate::oldrun::readback::conditions;
@@ -109,15 +109,14 @@ impl Move {
                 ];
                 return Err(from_key(key, &of));
             }
-            // The page is where the human would miss an entry that it has shown before.
-            let left = looked.readings.left.iter().filter(|x| x.pair);
-            let left: Vec<&str> = left.map(|x| x.id.as_str()).collect();
-            if !left.is_empty() {
+            // The page would not say what had to be read, or what it has shown before, and is there no more. The end of the move
+            // refuses over it, and then the human would have to approve twice.
+            if !looked.readings.left.is_empty() {
                 let of = [
                     ("name", gate),
                     ("run", run.as_str()),
                     ("dir", &*crate::remote::shown_dir(&records)),
-                    ("ids", &*left.join(", ")),
+                    ("what", &*looked.readings.left_lines().join(" ")),
                 ];
                 return Err(from_key("oldrun.gate.left", &of));
             }
@@ -192,7 +191,7 @@ impl Move {
         let mut moved = arrange(&given, pages);
         let words = [&moved.caution, &some, &self.caution];
         let words = words.into_iter().filter(|x| !x.is_empty());
-        moved.caution = words.map(String::as_str).collect::<Vec<_>>().join(" ");
+        moved.caution = words.map(String::as_str).collect::<Vec<_>>().join("\n");
         moved
     }
 
@@ -212,6 +211,7 @@ impl Move {
                 out.rewritten.push(Rewritten {
                     promise: item.id.clone(),
                     words: line.words,
+                    kind: Kind::of(&line.units, &disputed),
                     units: line.units,
                 });
             }

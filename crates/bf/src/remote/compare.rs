@@ -2,6 +2,7 @@
 //! reads: no network call, no commit, nothing moved. `bf sync --check`, the line of the checklist and the
 //! notice before a session on another machine all come from here.
 
+use super::any_remote;
 use super::own::{Kind, Own};
 use super::{waiting, Factory, Upstream};
 use crate::refusal::R;
@@ -122,23 +123,6 @@ impl Behind {
     pub fn lacks(&self) -> bool {
         !self.uncommitted.is_empty() || !self.unpushed.is_empty() || !self.unpushed_files.is_empty()
     }
-}
-
-/// The remote a repository would be pushed to when its branch tracks none yet.
-pub(super) fn any_remote(f: &Factory) -> R<Option<String>> {
-    let list = f.must(&["remote"])?;
-    let names: Vec<&str> = list
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    Ok(if names.contains(&"origin") {
-        Some("origin".to_string())
-    } else if names.len() == 1 {
-        Some(names[0].to_string())
-    } else {
-        None
-    })
 }
 
 fn last_fetch(f: &Factory) -> R<Option<u64>> {

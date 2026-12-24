@@ -9,7 +9,7 @@ use super::coverage::ranges;
 use super::facts::{Dropped, Facts, Text, IDEA_FILE};
 use super::keeping::{finding_id, named_in_from};
 use super::kept::{self, Why};
-use super::pairs::{Said, Texts};
+use super::pairs::{Pick, Said, Texts};
 use super::units::{self, lines_of, Unit};
 use crate::flow::page::{Item, Page};
 use crate::strings::{clean, t};
@@ -67,8 +67,13 @@ pub struct Read {
     pub sources: Vec<Source>,
     /// Its sentence and its numbered lines, each with the units of the approved texts that it keeps.
     pub conditions: Vec<Condition>,
-    /// The picks of the human that went against the text this promise was written to, in words.
+    /// The picks of the human that went against the text this promise was written to. They count for the fingerprint, and the
+    /// readers are told by `picks`.
     pub overruled: Vec<String>,
+    /// What stands over it in its file, as written: that can turn its words around.
+    pub above: Vec<String>,
+    /// Which text holds where two that it draws on contradict each other.
+    pub picks: Vec<Pick>,
     /// Where the reader who did not see the brackets gave other units to a line than they name, in words. Empty until
     /// somebody looked.
     pub elsewhere: Vec<String>,
@@ -131,7 +136,9 @@ pub fn items_told(facts: &Facts, pages: &[Page], only: &[String], said: Said) ->
     let texts = super::pairs::approved_texts(facts);
     let all: Vec<&Page> = pages.iter().collect();
     let overruled = super::pairs::overruled(&texts, &all, said);
-    let disputed = super::pairs::disputed(&texts, &super::pairs::entries(&all, said));
+    let entries = super::pairs::entries(&all, said);
+    let disputed = super::pairs::disputed(&texts, &entries);
+    let told = super::pairs::picks(&texts, &entries);
     let ways_out = super::coverage::look(facts, &all, said).ways_out;
     let mut out = Vec::new();
     for p in pages {
@@ -142,6 +149,14 @@ pub fn items_told(facts: &Facts, pages: &[Page], only: &[String], said: Said) ->
                 continue;
             };
             item.conditions = conditions(&texts, i, &disputed);
+            if item.promise || item.not_carried {
+                // By the text and not by the unit: that would tell which units the promise names.
+                let ids: BTreeSet<&String> = item.sources.iter().map(|s| &s.id).collect();
+                let of_these =
+                    |p: &&Pick| ids.contains(&p.id) || p.of.iter().any(|x| ids.contains(x));
+                item.picks = told.iter().filter(of_these).cloned().collect();
+                in_order_of(&item.picks, &mut item.sources);
+            }
             if item.promise {
                 // A text that the item names no units of, and that it is given whole, counts with each unit.
                 let named = item.units();
@@ -183,7 +198,7 @@ fn named_units(facts: &Facts, item: &Item) -> Vec<Source> {
         let at = out.iter().position(|(a, ..)| a.id == named.id);
         let at = at.or_else(|| {
             let a = facts.approved.iter().find(|a| a.id == named.id)?;
-            out.push((a, units::units(a), BTreeSet::new()));
+            out.push((a, units::titled(a, facts), BTreeSet::new()));
             Some(out.len() - 1)
         });
         if let Some((_, units, numbers)) = at.map(|at| &mut out[at]) {
@@ -201,6 +216,22 @@ fn named_units(facts: &Facts, item: &Item) -> Vec<Source> {
         })
     };
     out.into_iter().filter_map(source).collect()
+}
+
+/// Put the two texts of each entry into its order. The others stay in the order of their approval.
+fn in_order_of(picks: &[Pick], sources: &mut Vec<Source>) {
+    for [one, other] in picks.iter().map(|p| &p.of).filter(|[a, b]| a != b) {
+        let at = |id: &String| sources.iter().position(|s| &s.id == id);
+        if let (Some(first), Some(second)) = (at(one), at(other)) {
+            if first > second {
+                let (these, mut rest): (Vec<Source>, Vec<Source>) =
+                    sources.drain(..).partition(|s| &s.id == one);
+                let before = rest.iter().position(|s| &s.id == other).unwrap_or(0);
+                rest.splice(before..before, these);
+                *sources = rest;
+            }
+        }
+    }
 }
 
 /// An item with what it stands on.
@@ -251,6 +282,8 @@ fn read(facts: &Facts, page: &Page, item: &Item, promise: bool) -> Option<Read> 
         sources,
         conditions: Vec::new(),
         overruled: Vec::new(),
+        picks: Vec::new(),
+        above: item.above.iter().map(|x| x.to_string()).collect(),
         elsewhere: Vec::new(),
         messages: Vec::new(),
         waits: Waits::default(),
@@ -490,13 +523,19 @@ fn said(mut fields: Value) -> Option<Value> {
     (!map.is_empty()).then_some(fields)
 }
 
+/// The promise that was printed last.
+pub fn last_promise(printed: &[Read]) -> Option<&Read> {
+    printed.iter().rfind(|i| i.promise)
+}
+
 /// The items as text. The sources of an id are printed once, and an item further down says where they stand.
 pub fn text(items: &[Read]) -> String {
     let mut shown = BTreeMap::new();
     let texts: Vec<String> = items
         .iter()
-        .map(|i| {
-            let lines = i.lines_after(&shown);
+        .enumerate()
+        .map(|(n, i)| {
+            let lines = i.lines_after(&shown, last_promise(&items[..n]));
             for s in i.sources.iter().filter(|s| s.units.is_empty()) {
                 let source = (s.id.clone(), s.approved.clone());
                 shown.entry(source).or_insert_with(|| i.id.clone());
@@ -559,15 +598,53 @@ impl Read {
             .collect()
     }
 
+    /// What stands over the item and a reader judges with it. Only a promise has that.
+    pub fn judged_above(&self) -> Option<&Vec<String>> {
+        self.promise.then_some(&self.above)
+    }
+
+    /// These lines for a reader, in the form that `show` gives them. `last` is the promise that was printed last: the lines that stand
+    /// over both are named and not repeated.
+    pub fn told_above(
+        &self,
+        last: Option<&Read>,
+        show: &dyn Fn(&[String]) -> Vec<String>,
+    ) -> Vec<String> {
+        let Some(above) = self.judged_above().filter(|x| !x.is_empty()) else {
+            return Vec::new();
+        };
+        let line = |x: &String| t("oldrun.readback.above.line", &[("text", &clean(x))]);
+        let last = last.filter(|x| !x.above.is_empty() && above.starts_with(&x.above));
+        let (head, more) = match last {
+            None => (t("oldrun.readback.above", &[]), &above[..]),
+            Some(last) => {
+                let more = &above[last.above.len()..];
+                let key = match more.is_empty() {
+                    true => "oldrun.readback.above.same",
+                    false => "oldrun.readback.above.more",
+                };
+                (t(key, &[("id", &last.id)]), more)
+            }
+        };
+        [head]
+            .into_iter()
+            .chain(show(more).iter().map(line))
+            .collect()
+    }
+
     /// The item as lines of text: its own words, then those of each source.
     pub fn lines(&self) -> Vec<String> {
-        self.lines_after(&BTreeMap::new())
+        self.lines_after(&BTreeMap::new(), None)
     }
 
     /// The same, with one line for the sources that an item above has shown: the id, and that item. The units of
     /// a text are always printed, because two items name others of them. One id can be two sources, such as a question and
     /// its answer, so each is told by its kind too.
-    fn lines_after(&self, shown: &BTreeMap<(String, String), String>) -> Vec<String> {
+    fn lines_after(
+        &self,
+        shown: &BTreeMap<(String, String), String>,
+        last: Option<&Read>,
+    ) -> Vec<String> {
         let head = if self.not_carried {
             "oldrun.readback.item.not_carried"
         } else {
@@ -583,6 +660,7 @@ impl Read {
             ],
         )];
         out.extend(part_lines(&self.parts, "  "));
+        out.extend(self.told_above(last, &|lines| lines.to_vec()));
         out.push(t("oldrun.readback.mark", &[("mark", &self.mark)]));
         if self.promise {
             let from = self.parts.iter().filter(|(name, _)| name == "from");
@@ -613,7 +691,7 @@ impl Read {
         }
         out.extend(self.lines_to_judge());
         out.extend(self.elsewhere.iter().cloned());
-        out.extend(self.overruled.iter().cloned());
+        out.extend(self.picks.iter().map(|p| p.words.clone()));
         let whole = |m: &String| t("oldrun.readback.message", &[("message", m)]);
         out.extend(self.messages.iter().map(whole));
         let mut above = BTreeSet::new();
@@ -699,7 +777,7 @@ impl Source {
         }
         for (u, key) in all {
             let n = u.n.to_string();
-            let of = [("n", n.as_str()), ("field", &u.field), ("text", &u.words())];
+            let of = [("n", n.as_str()), ("field", &u.field), ("text", &u.told())];
             out.push(t(key, &of));
         }
         match &self.record {
@@ -884,6 +962,16 @@ mod tests {
         ] {
             assert!(said.contains(part), "{part}: {said}");
         }
+        // A unit that is only an id is shown with the title of its record, and the mark does not depend on that.
+        let mut linked = old();
+        linked.approved[0].record = Some(json!({"title": "T", "links": ["R-2"]}));
+        let text_of_link = text.replace("[R-1 2]", "[R-1 field links]");
+        let with_title = read(&linked, &text_of_link, "N-1");
+        let words = with_title.lines().join("\n");
+        assert!(words.contains("> 2 [links] 1. R-2 (\"Two\")"), "{words}");
+        let two = linked.approved.iter_mut().find(|a| a.id == "R-2");
+        two.unwrap().title = "Another".into();
+        assert_eq!(read(&linked, &text_of_link, "N-1").mark, with_title.mark);
         // What replaced a text is shown whole beside the units that go.
         let gone = read(&f, text, "R-1").lines().join("\n");
         assert!(
@@ -1180,6 +1268,62 @@ mod tests {
             ),
             "{three}"
         );
+    }
+
+    #[test]
+    fn both_readers_are_told_which_text_of_an_entry_holds_also_when_time_decides_it() {
+        let rec = |id: &str, text: &str| json!({"h": text, "rec": {"id": id, "kind": "requirement", "title": id, "text": text}});
+        // R-1 is the record that was approved last, for its other sentence. The quoted words of R-2 are the younger ones.
+        let events = [
+            json!({"at": "2026-01-03T08:00:00Z", "kind": "gate.open", "gate": "g1", "gate_kind": "requirements",
+                "snapshot": {"R-1": rec("R-1", "It goes at night. It is short."), "R-2": rec("R-2", "It goes.")}}),
+            json!({"at": "2026-01-03T08:00:00Z", "kind": "gate.approve", "gate": "g1", "quote": "ok"}),
+            json!({"at": "2026-01-04T08:00:00Z", "kind": "amend.approve", "amend": "A-0", "quote": "ok", "content": {"R-2": rec("R-2", "It goes by day.")}}),
+            json!({"at": "2026-01-05T08:00:00Z", "kind": "amend.approve", "amend": "A-1", "quote": "ok", "content": {"R-1": rec("R-1", "It goes at night. It is long.")}}),
+        ];
+        let text: String = events.iter().map(|e| format!("{e}\n")).collect();
+        let facts = facts::read("x/y", Cursor::new(text), None::<Cursor<Vec<u8>>>, "y");
+        let texts = super::super::pairs::approved_texts(&facts);
+        let own = "# D\n\n## Promises\n\n- N-1 | promise | It goes by day. [R-2 2]\n  1. It is long. [R-1 3]\n\n## Not carried\n\n- R-1 | dropped | R-2 says otherwise. [R-1 2] [by R-2]\n";
+        let entry = "\n## Contradictions\n\n- X-1 | contradiction | When.\n  one: R-1, 2026-01-03\n    It goes at night.\n  other: R-2, 2026-01-04\n    It goes by day.\n  proposal: R-2 holds, because it is the later one.\n";
+        let read = |more: &str| {
+            let page = parse("d.md", &[own, more].concat()).unwrap();
+            let all = items(&facts, &[page], &[]);
+            [
+                all[0].lines().join("\n"),
+                super::super::blind::text(&all[0], None, &texts),
+                all[1].lines().join("\n"),
+            ]
+        };
+        let is_first = |text: &str, one: &str, other: &str| {
+            text.find(one).expect(text) < text.find(other).expect(text)
+        };
+        let told = "X-1: TWO TEXTS CONTRADICT EACH OTHER, and the words approved later hold. This holds: R-2: It goes by day. | This does not: R-1: It goes at night.";
+        for said in read(entry) {
+            assert_eq!(said.matches(told).count(), 1, "{said}");
+        }
+        // The two stand in the order of the entry, and without one in the order of their approval.
+        let swapped = entry.replace("one: R-1, 2026-01-03\n    It goes at night.\n  other: R-2, 2026-01-04\n    It goes by day.", "one: R-2, 2026-01-04\n    It goes by day.\n  other: R-1, 2026-01-03\n    It goes at night.");
+        assert_ne!(swapped, entry);
+        let blind = [
+            "text of R-1, approved last 2026-01-05",
+            "text of R-2, approved last 2026-01-04",
+        ];
+        for (more, first) in [(entry, 0), (&*swapped, 1), ("", 1)] {
+            let [words, without, _] = read(more);
+            assert!(
+                is_first(
+                    &words,
+                    ["<- R-1", "<- R-2"][first],
+                    ["<- R-1", "<- R-2"][1 - first]
+                ),
+                "{words}"
+            );
+            assert!(
+                is_first(&without, blind[first], blind[1 - first]),
+                "{without}"
+            );
+        }
     }
 
     #[test]

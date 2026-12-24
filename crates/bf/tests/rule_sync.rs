@@ -303,13 +303,13 @@ fn a_reader_takes_back_and_proposes() {
     n.sync();
     let row = n.r.row("from-").unwrap();
     assert!(row["what"].as_str().unwrap().contains("not sealed"), "{row}");
-    let keeps = "\nKeep leaves the accepted text in CLAUDE.md.";
+    let keeps = "\nA no leaves the accepted text in CLAUDE.md.";
     assert!(row["what"].as_str().unwrap().ends_with(keeps), "{row}");
     assert_eq!((&row["was"], &row["now"]), (&json!(CLAUDE), &json!(BRAVE)));
-    // The human's Keep closes it, and the accepted text stays.
+    // The human's plain no closes it, and the accepted text stays.
     n.r.shows_the_list();
     let id = row["id"].as_str().unwrap();
-    let o = n.r.word("Keep that one.", &["--keep", id]);
+    let o = n.r.word(&format!("I do not want {id}."), &["--decline", id]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(n.r.row("from-").is_none());
     assert_eq!(n.r.read("CLAUDE.md"), CLAUDE);
@@ -401,7 +401,7 @@ fn a_change_that_two_readers_make_is_one_entry_and_closes_once() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     n.r.shows_the_list();
     let id = rows[0]["id"].as_str().unwrap();
-    assert_eq!(n.r.word("Keep that one.", &["--keep", id]).code, 0);
+    assert_eq!(n.r.word(&format!("I do not want {id}."), &["--decline", id]).code, 0);
     assert!(n.r.row("from-").is_none());
 }
 
@@ -439,8 +439,8 @@ fn a_pair_that_was_closed_for_a_reader_stays_closed_for_the_key_machine() {
     n.sync();
     let id = n.r.row("from-").unwrap()["id"].as_str().unwrap().to_string();
     n.r.shows_the_list();
-    let words = format!("Keep {id}.");
-    assert_eq!(n.r.word(&words, &["--keep", &id]).code, 0);
+    let words = format!("I do not want {id}.");
+    assert_eq!(n.r.word(&words, &["--decline", &id]).code, 0);
     n.r.starts();
     n.r.write("CLAUDE.md", BRAVE);
     n.r.ends();

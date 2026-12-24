@@ -55,7 +55,8 @@ def main(argv):
         M.append("- LK-%s | %s | Checkpoints %s." % (key, key, ", ".join(p["checkpoints"][ck]) or "none"))
     c = p["kind_counts"]
     M += ["", "## What the old flow approved",
-          "- LM | note | %d units, %d checks, %d checkpoints and %d hand-overs." % (c.get("unit", 0), c.get("check", 0), c.get("checkpoint", 0), c.get("handoff", 0))]
+          "- LM | note | %d units, %d checks, %d checkpoints, %d hand-overs and %d plan settings." % tuple(
+              c.get(k, 0) for k in ("unit", "check", "checkpoint", "handoff", "plan_settings"))]
     open(os.path.join(out, "ledger.md"), "w").write("\n".join(M) + "\n")
     print("wrote %s" % out)
     return 0

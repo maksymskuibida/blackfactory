@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 fn words() -> Words {
     let h = bf::store::HumanPol::default();
-    Words::of(&h)
+    h.words()
 }
 
 fn state_value(f: &Fold) -> Value {

@@ -38,6 +38,7 @@ pub fn proposed_rules(open: &mut Vec<Entry>) -> Option<Section> {
         note: t("flowcmd.page.rules.note", &[]),
         entries: rules,
         folded: false,
+        face: String::new(),
     })
 }
 
@@ -123,7 +124,11 @@ mod tests {
         let mut was = page.items.clone();
         let mut now = again.items.clone();
         for list in [&mut was, &mut now] {
-            list.iter_mut().for_each(|i| i.line = 0);
+            // Two sections of one name become one, so an item can stand at another place, under another note.
+            for i in list.iter_mut() {
+                i.line = 0;
+                i.above = Default::default();
+            }
             list.sort_by(|a, b| a.id.cmp(&b.id));
         }
         assert_eq!(was, now);

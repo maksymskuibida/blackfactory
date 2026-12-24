@@ -38,20 +38,13 @@ step "R-4: a receipt that was edited after it was sealed"
 RES_FORGE=1 do_verification
 case_fails "R-4"
 
-step "R-5: a receipt of a run on other content than the verification names"
-change_content
-OLD_COMMIT=$(git -C "$PROJ" rev-parse HEAD~1)
+step "R-5: a receipt that was made for an earlier verification"
+do_verification
+OLD_RECEIPT=$RECEIPT
 change_content
 start_verification
-OLD_DIR=$SC/clean-old
-git -C "$PROJ" worktree add -q --detach "$OLD_DIR" "$OLD_COMMIT"
-VCLEAN=$OLD_DIR
-bf_verify_run "$VTOKEN" check-hello sh hello.sh
-OLD_RECEIPT=$(printf '%s' "$LAST_OUT" | jget receipt 2>/dev/null || printf '%s' "$LAST_OUT" | jget id 2>/dev/null || true)   # FLAG
-[ -z "$OLD_RECEIPT" ] && OLD_RECEIPT=$(printf '%s\n' "$LAST_OUT" | grep -oE 'rc-[A-Za-z0-9-]+' | head -1 || true)
-VCLEAN=$SC/clean-new
-git -C "$PROJ" worktree add -q --detach "$VCLEAN" HEAD
-write_results "$SC/results-r5.md" "${OLD_RECEIPT:-rc-missing}"
+clean_checkout
+write_results "$SC/results-r5.md" "$OLD_RECEIPT"
 bf_verify_record "$VTOKEN" "$SC/results-r5.md"
 case_fails "R-5"
 

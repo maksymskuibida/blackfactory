@@ -171,7 +171,7 @@ fn starts_harness(
     vars: &[HashMap<String, String>],
     with: &dyn Fn(&[String]) -> bool,
 ) -> bool {
-    let Some(i) = crate::shellparse::program_index(words) else {
+    let Some(i) = crate::shell::program_index(words) else {
         return false;
     };
     let prog = &words[i];
@@ -195,7 +195,7 @@ fn starts_harness(
     }
     if base == "osascript" {
         let hit = osascript_lines(args).iter().any(|l| {
-            let parsed = crate::shellparse::commands(l);
+            let parsed = crate::shell::commands(l);
             let v = super::var_readings(&super::assigned_vars(&parsed));
             parsed.iter().any(|p| starts_harness(&p.words, &v, with))
         });
@@ -230,7 +230,7 @@ fn starts_harness(
         }
     }
     if base == "find" {
-        return crate::shellparse::exec_commands(args)
+        return crate::shell::exec_commands(args)
             .iter()
             .any(|c| starts_harness(c, vars, with));
     }
@@ -270,7 +270,7 @@ fn takes_up_a_session(args: &[String], vars: &[HashMap<String, String>]) -> bool
 /// A shell command that hands words to a session that already exists is refused, however the harness is
 /// reached.
 pub(super) fn resume_denial(cmd: &str) -> Option<Decision> {
-    let parsed = crate::shellparse::commands(cmd);
+    let parsed = crate::shell::commands(cmd);
     let vars = super::var_readings(&super::assigned_vars(&parsed));
     let hit = parsed
         .iter()

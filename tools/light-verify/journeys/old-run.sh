@@ -199,6 +199,7 @@ RULE_TWO=$(grep -oE 'RP-[0-9]+' "$LAST_ALL" | head -1)
 chk
 expect_refused
 expect_out_i 'no other gap'
+expect_out '3 of 5 lines of the promises that name approved units are the approved words, unchanged'
 bfx next
 expect_out 'You accepted it in the earlier run default/unitconv, where it was P-1'
 expect_out 'no log says that you accepted it'
@@ -316,8 +317,12 @@ expect_exit 0
 step "done waits for the gate, the rules and the approval as it stands"
 bfx oldrun "done" $RUN
 expect_refused
+# To keep a proposed rule is to ask for it, so these words do not close it.
 human_says "Keep $RULE_TWO."
-bfx word --quote "$LAST_HUMAN" --keep "$RULE_TWO"
+bfx word --quote "$LAST_HUMAN" --decline "$RULE_TWO"
+expect_refused
+human_says "I do not want $RULE_TWO."
+bfx word --quote "$LAST_HUMAN" --decline "$RULE_TWO"
 expect_exit 0
 chk
 expect_exit 0

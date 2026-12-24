@@ -1,7 +1,5 @@
 # Re-exports that point to a higher box: file, name, file of the item. A change that moves code may add a line for the
 # old path it leaves. Every other change only deletes lines. See structure_ratchet.rs.
-events.rs Decide -> decisions.rs
-events.rs Words -> decisions.rs
 events.rs WorkspaceState -> events/workspace.rs
 events.rs decision_turn_ok -> decisions.rs
 events.rs replay_workspace -> events/workspace.rs

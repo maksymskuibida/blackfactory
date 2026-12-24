@@ -192,9 +192,8 @@ def main(argv):
         put("NC-%s.md" % safe(item.id), nc_card(f, item, ids, item.sentence))
     with_src, marked_new = [], []
     for item in promises:
-        text = " ".join(item.part(ol.SOURCE_PART))
-        ids = ol.expand_ids(text)
-        if not ids and text.strip().lower().startswith(ol.SOURCE_NEW_WORD):
+        ids, new = ol.source_ids(item)
+        if new:
             marked_new.append((item, ids))
         else:
             with_src.append((item, ids))

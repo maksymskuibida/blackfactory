@@ -133,7 +133,7 @@ impl Body {
 
 /// The policy's approval and refusal words, which the messages of the log are read with.
 fn words_of(p: &Project) -> super::Words {
-    super::Words::of(&p.policy.human)
+    p.policy.human.words()
 }
 
 /// The hash of the words the turns of the workspace log are read with: a changed policy throws the memo away.

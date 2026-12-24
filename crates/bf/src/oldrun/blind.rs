@@ -99,12 +99,49 @@ fn printed<'a>(item: &Read, texts: &'a Texts) -> BTreeMap<&'a str, Vec<&'a Unit>
     records(item).into_iter().filter_map(of).collect()
 }
 
-/// The item for a reader who is not to see its brackets.
-pub fn text(item: &Read, texts: &Texts) -> String {
+/// The lines that stand over a promise without the units that other items name there: with each text split between a promise and an
+/// item over it, they would say which units the promise does not name. A bracket can go on in the next line.
+fn without_units(lines: &[String], texts: &Texts) -> Vec<String> {
+    let hidden = |inside: &str| {
+        let id = inside.split_whitespace().next().unwrap_or("");
+        id == "by" || named(inside).is_some() || texts.contains_key(id)
+    };
+    let is_part = |line: &&String| {
+        let name = line.split_once(':').map_or("", |(name, _)| name);
+        [PINS, SEE].contains(&name)
+    };
+    let all: Vec<&str> = lines
+        .iter()
+        .filter(|x| !is_part(x))
+        .map(String::as_str)
+        .collect();
+    let all = all.join("\n");
+    let (mut out, mut left) = (String::new(), all.as_str());
+    while let Some((before, after)) = left.split_once('[') {
+        out.push_str(before);
+        left = match after.split_once(']').filter(|(inside, _)| hidden(inside)) {
+            Some((_, rest)) => {
+                out.truncate(out.trim_end_matches(' ').len());
+                rest
+            }
+            None => {
+                out.push('[');
+                after
+            }
+        };
+    }
+    out.push_str(left);
+    let lines = out.lines().filter(|x| !x.trim().is_empty());
+    lines.map(str::to_string).collect()
+}
+
+/// The item for a reader who is not to see its brackets. `last` is the promise that was printed last.
+pub fn text(item: &Read, last: Option<&Read>, texts: &Texts) -> String {
     let mut out = vec![
         t("oldrun.blind.item", &[("id", &item.id)]),
         t("oldrun.readback.mark", &[("mark", &item.mark)]),
     ];
+    out.extend(item.told_above(last, &|lines| without_units(lines, texts)));
     for (n, line) in item.conditions.iter().enumerate() {
         let of = [("n", &*n.to_string()), ("words", &line.words)];
         out.push(t("oldrun.blind.line", &of));
@@ -117,14 +154,18 @@ pub fn text(item: &Read, texts: &Texts) -> String {
         ];
         out.push(t("oldrun.readback.part", &of));
     }
+    out.extend(item.picks.iter().map(|p| p.words.clone()));
     let printed = printed(item, texts);
     for id in records(item) {
-        out.push(t("oldrun.blind.record", &[("id", id)]));
+        let at = texts.get(id).map(|old| old.at.as_str());
+        let at = at.filter(|at| !at.is_empty()).map(str::to_string);
+        let at = at.unwrap_or_else(|| t("oldrun.readback.undated", &[]));
+        out.push(t("oldrun.blind.record", &[("id", id), ("at", &at)]));
         for u in printed.get(id).into_iter().flatten() {
             let of = [
                 ("n", &*u.n.to_string()),
                 ("field", &u.field),
-                ("text", &u.words()),
+                ("text", &u.told()),
             ];
             out.push(t("oldrun.readback.unit", &of));
         }
@@ -137,7 +178,8 @@ pub fn json(item: &Read, texts: &Texts) -> Value {
     let words: Vec<&String> = item.conditions.iter().map(|c| &c.words).collect();
     let records = printed(item, texts);
     let parts: Vec<_> = parts(item).collect();
-    json!({"id": item.id, "mark": item.mark, "lines": words, "parts": parts, "records": records})
+    let picks: Vec<&String> = item.picks.iter().map(|p| &p.words).collect();
+    json!({"id": item.id, "mark": item.mark, "lines": words, "parts": parts, "above": without_units(&item.above, texts), "picks": picks, "records": records})
 }
 
 /// The units for each line of the item, or what is wrong with the reader's lines.
@@ -269,7 +311,7 @@ mod tests {
         let gives = |item: &Read, line: &str| compare(item, &texts, &[given(line).unwrap()]);
         // The units are: 1 title, 2 label, 3 and 4 links, 5 text.
         let plain = of("[R-1 1, 5]");
-        let said = text(&plain, &texts);
+        let said = text(&plain, None, &texts);
         assert!(
             said.contains("[text] One.") && !said.contains("[links]") && !said.contains("[label]"),
             "{said}"
@@ -282,12 +324,35 @@ mod tests {
         );
         // The whole field is shown, so that nobody sees which unit of it is named.
         let named = of("[R-1 1, 4-5]");
-        let said = text(&named, &texts);
+        let said = text(&named, None, &texts);
         assert!(
             said.matches("[links]").count() == 2 && !said.contains("[label]"),
             "{said}"
         );
         assert!(gives(&named, "0 | R-1 1, 4-5").unwrap().faults.is_empty());
         assert_eq!(gives(&named, "0 | R-1 1, 5").unwrap().faults.len(), 1);
+    }
+
+    #[test]
+    fn a_unit_that_is_only_an_id_is_shown_with_the_title_of_its_record() {
+        let old = |id: &str, record: Value| Approved {
+            id: id.into(),
+            title: record["title"].as_str().unwrap_or_default().into(),
+            kind: "requirement".into(),
+            record: Some(record),
+            ..Approved::default()
+        };
+        let first = json!({"title": "T", "protects": "R-2", "text": "As R-2 says."});
+        let facts = Facts {
+            approved: vec![old("R-1", first), old("R-2", json!({"title": "The gift"}))],
+            ..Facts::default()
+        };
+        let page = "# D\n\n## P\n\n- N-1 | promise | It keeps the gift safe. [R-1 all]\n";
+        let item = items(&facts, &[parse("d.md", page).unwrap()], &[]).remove(0);
+        let said = text(&item, None, &approved_texts(&facts));
+        assert!(
+            said.contains("[protects] R-2 (\"The gift\")") && said.contains("[text] As R-2 says."),
+            "{said}"
+        );
     }
 }

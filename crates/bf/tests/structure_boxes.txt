@@ -12,6 +12,7 @@ base/home.rs
 base/limits.rs
 base/mod.rs
 base/names.rs
+base/numbers.rs
 base/opened.rs
 base/paths.rs
 base/shipped.rs
@@ -27,6 +28,7 @@ util.rs
 # Layer 2: Pure
 
 [flow]  # the deciding function, the record format, the fingerprint
+flow/above.rs
 flow/bounded.rs
 flow/decide.rs
 flow/fingerprint.rs
@@ -38,12 +40,25 @@ flow/proofs.rs
 flow/props.rs
 
 [words]  # how a text of the human is read; no log, no file
-decisions/names.rs
+words/clauses.rs
+words/decide.rs
+words/host.rs
+words/mod.rs
+words/names.rs
 
 [shell]  # the reader of shell lines; no table, no file
-shellparse.rs
-shellparse/patterns.rs
-shellparse/words.rs
+shell.rs
+shell/calls.rs
+shell/commands.rs
+shell/feeds.rs
+shell/find.rs
+shell/limits.rs
+shell/patterns.rs
+shell/quotes.rs
+shell/scan.rs
+shell/scan/heredoc.rs
+shell/words.rs
+shell/wrappers.rs
 
 # Layer 3: Disk
 
@@ -62,27 +77,35 @@ project/mod.rs
 project/own_files.rs
 project/runs.rs
 project/seal.rs
-project/shape.rs
 sandbox.rs
 store.rs
 store/copies.rs
 store/head.rs
 store/layout.rs
+store/machine.rs
 store/programs.rs
+store/shape.rs
 
 # Layer 4: Log
 
 [log]  # lines, the kinds of line, load, check, append, closed parts
 events.rs
 events/head.rs
-events/kinds.rs
 events/parts.rs
 events/sidecar.rs
+log/kinds/flow.rs
+log/kinds/lead.rs
+log/kinds/mod.rs
+log/kinds/moves.rs
+log/kinds/oldrun.rs
+log/lines.rs
+log/mod.rs
+log/place.rs
 
 [history]  # what the remote's git history says of a log
-remote/compare.rs
+history/mod.rs
+history/witness.rs
 remote/leave.rs
-remote/witness.rs
 
 # Layer 5: State
 
@@ -138,6 +161,7 @@ rulefiles/ask.rs
 rulefiles/carry.rs
 rulefiles/layer.rs
 rulefiles/list.rs
+rulefiles/plain_answer.rs
 rulefiles/propose.rs
 rulefiles/quick.rs
 rulefiles/rule.rs
@@ -185,6 +209,7 @@ verify/tokens.rs
 
 [gates]  # open, approve, judge, decide, list; the final page
 flowcmd/change.rs
+flowcmd/declined.rs
 flowcmd/decision.rs
 flowcmd/gate.rs
 flowcmd/moved.rs
@@ -199,6 +224,7 @@ run.rs
 
 [remote]  # sync, join, code repositories, cloud script
 cloud.rs
+remote/compare.rs
 remote/join.rs
 remote/mod.rs
 remote/notice.rs

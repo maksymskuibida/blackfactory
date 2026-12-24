@@ -168,6 +168,45 @@ LEDGER = """# Ledger
 """
 
 
+# The same run in the shape that `bf oldrun check` asks for: the old ids stand in brackets behind each line.
+BRACKETS = """# Design of the tracker
+
+## 1. What it keeps
+
+- N-1 | promise | Every amount is kept in whole cents. [D-2 1]
+  1. A split rounds half to even. [D-2 2]
+  2. A group has exactly one owner who can close it. [D-3 1-2]
+  pins: D-2 1f0c9a2e, D-3 77ab01cd
+  quote: Keep every amount in whole cents, never floats, and round half up when splitting.
+- N-2 | promise | A bill can be split between any members of a group. [R-1 1-2]
+  1. A member sees what they owe and what is owed to them. [R-2 1, 2]
+- N-3 | promise | One service keeps all entries and computes balances. [C-1 all]
+  1. The balance page loads in under one second. [T-1 field text]
+  2. Entries are signed by their author. [TH-1 1-2]
+  see: N-1
+
+## 2. Background
+
+- B-1 | idea | People share costs and see who owes what. [I-1 all]
+  from: I-1
+  pins: I-1 5e6f7a8b
+- W-1 | answer | Amounts are whole cents and never floats.
+  from: Q-1
+
+## 3. Not carried
+
+- D-1 | dropped | Amounts are no floats any more. [D-1 all] [by D-2]
+  pins: D-1 0a1b2c3d
+
+## 4. Rules
+
+- W-2 | rule | Accepted: Every change to money code carries a test that uses whole cents.
+  from: P-1
+- W-3 | rule | Declined: Report pages never load more than one page of history.
+  from: P-2
+"""
+
+
 def passing():
     return {"records/design.md": DESIGN, "ledger.md": LEDGER}
 
@@ -208,6 +247,24 @@ case("a not-carried line with an id of the old log that does not exist", "not-ca
 case("a record that does not parse (tab in the indent)", "records-do-not-parse", lambda f: sub(f, "records/design.md", "  from: I-1, R-1, R-2", "\tfrom: I-1, R-1, R-2"))
 case("two promises with the same id", "duplicate-promise-id", lambda f: sub(f, "records/design.md", "- N-4 | promise", "- N-3 | promise"))
 case("no records at all", "no-promises", lambda f: {k: v for k, v in f.items() if k == "ledger.md"})
+
+def bracketed(f):
+    return dict(f, **{"records/design.md": BRACKETS})
+
+
+def broken(old, new):
+    return lambda f: sub(bracketed(f), "records/design.md", old, new)
+
+
+case("a complete migration with its sources in brackets passes", None, bracketed)
+case("a line deleted that alone named an id", "approved-id-uncovered", broken("  2. Entries are signed by their author. [TH-1 1-2]\n", ""))
+case("an id named only as the text that replaced another", "approved-id-uncovered", broken(" [TH-1 1-2]", " [T-1 2] [by TH-1]"))
+case("an id named only by `see:`", "approved-id-uncovered", broken("  2. Entries are signed by their author. [TH-1 1-2]\n  see: N-1", "  see: TH-1"))
+case("a requirement kept only by a plain item", "approved-id-uncovered", broken("- N-2 | promise", "- N-2 | note"))
+case("a background text kept by nothing", "approved-id-uncovered", broken(" [I-1 all]", ""))
+case("brackets with an id that is not in the old log", "source-invented", broken("[TH-1 1-2]", "[TH-1 1-2] [D-99 1]"))
+case("brackets with an id that was never approved", "source-never-approved", broken("[TH-1 1-2]", "[TH-1 1-2] [D-5 1]"))
+case("a promise whose brackets are gone", "promise-without-source", broken("- N-3 | promise | One service keeps all entries and computes balances. [C-1 all]", "- N-9 | promise | It costs nothing.\n- N-3 | promise | One service keeps all entries and computes balances. [C-1 all]"))
 
 
 # ------------------------------------------------------------ running

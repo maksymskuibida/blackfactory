@@ -53,6 +53,46 @@ pub struct Rewritten {
     pub words: String,
     /// The units it names: the old id and the number.
     pub units: BTreeSet<(String, usize)>,
+    pub kind: Kind,
+}
+
+/// Why a line is likely to have other words, by what the engine sees of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// It names units of several approved texts, as where a later one changed a part of an earlier one.
+    Several,
+    /// A contradiction entry quotes one of its units or the one beside it.
+    Disputed,
+    #[default]
+    Other,
+}
+
+impl Kind {
+    pub fn of(units: &BTreeSet<(String, usize)>, disputed: &BTreeSet<(String, usize)>) -> Kind {
+        let texts: BTreeSet<&String> = units.iter().map(|(id, _)| id).collect();
+        match (texts.len(), units.is_disjoint(disputed)) {
+            (2.., _) => Kind::Several,
+            (_, false) => Kind::Disputed,
+            _ => Kind::Other,
+        }
+    }
+}
+
+/// How many lines there are of each kind, for the face of their section.
+fn kinds(lines: &[Rewritten]) -> String {
+    let all = [
+        (Kind::Several, "oldrun.gate.rewritten.several"),
+        (Kind::Disputed, "oldrun.gate.rewritten.disputed"),
+        (Kind::Other, "oldrun.gate.rewritten.other"),
+    ];
+    let count = |kind| lines.iter().filter(|l| l.kind == kind).count();
+    let all = all.map(|(kind, key)| (count(kind), key));
+    let some = all.into_iter().filter(|(n, _)| *n > 0);
+    let said = some.map(|(n, key)| t(key, &[("n", &n.to_string())]));
+    let promises: BTreeSet<&String> = lines.iter().map(|l| &l.promise).collect();
+    let of = [("n", &*promises.len().to_string())];
+    let head = t("oldrun.gate.rewritten.in", &of);
+    [head].into_iter().chain(said).collect::<Vec<_>>().join(" ")
 }
 
 /// The records of a gate in the order of a moved run.
@@ -117,6 +157,10 @@ pub fn arrange(given: &Given, pages: &[Page]) -> Moved {
     // Where the later text holds by the order of the approvals, the human reads one sentence and may open the cases.
     let is_settled = |c: &&Contradiction| c.picked.is_empty() && c.is_by_time(given.texts);
     let (by_time, open): (Vec<&Contradiction>, Vec<_>) = pairs.partition(is_settled);
+    // An answer that a message of theirs holds is no open question any more.
+    let (picked, open): (Vec<&Contradiction>, Vec<_>) = open
+        .into_iter()
+        .partition(|c| c.message.is_some() && !c.picked.is_empty());
     let told = |all: Vec<&Contradiction>| -> Vec<Entry> {
         let one = |c: &Contradiction| contradiction(c, given.texts);
         all.into_iter().map(one).collect()
@@ -129,16 +173,104 @@ pub fn arrange(given: &Given, pages: &[Page]) -> Moved {
     let judged = given.facts.changed_by_judge.iter();
     let judged = judged.map(|c| judged_change(given, c)).collect();
     let as_they_are = |all: Vec<Item>| all.into_iter().map(as_it_is).collect::<Vec<_>>();
+    let lines = given.conditions;
+    let ways_out = ways_out(given);
+    let caution = counts(lines, by_time.len(), picked.len(), not_carried.len());
+    let mut beside = closed("rewritten", rewritten(&lines.rewritten, given.texts));
+    if let Some(s) = &mut beside {
+        // An entry is a promise here, and the count is that of the lines.
+        s.name = counted("rewritten", lines.rewritten.len());
+        s.face = kinds(&lines.rewritten);
+    }
+    // Open before the promises stand only the contradictions that wait for the human, and what goes on their word. The new promises are promises, so they stand
+    // with the others, after what is closed.
+    let first = [section("pairs", told(open)), section("ways_out", ways_out)];
+    let reasons = reasons(&not_carried);
+    let mut left_out = closed("not_carried", as_they_are(not_carried));
+    if let Some(s) = &mut left_out {
+        s.face = reasons;
+    }
+    let last = [
+        beside,
+        left_out,
+        closed("picked_pairs", told(picked)),
+        closed("by_time", by_time),
+        closed("plan_only", as_they_are(plan_only)),
+        closed("judged", judged),
+        closed(
+            "plan_fields",
+            given.plan_fields.iter().map(plan_field).collect(),
+        ),
+        section("new", as_they_are(new)),
+        section("answered", as_they_are(answered)),
+    ];
+    let first: Vec<Section> = first.into_iter().flatten().collect();
+    let last: Vec<Section> = last.into_iter().flatten().collect();
+    let entries = first.iter().chain(&last).flat_map(|s| &s.entries);
+    let parts = entries.map(|e| &e.parts);
+    let parts = parts.chain(left.iter().flat_map(|p| &p.items).map(|i| &i.parts));
+    let places = parts.flatten().filter(|(name, _)| name == OLD);
+    let used: BTreeSet<&str> = places.filter_map(|(_, x)| x.lines().nth(1)).collect();
+    let texts = given
+        .lines
+        .iter()
+        .filter(|(name, _)| used.contains(name.as_str()));
+    let texts = texts.cloned().collect();
+    Moved {
+        texts,
+        first,
+        last,
+        pages: left,
+        caution: caution.join("\n"),
+        labels: LABELS
+            .iter()
+            .map(|(name, key)| (name.to_string(), t(key, &[])))
+            .collect(),
+    }
+}
+
+/// For what reasons the entries leave something out, each with its number: for the face of their section. What the engine can tell
+/// comes first, and the others go by the kind that the record gives them.
+fn reasons(entries: &[Item]) -> String {
+    let (mut on_word, mut replaced) = (0, 0);
+    let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+    for i in entries {
+        let is_on_word = i.parts.iter().any(|(name, _)| name == FOUND);
+        let is_replaced = lines_of(i).iter().any(|l| !l.by.is_empty());
+        match (is_on_word, is_replaced) {
+            (true, _) => on_word += 1,
+            (_, true) => replaced += 1,
+            _ => *kinds.entry(&i.kind).or_default() += 1,
+        }
+    }
+    let of_kind = |(kind, n): (&&str, &usize)| {
+        let of = [("name", *kind), ("n", &*n.to_string())];
+        t("oldrun.gate.counted", &of)
+    };
+    let others: usize = kinds.values().sum();
+    let kinds: Vec<String> = kinds.iter().map(of_kind).collect();
+    let all = [
+        ("oldrun.gate.not_carried.on_word", on_word),
+        ("oldrun.gate.not_carried.replaced", replaced),
+        ("oldrun.gate.not_carried.others", others),
+    ];
+    let some = all.into_iter().filter(|(_, n)| *n > 0);
+    let told =
+        |(key, n): (&str, usize)| t(key, &[("n", &n.to_string()), ("kinds", &kinds.join(", "))]);
+    some.map(told).collect::<Vec<_>>().join(" ")
+}
+
+/// What the human reads of the move before anything else: how many lines are their words, and what a yes takes from the closed
+/// sections.
+fn counts(lines: &Lines, by_time: usize, picked: usize, not_carried: usize) -> Vec<String> {
     let mut caution = Vec::new();
-    if !by_time.is_empty() {
-        let n = by_time.len().to_string();
-        let key = match by_time.len() {
+    if by_time > 0 {
+        let key = match by_time {
             1 => "oldrun.gate.by_time.one",
             _ => "oldrun.gate.by_time",
         };
-        caution.push(t(key, &[("n", &n)]));
+        caution.push(t(key, &[("n", &by_time.to_string())]));
     }
-    let lines = given.conditions;
     if lines.kept + lines.rewritten.len() > 0 {
         let of = [
             ("n", &*lines.kept.to_string()),
@@ -161,46 +293,15 @@ pub fn arrange(given: &Given, pages: &[Page]) -> Moved {
             caution.insert(1, t(key, &of));
         }
     }
-    let first = [
-        section("pairs", told(open)),
-        section("ways_out", ways_out(given)),
-        section("new", as_they_are(new)),
-        section("answered", as_they_are(answered)),
-        section("not_carried", as_they_are(not_carried)),
-        section("rewritten", rewritten(&lines.rewritten, given.texts)),
-    ];
-    let last = [
-        closed("by_time", by_time),
-        closed("plan_only", as_they_are(plan_only)),
-        closed("judged", judged),
-        closed(
-            "plan_fields",
-            given.plan_fields.iter().map(plan_field).collect(),
-        ),
-    ];
-    let first: Vec<Section> = first.into_iter().flatten().collect();
-    let last: Vec<Section> = last.into_iter().flatten().collect();
-    let entries = first.iter().chain(&last).flat_map(|s| &s.entries);
-    let parts = entries.map(|e| &e.parts);
-    let parts = parts.chain(left.iter().flat_map(|p| &p.items).map(|i| &i.parts));
-    let places = parts.flatten().filter(|(name, _)| name == OLD);
-    let used: BTreeSet<&str> = places.filter_map(|(_, x)| x.lines().nth(1)).collect();
-    let texts = given
-        .lines
-        .iter()
-        .filter(|(name, _)| used.contains(name.as_str()));
-    let texts = texts.cloned().collect();
-    Moved {
-        texts,
-        first,
-        last,
-        pages: left,
-        caution: caution.join(" "),
-        labels: LABELS
-            .iter()
-            .map(|(name, key)| (name.to_string(), t(key, &[])))
-            .collect(),
+    if picked > 0 {
+        let of = [("n", &*picked.to_string())];
+        caution.push(t("oldrun.gate.picked_pairs.count", &of));
     }
+    if not_carried > 0 {
+        let of = [("n", &*not_carried.to_string())];
+        caution.push(t("oldrun.gate.not_carried.count", &of));
+    }
+    caution
 }
 
 /// The rewritten lines of a promise, each with the approved words it stands for open under it.
@@ -276,9 +377,10 @@ fn as_it_is(i: Item) -> Entry {
 }
 
 /// The titles of the sections that the engine writes on this page.
-const OURS: [&str; 12] = [
+const OURS: [&str; 13] = [
     "oldrun.gate.rewritten.title",
     "oldrun.gate.by_time.title",
+    "oldrun.gate.picked_pairs.title",
     "oldrun.gate.plan_only.title",
     "oldrun.gate.plan_fields.title",
     "oldrun.gate.ways_out.title",
@@ -332,14 +434,22 @@ fn section(name: &str, entries: Vec<Entry>) -> Option<Section> {
         note: of("note"),
         entries,
         folded: false,
+        face: String::new(),
     })
+}
+
+/// The title of a section with a number behind it.
+fn counted(name: &str, n: usize) -> String {
+    let title = t(&["oldrun.gate", name, "title"].join("."), &[]);
+    let of = [("name", title.as_str()), ("n", &n.to_string())];
+    t("oldrun.gate.counted", &of)
 }
 
 /// A section that stands closed, with the number of its entries in its name.
 fn closed(name: &str, entries: Vec<Entry>) -> Option<Section> {
-    let n = entries.len().to_string();
+    let n = entries.len();
     let mut section = section(name, entries)?;
-    section.name = t("oldrun.gate.counted", &[("name", &section.name), ("n", &n)]);
+    section.name = counted(name, n);
     section.folded = true;
     Some(section)
 }
@@ -368,7 +478,7 @@ fn contradiction(c: &Contradiction, texts: &Texts) -> Entry {
     let side = |s: &Side| {
         let words = pairs::told(texts, s);
         let title = texts.get(&s.id).map_or("", Old::title);
-        let (oldest, youngest) = pairs::days(s, texts).unwrap_or_default();
+        let (oldest, youngest) = pairs::times(c, s, texts).unwrap_or_default();
         let date = match oldest == youngest {
             true => youngest,
             false => t(
@@ -407,15 +517,21 @@ fn contradiction(c: &Contradiction, texts: &Texts) -> Entry {
         ("message", c.message.clone().unwrap_or_default()),
         ("more", quotes.join("\n")),
     ];
-    let key = match c.is_in_one_text() {
-        true => "oldrun.gate.pair.inside",
-        false => "oldrun.gate.pair",
+    // Once the human picked, the proposal and its reason are over.
+    let key = match (c.is_in_one_text(), c.picked.is_empty(), c.message.is_some()) {
+        (true, true, _) => "oldrun.gate.pair.inside",
+        (false, true, _) => "oldrun.gate.pair",
+        (true, false, true) => "oldrun.gate.pair.inside.picked",
+        (false, false, true) => "oldrun.gate.pair.picked",
+        (true, false, false) => "oldrun.gate.pair.inside.unconfirmed",
+        (false, false, false) => "oldrun.gate.pair.unconfirmed",
     };
     let of = [
         ("one", c.one.id.as_str()),
         ("other", &c.other.id),
         ("what", &c.sentence),
         ("proposal", &by_name(&c.proposal)),
+        ("picked", &by_name(&c.picked)),
     ];
     let places = [&c.one, &c.other].into_iter().filter_map(place);
     Entry {
@@ -690,6 +806,7 @@ mod tests {
                 rewritten: vec![Rewritten {
                     promise: "N-1".into(),
                     words: "By day.".into(),
+                    kind: Kind::Several,
                     units: [("R-1", 2), ("R-1", 3), ("R-2", 2)]
                         .map(|(id, n)| (id.to_string(), n))
                         .into(),
@@ -713,15 +830,22 @@ mod tests {
     fn what_the_human_has_to_look_at_stands_first_and_each_item_has_its_old_words() {
         let m = moved(FILE, None);
         let names: Vec<&str> = m.first.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Contradictions"]);
+        // The rest stands closed, with a number, and the new promises stand open with the others.
+        let last: Vec<(&str, bool)> = m.last.iter().map(|s| (s.name.as_str(), s.folded)).collect();
         assert_eq!(
-            names,
+            last,
             [
-                "Contradictions",
-                "New promises",
-                "Not carried",
-                "Rewritten lines"
+                ("Rewritten lines (1)", true),
+                ("Not carried (1)", true),
+                ("Decided without you (1)", true),
+                ("New promises", false)
             ]
         );
+        assert!(m.last[0]
+            .face
+            .starts_with("Promises with such lines: 1. Lines that join words"));
+        assert!(m.last[0].face.ends_with(": 1."), "{}", m.last[0].face);
         assert!(
             m.caution.starts_with(
                 "3 of 4 lines are your approved words, unchanged. 1 line was rewritten"
@@ -734,7 +858,7 @@ mod tests {
             "{}",
             m.caution
         );
-        let line = &m.first[3].entries[0];
+        let line = &m.last[0].entries[0];
         assert_eq!(line.sentence, "N-1 says 1 line in other words.");
         assert_eq!(part(line, OLD), "By day.\nR-1\n2-3\n1-3\nopen");
         assert_eq!(line.parts[1].1, "\nR-2\n2\n1-2\nopen");
@@ -744,19 +868,27 @@ mod tests {
             x.sentence,
             "R-1 and R-2: Day or night. Proposed: R-2 holds, because it is shorter."
         );
+        // A pick that no message of the human holds is not told as theirs.
+        let proposal = "proposal: R-2 holds, because it is shorter.";
+        let picked = format!("{proposal}\n  picked: R-1\n  said: At night.");
+        let picked = moved(&FILE.replace(proposal, &picked), None);
+        assert_eq!(
+            picked.first[0].entries[0].sentence,
+            "R-1 and R-2: Day or night. The session entered R-1 as your pick."
+        );
         assert!(part(x, "more").starts_with(
             "First text: R-1 (Hours), approved on 2026-02-03: At night.\nSecond text: R-2"
         ));
         assert_eq!(part(x, OLD), "Where it stands in R-1\nR-1\n2\n1-3");
         assert_eq!(
-            part(&m.first[2].entries[0], OLD),
+            part(&m.last[1].entries[0], OLD),
             "Old words of R-3\nR-3\n\n"
         );
         // A text that nothing shows is not on the page.
         assert_eq!(m.texts, [("N-1".to_string(), vec!["Old.".to_string()])]);
-        assert_eq!(m.first[1].entries[0].id, "N-5");
-        assert!(m.last[0].folded && m.last[0].name == "Decided without you (1)");
-        let judged = &m.last[0].entries[0];
+        assert_eq!(m.last[3].entries[0].id, "N-5");
+        assert!(m.last[2].folded && m.last[2].name == "Decided without you (1)");
+        let judged = &m.last[2].entries[0];
         assert!(
             judged.sentence.contains("A-2 on 2026-03-04")
                 && part(judged, "state").contains("saw it")
@@ -801,7 +933,12 @@ mod tests {
     fn a_pick_stands_with_the_whole_message_of_the_human_or_as_nobodys() {
         let picked = [FILE, "  picked: R-1\n  said: At night.\n"].concat();
         let m = moved(&picked, Some("For X-1: At night."));
-        let x = &m.first[0].entries[0];
+        assert!(m.first.is_empty(), "an answered one is not open");
+        let x = m
+            .last
+            .iter()
+            .find(|s| s.name == "Contradictions you answered (1)");
+        let x = &x.unwrap().entries[0];
         assert!(part(x, "state").starts_with("The session entered R-1 as your pick"));
         assert_eq!(part(x, "message"), "For X-1: At night.");
         let m = moved(&picked, None);

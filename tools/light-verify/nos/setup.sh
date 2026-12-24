@@ -32,10 +32,10 @@ bf_cleanup_stays() { as_main cleanup stays "$1" --why "$2"; }              # FLA
 bf_redo_done() { as_main decision redone "$1"; }                             # records that a redo the human asked for is done
 bf_verdict_ask() { as_main verdict ask --json; }                           # FLAG: lists edits without a verdict, issues the judge token
 bf_verify_start() { as_main verify start --json; }                         # FLAG
-bf_verify_run() { # TOKEN NAME CMD...   from the project's folder, on the checkout $VCLEAN, as the brief says
+bf_verify_run() { # TOKEN NAME CMD...   the engine makes the checkout itself, of the commit that the verification names
   local token=$1 name=$2
   shift 2
-  as_session "$VERIFIER_SESSION" verify run --token "$token" --dir "$VCLEAN" "$name" -- "$@"   # FLAG
+  as_session "$VERIFIER_SESSION" verify run --token "$token" "$name" -- "$@"   # FLAG
 }
 bf_verify_record() { # TOKEN FILE [SESSION] [DIR]
   as_session "${3:-$VERIFIER_SESSION}" verify record --token "$1" --file "$2" --dir "${4:-$VCLEAN}"    # FLAG
@@ -298,6 +298,8 @@ make_old_run() {
   [ -z "$log" ] && log=$(find "$PROJ/factory" -name events.jsonl -path '*/intents/*' | head -1)
   if [ -z "$log" ]; then bad "set-up: found no intent log to make old"; return 0; fi
   OLD_LOG=$log
+  # The head of the log that stood here would say that this one was changed.
+  rm -f "$STATE_HOME"/*/intents/default/main/head.json
   cat >"$log" <<'EOF'
 {"kind": "project.init", "seq": 1}
 {"kind": "gate.open", "seq": 2, "gate": "idea-r1", "gate_kind": "idea", "round": 1, "snapshot": {"R-1": {"h": "h-R-1", "rec": {"id": "R-1", "kind": "requirement", "title": "A rule of the old run"}}}}

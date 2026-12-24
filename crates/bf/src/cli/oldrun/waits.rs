@@ -26,8 +26,6 @@ struct Waits {
     rules: Vec<String>,
     /// Entries that no approved gate showed as they stand now: what is not carried, and the contradictions.
     unseen: Vec<String>,
-    /// Entries in the ledger, which no gate ever shows.
-    in_ledger: Vec<String>,
     /// No design gate of the new intent is approved.
     no_design: Vec<String>,
     /// Promises that no word of the human covers as they stand now, or that are gone since their word.
@@ -71,8 +69,9 @@ fn design(cx: &Cx, q: &Project, run: &str) -> R<Design> {
     })
 }
 
-/// The entries under "Not carried" and of contradictions that the human has not approved, as those of the records and those of the ledger.
-fn entries(cx: &Cx, q: &Project, texts: &[(String, String)]) -> R<(Vec<String>, Vec<String>)> {
+/// The entries under "Not carried" and of contradictions in the records that the human has not approved. The check found that the
+/// ledger holds none, because no gate ever shows it.
+fn entries(cx: &Cx, q: &Project, texts: &[(String, String)]) -> R<Vec<String>> {
     let (pages, _) = gather::parse_records(texts)?;
     let mut there = cx.at(q);
     let g = gather::gather_log(&mut there)?;
@@ -96,18 +95,16 @@ fn entries(cx: &Cx, q: &Project, texts: &[(String, String)]) -> R<(Vec<String>, 
         shown.iter().any(on_page) || standing.approved.get(&item.id) == Some(&fp)
     };
     let records = q.records_dir();
-    let (mut unseen, mut in_ledger) = (Vec::new(), Vec::new());
-    for page in &pages {
+    let mut unseen = Vec::new();
+    for page in pages.iter().filter(|p| is_record(&records, &p.file)) {
         let all = page.items.iter();
         for item in all.filter(|i| is_contradiction(i) || p_section_is_not_carried(&i.section)) {
-            if !is_record(&records, &page.file) {
-                in_ledger.push(item.id.clone());
-            } else if !answered(item) {
+            if !answered(item) {
                 unseen.push(item.id.clone());
             }
         }
     }
-    Ok((unseen, in_ledger))
+    Ok(unseen)
 }
 
 /// Refuse while something of the move of `run` to `q` waits for the human, and say all of it at once. `rules` is what
@@ -119,7 +116,7 @@ pub(super) fn nothing_waits(
     rules: &[(String, Now)],
     texts: &[(String, String)],
 ) -> R<()> {
-    let (unseen, in_ledger) = entries(cx, q, texts)?;
+    let unseen = entries(cx, q, texts)?;
     let design = design(cx, q, run)?;
     let proposed = Standing::of(cx.project(), Some(q.space()))?.waiting(run, rules);
     let named = proposed.iter().map(|(proposal, old)| {
@@ -129,7 +126,6 @@ pub(super) fn nothing_waits(
     let waits = Waits {
         rules: named.collect(),
         unseen,
-        in_ledger,
         no_design: Vec::from_iter((!design.approved).then(|| q.intent().to_string())),
         promises: Vec::from_iter(design.open.into_iter().filter(|_| design.approved)),
         cleared: design.cleared,
@@ -137,7 +133,6 @@ pub(super) fn nothing_waits(
     let (mut because, mut steps) = (Vec::new(), Vec::new());
     for (what, ids) in [
         ("rules", &waits.rules),
-        ("ledger", &waits.in_ledger),
         ("design", &waits.no_design),
         ("promises", &waits.promises),
         ("cleared", &waits.cleared),

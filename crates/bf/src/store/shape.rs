@@ -2,7 +2,7 @@
 //! flow wrote. A hook of the one flow writes nothing to a log of the old shape: the run it belongs to
 //! is taken over by the migration, never by a hook.
 
-use crate::store::Project;
+use super::Project;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
@@ -71,7 +71,7 @@ pub fn is_old_run(p: &Project) -> bool {
     if !p.layout.has_intent() || of(p) != Shape::Old {
         return false;
     }
-    let Some(head) = crate::store::head::read_head(p).filter(|h| h.count > 0) else {
+    let Some(head) = super::head::read_head(p).filter(|h| h.count > 0) else {
         return true;
     };
     let is_heads = |line: &str| {

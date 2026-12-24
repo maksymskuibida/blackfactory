@@ -7,11 +7,11 @@
 //! it had before any join moved it. Each good line of an older version is one of the good lines here, in the same order,
 //! and other lines may stand between them.
 
-use super::compare::any_remote;
-use super::{join, shown_dir, shown_name, Factory};
 use crate::events::{self, Place};
-use crate::hook::shape::Shape;
+use crate::log::{lines::lines, place::log_at};
+use crate::project::factory::{self, any_remote, shown_dir, shown_name, Factory};
 use crate::refusal::{from_key, R};
+use crate::store::shape::Shape;
 use crate::store::Project;
 use crate::strings::t;
 use serde_json::Value;
@@ -192,7 +192,7 @@ struct Asked {
 impl Asked {
     fn of(f: &Factory) -> R<Asked> {
         // A machine that has its state took its state branch from its own work, not from what was pushed.
-        let works = !events::rebuild::is_due(f.p);
+        let works = !crate::store::machine::is_due(f.p);
         Asked::by(f, works && state_ref(f)?.is_some())
     }
 
@@ -212,7 +212,7 @@ impl Asked {
             Some(b) => Some(b),
             None => f.current_branch()?,
         };
-        let waiting = branch.map(|b| format!("/{}/{b}/", super::waiting::FOLDER));
+        let waiting = branch.map(|b| format!("/{}/{b}/", factory::WAITING_FOLDER));
         let format = "--format=%(refname) %(symref)";
         for line in f.must(&["for-each-ref", format, "refs/remotes/"])?.lines() {
             let (name, other) = line.split_once(' ').unwrap_or((line, ""));
@@ -266,7 +266,7 @@ impl Asked {
 /// Whether git takes this as the name of a branch. Outside a repository nothing can tell, and nothing uses it.
 pub fn is_branch_name(p: &Project, name: &str) -> bool {
     let f = Factory::open(p).ok().flatten();
-    f.is_none_or(|f| super::is_branch_name(&f, name))
+    f.is_none_or(|f| factory::is_branch_name(&f, name))
 }
 
 /// The name of the remote, for a command that is printed.
@@ -302,7 +302,7 @@ pub fn commits_known(p: &Project, place: Place, was_told: bool) -> Vec<String> {
         let name = from_top(&f, &place.log_path(p));
         let text = fs::read(place.log_path(p)).unwrap_or_default();
         let text = String::from_utf8_lossy(&text);
-        let here = join::lines(Some(&text));
+        let here = lines(Some(&text));
         let mut out: Vec<String> = Vec::new();
         // A new machine may ask all of them later, so each is looked at.
         let asked = Asked::by(&f, false)?;
@@ -315,7 +315,7 @@ pub fn commits_known(p: &Project, place: Place, was_told: bool) -> Vec<String> {
                 Some(name) => f.blob(&there, name)?,
                 None => None,
             };
-            let held = join::lines(held.as_deref());
+            let held = lines(held.as_deref());
             let known = match !held.is_empty() && here.starts_with(&held) {
                 true => Some(there.clone()),
                 false => {
@@ -1113,7 +1113,7 @@ pub fn missing(p: &Project, here: &[(String, String)]) -> R<Option<(String, Cut)
         &below,
     ];
     for path in f.list(&list)? {
-        let Some((q, place)) = super::sync::log_at(&f, &path) else {
+        let Some((q, place)) = log_at(&f, &path) else {
             continue;
         };
         let known = match place {
@@ -1171,7 +1171,7 @@ fn missing_in_history(
     here: &[(String, String)],
 ) -> R<Option<(String, Cut)>> {
     for (path, versions) in logs_in_history(f, of, below)? {
-        let Some((q, place)) = super::sync::log_at(f, &path) else {
+        let Some((q, place)) = log_at(f, &path) else {
             continue;
         };
         let is_here = here.iter().any(|(s, i)| s == q.space() && i == q.intent());

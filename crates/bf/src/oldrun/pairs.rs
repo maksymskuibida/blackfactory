@@ -21,10 +21,10 @@
 //! leaves a hole, so a promise with `from: X-1` and the same `said` fills it. Without a pick, their yes to the gate takes the
 //! proposal. Whether every contradiction was found is for a reader.
 
-use super::check::{from_ids, mentions, p_section_is_not_carried, MACHINERY};
+use super::check::{from_ids, p_section_is_not_carried, MACHINERY};
 use super::facts::Facts;
 use super::sentences::{collapsed, is_label};
-use super::units::{in_fields, units, Unit, TITLE};
+use super::units::{in_fields, titled, units, Unit, TITLE};
 use crate::flow::page::{Item, Page};
 use crate::strings::t;
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,7 +64,7 @@ pub fn approved_texts(facts: &Facts) -> Texts {
     let is_machinery = |kind: &str| MACHINERY.iter().any(|k| kind.eq_ignore_ascii_case(k));
     let approved = facts.approved.iter().filter(|a| !is_machinery(&a.kind));
     let texts = approved.map(|a| {
-        let units = units(a);
+        let units = titled(a, facts);
         let old = Old {
             since: since(a, &units),
             units,
@@ -421,7 +421,8 @@ pub fn unfilled(pages: &[Page]) -> BTreeSet<String> {
 
 /// The picks of the human that went against a proposal, in words, for each unit that such an entry quotes: the old id and the
 /// number. The entry itself stands there with the number 0. A
-/// promise that names one of these was written to the other text, so it has to be read again.
+/// promise that names one of these was written to the other text, so it has to be read again. These words are part of the fingerprint
+/// and are shown to nobody: a reader is told by [`picks`].
 pub fn overruled(
     texts: &Texts,
     pages: &[&Page],
@@ -459,6 +460,53 @@ pub fn overruled(
         }
     }
     out
+}
+
+/// Which of the two texts of an entry holds and why, for the readers.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Pick {
+    /// The entry.
+    pub id: String,
+    /// The ids of the two texts in the order of the entry.
+    pub of: [String; 2],
+    pub words: String,
+}
+
+/// For each entry the text that holds: the human picked it, or its words were approved later, or it is proposed. This is the only
+/// place that tells a reader so. A pick that no message of the human holds is a gap of the check, and is not told as theirs. An entry
+/// that names no text to hold is a gap too.
+pub fn picks(texts: &Texts, entries: &[Contradiction]) -> Vec<Pick> {
+    let one = |c: &Contradiction| {
+        let is_picked = c.message.is_some() && !c.picked.is_empty();
+        let holds = if is_picked { &c.picked } else { c.proposed() };
+        let [first, second] = c.names();
+        let key = match holds {
+            BOTH if is_picked => "oldrun.pick.both",
+            NEITHER if is_picked => "oldrun.pick.neither",
+            x if x != first && x != second => return None,
+            _ if is_picked => "oldrun.pick.one",
+            _ if c.is_by_time(texts) => "oldrun.pick.later",
+            _ => "oldrun.pick.open",
+        };
+        let (won, lost) = match holds == second {
+            true => (&c.other, &c.one),
+            false => (&c.one, &c.other),
+        };
+        let of = [
+            ("id", c.id.as_str()),
+            ("one", &won.id),
+            ("words", &told(texts, won)),
+            ("other", &lost.id),
+            ("others", &told(texts, lost)),
+            ("said", c.message.as_deref().unwrap_or_default()),
+        ];
+        Some(Pick {
+            id: c.id.clone(),
+            of: [c.one.id.clone(), c.other.id.clone()],
+            words: t(key, &of),
+        })
+    };
+    entries.iter().filter_map(one).collect()
 }
 
 /// Where the quoted words stand in the approved text of this id, or what is wrong with them.
@@ -573,8 +621,12 @@ fn wrong_in(c: &Contradiction, texts: &Texts) -> Vec<String> {
             continue;
         };
         let is = day(&old.at);
-        let (oldest, youngest) = days(side, texts).unwrap_or_default();
-        if ![is, &oldest, &youngest].contains(&side.date.as_str()) {
+        let (oldest, youngest) = ages(side, texts).unwrap_or_default();
+        let all = [&old.at, &oldest, &youngest];
+        let known = PRECISE
+            .iter()
+            .any(|to| all.iter().any(|at| stamp(at, *to) == side.date));
+        if !known {
             let of = [("of", side.id.as_str()), ("said", &side.date), ("is", is)];
             out.push(t("oldrun.pair.date", &of));
         }
@@ -619,20 +671,84 @@ fn ages(side: &Side, texts: &Texts) -> Option<(String, String)> {
     Some((or_all(oldest), or_all(youngest)))
 }
 
-/// The days on which the human approved what this side quotes: that of its oldest sentence and that of its youngest.
-pub fn days(side: &Side, texts: &Texts) -> Option<(String, String)> {
+/// How much of a time is shown: the day, the minute or the second.
+const PRECISE: [usize; 3] = [10, 16, 19];
+
+/// A time to the day, the minute or the second, as an entry and the page show it.
+fn stamp(at: &str, to: usize) -> String {
+    at.get(..to).unwrap_or(at).replace('T', " ")
+}
+
+/// How precise the times of the two sides have to be, so that the later one is seen to be the later. The day where neither is.
+fn precise(c: &Contradiction, texts: &Texts) -> usize {
+    let tells = |to: &usize| {
+        let (won, lost) = by_time(c, texts)?;
+        (stamp(&won, *to) > stamp(&lost, *to)).then_some(*to)
+    };
+    PRECISE.iter().find_map(tells).unwrap_or(PRECISE[0])
+}
+
+/// Since when the words of the later side stand, and since when the youngest of the other side do.
+fn by_time(c: &Contradiction, texts: &Texts) -> Option<(String, String)> {
+    let won = later_side(c, texts)?;
+    let [winner, loser] = [c.sides()[won], c.sides()[1 - won]];
+    Some((ages(winner, texts)?.0, ages(loser, texts)?.1))
+}
+
+/// When the human approved what this side of the entry quotes: its oldest sentence and its youngest. To the day, or as precise
+/// as it takes to tell which side is the later one.
+pub fn times(c: &Contradiction, side: &Side, texts: &Texts) -> Option<(String, String)> {
     let (oldest, youngest) = ages(side, texts)?;
-    Some((day(&oldest).to_string(), day(&youngest).to_string()))
+    let to = precise(c, texts);
+    Some((stamp(&oldest, to), stamp(&youngest, to)))
+}
+
+/// What is wrong with the dates of an entry whose proposal is for the later side: whoever reads the entry has to see that it is.
+/// The day on which a record was approved last can be younger than the words that are quoted from it.
+fn wrong_dates(c: &Contradiction, texts: &Texts) -> Option<String> {
+    let won = later_side(c, texts)?;
+    let of_words = |side: &Side| {
+        let (oldest, youngest) = ages(side, texts)?;
+        let mut stamps = PRECISE
+            .iter()
+            .flat_map(|to| [stamp(&oldest, *to), stamp(&youngest, *to)]);
+        stamps.any(|x| x == side.date).then_some(())
+    };
+    let (winner, loser) = (c.sides()[won], c.sides()[1 - won]);
+    // One date with its time and one without are compared by the day.
+    let both = winner.date.len().min(loser.date.len());
+    let shows = winner.date.get(..both) > loser.date.get(..both);
+    if shows && of_words(winner).is_some() && of_words(loser).is_some() {
+        return None;
+    }
+    let to = precise(c, texts);
+    let (since, last) = by_time(c, texts)?;
+    let mut at = [stamp(&since, to), stamp(&last, to)];
+    if won == 1 {
+        at.reverse();
+    }
+    let of = [
+        ("of", c.names()[won]),
+        ("one", &c.one.id),
+        ("one_at", &at[0]),
+        ("other", &c.other.id),
+        ("other_at", &at[1]),
+    ];
+    Some(t("oldrun.pair.dates", &of))
 }
 
 /// The side whose words the human approved last. The words count and not the record they stand in: another sentence of it may
 /// have been amended since. Nothing when the two are of one time, or when only a part of the one side is younger than the other.
 pub fn later<'a>(c: &'a Contradiction, texts: &Texts) -> Option<&'a str> {
+    later_side(c, texts).map(|at| c.sides()[at].id.as_str())
+}
+
+/// The same as the number of the side, because both can stand in one text.
+fn later_side(c: &Contradiction, texts: &Texts) -> Option<usize> {
     let (one, other) = (ages(&c.one, texts)?, ages(&c.other, texts)?);
-    let is_after = |x: &(String, String), y: &(String, String)| x.0 > y.1;
-    match (is_after(&one, &other), is_after(&other, &one)) {
-        (true, _) => Some(&c.one.id),
-        (_, true) => Some(&c.other.id),
+    match (one.0 > other.1, other.0 > one.1) {
+        (true, _) => Some(0),
+        (_, true) => Some(1),
         _ => None,
     }
 }
@@ -645,11 +761,23 @@ fn wrong_proposal(c: &Contradiction, texts: &Texts) -> Option<String> {
     if first.is_empty() || !c.names().contains(&first) {
         return Some(t("oldrun.pair.no_proposal", &ids));
     }
-    let proposal = c.proposal.to_lowercase();
+    if !says_later(&c.proposal) {
+        return None;
+    }
+    match later_side(c, texts).map(|at| c.names()[at]) == Some(first) {
+        true => wrong_dates(c, texts),
+        false => Some(t("oldrun.pair.not_later", &[("of", first)])),
+    }
+}
+
+/// Whether a proposal gives the time as a reason: with one word for "younger" anywhere, whatever it is said of. The engine does not
+/// read which of the two texts it means.
+fn says_later(proposal: &str) -> bool {
     let ways = t("oldrun.pair.ways_to_say_later", &[]);
-    let says_later = ways.split(" | ").any(|x| mentions(&proposal, x));
-    let wrong = says_later && later(c, texts) != Some(first);
-    wrong.then(|| t("oldrun.pair.not_later", &[("of", first)]))
+    let ways: Vec<&str> = ways.split(" | ").collect();
+    let words = proposal.to_lowercase();
+    let mut words = words.split(|c: char| !c.is_alphanumeric());
+    words.any(|w| ways.contains(&w))
 }
 
 #[cfg(test)]
@@ -780,6 +908,208 @@ mod tests {
         assert_eq!(faults(&[pick("neither").as_str(), new].concat()), "");
         let other = new.replace("said: the day", "said: a day");
         assert_ne!(faults(&[pick("neither").as_str(), &other].concat()), "");
+    }
+
+    /// Whoever reads an entry sees from its dates that "the later one" is the later one, and the check gives the lines to write.
+    #[test]
+    fn the_dates_of_an_entry_bear_out_that_its_proposal_is_for_the_later_text() {
+        let approved = |id: &str, texts: &[(&str, &str)]| {
+            let text = |(at, words): &(&str, &str)| super::super::facts::Text {
+                by: "human".into(),
+                at: at.to_string(),
+                record: Some(json!({"text": words})),
+                ..Default::default()
+            };
+            let texts: Vec<_> = texts.iter().map(text).collect();
+            let last = texts.last().unwrap();
+            Approved {
+                id: id.into(),
+                at: last.at.clone(),
+                record: last.record.clone(),
+                texts: texts.clone(),
+                ..Approved::default()
+            }
+        };
+        for (other_at, given, wanted) in [
+            // R-1 was amended last, and not in the quoted sentence.
+            (
+                "2026-01-05T08:00:00Z",
+                ["2026-01-06", "2026-01-05"],
+                ["2026-01-02", "2026-01-05"],
+            ),
+            (
+                "2026-01-02T09:30:00Z",
+                ["2026-01-02", "2026-01-02"],
+                ["2026-01-02 08:00", "2026-01-02 09:30"],
+            ),
+            (
+                "2026-01-02T08:00:07Z",
+                ["2026-01-02", "2026-01-02"],
+                ["2026-01-02 08:00:00", "2026-01-02 08:00:07"],
+            ),
+            // Only one side with its time says nothing.
+            (
+                "2026-01-02T09:30:00Z",
+                ["2026-01-02", "2026-01-02 09:30"],
+                ["2026-01-02 08:00", "2026-01-02 09:30"],
+            ),
+        ] {
+            let facts = Facts {
+                approved: vec![
+                    approved(
+                        "R-1",
+                        &[
+                            ("2026-01-02T08:00:00Z", "By day."),
+                            ("2026-01-06T08:00:00Z", "By day. It is long."),
+                        ],
+                    ),
+                    approved("R-2", &[(other_at, "At night.")]),
+                ],
+                ..Facts::default()
+            };
+            let texts = approved_texts(&facts);
+            let look_at = |[one, other]: [&str; 2], proposal: &str| {
+                let page = format!(
+                    "# D\n\n## Contradictions\n\n- X-1 | contradiction | When.\n  one: R-1, {one}\n    By day.\n  other: R-2, {other}\n    At night.\n  proposal: {proposal}\n"
+                );
+                let against = Against {
+                    texts: &texts,
+                    said: &|_, _| None,
+                };
+                let found = look(&against, &[(&parse("d.md", &page).unwrap(), true)]);
+                let said: Vec<String> = found.faults.iter().map(Fault::words).collect();
+                (said.join("\n"), found.entries[0].clone())
+            };
+            let later = "R-2 holds, because it is the later one.";
+            let (said, _) = look_at(given, later);
+            for line in [
+                format!("`one: R-1, {}`", wanted[0]),
+                format!("`other: R-2, {}`", wanted[1]),
+            ] {
+                assert!(said.contains(&line), "{line}: {said}");
+            }
+            let (said, c) = look_at(wanted, later);
+            assert_eq!(said, "");
+            // The page shows the same times.
+            let shown = c.sides().map(|s| times(&c, s, &texts).unwrap().1);
+            assert_eq!(shown, wanted.map(str::to_string));
+            // The day of the record is none of the quoted words, though it is younger than the other side.
+            let (said, _) = look_at([wanted[0], "2026-01-09"], later);
+            assert!(said.contains("the date"), "{said}");
+            for (reason, says) in [
+                ("R-2 holds, because it is the later text.", ""),
+                ("R-2 holds, because it came later than R-1.", ""),
+                (
+                    "R-1 holds, because it is the later text.",
+                    "calls R-1 the later one",
+                ),
+                (
+                    "R-1 holds, because it came later.",
+                    "calls R-1 the later one",
+                ),
+                ("R-1 holds, because it is newer.", "calls R-1 the later one"),
+                (
+                    "R-1 holds, as the most recent one.",
+                    "calls R-1 the later one",
+                ),
+                (
+                    "R-1 holds, because it is the later one and replaces R-2.",
+                    "calls R-1 the later one",
+                ),
+                (
+                    "R-1 holds, because it came later and R-2 is out of date.",
+                    "calls R-1 the later one",
+                ),
+                (
+                    "R-1 holds, because next to R-2 it is the later one.",
+                    "calls R-1 the later one",
+                ),
+                (
+                    "R-1 holds, because it says more, though R-2 is the later one.",
+                    "calls R-1 the later one",
+                ),
+            ] {
+                let (said, _) = look_at(wanted, reason);
+                assert!(
+                    said.contains(says) && said.is_empty() == says.is_empty(),
+                    "{reason}: {said}"
+                );
+            }
+            // Naming the other side beside it takes nothing away.
+            let (said, _) = look_at(
+                ["2026-01-06", wanted[1]],
+                "R-2 holds, because it is the later one and replaces R-1.",
+            );
+            assert!(
+                said.contains(&format!("`one: R-1, {}`", wanted[0])),
+                "{said}"
+            );
+            // With another reason the day of the record will do.
+            let (said, _) = look_at(
+                ["2026-01-06", &other_at[..10]],
+                "R-2 holds, because it says more.",
+            );
+            assert_eq!(said, "");
+        }
+    }
+
+    /// The winning side shows since when its words stand, too, and two sentences of one text can be of two days.
+    #[test]
+    fn the_later_side_shows_its_own_day_also_inside_one_text() {
+        let text = |at: &str, words: &str| super::super::facts::Text {
+            by: "human".into(),
+            at: at.into(),
+            record: Some(json!({"text": words})),
+            ..Default::default()
+        };
+        let texts = vec![
+            text("2026-01-02T08:00:00Z", "By day."),
+            text("2026-01-03T08:00:00Z", "By day. At night."),
+            text("2026-01-08T08:00:00Z", "By day. At night. It is long."),
+        ];
+        let last = texts.last().unwrap().clone();
+        let facts = Facts {
+            approved: vec![Approved {
+                id: "R-1".into(),
+                at: last.at.clone(),
+                record: last.record.clone(),
+                texts,
+                ..Approved::default()
+            }],
+            ..Facts::default()
+        };
+        let texts = approved_texts(&facts);
+        let said = |one: &str, other: &str| {
+            let page = format!(
+                "# D\n\n## Contradictions\n\n- X-1 | contradiction | When.\n  one: R-1, {one}\n    By day.\n  other: R-1, {other}\n    At night.\n  proposal: other holds, because it is the later one.\n"
+            );
+            let against = Against {
+                texts: &texts,
+                said: &|_, _| None,
+            };
+            let found = look(&against, &[(&parse("d.md", &page).unwrap(), true)]);
+            found
+                .faults
+                .iter()
+                .map(Fault::words)
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(said("2026-01-02", "2026-01-03"), "");
+        // One of the two with its time: the days tell it.
+        assert_eq!(said("2026-01-02", "2026-01-03 08:00"), "");
+        for (one, other) in [
+            ("2026-01-02", "2026-01-08"),
+            ("2026-01-08", "2026-01-08"),
+            ("2026-01-08", "2026-01-03"),
+        ] {
+            let said = said(one, other);
+            assert!(
+                said.contains("`one: R-1, 2026-01-02`")
+                    && said.contains("`other: R-1, 2026-01-03`"),
+                "{one} {other}: {said}"
+            );
+        }
     }
 
     #[test]

@@ -18,7 +18,7 @@ use crate::flowcmd::events::{decode_with, FAILS};
 use crate::flowcmd::gather;
 use crate::flowcmd::token;
 use crate::guard::caller::{self, Caller};
-use crate::oldrun::pairs::approved_texts;
+use crate::oldrun::pairs::{approved_texts, is_contradiction};
 use crate::oldrun::reading::{self, Left, Readings, Said, Verdict};
 use crate::oldrun::{blind, facts, readback, state};
 use crate::refusal::{from_key, Fail, R};
@@ -133,19 +133,24 @@ pub(super) fn finished(args: &Args, cx: &Cx) -> R<Readings> {
         return Err(from_key("oldrun.done.gaps", &of));
     }
     let (report, readings) = (looked.report, looked.readings);
+    none_left("oldrun.done", &run, &readings)?;
     if !readings.complete() {
         return Err(open("oldrun.done", &run, &readings));
     }
-    // An item that a reader failed must not drop out by losing its old ids or its place.
-    if !readings.left.is_empty() {
-        let what = readings.left_lines().join(" ");
-        return Err(from_key(
-            "oldrun.done.left",
-            &[("run", &run), ("what", &what)],
-        ));
-    }
     waits::nothing_waits(cx, &q, &run, &report.rules, &texts)?;
     Ok(readings)
+}
+
+/// Refuse while an item that had to be read is in the reading no more, and nobody let it go. One that a reader failed must not
+/// drop out by losing its old ids or its place. The check and the end of the move ask the same, so that nothing comes up only
+/// after the human approved.
+pub(super) fn none_left(key: &str, run: &str, readings: &Readings) -> R<()> {
+    if readings.left.is_empty() {
+        return Ok(());
+    }
+    let what = readings.left_lines().join(" ");
+    let key = [key, "left"].join(".");
+    Err(from_key(&key, &[("run", run), ("what", &what)]))
 }
 
 /// The "no" of a command that asks for a full reading, with the counts and whose step is next.
@@ -184,7 +189,16 @@ fn no_migrator(who: &Caller) -> R<()> {
 }
 
 /// What a reader has to read, from the files that `--records` names.
-fn to_read(args: &Args, cx: &Cx) -> R<(String, String, facts::Facts, Vec<readback::Read>)> {
+struct ToRead {
+    run: String,
+    dir: String,
+    facts: facts::Facts,
+    items: Vec<readback::Read>,
+    /// The files that hold the entry of a contradiction.
+    pairs: Vec<String>,
+}
+
+fn to_read(args: &Args, cx: &Cx) -> R<ToRead> {
     let (run, space, intent, log) = run_of(args, cx.project())?;
     let (dir, texts) = new_files(args, &run)?;
     let (pages, _) = gather::parse_records(&texts)?;
@@ -192,7 +206,15 @@ fn to_read(args: &Args, cx: &Cx) -> R<(String, String, facts::Facts, Vec<readbac
     let theirs = theirs(cx, &run)?;
     let said = |words: &str, ids: &[&str]| theirs.as_ref()?.answers(words, ids);
     let items = readback::items_told(&f, &pages, &[], &said);
-    Ok((run, dir, f, items))
+    let holds = |p: &&page::Page| p.items.iter().any(is_contradiction);
+    let pairs = pages.iter().filter(holds).map(|p| p.file.clone()).collect();
+    Ok(ToRead {
+        run,
+        dir,
+        facts: f,
+        items,
+        pairs,
+    })
 }
 
 pub(super) fn cmd_ask(args: &Args, cx: &mut Cx) -> R<()> {
@@ -201,7 +223,13 @@ pub(super) fn cmd_ask(args: &Args, cx: &mut Cx) -> R<()> {
     if !caller.agent.is_empty() {
         return Err(from_key("oldrun.reading.ask_agent", &[]));
     }
-    let (run, dir, f, mut items) = to_read(args, cx)?;
+    let ToRead {
+        run,
+        dir,
+        facts: f,
+        mut items,
+        pairs,
+    } = to_read(args, cx)?;
     let q = target_or_no(cx, &run)?;
     let token = token::fresh()?;
     // The parts are cut from what the read-back prints now. What a blind reader of this round places elsewhere comes on top. They
@@ -227,7 +255,15 @@ pub(super) fn cmd_ask(args: &Args, cx: &mut Cx) -> R<()> {
     let v = json!({"run": run, "token": token, "items": n, "all": items.len(), "parts": parts, "blind_parts": blind, "damaged": damaged});
     out(args, &v, || {
         let mut said = damaged.clone();
+        let pairs = match pairs.is_empty() {
+            true => t("oldrun.reading.asked.no_pairs", &[]),
+            false => t(
+                "oldrun.reading.asked.pairs",
+                &[("files", &pairs.join(", "))],
+            ),
+        };
         let of = [
+            ("pairs", pairs.as_str()),
             ("run", run.as_str()),
             ("dir", &crate::remote::shown_dir(dir.as_ref())),
             ("token", &token),
@@ -320,7 +356,12 @@ pub(super) fn cmd_read(args: &Args, cx: &mut Cx) -> R<()> {
     }
     let caller = caller::take(&p, args)?;
     no_migrator(&caller)?;
-    let (run, _, f, mut items) = to_read(args, cx)?;
+    let ToRead {
+        run,
+        facts: f,
+        mut items,
+        ..
+    } = to_read(args, cx)?;
     let q = target_or_no(cx, &run)?;
     let mut there = cx.at(&q);
     let lines = there.log()?.events;
@@ -357,22 +398,26 @@ pub(super) fn cmd_read(args: &Args, cx: &mut Cx) -> R<()> {
     let line = json!({"run": run, "reading": crate::util::random_hex(6)?, "by": caller.who(), "agent_type": caller.agent_type, "items": verdicts});
     let recorded_now = verdicts.clone();
     gather::append(&mut there, vec![(reading::RECORDED.to_string(), line)])?;
-    let readings = stand(cx, &run, &mut items)?;
-    // Their own verdicts and the counts. What others failed would tell a reader what the brackets name.
+    // Their own verdicts and nothing of the others: what those failed would tell a reader what the brackets name, and a total of all
+    // readers moves for reasons that this one does not see. `bf oldrun check` has the totals.
     let own = recorded_now
         .iter()
         .map(|x| json!({"id": x["id"], "pass": x["pass"], "said": x["said"]}));
     let own: Vec<Value> = own.collect();
-    let v = json!({"run": run, "recorded": said.len(), "own": own, "readings": readings.counts()});
+    let passed = own.iter().filter(|x| x["pass"] == true).count();
+    let v = json!({"run": run, "recorded": said.len(), "own": own, "passed": passed, "failed": own.len() - passed});
     out(args, &v, || {
-        let n = said.len().to_string();
-        let mut lines = vec![t("oldrun.reading.recorded", &[("n", &n)])];
+        let of = [
+            ("n", &*said.len().to_string()),
+            ("passed", &*passed.to_string()),
+            ("failed", &*(own.len() - passed).to_string()),
+        ];
+        let mut lines = vec![t("oldrun.reading.recorded", &of)];
         for x in own.iter().filter(|x| x["pass"] != true) {
             let text = |k: &str| x[k].as_str().unwrap_or("");
             let of = [("id", text("id")), ("said", text("said"))];
             lines.push(t("oldrun.reading.own_fail", &of));
         }
-        lines.push(readings.sum());
         lines.join("\n")
     });
     Ok(())
@@ -419,7 +464,12 @@ pub(super) fn cmd_clear(args: &Args, cx: &mut Cx) -> R<()> {
     let Some(id) = args.pos.get(3).filter(|_| !why.is_empty()) else {
         return Err(from_key("oldrun.clear.unsaid", &[]));
     };
-    let (run, dir, _, mut items) = to_read(args, cx)?;
+    let ToRead {
+        run,
+        dir,
+        mut items,
+        ..
+    } = to_read(args, cx)?;
     let q = target_or_no(cx, &run)?;
     let (pages, _) = gather::parse_records(&texts_of(Path::new(&dir), &run)?)?;
     let readings = stand_and_left(cx, &run, &mut items, Some(&pages))?;

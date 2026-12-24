@@ -456,6 +456,7 @@ fn the_file_of_a_space_is_named_by_its_space_alone() {
     assert_eq!(r.fx.bf_env(&r.fx.root, &named, "", &untied).code, 0);
 }
 
+const CLAUDE: &str = "# Rules\n\nBe kind.\n";
 const SEVERAL: &str = "# Rules\n\n- Write short sentences.\n- Test each\n  change.\n\n## On Fridays\n\n- Push nothing.\n";
 
 fn several() -> Rules {
@@ -492,15 +493,53 @@ fn a_rule_that_stands_in_a_space_is_taken_out_only_when_the_human_asks() {
     let id = id_of(&step(&r, &["--remove", "Push nothing."]));
     let said = what(&r, &id);
     assert!(said.contains("still holds") && said.contains("\"Rules > On Fridays\""), "{said}");
-    // Keep closes it, and only newer words ask for it.
+    // "Keep" and "drop" can mean the rule or the proposal, so they close nothing. A plain no does, and only newer words ask for it.
     r.shows_the_list();
-    assert_eq!(r.word(&format!("Keep {id}."), &["--keep", &id]).code, 0);
+    for words in ["Keep", "Drop"] {
+        let text = no(r.word(&format!("{words} {id}."), &["--decline", &id]));
+        assert!(text.contains(&format!("Yes to {id}")) && text.contains("the rule or the proposal"), "{text}");
+    }
+    assert!(r.row(&id).is_some());
+    assert_eq!(r.word(&format!("I do not want {id}."), &["--decline", &id]).code, 0);
     assert_eq!(r.accepted(RULES).as_deref(), Some(SEVERAL));
     assert_eq!(step(&r, &["--remove", "- Push nothing."]).json()["closed"], true);
     in_force(&r, &id, RULES, "Take the rule about Fridays out.");
     let left = SEVERAL.replace("- Push nothing.\n", "");
     assert_eq!(r.read(RULES), left);
     assert_eq!(r.accepted(RULES), Some(left));
+}
+
+#[test]
+fn an_edit_that_only_takes_lines_out_is_answered_like_a_rule_to_take_out() {
+    let fewer = SEVERAL.replace("- Push nothing.\n", "");
+    let other = SEVERAL.replace("- Push nothing.\n", "- Push little.\n");
+    for (new, takes_out) in [(fewer, true), (other, false)] {
+        let r = several();
+        r.starts();
+        r.write(RULES, &new);
+        r.ends();
+        let id = r.row("RP-").unwrap()["id"].as_str().unwrap().to_string();
+        let said = what(&r, &id);
+        assert_eq!(said.contains("the rule or the proposal"), takes_out, "{said}");
+        r.shows_the_list();
+        if takes_out {
+            for words in ["Drop ID.", "Keep ID.", "I do not want the rule ID any more."] {
+                let words = words.replace("ID", &id);
+                no(r.word(&words, &["--decline", &id]));
+            }
+            assert!(r.row(&id).is_some());
+        }
+        let words = format!("I do not want {id}.");
+        assert_eq!(r.word(&words, &["--decline", &id]).code, 0);
+        assert_eq!(r.accepted(RULES).as_deref(), Some(SEVERAL));
+    }
+    // So is a file that was taken away.
+    let r = judged();
+    r.starts();
+    fs::remove_file(r.path("CLAUDE.md")).unwrap();
+    r.ends();
+    let said = what(&r, "RP-1");
+    assert!(said.contains("the rule or the proposal"), "{said}");
 }
 
 #[test]
@@ -517,9 +556,28 @@ fn a_step_whose_rule_went_another_way_says_so_until_it_is_closed() {
     r.fx.human(words);
     let text = no(ask(&r, &["--proposal", &change], words));
     assert!(text.contains("Propose it again"), "{text}");
+    // It can no longer be asked for, so a Keep closes it like any other word that does.
     r.shows_the_list();
-    assert_eq!(r.word("I saw the list.", &["--seen"]).code, 0);
+    assert_eq!(r.word(&format!("Keep {change}."), &["--keep", &change]).code, 0);
     assert!(r.row(&change).is_none());
+}
+
+#[test]
+fn a_step_whose_rule_went_another_way_is_closed_by_a_plain_no_and_by_a_list_that_was_seen() {
+    for (words, flag) in [("I do not want ID.", Some("--decline")), ("I saw the list.", None)] {
+        let r = several();
+        let change = id_of(&step(&r, &["--change", "Push nothing.", "--text", "Push little."]));
+        let remove = id_of(&step(&r, &["--remove", "Push nothing."]));
+        in_force(&r, &remove, RULES, "Take the rule about Fridays out.");
+        r.shows_the_list();
+        let words = words.replace("ID", &change);
+        let o = match flag {
+            Some(flag) => r.word(&words, &[flag, &change]),
+            None => r.word(&words, &["--seen"]),
+        };
+        assert_eq!(o.code, 0, "{words}: {}", o.all());
+        assert!(r.row(&change).is_none(), "{words}");
+    }
 }
 
 #[test]
@@ -604,7 +662,7 @@ fn an_edit_by_hand_in_an_archived_space_waits_until_the_space_is_back() {
     let text = no(give(&r, JUDGE, &t, &asked(SIDE)));
     assert!(text.contains("archived"), "{text}");
     no(ask(&r, &["--rule", SIDE], words));
-    let keep = format!("Keep {id} in {SIDE}.");
+    let keep = format!("I approve the change of {SIDE}.");
     assert_ne!(r.word(&keep, &["--keep", &id]).code, 0);
     r.shows_the_list();
     assert_eq!(r.word("I saw the list.", &["--seen"]).code, 0);
@@ -749,4 +807,43 @@ fn a_file_under_a_folder_that_was_named_before_has_no_second_first_sight() {
         let row = r.row("RC-").unwrap_or_else(|| panic!("{named:?}: it waits no more"));
         assert!(row["what"].as_str().unwrap().contains(new), "{named:?}: {row}");
     }
+}
+
+#[test]
+fn a_rule_that_was_accepted_in_a_turn_and_undone_in_the_same_turn_comes_back() {
+    for (path, before) in [(RULES, None), ("CLAUDE.md", Some(CLAUDE))] {
+        for ended in [false, true] {
+            let r = judged();
+            r.starts();
+            r.fx.human(WORDS);
+            r.write(path, SEVERAL);
+            the_judge_says_asked(&r, path, WORDS);
+            if ended {
+                r.ends();
+                r.starts();
+            }
+            // The file is as it was before the human asked, and nobody asked for that.
+            match before {
+                Some(text) => r.write(path, text),
+                None => fs::remove_file(r.path(path)).unwrap(),
+            }
+            let said = r.ends();
+            assert!(said.to_string().contains("went back"), "{path} {ended}: {said}");
+            assert_eq!(r.read(path), SEVERAL, "{path} {ended}");
+            assert_eq!(r.accepted(path).as_deref(), Some(SEVERAL));
+            let row = r.row("RP-").unwrap();
+            assert_eq!((&row["was"], &row["now"]), (&json!(SEVERAL), &json!(before.unwrap_or("(no file)"))), "{row}");
+            assert!(r.row("RC-").is_none());
+        }
+    }
+}
+
+#[test]
+fn an_edit_by_hand_from_before_the_turn_stays_when_the_turn_changes_nothing() {
+    let r = judged();
+    r.by_hand("CLAUDE.md", "By hand.\n");
+    r.starts();
+    r.ends();
+    assert_eq!(r.read("CLAUDE.md"), "By hand.\n");
+    assert!(r.row("RP-").is_none() && r.row("RC-").is_some());
 }

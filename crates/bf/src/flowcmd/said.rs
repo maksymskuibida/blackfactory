@@ -4,7 +4,7 @@
 
 use super::events::{content_from_json, content_json};
 use super::gather::Gathered;
-use crate::decisions::{caution, Decide, Words};
+use crate::decisions::{caution, Decide};
 use crate::flow::decide::{Act, Content, Ev, GateKind, Outdated};
 use crate::flow::fingerprint::promise_set_hash;
 use crate::store::{git_dir_of, Project};
@@ -41,7 +41,7 @@ pub fn caution_of(p: &Project, message: &str, acts: &[Act]) -> String {
     let redo = acts
         .iter()
         .any(|a| matches!(a, Act::Redo { .. } | Act::RedoChanges { .. }));
-    let words = Words::of(&p.policy.human);
+    let words = p.policy.human.words();
     match (agrees, redo) {
         (true, _) => caution(message, Decide::Approve, &words),
         (false, true) => caution(message, Decide::Reject, &words),

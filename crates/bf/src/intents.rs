@@ -267,7 +267,7 @@ pub fn turns_of(
     };
     let q = p.clone().with_intent(space, intent)?;
     let own = cx.at(&q).log()?;
-    let st = events::replay_log_with(&own, &events::Words::of(&p.policy.human));
+    let st = events::replay_log_with(&own, &p.policy.human.words());
     let name = format!("{space}/{intent}");
     let mut used: BTreeSet<(String, u64)> = BTreeSet::new();
     for ev in ws.events.iter().chain(own.events.iter()) {
@@ -285,7 +285,7 @@ pub fn turns_in(
     resend: Option<(&str, &str, &str)>,
 ) -> (String, events::State) {
     let name = "workspace".to_string();
-    let st = events::replay_log_with(ws, &events::Words::of(&p.policy.human));
+    let st = events::replay_log_with(ws, &p.policy.human.words());
     let used: BTreeSet<(String, u64)> = ws.events.iter().filter_map(used_mark).collect();
     let st = mark_used_turns(st, &name, &used, resend);
     (name, st)
@@ -359,7 +359,7 @@ pub(crate) fn taken_for(cx: &Cx, fits: &dyn Fn(&events::Turn) -> bool) -> Option
             continue;
         }
         if let Ok(log) = cx.at(&q).log() {
-            let words = events::Words::of(&p.policy.human);
+            let words = p.policy.human.words();
             look(&events::replay_log_with(&log, &words), &log.events);
         }
     }
@@ -667,7 +667,7 @@ pub fn mark_used_cx(
         true => cx.at(&q).log()?,
         false => cx.workspace_log()?,
     };
-    let words = events::Words::of(&p.policy.human);
+    let words = p.policy.human.words();
     let st = events::replay_log_with(&l, &words);
     // A message the log does not hold has no hash; the mark is written as it was before.
     let turn = st.turns.iter().find(|t| t.seq == seq);

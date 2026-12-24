@@ -5,7 +5,8 @@
 //! ([`super::join`]). With the key a sync also takes in the waiting branches it finds, and where the remote takes no
 //! push to the state branch, the commits go to this machine's own ([`super::waiting`]).
 
-use super::compare::{any_remote, config_ignored, ignored, over, uncommitted};
+use super::any_remote;
+use super::compare::{config_ignored, ignored, over, uncommitted};
 use super::join::{self, lines, Pair, Stop};
 use super::notice;
 use super::own::{Kind, Own};
@@ -17,6 +18,7 @@ use crate::flow::decide::{decide, Content, Input, JudgeMode};
 use crate::flowcmd::events::decode_with;
 use crate::gitx::{self, How, Out};
 use crate::lock::guards::{self, Held, SyncHold};
+pub(super) use crate::log::place::log_at;
 use crate::refusal::{from_key, refuse_owned, Fail, R};
 use crate::rulefiles::carry;
 use crate::statecache::Cx;
@@ -163,24 +165,6 @@ fn parted(path: &str, here: &[&str], there: &[&str], command: &str) -> Fail {
             ("there", &seq_of(there.get(at), at)),
         ],
     )
-}
-
-/// The log a path of the repository is, with the project opened on its intent. None for any other file.
-pub(super) fn log_at(f: &Factory, path: &str) -> Option<(Project, Place)> {
-    let rel = path.strip_prefix(&f.prefix)?;
-    let parts: Vec<&str> = rel.split('/').collect();
-    let on = |space: &str, intent: &str| f.p.clone().with_intent(space, intent).ok();
-    match parts.as_slice() {
-        ["factory", "spaces", "log", "events.jsonl"] => Some((f.p.clone(), Place::Workspace)),
-        ["factory", "spaces", space, "intents", intent, "log", "events.jsonl"] => {
-            Some((on(space, intent)?, Place::Intent))
-        }
-        ["factory", "log", "events.jsonl"] => {
-            let p = on(layout::DEFAULT_SPACE, layout::FIRST_INTENT)?;
-            Some((p, Place::Intent))
-        }
-        _ => None,
-    }
 }
 
 /// Whether a text is the log of a run of the old flow, or holds a part that was closed and put away. Such a log is
@@ -2340,7 +2324,7 @@ fn counts_no_more(p: &Project, text: &str) -> (Vec<u64>, Option<String>) {
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect();
-    let words = events::Words::of(&p.policy.human);
+    let words = p.policy.human.words();
     let mut fold = events::Fold::new(&words);
     fold.extend(&lines);
     let state = fold.into_state();

@@ -259,7 +259,8 @@ fn a_kind_without_a_row_and_a_bad_seal_here_stop_the_join() {
 #[test]
 fn every_kind_that_the_source_appends_is_in_the_table() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![src.join("events.rs"), src.join("flowcmd/events.rs")];
+    let named = ["events.rs", "flowcmd/events.rs", "log/kinds/lead.rs", "log/kinds/flow.rs", "log/kinds/oldrun.rs"];
+    let mut files = named.map(|f| src.join(f)).to_vec();
     let named = kinds_named(&files.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect::<String>());
     assert!(named.len() > 30, "{named:?}");
     let mut dirs = vec![src];

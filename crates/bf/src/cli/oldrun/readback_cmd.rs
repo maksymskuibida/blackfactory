@@ -39,7 +39,8 @@ pub(super) fn word_parts(items: &[Read]) -> Vec<Vec<Read>> {
 }
 
 fn blind_text(items: &[Read], texts: &Texts) -> String {
-    let all = items.iter().map(|i| blind::text(i, texts));
+    let all = items.iter().enumerate();
+    let all = all.map(|(n, i)| blind::text(i, readback::last_promise(&items[..n]), texts));
     all.collect::<Vec<_>>().join("\n\n")
 }
 

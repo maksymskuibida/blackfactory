@@ -50,6 +50,7 @@ const VALUE_FLAGS: &[&str] = &[
     "keep",
     "redo",
     "except",
+    "decline",
     "undo",
     "redo-cost",
     "what",

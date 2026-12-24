@@ -15,8 +15,8 @@ pub use crate::base::opened::opened_files;
 pub use crate::base::opened::read_counted;
 use crate::base::paths::{below_the_named_home, expand_home, normalize, resolve};
 use crate::refusal::Refusal;
-use crate::shellparse::patterns::{glob_match, pattern_matches};
-use crate::shellparse::words::git_sub;
+use crate::shell::patterns::{glob_match, pattern_matches};
+use crate::shell::words::git_sub;
 use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
@@ -71,20 +71,6 @@ fn under<'a>(path: &'a str, base: &str) -> Option<&'a str> {
         return Some("");
     }
     rest.strip_prefix('/')
-}
-
-/// The engine's work folders: the main checkout's, then each worktree's `.bf/work` (the table's
-/// `work_prefixes`).
-fn work_prefixes(table: &Value) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for w in std::iter::once(&table["work_prefix"])
-        .chain(table["work_prefixes"].as_array().into_iter().flatten())
-    {
-        if let Some(w) = w.as_str().filter(|w| !w.is_empty()) {
-            out.push(w.to_string());
-        }
-    }
-    out
 }
 
 thread_local! {
@@ -632,7 +618,7 @@ fn mktemp_names(cmd: &str) -> Vec<String> {
 /// The places of the words of a `git commit`, `git tag` or `git notes` that are the message (`-m <text>`,
 /// `-am <text>`, `--message <text>`, `--message=<text>`, `-m<text>`).
 fn commit_message_words(words: &[String]) -> Vec<usize> {
-    let Some(i) = crate::shellparse::program_index(words) else {
+    let Some(i) = crate::shell::program_index(words) else {
         return Vec::new();
     };
     if basename(&words[i]) != "git" {
@@ -675,17 +661,6 @@ fn transcript_denial() -> Decision {
     harness_denial()
 }
 
-/// The main checkout of a code repository (other than the project folder) that holds `abs`.
-fn repo_containing(table: &Value, abs: &str) -> Option<String> {
-    let root = table["root"].as_str().unwrap_or("");
-    table["repos"]
-        .as_array()?
-        .iter()
-        .filter_map(|r| r["path"].as_str())
-        .find(|p| *p != root && under(abs, p).is_some())
-        .map(|p| p.to_string())
-}
-
 // ---------------------------------------------------------------- the work budget of one shell call
 
 /// The longest the judging of one call may take by the clock. It is no measure of the line: a loaded
@@ -715,7 +690,7 @@ fn spend(n: usize) -> bool {
 }
 
 fn budget_spent() -> bool {
-    STEPS.with(|s| s.get().0 > s.get().1) || crate::shellparse::over_the_limit()
+    STEPS.with(|s| s.get().0 > s.get().1) || crate::shell::over_the_limit()
 }
 
 fn budget_denial() -> Decision {
@@ -742,10 +717,10 @@ fn late_denial() -> Decision {
 /// (The last moment to answer is held by `run_hook` for the whole call.)
 fn check_bash_budgeted(table: &Value, cwd: &str, cmd: &str) -> Decision {
     STEPS.with(|s| s.set((0, s.get().1)));
-    crate::shellparse::limit_substitutions(Some(BASH_SUBSTITUTIONS));
+    crate::shell::limit_substitutions(Some(BASH_SUBSTITUTIONS));
     let d = check_bash(table, cwd, cmd);
     let spent = budget_spent();
-    crate::shellparse::limit_substitutions(None);
+    crate::shell::limit_substitutions(None);
     if spent {
         budget_denial()
     } else {
@@ -813,20 +788,6 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         return d;
     }
     let root = table["root"].as_str().unwrap_or("");
-    // A code repository that lies outside the workspace: nobody writes git's hooks or config there,
-    if let Some(repo) = repo_containing(table, &abs) {
-        let rel = under(&abs, &repo).unwrap_or("");
-        let low = rel.to_lowercase();
-        if low == ".git/config" || low == ".git/hooks" || low.starts_with(".git/hooks/") {
-            return deny(
-                &strings::t("sweep_core.guard.check_write.1", &[("rel", rel)]),
-                &strings::t("sweep_core.guard.check_write.2", &[]),
-                &[&crate::strings::t("guard_recommended.protected.step", &[])],
-                &crate::strings::t("guard_recommended.protected.worked", &[]),
-            );
-        }
-        return allow();
-    }
     let Some(rel) = under(&abs, root) else {
         return allow();
     };
@@ -839,7 +800,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
 
 // ---------------------------------------------------------------- shell commands
 //
-// The shell rules work on the parsed command (see `shellparse`): the programs, their arguments, the
+// The shell rules work on the parsed command (see `shell`): the programs, their arguments, the
 // redirects and the working directory after each `cd`. They ask where a command would write, delete or
 // run, each resolved to a path, and never whether a word occurs in the text. Heredoc bodies and quoted
 // strings are data.
@@ -848,35 +809,8 @@ fn basename(w: &str) -> &str {
     w.rsplit('/').next().unwrap_or(w)
 }
 
-/// The main checkouts of the code repositories that are not the project folder.
-fn other_repos(table: &Value) -> Vec<String> {
-    let root = table["root"].as_str().unwrap_or("");
-    table["repos"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|r| r["path"].as_str())
-                .filter(|p| *p != root && !p.is_empty())
-                .map(|p| p.trim_end_matches('/').to_string())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// Is the path inside the git folder of a code repository (its hooks, its config and the rest of it)?
-fn in_repo_git(table: &Value, abs: &str) -> bool {
-    other_repos(table).iter().any(|p| {
-        under(abs, p).is_some_and(|rel| {
-            rel.to_lowercase() == ".git" || rel.to_lowercase().starts_with(".git/")
-        })
-    })
-}
-
 /// Does a path that is protected (in the project root or in any working copy) get named?
 fn is_protected_abs(table: &Value, abs: &str) -> bool {
-    if in_repo_git(table, abs) {
-        return true;
-    }
     let root = table["root"].as_str().unwrap_or("");
     if let Some(rel) = under(abs, root) {
         if light::closed_rel(rel) {
@@ -989,7 +923,7 @@ fn shell_text_writes(rest: &[String]) -> bool {
 /// Only real paths count (absolute, from home, or climbing out of the folder). A relative word such as
 /// a record's name is a file a tool only reads or a string of data; code that writes one is caught by
 /// `code::judge`, which resolves the path against the working directory.
-fn interpreter_paths(p: &crate::shellparse::Parsed, args: &[String]) -> Vec<String> {
+fn interpreter_paths(p: &crate::shell::Parsed, args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     let mut texts: Vec<&String> = args.iter().collect();
     if let Some(h) = &p.input {
@@ -1764,7 +1698,7 @@ fn writer_args(prog: &str, args: &[String], dir: &Option<String>) -> Vec<String>
                 }
                 // A wrapper (`env`, `nice`, `timeout`, ...) before the program is read through.
                 let owned: Vec<String> = words.iter().map(|w| (*w).clone()).collect();
-                if let Some(pi) = crate::shellparse::program_index(&owned) {
+                if let Some(pi) = crate::shell::program_index(&owned) {
                     let b = basename(&owned[pi]);
                     if (SHELLS.contains(&b) || b == "eval")
                         && owned.iter().skip(pi + 1).any(|w| w.contains("{}"))
@@ -1781,15 +1715,15 @@ fn writer_args(prog: &str, args: &[String], dir: &Option<String>) -> Vec<String>
         }
         // A name filter binds what is deleted or handed to the code: the matches are named files below the
         // starting point, not the starting point. The code of the command is judged with `{}` read as those
-        // matches (see `shellparse`), and a delete against the protected places by `find_filter_hit`.
-        let filters = crate::shellparse::find_filters(args);
+        // matches (see `shell`), and a delete against the protected places by `find_filter_hit`.
+        let filters = crate::shell::find_filters(args);
         let names: Vec<&String> = filters
             .iter()
             .filter(|f| !f.path)
             .map(|f| &f.pattern)
             .collect();
         let delete = args.iter().any(|x| x == "-delete");
-        let mut starts = crate::shellparse::find_starts(args);
+        let mut starts = crate::shell::find_starts(args);
         if starts.is_empty() {
             starts.push(".".to_string());
         }
@@ -2096,7 +2030,7 @@ fn unpack_dir(prog: &str, args: &[String]) -> Option<String> {
     }
 }
 
-fn filter_holds(f: &crate::shellparse::FindFilter, text: &str) -> bool {
+fn filter_holds(f: &crate::shell::FindFilter, text: &str) -> bool {
     let (p, s) = if f.fold {
         (f.pattern.to_lowercase(), text.to_lowercase())
     } else {
@@ -2114,7 +2048,7 @@ fn walk_for_match(
     table: &Value,
     path: &Path,
     shown: &str,
-    filters: &[crate::shellparse::FindFilter],
+    filters: &[crate::shell::FindFilter],
     budget: &mut usize,
 ) -> Option<String> {
     let text = path.to_string_lossy().to_string();
@@ -2158,7 +2092,7 @@ fn walk_for_match(
 /// program that writes. A starting point that is only a folder above the protected places is not a
 /// target: what the filters can match is.
 fn find_filter_denial(table: &Value, args: &[String], dir: &Option<String>) -> Option<Decision> {
-    let filters = crate::shellparse::find_filters(args);
+    let filters = crate::shell::find_filters(args);
     if filters.is_empty() {
         return None;
     }
@@ -2166,7 +2100,7 @@ fn find_filter_denial(table: &Value, args: &[String], dir: &Option<String>) -> O
     if !find_writes(args, dir) {
         return None;
     }
-    let mut starts = crate::shellparse::find_starts(args);
+    let mut starts = crate::shell::find_starts(args);
     if starts.is_empty() {
         starts.push(".".to_string());
     }
@@ -2208,98 +2142,6 @@ fn find_filter_denial(table: &Value, args: &[String], dir: &Option<String>) -> O
                     Reach::Delete,
                 ));
             }
-        }
-    }
-    None
-}
-
-/// A `find` that deletes or edits, started where it walks into working copies (the project folder,
-/// the state folder, the work folder or a folder between): it would reach files of every intent. It
-/// has to start inside the copy.
-fn find_over_copies_denial(
-    table: &Value,
-    args: &[String],
-    dir: &Option<String>,
-) -> Option<Decision> {
-    // Above the copies every `-exec` is a write unless its program is known to only read.
-    let writes = args.iter().any(|a| a == "-delete")
-        || crate::shellparse::exec_commands(args).iter().any(|words| {
-            crate::shellparse::program_index(words)
-                .map(|pi| !READ_ONLY_PROGS.contains(&basename(&words[pi])))
-                .unwrap_or(true)
-        });
-    if !writes {
-        return None;
-    }
-    let mut starts = crate::shellparse::find_starts(args);
-    if starts.is_empty() {
-        starts.push(".".to_string());
-    }
-    starts_over_copies_denial(table, &starts, dir)
-}
-
-/// Programs that only read what they are handed: a `find -exec` of one is not a write.
-const READ_ONLY_PROGS: &[&str] = &[
-    "cat",
-    "head",
-    "tail",
-    "wc",
-    "grep",
-    "rg",
-    "ls",
-    "stat",
-    "file",
-    "sha256sum",
-    "shasum",
-    "md5",
-    "diff",
-    "cmp",
-    "test",
-    "[",
-    "echo",
-    "printf",
-    "realpath",
-    "basename",
-    "dirname",
-    "readlink",
-    "du",
-];
-
-/// The refusal when a walk starts where it reaches into working copies: the project folder, the state
-/// folder, the work folder or a folder between.
-fn starts_over_copies_denial(
-    table: &Value,
-    starts: &[String],
-    dir: &Option<String>,
-) -> Option<Decision> {
-    for wp in work_prefixes(table) {
-        if let Some(d) = starts_over_one(table, starts, dir, wp.trim_end_matches('/')) {
-            return Some(d);
-        }
-    }
-    None
-}
-
-/// `starts_over_copies_denial` for one work folder `wp`.
-fn starts_over_one(
-    _table: &Value,
-    starts: &[String],
-    dir: &Option<String>,
-    wp: &str,
-) -> Option<Decision> {
-    for s in starts {
-        let Some(abs) = target_abs(s, dir) else {
-            continue;
-        };
-        let above = under(wp, &abs).is_some();
-        let between = under(&abs, wp).is_some();
-        if above || between {
-            return Some(deny(
-                &crate::strings::t("guard_intents.find.refused", &[("start", s)]),
-                &crate::strings::t("guard_intents.find.because", &[]),
-                &[&crate::strings::t("guard_intents.find.step", &[])],
-                &crate::strings::t("guard_intents.find.worked", &[]),
-            ));
         }
     }
     None
@@ -2353,7 +2195,7 @@ fn walk_starts(prog: &str, args: &[String]) -> Option<Vec<String>> {
     };
     match prog {
         "find" => {
-            let mut s = crate::shellparse::find_starts(args);
+            let mut s = crate::shell::find_starts(args);
             if s.is_empty() {
                 s.push(".".to_string());
             }
@@ -2410,9 +2252,9 @@ fn walk_starts(prog: &str, args: &[String]) -> Option<Vec<String>> {
 fn find_writes(args: &[String], dir: &Option<String>) -> bool {
     const MATCH: &str = "\u{1}match";
     let deletes = args.iter().any(|a| a == "-delete");
-    let exec_writes = crate::shellparse::exec_commands(args).iter().any(|words| {
+    let exec_writes = crate::shell::exec_commands(args).iter().any(|words| {
         let owned: Vec<String> = words.iter().map(|w| w.replace("{}", MATCH)).collect();
-        let Some(pi) = crate::shellparse::program_index(&owned) else {
+        let Some(pi) = crate::shell::program_index(&owned) else {
             return false;
         };
         let prog = basename(&owned[pi]);
@@ -2603,7 +2445,6 @@ fn covers_protected(table: &Value, abs: &str) -> Option<String> {
         return Some(format!("{root}/.claude"));
     }
     let mut places = vec![root.to_string()];
-    places.extend(other_repos(table).into_iter().map(|r| format!("{r}/.git")));
     for e in table["protected"]
         .as_array()?
         .iter()
@@ -2977,9 +2818,6 @@ fn protected_roots(table: &Value) -> Vec<String> {
         for e in &entries {
             out.push(format!("{}/{e}", root.trim_end_matches('/')));
         }
-    }
-    for r in other_repos(table) {
-        out.push(format!("{r}/.git"));
     }
     let sd = state_dir(table);
     if !sd.is_empty() {
@@ -3374,7 +3212,7 @@ fn read_names(rest: &[String]) -> Vec<String> {
 }
 
 /// The variables a command line assigns (`D=factory`, `export D=factory`), every value of each, in order.
-fn assigned_vars(parsed: &[crate::shellparse::Parsed]) -> HashMap<String, Vec<String>> {
+fn assigned_vars(parsed: &[crate::shell::Parsed]) -> HashMap<String, Vec<String>> {
     let mut vars: HashMap<String, Vec<String>> = HashMap::new();
     const LEAD: &[&str] = &[
         "do", "then", "else", "elif", "if", "while", "until", "{", "!", "time",
@@ -3542,7 +3380,7 @@ fn names_human_turn_call(words: &[String]) -> bool {
 
 /// The same for any word of the engine's command line: the engine's name followed later by `word`.
 fn names_bf_word_call(words: &[String], word: &str) -> bool {
-    let Some(i) = crate::shellparse::program_index(words) else {
+    let Some(i) = crate::shell::program_index(words) else {
         return false;
     };
     if takes_words_as_data(&words[i]) {
@@ -3554,11 +3392,11 @@ fn names_bf_word_call(words: &[String], word: &str) -> bool {
     };
     words[i..h]
         .iter()
-        .any(|w| crate::shellparse::is_engine(w) || w.contains('$') || w.contains('`'))
+        .any(|w| crate::shell::is_engine(w) || w.contains('$') || w.contains('`'))
 }
 
 /// A call of `bf` that cannot be read, or that only the harness may make.
-fn judge_call(c: &crate::shellparse::Call) -> Option<Decision> {
+fn judge_call(c: &crate::shell::Call) -> Option<Decision> {
     let misuse = |why: String| {
         Some(deny(
             &strings::t("sweep_core.guard.judge_call.1", &[]),
@@ -3685,7 +3523,7 @@ fn session_variable_names(table: &Value) -> Vec<String> {
 
 /// Does the line assign (`V=x`, `V+=x`, `${V:=x}`), export, declare or unset (`unset V`, `env -u V`) one of the session
 /// variables? Only a word that does it counts: a text that holds `V=x` changes nothing.
-fn assigns_session_variable(table: &Value, parsed: &[crate::shellparse::Parsed]) -> bool {
+fn assigns_session_variable(table: &Value, parsed: &[crate::shell::Parsed]) -> bool {
     const SETS: &[&str] = &[
         "unset",
         "export",
@@ -3725,7 +3563,7 @@ fn assigns_session_variable(table: &Value, parsed: &[crate::shellparse::Parsed])
         if !spend(1 + p.words.len()) {
             return true;
         }
-        let program = crate::shellparse::program_index(&p.words);
+        let program = crate::shell::program_index(&p.words);
         let name = program.map_or("", |i| basename(&p.words[i]));
         // Before the program stand its assignments and the wrappers with their own words.
         let before = match program {
@@ -3756,30 +3594,30 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
     let cmd = &light::with_the_folder_named(cmd, cwd);
     // Where would a shell really run `bf`? Only a word in command position counts; the word `bf` as an
     // argument, in a pattern or in a heredoc for another program is data.
-    let calls = crate::shellparse::bf_calls(cmd);
-    if crate::shellparse::runtime_program_with_word(cmd, "human-turn")
-        || crate::shellparse::interpreter_arg_with_phrase(cmd, "bf human-turn")
+    let calls = crate::shell::bf_calls(cmd);
+    if crate::shell::runtime_program_with_word(cmd, "human-turn")
+        || crate::shell::interpreter_arg_with_phrase(cmd, "bf human-turn")
     {
         return human_turn_denial();
     }
-    let harness = light::posing_denial(cmd, &crate::shellparse::commands(cmd))
+    let harness = light::posing_denial(cmd, &crate::shell::commands(cmd))
         .or_else(|| absent::resume_denial(cmd));
     if let Some(d) = harness {
         return d;
     }
-    if light::makes_a_pass(cmd, &crate::shellparse::commands(cmd)) {
+    if light::makes_a_pass(cmd, &crate::shell::commands(cmd)) {
         return guard_call_denial();
     }
     if budget_spent() {
         return budget_denial();
     }
-    let mut parsed = crate::shellparse::commands(cmd);
+    let mut parsed = crate::shell::commands(cmd);
     light::read_names_from_texts(&mut parsed);
     let values = var_readings(&assigned_vars(&parsed));
     for c in &calls {
         // A subcommand in a variable is judged by each value the line gives it.
         for words in light::with_values(&c.words, &values) {
-            let call = crate::shellparse::Call { words, ..c.clone() };
+            let call = crate::shell::Call { words, ..c.clone() };
             if let Some(d) = judge_call(&call) {
                 return d;
             }
@@ -3796,15 +3634,15 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
     // `cargo run -- human-turn` runs the engine's own binary with that subcommand.
     // Cargo's own options and a toolchain may come first (`cargo -q run`, `cargo +stable run`).
     if parsed.iter().any(|p| {
-        crate::shellparse::program_index(&p.words).is_some_and(|i| {
+        crate::shell::program_index(&p.words).is_some_and(|i| {
             let w = &p.words[i..];
             basename(&w[0]) == "cargo"
                 && w.get(1).is_some_and(|a| a == "run" || a == "r")
                 // Cargo hands the words after the program's name to it, with or without `--`.
                 && w.iter().skip(2).any(|a| a == "human-turn")
-        }) || crate::shellparse::cargo_run_args(&p.words)
+        }) || crate::shell::cargo_run_args(&p.words)
             .is_some_and(|args| args.iter().any(|a| a == "human-turn"))
-    }) || crate::shellparse::engine_calls(cmd)
+    }) || crate::shell::engine_calls(cmd)
         .iter()
         // A cargo alias the line sets may be `run` (`CARGO_ALIAS_X='run --' cargo x human-turn`).
         .any(|c| c.cargo && c.words.iter().any(|w| w == "human-turn"))
@@ -3870,8 +3708,8 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
     let sets_positional: std::collections::HashSet<usize> = parsed
         .iter()
         .filter(|q| {
-            crate::shellparse::program_index(&q.words).is_some_and(|i| {
-                crate::shellparse::basename(&q.words[i]) == "set"
+            crate::shell::program_index(&q.words).is_some_and(|i| {
+                crate::shell::basename(&q.words[i]) == "set"
                     && q.words.get(i + 1).is_some_and(|a| a == "--")
             })
         })
@@ -3894,13 +3732,13 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
         // A folder the guard cannot know (after `cd -`, `popd`, `cd $(...)`): the command is judged as if
         // it ran in the engine's folder, where a bare lock name and any write are refused.
         let stands = start.clone();
-        let program = crate::shellparse::program_index(&p.words);
+        let program = crate::shell::program_index(&p.words);
         let by_env = program.and_then(|i| light::folder_of_env(&p.words, i, &vars, &start));
         lent.remove(&p.scope);
         if let (Some(i), Some(dir)) = (program, &by_env) {
             // What stands in a substitution runs in the shell's own folder.
             let plain = !p.words.iter().any(|w| w.contains("$(") || w.contains('`'));
-            if plain && crate::shellparse::is_shell(&p.words[i]) {
+            if plain && crate::shell::is_shell(&p.words[i]) {
                 lent.insert(p.scope, dir.clone());
             }
         }
@@ -3920,8 +3758,8 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
         let carried = light::carried_lines(&p.words);
         let mut handed: Vec<(String, String)> =
             carried.into_iter().map(|l| (l, dir_str.clone())).collect();
-        if let Some(i) = crate::shellparse::program_index(&p.words) {
-            if crate::shellparse::is_engine(&p.words[i]) {
+        if let Some(i) = crate::shell::program_index(&p.words) {
+            if crate::shell::is_engine(&p.words[i]) {
                 let call = &p.words[i..];
                 let lines = light::lines_for_the_engine(call, &readings);
                 if !lines.is_empty() {
@@ -3986,10 +3824,10 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                 Reach::Write,
             ));
         }
-        if let Some(i) = crate::shellparse::program_index(&p.words) {
+        if let Some(i) = crate::shell::program_index(&p.words) {
             let prog = basename(&p.words[i]).to_string();
             let args = &p.words[i + 1..];
-            if !crate::shellparse::is_engine(&p.words[i]) {
+            if !crate::shell::is_engine(&p.words[i]) {
                 // -- leaving the working copy, and the folder later commands run in
                 if matches!(prog.as_str(), "cd" | "pushd" | "popd") {
                     let given = args
@@ -4290,11 +4128,6 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                 // A `find` with a name filter that deletes, or hands its matches to a program that
                 // writes: what counts is whether a protected file can be one of the matches.
                 if prog == "find" {
-                    if let Some(d) = find_over_copies_denial(table, args, &start) {
-                        return d;
-                    }
-                }
-                if prog == "find" {
                     if let Some(d) = find_filter_denial(table, args, &start) {
                         return d;
                     }
@@ -4572,11 +4405,11 @@ pub fn render(d: &Decision, explicit_allow: bool) -> String {
 /// interpreter: the places whose project may hold the table that judges the call.
 fn absolute_words(cmd: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for p in crate::shellparse::commands(cmd) {
+    for p in crate::shell::commands(cmd) {
         for w in p.named() {
             out.extend(tokens(w));
         }
-        if let Some(i) = crate::shellparse::program_index(&p.words) {
+        if let Some(i) = crate::shell::program_index(&p.words) {
             if is_interpreter(basename(&p.words[i])) {
                 out.extend(interpreter_paths(&p, &p.words[i + 1..]));
             }
@@ -4618,8 +4451,8 @@ pub fn run_hook(stdin: &str, process_cwd: &Path, root: Option<&str>) -> String {
         .spawn(move || {
             STEPS.with(|s| s.set((0, limit)));
             crate::missing::start();
-            crate::shellparse::keep_readings();
-            crate::shellparse::limit_substitutions(Some(BASH_SUBSTITUTIONS));
+            crate::shell::keep_readings();
+            crate::shell::limit_substitutions(Some(BASH_SUBSTITUTIONS));
             let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 #[cfg(test)]
                 test_faults(&input);

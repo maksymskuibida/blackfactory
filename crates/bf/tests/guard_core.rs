@@ -453,6 +453,22 @@ fn the_human_turn_command_is_refused_behind_any_wrapper() {
     }
 }
 
+/// The shell puts the name of a file in the place of a pattern, so one that fits `bf` may be a call of the engine. What it is
+/// about cannot be read, so it is refused as the plain call of a judged command is.
+#[test]
+fn a_program_that_is_a_pattern_and_fits_the_engine_is_judged_as_its_call() {
+    let fx = Fx::light_intent();
+    for program in ["b?", "b[f]", "[!a]f", "[^a]f", "?f", "b*", "./b?", "B?", "[a-c]f"] {
+        for call in ["gate open design --kind design", "human-turn"] {
+            refused(&fx, &fx.root, &format!("{program} {call}"));
+        }
+    }
+    // One that cannot become `bf` is any other program.
+    for program in ["[!b]f", "[^b]f", "a?", "b??", "b[!f]"] {
+        passes(&fx, &fx.root, &format!("{program} gate open design --kind design"));
+    }
+}
+
 #[test]
 fn the_words_bf_and_human_turn_as_data_still_pass() {
     let fx = Fx::light_intent();
@@ -1409,7 +1425,7 @@ fn the_engine_calls_are_read_through_every_rustup_form() {
         "rustup run stable --install bf human-turn",
         "rustup -v run --install stable -- bf human-turn",
     ] {
-        let calls = bf::shellparse::engine_calls(cmd);
+        let calls = bf::shell::engine_calls(cmd);
         assert!(
             calls
                 .iter()

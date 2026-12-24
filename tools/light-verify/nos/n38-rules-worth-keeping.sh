@@ -6,7 +6,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=setup.sh
 . "$HERE/setup.sh"
 # N-38: a rule worth keeping is proposed at a named level and changes nothing. It comes into force only when the human
-# asks for it and the judge finds that the words do. Keep, the list as seen and a yes to a gate close it without effect.
+# asks for it and the judge finds that the words do. A plain no, the list as seen and a yes to a gate close it without effect.
 begin n38-rules-worth-keeping
 
 new_scratch_project
@@ -51,13 +51,16 @@ expect_eq "$(sed -n '3,$p' "$PROJ/CLAUDE.md")" "- Be kind." "N-38b the rule file
 as_main next
 expect_out 'Errors go to the error stream' "the list shows the rule"
 expect_out 'for the whole factory' "the list shows the level"
-expect_out 'closes it without effect' "the list says what Keep does"
+expect_out 'closes it without effect' "the list says how it is closed without effect"
 
 step "N-38c: words that put no rule in force"
 human_says "Keep $A."
 bf_word --quote "$LAST_QUOTE" --keep "$A"
-expect_ok "a Keep closes the proposal"
-expect_eq "$(in_force 'error stream')" 0 "N-38c Keep puts nothing in force"
+expect_refusal "N-38c Keep asks for the rule, so it does not close the proposal"
+human_says "I do not want $A."
+bf_word --quote "$LAST_QUOTE" --decline "$A"
+expect_ok "a no closes the proposal"
+expect_eq "$(in_force 'error stream')" 0 "N-38c a no puts nothing in force"
 bf_gate_open design-1 design
 bf_page_set design-1
 human_says "Approved, build it."

@@ -276,7 +276,7 @@ fn a_change_found_at_the_turns_start_stays_and_is_not_accepted() {
     let o = r.word("Go on.", &["--keep", &id]);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.all().contains("neither the quoted words"), "{}", o.all());
-    let o = r.word("Keep CLAUDE.md.", &["--keep", &id]);
+    let o = r.word("I approve the change of CLAUDE.md.", &["--keep", &id]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(
         r.accepted("CLAUDE.md").as_deref(),
@@ -379,7 +379,7 @@ fn a_shipped_text_never_replaces_an_asked_one() {
     r.by_hand(".claude/rules/factory.md", "# The human's own rules\n");
     let id = r.row("RC-").unwrap()["id"].as_str().unwrap().to_string();
     r.shows_the_list();
-    let o = r.word("Keep my factory.md.", &["--keep", &id]);
+    let o = r.word("I approve the change of factory.md.", &["--keep", &id]);
     assert_eq!(o.code, 0, "{}", o.all());
     r.starts();
     install(&r, &shipped());
@@ -458,7 +458,7 @@ fn seen_and_keep_leave_the_accepted_text() {
     assert_eq!((&row["was"], &row["now"]), (&json!(CLAUDE), &json!("One.\n")));
     let shown = r.shows_the_list();
     assert!(shown.contains("leaves the accepted text"), "{shown}");
-    assert_eq!(r.word("Keep RP-1.", &["--keep", "RP-1"]).code, 0);
+    assert_eq!(r.word("I do not want RP-1.", &["--decline", "RP-1"]).code, 0);
     assert!(r.row("RP-1").is_none() && r.row("RP-2").is_some());
     // Redo is no way to put it into effect, and the "no" names that way.
     let no = r.word("Redo RP-2.", &["--redo", "RP-2"]);
@@ -495,7 +495,7 @@ fn a_proposal_shows_in_every_intent_and_closes_in_all() {
     assert!(there());
     let intent = ["--intent", "first"];
     r.fx.shows(&["decision", "list", intent[0], intent[1]]);
-    let o = r.word("Keep RP-1.", &["--keep", "RP-1", intent[0], intent[1]]);
+    let o = r.word("I do not want RP-1.", &["--decline", "RP-1", intent[0], intent[1]]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(!there());
 }
@@ -800,18 +800,105 @@ fn a_session_outside_the_project_has_its_turns_too() {
     assert_eq!(r.read("CLAUDE.md"), CLAUDE);
 }
 
+/// A deletion takes the same two sentences as an edit.
 #[test]
-fn a_picked_yes_to_a_question_that_names_the_entry_keeps_its_change() {
+fn a_file_deleted_by_hand_goes_only_on_words_about_the_deletion() {
+    for (words, code) in [
+        ("Keep CLAUDE.md.", 2),
+        ("Yes to ID.", 2),
+        ("Yes to CLAUDE.md.", 2),
+        ("Keep ID.", 0),
+        ("I approve the change of CLAUDE.md.", 0),
+        ("I approve the change of ID.", 0),
+    ] {
+        let r = rules();
+        r.starts();
+        r.ends();
+        fs::remove_file(r.path("CLAUDE.md")).unwrap();
+        r.starts();
+        let id = r.row("RC-").unwrap()["id"].as_str().unwrap().to_string();
+        r.shows_the_list();
+        let words = words.replace("ID", &id);
+        let o = r.word(&words, &["--keep", &id]);
+        assert_eq!(o.code, code, "{words}: {}", o.all());
+        let shows = [format!("`Keep {id}`"), "`I approve the change of CLAUDE.md`".to_string()];
+        assert!(code == 0 || shows.iter().all(|s| o.all().contains(s)), "{words}: {}", o.all());
+        assert_eq!(r.accepted("CLAUDE.md").is_none(), code == 0, "{words}");
+    }
+}
+
+/// What a refusal shows is taken, also for a name of two words.
+#[test]
+fn a_file_with_an_odd_name_is_kept_by_the_sentences_that_the_refusal_shows() {
+    for (file, by_file) in [("c++", true), ("x_", true), ("my rules.md", false),
+        ("it's.md", false), ("(x).md", false), ("a,b.md", false)] {
+        for shown in [0, 1] {
+            let r = rules();
+            r.starts();
+            let path = format!(".claude/rules/{file}");
+            r.by_hand(&path, "By hand.\n");
+            let id = r.row("RC-").unwrap()["id"].as_str().unwrap().to_string();
+            r.shows_the_list();
+            let o = r.word(&format!("Keep {path}."), &["--keep", &id]);
+            let say = if by_file { &path } else { &id };
+            let both = [format!("Keep {id}"), format!("I approve the change of {say}")];
+            assert!(o.code == 2 && both.iter().all(|s| o.all().contains(&format!("`{s}`"))), "{file}: {}", o.all());
+            let o = r.word(&both[shown], &["--keep", &id]);
+            assert_eq!(o.code, 0, "{file}: {}", o.all());
+        }
+    }
+}
+
+#[test]
+fn one_message_keeps_two_edits_by_hand() {
+    for words in ["I approve the change of CLAUDE.md and side.md.", "Keep ONE. I approve the change of side.md.", "Keep ONE. Keep TWO.", "Keep ONE and TWO."] {
+        for both in [false, true] {
+            let r = rules();
+            r.starts();
+            r.ends();
+            r.write(".claude/rules/side.md", "Second.\n");
+            fs::remove_file(r.path("CLAUDE.md")).unwrap();
+            r.starts();
+            let id_of = |path: &str| {
+                let row = r.list().into_iter().find(|x| {
+                    let what = x["what"].as_str().unwrap_or("");
+                    x["id"].as_str().unwrap().starts_with("RC-") && what.contains(path)
+                });
+                row.map(|x| x["id"].as_str().unwrap().to_string())
+            };
+            let one = id_of("CLAUDE.md").unwrap();
+            let two = id_of("side.md").unwrap();
+            r.shows_the_list();
+            let words = words.replace("ONE", &one).replace("TWO", &two);
+            let ids = if both { format!("{one},{two}") } else { one };
+            let o = r.word(&words, &["--keep", &ids]);
+            assert_eq!(o.code, 0, "{words} {ids}: {}", o.all());
+            assert_eq!(r.accepted("CLAUDE.md"), None);
+        }
+    }
+}
+
+#[test]
+fn a_picked_answer_keeps_a_change_only_when_it_says_so_in_full() {
     let r = rules();
     r.starts();
     r.by_hand("CLAUDE.md", "By hand.\n");
     let id = r.row("RC-").unwrap()["id"].as_str().unwrap().to_string();
     r.shows_the_list();
     let named = format!("Keep {id}, the change of CLAUDE.md?");
+    let full = format!("Keep {id}");
     for (question, answer, code) in [
         ("Shall I go on?", "Yes", 2),
         (named.as_str(), "No", 2),
-        (named.as_str(), "Yes", 0),
+        (named.as_str(), "Yes", 2),
+        ("Shall CLAUDE.md go back to the text from before?", "Yes", 2),
+        ("Shall the edit of CLAUDE.md be undone?", "Yes to CLAUDE.md", 2),
+        ("Restore the accepted CLAUDE.md?", "OK for CLAUDE.md", 2),
+        ("Shall CLAUDE.md go back?", "CLAUDE.md: yes", 2),
+        ("Shall CLAUDE.md go back?", "CLAUDE.md is fine", 2),
+        ("Restore the accepted CLAUDE.md?", "Approve CLAUDE.md", 2),
+        ("Shall CLAUDE.md go back?", "Keep CLAUDE.md", 2),
+        (named.as_str(), full.as_str(), 0),
     ] {
         let asked = json!([{"question": question, "header": "Rules", "multiSelect": false,
             "options": [{"label": "Yes", "description": ""}, {"label": "No", "description": ""}]}]);
@@ -879,7 +966,7 @@ fn a_keep_with_a_refusal_or_the_name_of_another_file_accepts_nothing() {
     let o = r.fx.bf(&["word", "--quote", "Keep CLAUDE.md", "--keep", &id]);
     assert_eq!(o.code, 2, "{}", o.all());
     assert_eq!(r.accepted("CLAUDE.md").as_deref(), Some(CLAUDE));
-    let o = r.word("Keep `./CLAUDE.md`, please.", &["--keep", &id]);
+    let o = r.word("I approve the change of `./CLAUDE.md`, please.", &["--keep", &id]);
     assert_eq!(o.code, 0, "{}", o.all());
 }
 
@@ -962,10 +1049,10 @@ fn a_short_name_that_two_rule_files_share_names_neither() {
     r.by_hand(".claude/rules/CLAUDE.md", "New by hand.\n");
     let id = r.row("RC-").unwrap()["id"].as_str().unwrap().to_string();
     r.shows_the_list();
-    let o = r.word("Keep CLAUDE.md.", &["--keep", &id]);
+    let o = r.word("I approve the change of CLAUDE.md.", &["--keep", &id]);
     assert_eq!(o.code, 2, "{}", o.all());
     let o = r.word(
-        "Keep \u{201c}.claude/rules/CLAUDE.md\u{201d}.",
+        "I approve the change of \u{201c}.claude/rules/CLAUDE.md\u{201d}.",
         &["--keep", &id],
     );
     assert_eq!(o.code, 0, "{}", o.all());
@@ -1038,9 +1125,9 @@ fn a_short_name_that_differs_in_capitals_only_names_neither_file() {
     r.by_hand(".claude/rules/claude.md", "New by hand.\n");
     let id = r.row("RC-").unwrap()["id"].as_str().unwrap().to_string();
     r.shows_the_list();
-    let o = r.word("Keep CLAUDE.md.", &["--keep", &id]);
+    let o = r.word("I approve the change of CLAUDE.md.", &["--keep", &id]);
     assert_eq!(o.code, 2, "{}", o.all());
-    let o = r.word("Keep .claude/rules/claude.md.", &["--keep", &id]);
+    let o = r.word("I approve the change of .claude/rules/claude.md.", &["--keep", &id]);
     assert_eq!(o.code, 0, "{}", o.all());
 }
 
@@ -1101,7 +1188,7 @@ fn a_change_outside_a_turn_says_what_keep_leaves() {
 }
 
 #[test]
-fn a_proposal_says_what_keep_leaves() {
+fn a_proposal_says_what_a_no_leaves() {
     let r = rules();
     r.starts();
     r.write("CLAUDE.md", "One.\n");
@@ -1113,12 +1200,12 @@ fn a_proposal_says_what_keep_leaves() {
             .iter()
             .filter_map(|x| x["what"].as_str())
             .find(|w| w.starts_with(&format!("A change of {path} ")));
-        what.unwrap().lines().nth(1).unwrap().to_string()
+        what.unwrap().lines().last().unwrap().to_string()
     };
-    assert_eq!(line("CLAUDE.md"), "Keep leaves the accepted text in CLAUDE.md.");
+    assert_eq!(line("CLAUDE.md"), "A no leaves the accepted text in CLAUDE.md.");
     assert_eq!(
         line(".claude/rules/new.md"),
-        "Keep leaves no file at .claude/rules/new.md, which is what you accepted."
+        "A no leaves no file at .claude/rules/new.md, which is what you accepted."
     );
     // Another text that came into the file since stays there.
     r.by_hand("CLAUDE.md", "Two.\n");
@@ -1130,7 +1217,7 @@ fn a_proposal_says_what_keep_leaves() {
         .find(|w| w.starts_with("A change of CLAUDE.md "));
     assert!(
         what.unwrap()
-            .ends_with("Keep leaves CLAUDE.md as it stands now, and accepts nothing in it."),
+            .ends_with("A no leaves CLAUDE.md as it stands now, and accepts nothing in it."),
         "{id}: {all:?}"
     );
 }
@@ -1144,7 +1231,7 @@ fn a_redo_of_a_proposal_says_what_keep_leaves() {
     r.shows_the_list();
     let no = r.word("Redo RP-1.", &["--redo", "RP-1"]);
     assert_eq!(no.code, 2, "{}", no.all());
-    let keeps = "Keep leaves the accepted text in CLAUDE.md.";
+    let keeps = "A no leaves the accepted text in CLAUDE.md.";
     assert!(no.all().lines().any(|l| l.trim() == keeps), "{}", no.all());
 }
 
@@ -1206,7 +1293,7 @@ fn an_edit_of_the_way_of_building_goes_on_the_list_for_the_human() {
 }
 
 #[test]
-fn a_proposal_that_no_list_showed_is_kept_by_its_id_alone() {
+fn a_proposal_that_no_list_showed_is_closed_by_its_id_alone() {
     let r = rules();
     r.starts();
     r.write("CLAUDE.md", "One.\n");
@@ -1216,7 +1303,7 @@ fn a_proposal_that_no_list_showed_is_kept_by_its_id_alone() {
     assert!(r.row("RP-1").is_some());
     let o = r.word("Keep CLAUDE.md.", &["--keep", "RP-1"]);
     assert_eq!(o.code, 2, "{}", o.all());
-    let o = r.word("Keep RP-1.", &["--keep", "RP-1"]);
+    let o = r.word("I do not want RP-1.", &["--decline", "RP-1"]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(r.row("RP-1").is_none());
     assert_eq!(r.accepted("CLAUDE.md").as_deref(), Some(CLAUDE));
@@ -1226,7 +1313,7 @@ fn a_proposal_that_no_list_showed_is_kept_by_its_id_alone() {
 fn a_number_named_before_the_proposal_was_there_keeps_nothing() {
     let r = rules();
     r.starts();
-    let words = "Keep RP-1.";
+    let words = "I do not want RP-1.";
     let payload = json!({"session_id": SESSION, "cwd": r.fx.root.to_string_lossy(),
         "hook_event_name": "UserPromptSubmit", "prompt": words});
     let before = (bf::util::now_secs() - 60).to_string();
@@ -1269,7 +1356,7 @@ fn a_keep_of_a_rule_file_stands_in_a_message_with_no_word_of_refusal_about_anyth
     // Each in a message of its own.
     let o = r.word("Redo D-1.", &["--redo", "D-1"]);
     assert_eq!(o.code, 0, "{}", o.all());
-    let o = r.word("Keep CLAUDE.md.", &["--keep", &id]);
+    let o = r.word("I approve the change of CLAUDE.md.", &["--keep", &id]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(r.accepted("CLAUDE.md").as_deref(), Some("By hand.\n"));
 }
@@ -1340,11 +1427,46 @@ fn a_keep_of_a_rule_file_needs_a_plain_yes() {
         ("Keep the old CLAUDE.md, throw away the new one.", "word of refusal `throw away`"),
         ("Keep CLAUDE.md, but later.", "word of refusal `later`"),
         ("Keep it.", "name RC-"),
-        ("Keep CLAUDE.md.", ""),
-        ("Yes, CLAUDE.md is fine.", ""),
-        ("I approve the change of CLAUDE.md.", ""),
+        ("Keep ID.", ""),
+        ("Keep ID", ""),
         ("Keep ID, please.", ""),
-        ("OK for ID.", ""),
+        ("\"Keep ID\"", ""),
+        ("`Keep ID`", ""),
+        ("I approve the change of CLAUDE.md.", ""),
+        ("I approve the change of ID.", ""),
+        ("\"I approve the change of CLAUDE.md\"", ""),
+        ("The plan is approved. Keep ID.", ""),
+        ("I saw the list. Keep ID.", ""),
+        ("Keep CLAUDE.md.", "can mean the text from before"),
+        ("\"Keep CLAUDE.md\"", "can mean the text from before"),
+        ("Yes to ID.", "can mean the text from before"),
+        ("Yes to CLAUDE.md.", "can mean the text from before"),
+        ("OK for ID.", "can mean the text from before"),
+        ("Yes, CLAUDE.md is fine.", "can mean the text from before"),
+        ("CLAUDE.md: keep it.", "can mean the text from before"),
+        ("Keep the new CLAUDE.md.", "can mean the text from before"),
+        ("Keep the change in CLAUDE.md.", "can mean the text from before"),
+        ("Keep my change of CLAUDE.md.", "can mean the text from before"),
+        ("I approve CLAUDE.md.", "can mean the text from before"),
+        ("I approve ID.", "can mean the text from before"),
+        ("Yes, keep ID.", "can mean the text from before"),
+        ("Yes, I saw the list, keep CLAUDE.md.", "can mean the text from before"),
+        ("Keep CLAUDE.md,old", "can mean the text from before"),
+        ("I approve the change of CLAUDE.md,old", "can mean the text from before"),
+        ("I approve the change of old,CLAUDE.md", "can mean the text from before"),
+        ("Keep the rule N-1 in CLAUDE.md.", "can mean the text from before"),
+        ("Keep R-3 in ID.", "can mean the text from before"),
+        ("Keep ID in CLAUDE.md.", "can mean the text from before"),
+        ("Keep CLAUDE.md as it was.", "can mean the text from before"),
+        ("Keep ID as it was before.", "can mean the text from before"),
+        ("Keep the old CLAUDE.md.", "can mean the text from before"),
+        ("Keep CLAUDE.md without the new rule.", "can mean the text from before"),
+        ("Yes, take the rule in CLAUDE.md away.", "can mean the text from before"),
+        ("Tom wrote: \"keep ID\"", "can mean the text from before"),
+        ("Tom wrote: keep ID", "can mean the text from before"),
+        ("Keep ID? I wonder.", "can mean the text from before"),
+        ("Keep ID. Hm, the old one.", "can mean the text from before"),
+        ("Keep ID and put the old text back.", "can mean the text from before"),
     ] {
         let r = rules();
         r.starts();
