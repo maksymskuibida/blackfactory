@@ -2,19 +2,10 @@
 //! and never the file as it stands. A session that works on no intent has none, and an archived space gives none.
 
 use crate::remote::own::SPACE_RULES;
+pub use crate::rulefiles::told::space_of;
 use crate::rulefiles::{quick, stands, watch};
 use crate::statecache::Cx;
 use crate::strings::t;
-
-/// The space whose rules hold for the intent in hand. A log that cannot be read says of no space that it is archived.
-pub fn space_of(cx: &mut Cx) -> Option<String> {
-    let p = cx.project();
-    let space = p.layout.has_intent().then(|| p.space().to_string())?;
-    let is_archived = cx
-        .registry()
-        .is_ok_and(|r| r.spaces.get(&space).is_some_and(|s| s.archived));
-    (!is_archived).then_some(space)
-}
 
 /// The accepted rules of that space, below a heading and the line that says how they stand to the other rules.
 pub fn text(cx: &mut Cx) -> Option<String> {

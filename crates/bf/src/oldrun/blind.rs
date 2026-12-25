@@ -103,12 +103,26 @@ fn printed<'a>(item: &Read, texts: &'a Texts) -> BTreeMap<&'a str, Vec<&'a Unit>
 /// item over it, they would say which units the promise does not name. A bracket can go on in the next line.
 fn without_units(lines: &[String], texts: &Texts) -> Vec<String> {
     let hidden = |inside: &str| {
-        let id = inside.split_whitespace().next().unwrap_or("");
-        id == "by" || named(inside).is_some() || texts.contains_key(id)
+        // Only units, and only of the approved texts: whatever else a bracket says is shown.
+        let mut words = inside.split_whitespace().peekable();
+        let is_by = words.next_if_eq(&"by").is_some();
+        let is_text = words.next().is_some_and(|id| texts.contains_key(id));
+        let numbers = |w: &str| w.chars().all(|c| c.is_ascii_digit() || ",-".contains(c));
+        let is_field = |w: &[&str]| w.len() == 2 && w[0] == "field" && !w[1].contains(':');
+        let rest: Vec<&str> = words.collect();
+        let is_units = rest.iter().all(|w| numbers(w)) || rest == ["all"] || is_field(&rest);
+        is_text && if is_by { rest.is_empty() } else { is_units }
     };
     let is_part = |line: &&String| {
-        let name = line.split_once(':').map_or("", |(name, _)| name);
-        [PINS, SEE].contains(&name)
+        let (name, rest) = line.split_once(':').unwrap_or_default();
+        // An id has a number behind a dash, and a pin is a hash.
+        let is_id = |w: &str| {
+            let number = w.rsplit_once('-').map_or("", |(_, n)| n);
+            !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+        };
+        let is_pin = |w: &str| w.len() >= 6 && w.bytes().all(|b| b.is_ascii_hexdigit());
+        let mut words = rest.split_whitespace().map(|w| w.trim_end_matches(','));
+        [PINS, SEE].contains(&name) && words.all(|w| is_id(w) || is_pin(w) || texts.contains_key(w))
     };
     let all: Vec<&str> = lines
         .iter()
@@ -141,6 +155,7 @@ pub fn text(item: &Read, last: Option<&Read>, texts: &Texts) -> String {
         t("oldrun.blind.item", &[("id", &item.id)]),
         t("oldrun.readback.mark", &[("mark", &item.mark)]),
     ];
+    out.extend(item.told_kind());
     out.extend(item.told_above(last, &|lines| without_units(lines, texts)));
     for (n, line) in item.conditions.iter().enumerate() {
         let of = [("n", &*n.to_string()), ("words", &line.words)];
@@ -179,7 +194,7 @@ pub fn json(item: &Read, texts: &Texts) -> Value {
     let records = printed(item, texts);
     let parts: Vec<_> = parts(item).collect();
     let picks: Vec<&String> = item.picks.iter().map(|p| &p.words).collect();
-    json!({"id": item.id, "mark": item.mark, "lines": words, "parts": parts, "above": without_units(&item.above, texts), "picks": picks, "records": records})
+    json!({"id": item.id, "kind": item.kind, "mark": item.mark, "lines": words, "parts": parts, "above": without_units(&item.above, texts), "beside": without_units(&item.beside, texts), "picks": picks, "records": records})
 }
 
 /// The units for each line of the item, or what is wrong with the reader's lines.

@@ -12,7 +12,7 @@
 //! findings. A project states its own rule in `factory/licences.toml`: `allow = [...]` adds licences to
 //! the allowed ones and `refuse = [...]` names licences that are always a finding (refuse wins).
 
-use crate::refusal::{refuse, refuse_owned, R};
+use crate::refusal::{refuse, refuse_owned, Fail, R};
 use crate::store::{s, Project};
 use crate::strings;
 use crate::util;
@@ -415,7 +415,7 @@ fn write_scan_receipt(
     });
     scrub_value(&mut v, secrets);
     let v = crate::evidence::write_receipt(p, v)?;
-    crate::events::append(
+    crate::context::record::append(
         p,
         "scan.run",
         json!({"receipt": v["id"], "check": check, "exit": exit}),
@@ -878,203 +878,22 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
     for (i, d, m) in marks {
         jobs.entry((i, d)).or_default().push(m);
     }
-    // Every tool must be there before any runs: a part-scan must not read as a whole one.
-    let mut gone: Vec<(&str, String)> = Vec::new();
-    for (i, _) in jobs.keys() {
-        let e = &ECOSYSTEMS[*i];
-        if crate::programs::locate(p, e.tool).is_none() && !gone.iter().any(|g| g.0 == e.tool) {
-            gone.push((e.tool, e.install_text()));
-        }
-    }
-    if !gone.is_empty() {
-        let names: Vec<String> = gone.iter().map(|g| format!("`{}`", g.0)).collect();
-        let mut steps: Vec<String> = gone
-            .iter()
-            .map(|g| {
-                strings::t(
-                    "sweep_core.scan.scan_licences_with.10",
-                    &[("v1", (g.0)), ("v2", &(g.1).to_string())],
-                )
-            })
-            .collect();
-        steps.push(strings::t("sweep_core.scan.scan_licences_with.11", &[]));
-        steps.push(strings::t("sweep_core.scan.scan_licences_with.12", &[]));
-        return Err(refuse_owned(
-            strings::t("sweep_core.scan.scan_licences_with.1", &[]),
-            strings::t(
-                "sweep_core.scan.scan_licences_with.2",
-                &[("v1", &names.join(", ").to_string())],
-            ),
-            steps,
-            strings::t("sweep_core.scan.scan_licences_with.3", &[]),
-        ));
-    }
+    require_tools(p, jobs.keys().map(|(i, _)| *i))?;
     let mut last: Option<ToolRun> = None;
     let mut deps: Vec<(String, Dep)> = Vec::new();
     let mut ran: Vec<Value> = Vec::new();
     for ((i, dir), files) in &jobs {
         let e = &ECOSYSTEMS[*i];
-        // A tool that writes its report to a file: remove an old one first, so it is never read as new.
-        let report_file = e.report.map(|f| dir.join(f));
-        if let Some(f) = &report_file {
-            let _ = fs::remove_file(f);
-            if let Some(par) = f.parent() {
-                let _ = fs::create_dir_all(par);
-            }
-        }
-        let r = run_tool(
-            p,
-            &format!("scan:licences:{}", e.name),
-            dir,
-            e.tool,
-            e.args,
-            &strings::t("sweep_core.scan.scan_licences_with.13", &[]),
-            &e.install_text(),
-        )?;
-        let text = match &report_file {
-            Some(f) => {
-                let text = fs::read_to_string(f).unwrap_or_default();
-                // The report is the tool's, not the project's: it must not count as a change.
-                let _ = fs::remove_file(f);
-                text
-            }
-            None => r.stdout.clone(),
-        };
-        let parsed = match e.fmt {
-            Fmt::Json => parse_json(&text),
-            Fmt::Csv => parse_csv(&text),
-        };
-        let Some(list) = parsed.filter(|_| r.exit == 0) else {
-            let said: String = r.stderr.trim().chars().take(300).collect();
-            let where_report = match e.report {
-                Some(f) => strings::t("sweep_core.scan.scan_licences_with.14", &[("f", f)]),
-                None => String::new(),
-            };
-            let doubt = if e.verified {
-                String::new()
-            } else {
-                strings::t("sweep_core.scan.scan_licences_with.15", &[("tool", e.tool)])
-            };
-            return Err(refuse_owned(
-                strings::t("sweep_core.scan.scan_licences_with.4", &[]),
-                strings::t(
-                    "sweep_core.scan.scan_licences_with.5",
-                    &[
-                        ("tool", e.tool),
-                        ("exit", &r.exit.to_string()),
-                        ("where_report", &where_report.to_string()),
-                        ("name", e.name),
-                        ("doubt", &doubt.to_string()),
-                        (
-                            "v6",
-                            &(if said.is_empty() {
-                                String::new()
-                            } else {
-                                strings::t(
-                                    "sweep_core.scan.scan_licences_with.6",
-                                    &[("said", &said.to_string())],
-                                )
-                            })
-                            .to_string(),
-                        ),
-                    ],
-                ),
-                vec![
-                    strings::t(
-                        "sweep_core.scan.scan_licences_with.7",
-                        &[("tool", e.tool), ("display", &dir.display().to_string())],
-                    ),
-                    strings::t("sweep_core.scan.scan_licences_with.8", &[]).to_string(),
-                ],
-                strings::t("sweep_core.scan.scan_licences_with.9", &[]),
-            ));
-        };
-        let rel = dir
-            .strip_prefix(&p.top)
-            .map(|x| x.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let where_ = if rel.is_empty() {
-            files.join(", ")
-        } else {
-            files
-                .iter()
-                .map(|f| format!("{rel}/{f}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
+        let (r, list) = licences_of(p, e, dir)?;
+        let where_ = lockfiles_shown(p, dir, files);
         ran.push(json!({"ecosystem": e.name, "tool": e.tool, "lockfiles": where_,
             "tool_path": s(&r.found, "path"), "tool_hash": s(&r.found, "hash"), "tool_note": r.note.clone().unwrap_or_default(), "packages": list.len()}));
-        for d in list {
-            deps.push((where_.clone(), d));
-        }
+        deps.extend(list.into_iter().map(|d| (where_.clone(), d)));
         last = Some(r);
     }
-    // Group by licence text and class.
-    let mut weak: BTreeSet<String> = BTreeSet::new();
-    let mut bad: BTreeMap<(String, Class), (String, Vec<String>)> = BTreeMap::new();
-    for (where_, d) in &deps {
-        let lic = if d.licence.is_empty() {
-            "UNKNOWN".to_string()
-        } else {
-            d.licence.clone()
-        };
-        match class_expr(&lic, &rule) {
-            Class::Ok => {}
-            Class::Weak => {
-                weak.insert(lic);
-            }
-            c => {
-                let e = bad.entry((lic, c)).or_insert((where_.clone(), vec![]));
-                let n = if d.version.is_empty() {
-                    d.name.clone()
-                } else {
-                    format!("{} {}", d.name, d.version)
-                };
-                e.1.push(n);
-            }
-        }
-    }
-    let mut findings: Vec<Value> = Vec::new();
-    for ((lic, c), (where_, pk)) in &bad {
-        let refused = *c == Class::Refused;
-        findings.push(
-            json!({"licence": lic, "class": if refused {"refused"} else {"unknown"},
-            "packages": pk.len(), "names": pk, "lockfiles": where_}),
-        );
-    }
+    let (weak, findings) = judged(&deps, &rule);
     let pass = findings.is_empty();
-    let mut summary = strings::t(
-        "sweep_core.scan.scan_licences_with.23",
-        &[
-            ("len", &deps.len().to_string()),
-            ("len_2", &ran.len().to_string()),
-            ("len_3", &findings.len().to_string()),
-        ],
-    );
-    if ran.is_empty() {
-        summary.push_str(&strings::t("sweep_core.scan.scan_licences_with.24", &[]));
-    }
-    if !weak.is_empty() {
-        summary.push_str(&strings::t(
-            "sweep_core.scan.scan_licences_with.25",
-            &[(
-                "v1",
-                &(weak.iter().cloned().collect::<Vec<_>>().join(", ")).to_string(),
-            )],
-        ));
-    }
-    for f in &findings {
-        summary.push_str(&strings::t(
-            "sweep_core.scan.scan_licences_with.28",
-            &[
-                ("v1", s(f, "licence")),
-                ("v2", s(f, "class")),
-                ("v3", s(f, "lockfiles")),
-                ("v4", &f["packages"].to_string()),
-                ("v5", &named(f)),
-            ],
-        ));
-    }
+    let summary = summary_of(deps.len(), ran.len(), &weak, &findings);
     let check = check_name("dependency-licence-check");
     let tool = match last {
         Some(t) => t,
@@ -1111,6 +930,216 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
         "findings": findings,
         "weak_copyleft": weak.iter().collect::<Vec<_>>(),
     }))
+}
+
+/// Every tool must be there before any runs: a part-scan must not read as a whole one.
+fn require_tools(p: &Project, ecosystems: impl Iterator<Item = usize>) -> R<()> {
+    let mut gone: Vec<(&str, String)> = Vec::new();
+    for i in ecosystems {
+        let e = &ECOSYSTEMS[i];
+        if crate::programs::locate(p, e.tool).is_none() && !gone.iter().any(|g| g.0 == e.tool) {
+            gone.push((e.tool, e.install_text()));
+        }
+    }
+    if !gone.is_empty() {
+        let names: Vec<String> = gone.iter().map(|g| format!("`{}`", g.0)).collect();
+        let mut steps: Vec<String> = gone
+            .iter()
+            .map(|g| {
+                strings::t(
+                    "sweep_core.scan.scan_licences_with.10",
+                    &[("v1", (g.0)), ("v2", &(g.1).to_string())],
+                )
+            })
+            .collect();
+        steps.push(strings::t("sweep_core.scan.scan_licences_with.11", &[]));
+        steps.push(strings::t("sweep_core.scan.scan_licences_with.12", &[]));
+        return Err(refuse_owned(
+            strings::t("sweep_core.scan.scan_licences_with.1", &[]),
+            strings::t(
+                "sweep_core.scan.scan_licences_with.2",
+                &[("v1", &names.join(", ").to_string())],
+            ),
+            steps,
+            strings::t("sweep_core.scan.scan_licences_with.3", &[]),
+        ));
+    }
+    Ok(())
+}
+
+/// Run the tool of one kind of project in one folder, and read which licence each package has.
+fn licences_of(p: &Project, e: &Eco, dir: &Path) -> R<(ToolRun, Vec<Dep>)> {
+    // A tool that writes its report to a file: remove an old one first, so it is never read as new.
+    let report_file = e.report.map(|f| dir.join(f));
+    if let Some(f) = &report_file {
+        let _ = fs::remove_file(f);
+        if let Some(par) = f.parent() {
+            let _ = fs::create_dir_all(par);
+        }
+    }
+    let r = run_tool(
+        p,
+        &format!("scan:licences:{}", e.name),
+        dir,
+        e.tool,
+        e.args,
+        &strings::t("sweep_core.scan.scan_licences_with.13", &[]),
+        &e.install_text(),
+    )?;
+    let text = match &report_file {
+        Some(f) => {
+            let text = fs::read_to_string(f).unwrap_or_default();
+            // The report is the tool's, not the project's: it must not count as a change.
+            let _ = fs::remove_file(f);
+            text
+        }
+        None => r.stdout.clone(),
+    };
+    let parsed = match e.fmt {
+        Fmt::Json => parse_json(&text),
+        Fmt::Csv => parse_csv(&text),
+    };
+    let Some(list) = parsed.filter(|_| r.exit == 0) else {
+        return Err(unread(e, dir, &r));
+    };
+    Ok((r, list))
+}
+
+/// The refusal of a run whose answer cannot be read.
+fn unread(e: &Eco, dir: &Path, r: &ToolRun) -> Fail {
+    let said: String = r.stderr.trim().chars().take(300).collect();
+    let where_report = match e.report {
+        Some(f) => strings::t("sweep_core.scan.scan_licences_with.14", &[("f", f)]),
+        None => String::new(),
+    };
+    let doubt = if e.verified {
+        String::new()
+    } else {
+        strings::t("sweep_core.scan.scan_licences_with.15", &[("tool", e.tool)])
+    };
+    refuse_owned(
+        strings::t("sweep_core.scan.scan_licences_with.4", &[]),
+        strings::t(
+            "sweep_core.scan.scan_licences_with.5",
+            &[
+                ("tool", e.tool),
+                ("exit", &r.exit.to_string()),
+                ("where_report", &where_report.to_string()),
+                ("name", e.name),
+                ("doubt", &doubt.to_string()),
+                (
+                    "v6",
+                    &(if said.is_empty() {
+                        String::new()
+                    } else {
+                        strings::t(
+                            "sweep_core.scan.scan_licences_with.6",
+                            &[("said", &said.to_string())],
+                        )
+                    })
+                    .to_string(),
+                ),
+            ],
+        ),
+        vec![
+            strings::t(
+                "sweep_core.scan.scan_licences_with.7",
+                &[("tool", e.tool), ("display", &dir.display().to_string())],
+            ),
+            strings::t("sweep_core.scan.scan_licences_with.8", &[]).to_string(),
+        ],
+        strings::t("sweep_core.scan.scan_licences_with.9", &[]),
+    )
+}
+
+/// The lockfiles of a folder, from the top of the project.
+fn lockfiles_shown(p: &Project, dir: &Path, files: &[String]) -> String {
+    let rel = dir
+        .strip_prefix(&p.top)
+        .map(|x| x.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if rel.is_empty() {
+        files.join(", ")
+    } else {
+        files
+            .iter()
+            .map(|f| format!("{rel}/{f}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// The weak licences, and a finding for each licence and class that the rule refuses or does not know.
+fn judged(deps: &[(String, Dep)], rule: &Rule) -> (BTreeSet<String>, Vec<Value>) {
+    let mut weak: BTreeSet<String> = BTreeSet::new();
+    let mut bad: BTreeMap<(String, Class), (String, Vec<String>)> = BTreeMap::new();
+    for (where_, d) in deps {
+        let lic = if d.licence.is_empty() {
+            "UNKNOWN".to_string()
+        } else {
+            d.licence.clone()
+        };
+        match class_expr(&lic, rule) {
+            Class::Ok => {}
+            Class::Weak => {
+                weak.insert(lic);
+            }
+            c => {
+                let e = bad.entry((lic, c)).or_insert((where_.clone(), vec![]));
+                let n = if d.version.is_empty() {
+                    d.name.clone()
+                } else {
+                    format!("{} {}", d.name, d.version)
+                };
+                e.1.push(n);
+            }
+        }
+    }
+    let mut findings: Vec<Value> = Vec::new();
+    for ((lic, c), (where_, pk)) in &bad {
+        let refused = *c == Class::Refused;
+        findings.push(
+            json!({"licence": lic, "class": if refused {"refused"} else {"unknown"},
+            "packages": pk.len(), "names": pk, "lockfiles": where_}),
+        );
+    }
+    (weak, findings)
+}
+
+fn summary_of(deps: usize, ran: usize, weak: &BTreeSet<String>, findings: &[Value]) -> String {
+    let mut summary = strings::t(
+        "sweep_core.scan.scan_licences_with.23",
+        &[
+            ("len", &deps.to_string()),
+            ("len_2", &ran.to_string()),
+            ("len_3", &findings.len().to_string()),
+        ],
+    );
+    if ran == 0 {
+        summary.push_str(&strings::t("sweep_core.scan.scan_licences_with.24", &[]));
+    }
+    if !weak.is_empty() {
+        summary.push_str(&strings::t(
+            "sweep_core.scan.scan_licences_with.25",
+            &[(
+                "v1",
+                &(weak.iter().cloned().collect::<Vec<_>>().join(", ")).to_string(),
+            )],
+        ));
+    }
+    for f in findings {
+        summary.push_str(&strings::t(
+            "sweep_core.scan.scan_licences_with.28",
+            &[
+                ("v1", s(f, "licence")),
+                ("v2", s(f, "class")),
+                ("v3", s(f, "lockfiles")),
+                ("v4", &f["packages"].to_string()),
+                ("v5", &named(f)),
+            ],
+        ));
+    }
+    summary
 }
 
 /// How many packages of one licence the sentence names; the receipt holds them all.

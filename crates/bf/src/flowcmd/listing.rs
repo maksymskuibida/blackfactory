@@ -14,11 +14,10 @@
 use super::events::{list_shown, LIST_SHOWN, POLICY_NOTICED};
 use super::gather::append;
 use super::renamed::Renamed;
-use crate::around::who::{under_another, Who};
 use crate::base::args::Args;
+use crate::context::caller::who::{of_caller, under_another};
+use crate::context::caller::{told, Told};
 use crate::flow::decide::{Open, OpenChange, Shown, Standing};
-use crate::guard::caller::{told, Told};
-use crate::reader::own;
 use crate::refusal::R;
 use crate::statecache::Cx;
 use crate::strings::t;
@@ -87,7 +86,7 @@ enum Counts {
 /// Whether the list counts, and the session that shows it.
 fn who_prints(args: &Args, cx: &mut Cx) -> (Counts, String) {
     let counts = match told(cx.project(), args) {
-        Told::By(caller) if under_another(cx, &Who::of_caller(&caller)) => Counts::NotForTheHuman,
+        Told::By(caller) if under_another(cx, &of_caller(&caller)) => Counts::NotForTheHuman,
         Told::By(caller) => return (Counts::Yes, caller.session),
         Told::Contested { .. } => Counts::Contested,
         Told::Untold => Counts::Untold,
@@ -160,7 +159,7 @@ fn write(
     let mut unsealed: Vec<String> = if on_list.is_empty() {
         on_list
     } else {
-        let known = own::Seen::of(&cx.log_lines()?);
+        let known = crate::rulefiles::seen::Seen::of(&cx.log_lines()?);
         let new = on_list.into_iter().filter(|id| !known.ever(id));
         new.collect()
     };

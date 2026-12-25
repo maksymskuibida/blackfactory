@@ -28,6 +28,7 @@ import os
 import pwd
 import random
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -39,7 +40,7 @@ from common import CACHES, Comparison, World, copy_tree, in_processes  # noqa: E
 HERE = Path(__file__).resolve().parents[2] / "crates/bf"
 TESTS = ["attacks", "caller_lines", "guard_*", "lead_refuse", "light_forged", "light_judge_token", "verify_tokens",
          "one_flow_answers", "hardening", "controls"]
-SOURCES = ["src/guard.rs", "src/guard/**/*.rs", "src/shell.rs", "src/shell/**/*.rs", "src/context/**/*.rs"]
+SOURCES = ["src/guard/**/*.rs", "src/shell.rs", "src/shell/**/*.rs", "src/context/**/*.rs"]
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"', "'": "'"}
 STRING = re.compile(r'//[^\n]*|/\*.*?\*/|\'(?:\\.[^\']*|[^\\\'])\'|b?r(#*)"(.*?)"\1|"((?:\\.|[^"\\])*)"', re.S)
 
@@ -291,7 +292,12 @@ def main():
                                              ("--programs", int, 200, "how many of them as the hook starts the guard"),
                                              ("--lets-go", str, "", "the file with the forms that a step lets go"),
                                              ("--jobs", int, os.cpu_count() or 2, "how many at a time")])
-    forms = forms_of(c.args.lets_go)
+    try:
+        forms = forms_of(c.args.lets_go)
+    except SystemExit:
+        if not c.args.work:
+            shutil.rmtree(c.work, ignore_errors=True)  # nothing was compared yet
+        raise
     given = lines_of_the_tests()
     rng = random.Random(c.args.seed)
     lines = given + [made(rng, given) for _ in range(max(0, c.args.lines - len(given)))]

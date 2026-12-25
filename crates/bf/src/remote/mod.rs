@@ -10,6 +10,7 @@
 //! - [`waiting`] is the way of a machine that may not push to the state branch.
 //! - [`compare`] reads the difference without the network, for `bf sync --check`, the checklist and the
 //!   notice.
+//! - [`once`] stops a sync that would send a receipt or a piece of evidence that was changed since it was written.
 //! - `taken` tells whether the human took a log that no longer begins with what it held.
 //! - [`witness`] tells from the history of the remote's state branch whether a log was cut.
 //! - [`leave`] is the way off a branch: what stays behind on it, and the commands that work in this clone.
@@ -21,13 +22,15 @@ pub mod join;
 pub mod leave;
 pub mod notice;
 pub mod numbers;
+pub mod once;
 pub mod own;
 pub mod sessions;
 pub mod sync;
 mod taken;
+pub mod told;
 pub mod waiting;
 
 pub use crate::history::witness;
 pub use crate::project::factory::{
-    any_remote, copy_first, is_branch_name, shown_dir, shown_name, Factory, Upstream,
+    any_remote, behind_a_copy, copy_first, is_branch_name, shown_dir, shown_name, Factory, Upstream,
 };

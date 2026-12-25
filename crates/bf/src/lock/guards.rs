@@ -23,7 +23,7 @@ pub struct Locked<'a> {
 }
 
 impl Locked<'_> {
-    pub fn state(&mut self) -> R<&crate::events::State> {
+    pub fn state(&mut self) -> R<&crate::state::fold::State> {
         self.cx.state()
     }
     pub fn project(&self) -> &crate::store::Project {

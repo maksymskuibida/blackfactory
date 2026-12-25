@@ -4,7 +4,7 @@
 use crate::common;
 use bf::flow::decide::{decide, Standing};
 use bf::flowcmd::gather::{gather_any, Want};
-use bf::guard::caller::Caller;
+use bf::context::caller::Caller;
 use bf::key::VARIABLE;
 use bf::statecache::Cx;
 use bf::store::Project;
@@ -59,7 +59,7 @@ fn net() -> Net {
     // The workspace log has a line of its own.
     let line = json!({"space": "default", "change": "c0"});
     let line = bf::events::Event::new("space.edit.dropped", line);
-    bf::events::append_to(&p, &bf::events::Scope::Workspace, line).unwrap();
+    bf::context::record::append_to(&p, &bf::events::Scope::Workspace, line).unwrap();
     fs::write(fx.root.join("app.txt"), "app\n").unwrap();
     git(tmp.path(), &["init", "--bare", "-q", "bare.git"]);
     git(&fx.root, &["add", "-A"]);
@@ -390,7 +390,7 @@ fn a_number_in_another_log_moves_too() {
     let p = b.project();
     let used = json!({"space": "default", "log": "default/first", "turn": was, "quote": "second"});
     let used = bf::events::Event::new("space.archived", used);
-    bf::events::append_to(&p, &bf::events::Scope::Workspace, used).unwrap();
+    bf::context::record::append_to(&p, &bf::events::Scope::Workspace, used).unwrap();
     b.sync();
     let is = asked(&b.lines());
     assert_ne!(was, is);
@@ -512,6 +512,11 @@ fn a_moved_final_gate_is_opened_again() {
     let next = b.must(&["next"]).all();
     assert!(next.contains("Open it again"), "{next}");
     b.gate("done", "final");
+    // The page that was published before the sync is the one that its page compares with.
+    let data = b.project().layout.intent_git().join("data/gate-done.json");
+    let page = fs::read_to_string(data).unwrap();
+    let with = "compared with round 1 of the gate done, the last one that was published";
+    assert!(page.contains(with), "{page}");
     b.approve("done");
     assert!(b.standing().final_approved);
 }
@@ -547,7 +552,7 @@ fn a_moved_word_does_not_loosen_the_judge_or_the_absence() {
     // There strict is set once more, and the human goes away.
     let p = a.project();
     let line = bf::flowcmd::events::mode_set(bf::flow::decide::JudgeMode::Strict);
-    bf::events::append(&p, "mode.set", line).unwrap();
+    bf::context::record::append(&p, "mode.set", line).unwrap();
     a.human("I am away for the day.");
     a.must(&["word", "--quote", "I am away", "--absent"]);
     a.sync();
@@ -559,7 +564,7 @@ fn a_moved_word_does_not_loosen_the_judge_or_the_absence() {
     assert_eq!(st.mode, bf::flow::decide::JudgeMode::Strict);
     assert!(!st.loosen_allowed && st.absent);
     // The flag that the hooks and the guard read says the same.
-    let state = bf::events::replay(&b.project()).unwrap();
+    let state = bf::state::fold::replay(&b.project()).unwrap();
     assert!(state.absent.on);
 }
 
@@ -745,7 +750,7 @@ fn a_cloud_key_machine_puts_its_id_into_the_name_of_a_receipt() {
         names
     };
     let names = run(&b);
-    let id = bf::reader::own::machine(&b.project()).unwrap();
+    let id = bf::standing::own::machine(&b.project()).unwrap();
     assert_eq!(names, [format!("rc-{}-00001.toml", id.trim())]);
     let a = n.first();
     a.gate("plan", "design");
@@ -992,7 +997,7 @@ fn a_branch_taken_before_a_second_join_is_not_taken_twice() {
     // The first machine takes it in, and may not push it yet.
     let line = json!({"space": "default", "change": "c1"});
     let line = bf::events::Event::new("space.edit.dropped", line);
-    bf::events::append_to(&c.project(), &bf::events::Scope::Workspace, line).unwrap();
+    bf::context::record::append_to(&c.project(), &bf::events::Scope::Workspace, line).unwrap();
     n.shut_once(&c);
     let said = a.sync();
     assert!(n.bare().join("moved").exists(), "{said}");
@@ -1259,8 +1264,8 @@ fn a_list_from_elsewhere_was_not_seen_here() {
     assert!(shown["seq"].as_u64() < said["seq"].as_u64(), "the list stands before the message now");
     let covered = |m: &Machine| {
         let lines = m.lines();
-        let human = bf::events::replay(&m.project()).unwrap().human_words;
-        bf::reader::own::covered(&lines, &human)
+        let human = bf::state::fold::replay(&m.project()).unwrap().human_words;
+        bf::standing::own::covered(&lines, &human)
     };
     b.bf(&["word", "--quote", "I saw the whole list", "--seen"]);
     let o = b.bf(&["word", "--quote", "Fine, I saw the whole list", "--keep", &id]);
@@ -1297,8 +1302,8 @@ fn a_flag_line_after_the_join_for_a_moved_message_moves_nothing() {
     let turn = find(&b.lines(), "human.turn", "I'm here")["seq"].clone();
     let p = b.project();
     let line = json!({"session": b.session, "by": "message", "turn": turn});
-    bf::events::append(&p, "absent.release", line).unwrap();
-    assert!(bf::events::replay(&p).unwrap().absent.on);
+    bf::context::record::append(&p, "absent.release", line).unwrap();
+    assert!(bf::state::fold::replay(&p).unwrap().absent.on);
 }
 
 #[test]
@@ -2062,8 +2067,10 @@ fn lines_that_nobody_here_knew_stay(fetched: bool) {
     let said = a.no();
     assert!(said.contains("would be lost"), "{said}");
     assert_eq!(n.tip(), tip);
-    // As the "no" says: the remote's log, and the human takes that one.
-    run_step(&a, &said, "restore --source=");
+    // As the "no" says: the remote's log, and the human takes that one. The lines that only this machine had are kept.
+    let before = a.text();
+    run_last(&a, &said, "{ test -e ");
+    assert_eq!(crate::sync_remote::kept_copies(&a.root), [before]);
     take_the_log(&a);
     a.sync();
     a.verifies();
@@ -2172,6 +2179,10 @@ fn a_taken_log_that_waits_is_not_joined_with_lines_it_did_not_know() {
     let from = said.find("diff HEAD ").unwrap();
     let command = said[from..].split('`').next().unwrap();
     let diff = git(&a.root, &command.split(' ').collect::<Vec<_>>());
+    // The command that takes a file of the branch cannot name it, so the text asks for a copy of the one here first.
+    for part in said.split("restore --source=").skip(1) {
+        assert!(part.contains("copy the file that is here"), "{said}");
+    }
     assert!(diff.contains("a word from here") && diff.contains("head.accept"), "{diff}");
     assert!(said.contains(&format!("push origin --delete {}`", branches[0])), "{said}");
     // The machine that sent it is told what to do, as for any taken log.
@@ -2285,8 +2296,8 @@ fn a_page_that_both_machines_linked_covers_its_lines_without_a_seal() {
     a.sync();
     b.approve("plan");
     let covered = |m: &Machine| {
-        let human = bf::events::replay(&m.project()).unwrap().human_words;
-        bf::reader::own::covered(&m.lines(), &human)
+        let human = bf::state::fold::replay(&m.project()).unwrap().human_words;
+        bf::standing::own::covered(&m.lines(), &human)
     };
     let before = covered(&b);
     assert!(!before.is_empty(), "the page showed the decision");
@@ -2487,7 +2498,7 @@ impl Machine<'_> {
     /// The accepted text, by the log and by the copy the hooks read, which have to agree.
     fn in_force(&self, path: &str) -> Option<String> {
         let p = self.project();
-        let by_log = bf::events::rulefile::accepted_text(&p, path).unwrap().and_then(|a| a.text);
+        let by_log = bf::state::rulefiles::in_force::accepted_text(&p, path).unwrap().and_then(|a| a.text);
         let copy = bf::rulefiles::quick::fresh(&p).unwrap();
         assert_eq!(copy.accepted(path), by_log);
         by_log
@@ -2697,6 +2708,9 @@ fn a_rule_file_solved_with_a_text_that_nobody_accepted_is_not_taken() {
     let o = a.bf(&["sync", "--solved", &old]);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.all().contains("nobody accepted") && o.all().contains("--rule CLAUDE.md"), "{}", o.all());
+    // The remote's text can take its place, and the text here is kept first.
+    run_last(&a, &o.all(), "{ test -e ");
+    assert_eq!(crate::sync_remote::kept_copies(&a.root), ["Be careful, slow and brave.\n"]);
     assert_eq!(n.tip(), old);
     // The remote's text changes. The one of before counts as solved no more, and nothing is committed of it.
     b.asked_for("CLAUDE.md", "Be careful, brave and kind.\n", "Tell them to be kind.");
@@ -3341,6 +3355,22 @@ fn a_removal_that_nobody_accepted_does_not_take_an_accepted_text_away() {
     assert_eq!(git(&n.bare(), &["show", "main:CLAUDE.md"]).trim(), SLOW.trim());
 }
 
+/// The other machine removed the file, and the text it was solved with here is one that nobody accepted. The step that
+/// takes the file away keeps that text.
+#[test]
+fn a_step_that_takes_a_solved_file_away_keeps_its_text() {
+    let n = one_text_and_one_removal(false);
+    let (a, b) = (n.first(), n.again("b"));
+    b.sync();
+    a.no();
+    fs::write(a.root.join("CLAUDE.md"), "Nobody accepted this.\n").unwrap();
+    let no = a.bf(&["sync", "--solved", &n.tip()]);
+    assert_eq!(no.code, 2, "{}", no.all());
+    run_last(&a, &no.all(), "{ test -e ");
+    assert!(!a.root.join("CLAUDE.md").exists(), "{}", no.all());
+    assert_eq!(crate::sync_remote::kept_copies(&a.root), ["Nobody accepted this.\n"]);
+}
+
 /// Two machines carry the same rule of an old run over, and only one of them has that run, so the line on its layer
 /// differs. The human's word on the one proposal says something of the other one all the same.
 #[test]
@@ -3401,7 +3431,7 @@ fn a_second_start_of_an_old_run_reaches_the_other_machine() {
     for to in ["default/first", "side/other", "default/first"] {
         let line = json!({"run": "main/before", "to": to});
         let place = bf::events::Place::Workspace;
-        bf::events::append_many_at(&a.project(), place, vec![("oldrun.started".into(), line)]).unwrap();
+        bf::context::record::append_many_at(&a.project(), place, vec![("oldrun.started".into(), line)]).unwrap();
         a.sync();
         b.sync();
         let entry = bf::oldrun::state::entry(&b.project().state_dir(), "main/before");

@@ -16,6 +16,8 @@
 "oldrun.pair.not_later" = "the proposal calls {of} the later one, or speaks of the time beside it, and the human did not approve the quoted words of it last. A record that was amended elsewhere makes its other sentences no younger. Propose the other text, or give a reason that does not speak of the time."
 "oldrun.pair.dates" = "the proposal calls {of} the later one, which is right, and the dates of the entry do not show it. Give the time since when the quoted words stand, and not when the record was approved last: `one: {one}, {one_at}` and `other: {other}, {other_at}`."
 "oldrun.pair.not_theirs" = "the words \"{said}\" stand in no message of the human that answers this entry. Copy whole sentences of the message. It has to name the entry or one of its two ids, or answer a question that does."
+"oldrun.pair.other_named" = "the entry says that they picked {picked}, and their words \"{said}\" name only the other text. {one}: {words} | {other}: {others} | Enter the text that they named. When they meant {picked}, ask them again, with {one} and {other} in the answers."
+"oldrun.pair.none_named" = "the entry says that they picked {picked}, and their words \"{said}\" name neither text. {one}: {words} | {other}: {others} | Quote the sentence that names the text that holds: by its id, by its whole words, or as the first text or the second text. When no sentence of theirs does, ask them again, with the names of both texts in the answers."
 "oldrun.pair.half_pick" = "an answer needs both `picked:` and `said:`, what they picked and their words."
 "oldrun.pair.bad_pick" = "`{picked}` is no pick. Write {one}, {other}, `both` or `neither`."
 "oldrun.pair.unit" = "{n} ({field}): {text}"
@@ -25,6 +27,10 @@
 "oldrun.pair.overruled.neither" = "  THE HUMAN PICKED AGAINST THE PROPOSAL: {id} | {one}: {words} | {other}: {others} | They let neither hold: {said} | Fail this promise when it still says one of the two, or something else than their answer."
 "oldrun.pair.in_place" = "{field}: {text}"
 "oldrun.pair.left_out" = "the entry stands under \"Not carried\". Give the contradictions a section of their own."
+
+# How the human names a side of an entry by its place, each after a bar. A person reads none of this.
+"oldrun.pair.ways_to_say_first" = "first text | first one | first place | first holds"
+"oldrun.pair.ways_to_say_second" = "second text | second one | second place | second holds"
 
 # The words by which a proposal says that its text is the younger one, each after a bar. A person reads none of this.
 "oldrun.pair.ways_to_say_later" = "later | latest | last | newer | newest | younger | youngest | recent"

@@ -181,10 +181,10 @@ fn a_new_session_file_records_when_the_session_first_met_the_engine() {
     let fx = Fx::new();
     let p = fx.project();
     let t0 = bf::util::now_secs();
-    let f = files::settle_new(&p, "sess-fs").unwrap();
+    let f = bf::session::marks::settle_new(&p, "sess-fs").unwrap();
     assert!(f.first_seen >= t0 && f.first_seen <= bf::util::now_secs());
     // Later calls and later writes keep the first time.
-    let again = files::settle_new(&p, "sess-fs").unwrap();
+    let again = bf::session::marks::settle_new(&p, "sess-fs").unwrap();
     assert_eq!(again.first_seen, f.first_seen);
     files::update(&p, "sess-fs", |f| {
         f.unknown_counted = true;

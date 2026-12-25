@@ -57,7 +57,7 @@ pub(super) fn run(p: &Project, payload: &Value, make_cx: &MakeCx, warm: &MakeCx)
     let rules = take_back_rule_changes(p, payload);
     // An edit of the way of building stays, so it goes on the list for the human here.
     if way && !reader && shape::writable(p) && p.layout.has_intent() {
-        let _ = crate::cli::views_cmd::note_policy_change(&mut make_cx(p));
+        let _ = crate::around::view::note_policy_change(&mut make_cx(p));
     }
     let reminded = match reader {
         true => super::around::on_reader(p, "stop", payload, make_cx),
@@ -83,7 +83,7 @@ fn held(answer: Option<&Value>) -> bool {
 fn record_spooled(cx: &mut Cx) -> Said {
     let _cap = crate::lock::cap_wait(CATCH_UP_MS);
     let budget = crate::turn_spool::Budget::of_ms(CATCH_UP_MS);
-    let (say, _) = crate::turn_spool::catch_up(cx, budget);
+    let (say, _) = crate::upkeep::catch_up::catch_up(cx, budget);
     Said {
         human: say.human,
         claude: say.conductor,
@@ -118,6 +118,7 @@ fn sync(p: &Project, payload: &Value, make_cx: &MakeCx) -> Said {
         let text = t("join.turn.no_branch", &[]);
         return once(p, &end, "join.turn.no_branch", text.clone(), text);
     }
+    let _settled = crate::gitx::settled();
     match compare::to_send(p) {
         Ok(false) => return Said::default(),
         Ok(true) => {}
@@ -130,7 +131,7 @@ fn sync(p: &Project, payload: &Value, make_cx: &MakeCx) -> Said {
     match sync::run(&mut make_cx(p), &mut |subjects| others = subjects.to_vec()) {
         Ok(report) => {
             let _ = std::fs::remove_file(p.state_dir().join(SAID));
-            use crate::cli::sync_cmd::{news_of, rules_of};
+            use crate::remote::told::{news_of, rules_of};
             let (news, rules) = (news_of(&report), rules_of(&report));
             let mut human = [news.clone(), rules.clone()].concat();
             if !others.is_empty() {

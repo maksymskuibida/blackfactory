@@ -5,9 +5,14 @@
 //! commands gather the data (`flowcmd::gather`), call this module and act on its answer.
 
 pub mod above;
+mod answer;
 pub mod decide;
+mod event;
 pub mod fingerprint;
 pub mod page;
+mod read;
+mod replay;
+mod standing;
 
 #[cfg(test)]
 mod bounded;
@@ -15,5 +20,7 @@ mod bounded;
 mod gen;
 #[cfg(test)]
 mod joined;
+#[cfg(kani)]
+mod proofs;
 #[cfg(test)]
 mod props;

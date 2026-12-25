@@ -431,7 +431,7 @@ impl OldProject {
     }
 
     /// The workspace log's turns and the first intent's turns, read by the library.
-    fn turns(&self) -> (Vec<serde_json::Value>, bf::events::State) {
+    fn turns(&self) -> (Vec<serde_json::Value>, bf::state::fold::State) {
         let mut p = bf::store::Project::discover(&self.root).unwrap();
         p.state_base = Some(self.state_base.clone());
         let ws = bf::events::load_workspace_log(&p).unwrap();
@@ -441,7 +441,7 @@ impl OldProject {
             .filter(|e| e["kind"] == "human.turn")
             .cloned()
             .collect();
-        (turns, bf::events::replay(&p).unwrap())
+        (turns, bf::state::fold::replay(&p).unwrap())
     }
 }
 

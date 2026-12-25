@@ -7,99 +7,38 @@
 //! input lists, and names the tools refused under the flag, by name or by prefix. A tool that no list
 //! names passes unseen: D-94 states it as a limit.
 
-use super::{deny, Decision};
-use crate::adapter::{ToolField, DATA};
-use crate::strings::t;
+use super::budget::check_bash_budgeted;
+use super::code_text::{code_has_call, literal_spans, without_comment_lines};
+use super::engine_calls::as_the_engine_reads;
+use super::programs::basename;
+use super::refusals::No;
+use super::variables::{assigned_vars, subst_vars, var_readings};
+use crate::adapter::DATA;
+use crate::context::caller::tools::{input_texts, listed};
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// Does the tool name match a policy entry, by name or by prefix (a trailing `*` is dropped)?
-fn named_by(entry: &str, tool: &str) -> bool {
-    let e = entry.trim().trim_end_matches('*');
-    !e.is_empty() && tool.starts_with(e)
-}
-
-fn policy_list(v: &Value) -> impl Iterator<Item = &str> {
-    v.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|x| x.as_str())
-}
-
-/// The field of a tool in an adapter list, when the tool is one of its entries.
-fn adapter_entry<'a>(list: &'a [ToolField], tool: &str) -> Option<&'a ToolField> {
-    list.iter().find(|e| e.tool == tool)
-}
-
-/// Every string in a value, keys left out.
-fn texts_of(v: &Value, out: &mut Vec<String>) {
-    match v {
-        Value::String(s) => out.push(s.clone()),
-        Value::Array(a) => a.iter().for_each(|x| texts_of(x, out)),
-        Value::Object(m) => m.values().for_each(|x| texts_of(x, out)),
-        _ => {}
-    }
-}
-
-/// The texts a tool's input carries in a field, or every text of the input when the field is empty.
-pub(super) fn input_texts(ti: &Value, field: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    if field.is_empty() {
-        texts_of(ti, &mut out);
-    } else if let Some(v) = ti.get(field) {
-        texts_of(v, &mut out);
-    }
-    out
-}
-
-/// How a tool is listed for a rule: by the adapter with its field, or by the policy (every text).
-pub(super) fn listed(adapter: &[ToolField], policy: &Value, tool: &str) -> Option<String> {
-    if let Some(e) = adapter_entry(adapter, tool) {
-        return Some(e.field.to_string());
-    }
-    policy_list(policy)
-        .any(|e| named_by(e, tool))
-        .then(String::new)
-}
-
-fn step_lines(key: &str) -> Vec<String> {
-    t(key, &[])
-        .lines()
-        .map(|l| l.trim().to_string())
-        .filter(|l| !l.is_empty())
-        .collect()
-}
-
-fn denial(group: &str, tool: &str) -> Decision {
-    let v = [("tool", tool)];
-    let steps = step_lines(&format!("guard_absent.{group}.steps"));
-    let steps: Vec<&str> = steps.iter().map(|s| s.as_str()).collect();
-    deny(
-        &t(&format!("guard_absent.{group}.refused"), &v),
-        &t(&format!("guard_absent.{group}.because"), &v),
-        &steps,
-        &t(&format!("guard_absent.{group}.worked"), &v),
-    )
-}
-
 /// The listed tools in the one flow: a command line one of them runs is judged as the shell tool's, and
 /// text one of them types or sends may not hold a command that is the human's own word.
-pub(super) fn listed_call(tool: &str, ti: &Value, table: &Value, cwd: &str) -> Option<Decision> {
+pub(super) fn listed_call(tool: &str, ti: &Value, table: &Value, cwd: &str) -> Result<(), No> {
     if let Some(field) = listed(DATA.command_tools, &table["command_tools"], tool) {
         for text in input_texts(ti, &field) {
-            let d = super::check_bash_budgeted(table, cwd, &text);
-            if !d.allow {
-                return Some(d);
-            }
+            check_bash_budgeted(table, cwd, &text)?;
         }
     }
-    let field = listed(DATA.input_tools, &table["input_tools"], tool)?;
+    let Some(field) = listed(DATA.input_tools, &table["input_tools"], tool) else {
+        return Ok(());
+    };
     let types_it = input_texts(ti, &field).iter().any(|text| {
         let low = text.to_lowercase();
         let named = |c: &&str| holds_command(&low, &c.to_lowercase());
         DATA.absent_commands.iter().any(named)
     });
-    types_it.then(|| denial("typed", tool))
+    let tool = tool.to_string();
+    match types_it {
+        true => Err(No::TypesHumanCommand { tool }),
+        false => Ok(()),
+    }
 }
 
 /// Whether the text holds the command as a word of its own. In `commands/NAME.md` it is a part of a path.
@@ -119,7 +58,7 @@ fn holds_command(text: &str, command: &str) -> bool {
 /// Is a program word one of the harness's own programs (`claude`)? Case is ignored, as for the engine's
 /// name, since the default macOS volume opens `/usr/local/bin/Claude` as `claude`.
 fn is_harness_program(w: &str) -> bool {
-    let b = super::basename(w.strip_prefix('=').unwrap_or(w));
+    let b = basename(w.strip_prefix('=').unwrap_or(w));
     DATA.programs.iter().any(|p| b.eq_ignore_ascii_case(p)) || is_harness_package(w)
 }
 
@@ -178,15 +117,12 @@ fn starts_harness(
     let args = &words[i + 1..];
     let named = |w: &str| {
         is_harness_program(w)
-            || (w.contains('$')
-                && vars
-                    .iter()
-                    .any(|v| is_harness_program(&super::subst_vars(w, v))))
+            || (w.contains('$') && vars.iter().any(|v| is_harness_program(&subst_vars(w, v))))
     };
     if named(prog) {
         return with(args);
     }
-    let base = super::basename(prog);
+    let base = basename(prog);
     if matches!(base, "node" | "nodejs" | "bun" | "deno")
         && args.iter().any(|a| in_harness_package(a))
         && with(args)
@@ -196,7 +132,7 @@ fn starts_harness(
     if base == "osascript" {
         let hit = osascript_lines(args).iter().any(|l| {
             let parsed = crate::shell::commands(l);
-            let v = super::var_readings(&super::assigned_vars(&parsed));
+            let v = var_readings(&assigned_vars(&parsed));
             parsed.iter().any(|p| starts_harness(&p.words, &v, with))
         });
         if hit {
@@ -259,7 +195,7 @@ fn takes_up_a_session(args: &[String], vars: &[HashMap<String, String>]) -> bool
     args.iter().take_while(|a| *a != "--").any(|a| {
         takes(a)
             || vars.iter().any(|v| {
-                super::subst_vars(a, v)
+                subst_vars(a, v)
                     .split_whitespace()
                     .next()
                     .is_some_and(takes)
@@ -269,24 +205,24 @@ fn takes_up_a_session(args: &[String], vars: &[HashMap<String, String>]) -> bool
 
 /// A shell command that hands words to a session that already exists is refused, however the harness is
 /// reached.
-pub(super) fn resume_denial(cmd: &str) -> Option<Decision> {
+pub(super) fn resume_denial(cmd: &str) -> Option<No> {
     let parsed = crate::shell::commands(cmd);
-    let vars = super::var_readings(&super::assigned_vars(&parsed));
+    let vars = var_readings(&assigned_vars(&parsed));
     let hit = parsed
         .iter()
         .any(|p| starts_harness(&p.words, &vars, &|a| takes_up_a_session(a, &vars)));
-    hit.then(|| denial("resume", ""))
+    hit.then_some(No::ResumesSession)
 }
 
 /// Code handed to an interpreter that takes up a session: a line it hands to a shell, or an argument list
 /// that starts with the harness's program. A plain start of the harness is open, as it is in the shell.
-pub(super) fn resume_code_denial(code: &str) -> Option<Decision> {
-    let code = super::without_comment_lines(code);
-    if !super::code_has_call(&code) {
+pub(super) fn resume_code_denial(code: &str) -> Option<No> {
+    let code = without_comment_lines(code);
+    if !code_has_call(&code) {
         return None;
     }
     let chars: Vec<char> = code.chars().collect();
-    let literals: Vec<String> = super::literal_spans(&chars)
+    let literals: Vec<String> = literal_spans(&chars)
         .into_iter()
         .map(|(text, _, _)| text)
         .collect();
@@ -302,9 +238,9 @@ pub(super) fn resume_code_denial(code: &str) -> Option<Decision> {
         .position(|l| is_harness_program(l.trim()))
         .is_some_and(|k| takes_up_a_session(&literals[k + 1..], &[]));
     if list {
-        return Some(denial("resume", ""));
+        return Some(No::ResumesSession);
     }
-    engine_call_in_code(&code, "hook").then(|| denial("hook", ""))
+    engine_call_in_code(&code, "hook").then_some(No::RunsHook)
 }
 
 /// The words of code, with quotes, commas, brackets and the signs between them read as spaces.
@@ -319,8 +255,8 @@ fn words_of_code(code: &str) -> Vec<String> {
 pub(super) fn engine_call_in_code(code: &str, sub: &str) -> bool {
     let tokens = words_of_code(code);
     (0..tokens.len()).any(|k| {
-        super::basename(&tokens[k]).eq_ignore_ascii_case("bf")
-            && super::light::as_the_engine_reads(&tokens[k..tokens.len().min(k + 24)])
+        basename(&tokens[k]).eq_ignore_ascii_case("bf")
+            && as_the_engine_reads(&tokens[k..tokens.len().min(k + 24)])
                 .first()
                 .is_some_and(|w| w == sub)
     })

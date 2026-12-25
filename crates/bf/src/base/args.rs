@@ -23,6 +23,7 @@ const VALUE_FLAGS: &[&str] = &[
     "key",
     "scope",
     "solved",
+    "let-go",
     "quote",
     "for",
     "token",

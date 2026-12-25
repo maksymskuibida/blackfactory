@@ -26,13 +26,15 @@ pub fn hash_of(text: &str) -> String {
 }
 
 /// `text` is the file's text, or `None` when there is no file; `last` is the hash of the last
-/// `policy.noticed` event of the intent.
-pub fn seen(text: Option<&str>, last: Option<&str>) -> Seen {
+/// `policy.noticed` event of the intent. `is_new` says whether no intent of the project noticed a text yet: until then the
+/// title alone, as `bf init` writes it, is no edit, because nobody has written a word of advice.
+pub fn seen(text: Option<&str>, last: Option<&str>, is_new: impl FnOnce() -> bool) -> Seen {
     let Some(text) = text else {
         return Seen::Missing;
     };
     let hash = hash_of(text);
-    if last == Some(hash.as_str()) {
+    let untouched = last.is_none() && text == t("cli.init.advice_file", &[]) && is_new();
+    if untouched || last == Some(hash.as_str()) {
         Seen::Same
     } else {
         Seen::Edited { hash }
@@ -73,15 +75,35 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_no_event_and_a_first_sight_is_an_edit() {
-        assert_eq!(seen(None, None), Seen::Missing);
-        assert_eq!(seen(None, Some("abc")), Seen::Missing);
-        let Seen::Edited { hash } = seen(Some("be kind"), None) else {
+        assert_eq!(seen(None, None, || true), Seen::Missing);
+        assert_eq!(seen(None, Some("abc"), || true), Seen::Missing);
+        let Seen::Edited { hash } = seen(Some("be kind"), None, || true) else {
             panic!("a first sight is an edit")
         };
         assert_eq!(hash, hash_of("be kind"));
-        assert_eq!(seen(Some("be kind"), Some(&hash)), Seen::Same);
+        assert_eq!(seen(Some("be kind"), Some(&hash), || true), Seen::Same);
         assert!(matches!(
-            seen(Some("be kinder"), Some(&hash)),
+            seen(Some("be kinder"), Some(&hash), || true),
+            Seen::Edited { .. }
+        ));
+    }
+
+    #[test]
+    fn the_title_that_init_wrote_is_an_edit_only_after_another_text() {
+        let title = t("cli.init.advice_file", &[]);
+        assert_eq!(seen(Some(&title), None, || true), Seen::Same);
+        assert!(matches!(
+            seen(Some(&title), None, || false),
+            Seen::Edited { .. }
+        ));
+        let more = format!("{title}\n## The way of building\n\nIn small steps.\n");
+        assert!(matches!(
+            seen(Some(&more), None, || true),
+            Seen::Edited { .. }
+        ));
+        let last = hash_of(&more);
+        assert!(matches!(
+            seen(Some(&title), Some(&last), || true),
             Seen::Edited { .. }
         ));
     }

@@ -84,6 +84,6 @@ fn the_mark_of_a_used_message_lies_in_the_log_of_the_message() {
         .collect();
     assert!(!marks.is_empty(), "{:?}", log.events);
     assert!(marks.iter().all(|m| m["turn"] == turn));
-    let st = events::replay_log_with(&log, &bf::decisions::Words::default());
+    let st = bf::state::fold::replay_log_with(&log, &bf::decisions::Words::default());
     assert!(st.turns.iter().find(|t| json!(t.seq) == turn).unwrap().used);
 }

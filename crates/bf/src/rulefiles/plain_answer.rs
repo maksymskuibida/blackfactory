@@ -445,7 +445,7 @@ pub fn by_name(id: &str) -> String {
 }
 
 /// Whether the message accepts this change by hand: with "Keep" and its id, or with "I approve the change of" and the id or the
-/// file. No judge reads a Keep, and "Keep CLAUDE.md" or a yes can mean the text from before. Nothing may stand beside it that
+/// file. No judge reads a Keep, and a yes can mean the text from before. The bare "Keep CLAUDE.md." is not read here, because it depends on what stands in the file. Nothing may stand beside it that
 /// the engine does not know. `message` has [`by_name`] in the place of each file's name, and `all` are the ids of all
 /// entries about files.
 pub fn keeps_edit(message: &str, id: &str, all: &[&String]) -> bool {

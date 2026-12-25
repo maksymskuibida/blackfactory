@@ -6,7 +6,7 @@ use super::super::{out, start_dir, token_place, Args};
 use crate::cli::context_of;
 use crate::events;
 use crate::hook::MakeCx;
-use crate::refusal::{from_key, R};
+use crate::refusal::{from_key, Refusal, R};
 use crate::session::{Ctx, Named};
 use crate::spacefiles::edit;
 use crate::statecache::Cx;
@@ -75,10 +75,21 @@ fn make(args: &Args, cx: &mut Cx, space: &str) -> R<()> {
             first,
             t("cli.space_edit.made.note", &[]),
             t("cli.space_edit.next", &[]),
+            not_put_back_group(&v),
         ]
         .join("\n")
+        .trim_end()
+        .to_string()
     });
     Ok(())
+}
+
+/// The writes that the look could not undo, each as the refusal it is.
+fn not_put_back_group(v: &Value) -> String {
+    let all = v["not_put_back"].as_array().into_iter().flatten();
+    all.filter_map(Refusal::from_json)
+        .map(|r| r.text())
+        .collect()
 }
 
 fn put_back_group(v: &Value) -> String {
@@ -122,11 +133,15 @@ fn diff(args: &Args, cx: &mut Cx, space: &str) -> R<()> {
     let v = edit::diff(cx, space)?;
     out(args, &v, || {
         if v["none"] == true {
-            return [t("cli.space_edit.diff.none", &[]), put_back_group(&v)]
-                .into_iter()
-                .filter(|x| !x.is_empty())
-                .collect::<Vec<_>>()
-                .join("\n");
+            return [
+                t("cli.space_edit.diff.none", &[]),
+                not_put_back_group(&v),
+                put_back_group(&v),
+            ]
+            .into_iter()
+            .filter(|x| !x.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
         }
         let mut s = format!(
             "{}\n",
@@ -167,10 +182,11 @@ fn diff(args: &Args, cx: &mut Cx, space: &str) -> R<()> {
         }
         s.push('\n');
         s.push_str(&building_group(&v));
-        let pb = put_back_group(&v);
-        if !pb.is_empty() {
-            s.push('\n');
-            s.push_str(&pb);
+        for group in [not_put_back_group(&v), put_back_group(&v)] {
+            if !group.is_empty() {
+                s.push('\n');
+                s.push_str(&group);
+            }
         }
         s.push('\n');
         if v["relisted"] == true {
@@ -195,7 +211,7 @@ fn accept(args: &Args, cx: &mut Cx, ctx: &Ctx, space: &str) -> R<()> {
     let p = cx.project();
     // Before the pass is spent.
     events::require_writable(p, events::Place::Workspace)?;
-    crate::guard::caller::take(p, args)?;
+    crate::context::caller::take(p, args)?;
     let v = edit::accept(cx, ctx, space, quote)?;
     out(args, &v, || {
         let rows: Vec<Vec<String>> = v["files"]

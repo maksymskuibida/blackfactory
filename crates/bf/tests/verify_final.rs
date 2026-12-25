@@ -4,7 +4,7 @@
 use crate::common;
 use bf::flowcmd::gate;
 use bf::flowcmd::word::{self, WordIn};
-use bf::guard::caller::Caller;
+use bf::context::caller::Caller;
 use bf::statecache::Cx;
 use bf::store::Project;
 use bf::verify::record::{record, Handed};
@@ -79,7 +79,7 @@ pub fn verified(fx: &Fx, p: &Project, results: &str) {
 }
 
 /// The items of the section `name` of the page data.
-fn items<'a>(data: &'a Value, name: &str) -> Vec<&'a Value> {
+pub fn items<'a>(data: &'a Value, name: &str) -> Vec<&'a Value> {
     data["sections"]
         .as_array()
         .unwrap()
@@ -101,7 +101,7 @@ fn fact<'a>(item: &'a Value, name: &str) -> &'a str {
 }
 
 /// Build the page with the script that ships beside the main-session skill.
-fn build_page(data: &Path) -> Result<(), String> {
+pub fn build_page(data: &Path) -> Result<(), String> {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page/build.py");
     let out = tempfile::tempdir().unwrap();
     let o = Command::new("python3")

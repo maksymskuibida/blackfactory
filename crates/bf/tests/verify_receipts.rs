@@ -264,7 +264,7 @@ fn token_of(fx: &Fx, n: u64) -> String {
     let content = bf::verify::content::started_content(&places).unwrap();
     let mut line = bf::flowcmd::events::verify_started(n, "asker", &content, "");
     line["token_hash"] = serde_json::json!(bf::flowcmd::token::hash(&token));
-    bf::events::append(&p, "verify.started", line).unwrap();
+    bf::context::record::append(&p, "verify.started", line).unwrap();
     token
 }
 
@@ -291,7 +291,7 @@ fn verify_run_is_refused_with_no_token_or_a_token_that_is_not_a_verifiers() {
     // The token of an ask of the judge.
     let other = bf::flowcmd::token::fresh().unwrap();
     let line = serde_json::json!({"token_hash": bf::flowcmd::token::hash(&other)});
-    bf::events::append(&fx.project(), "verdict.asked", line).unwrap();
+    bf::context::record::append(&fx.project(), "verdict.asked", line).unwrap();
     let o = fx.refused(&["verify", "run", "--token", &other, "name", "--", "true"]);
     assert!(o.stderr.contains("not the verifier token"), "{}", o.stderr);
     let o = fx.refused(&["verify", "run", "--token", "made-up", "name", "--", "true"]);

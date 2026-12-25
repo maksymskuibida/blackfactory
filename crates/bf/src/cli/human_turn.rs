@@ -1,6 +1,7 @@
 //! `bf human-turn`: the hook that records a message of the human.
 
 use super::{pretty, project, read_stdin, start_dir, Args};
+use crate::context::open::place_of_turn;
 use crate::gates;
 use crate::refusal::R;
 use crate::store::Project;
@@ -11,7 +12,7 @@ use std::path::PathBuf;
 pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()> {
     let budget = crate::turn_spool::Budget::hook(crate::turn_spool::hook_start());
     let text = read_stdin();
-    let waits_for_rebuild = crate::events::rebuild::is_awaited;
+    let waits_for_rebuild = crate::upkeep::rebuild::is_awaited;
     if crate::store::Project::discover_workspace(&start_dir(args))
         .is_ok_and(|p| crate::reader::is_reader(&p) && !waits_for_rebuild(&p))
     {
@@ -61,7 +62,7 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
     }
     // Everything after the record is best effort within the budget: the write to the log,
     // the flag's part of the turn, the guard table. What is skipped stays due (see `turn_spool`).
-    let (mut say, written) = crate::turn_spool::catch_up(&mut cx, budget);
+    let (mut say, written) = crate::upkeep::catch_up::catch_up(&mut cx, budget);
     if args.has("json") {
         let ev = written
             .iter()
@@ -115,50 +116,4 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
         println!("{}", pretty(&out));
     }
     Ok(())
-}
-
-/// The project a message of the human is written to, and whether its session is on a run of the old flow.
-/// The log is the log of the intent the session works on, when its file names one. A session tied to a
-/// space and no intent, and one tied to nothing, have the workspace log, with no intent id; the hook ties
-/// nothing and writes no mark (D-51). A message with no session id goes to the log of the workspace's
-/// current intent when one is set, else to the workspace log. `or_else` finds the project where the folder
-/// belongs to none.
-///
-/// In the one flow a word is never written to a run of the old flow: not to its log, not to its spool. The
-/// words of a session on one are kept in the workspace log, so that the human can ask for the run to be
-/// taken over and a new intent can be made on those words.
-pub(crate) fn place_of_turn(
-    dir: &std::path::Path,
-    session: &str,
-    file: Option<&crate::session::files::SessionFile>,
-    or_else: impl FnOnce() -> R<Project>,
-) -> R<(Project, bool)> {
-    let tied = if session.is_empty() {
-        // The workspace's current intent, which a flat first intent never is by itself (D-51).
-        let root = crate::store::layout::project_root(dir).unwrap_or_else(|| dir.to_path_buf());
-        crate::session::current::of_root(&root)
-    } else {
-        file.and_then(|f| f.space.clone().zip(f.intent.clone()))
-    };
-    let p = match tied {
-        Some((space, intent)) => {
-            Project::discover_in(dir, &space, &intent).or_else(|_| workspace_only(dir))
-        }
-        None => workspace_only(dir),
-    }
-    .or_else(|_| or_else())?;
-    let on_old = p.layout.has_intent() && !crate::hook::shape::writable(&p);
-    Ok(if on_old {
-        (workspace_only(dir)?, true)
-    } else {
-        (p, false)
-    })
-}
-
-/// The project of the workspace with no intent in hand, even where the flat first intent of an old
-/// project would be: a message of a session tied to no intent lies in the workspace log (D-52).
-fn workspace_only(dir: &std::path::Path) -> R<Project> {
-    let mut p = Project::discover_workspace(dir)?;
-    p.layout.intent = None;
-    Ok(p)
 }

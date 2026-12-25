@@ -3,7 +3,7 @@
 
 use super::files::{is_record, texts_of};
 use super::{check_cmd, facts_of};
-use crate::events::Turn;
+use crate::context::caller::origin::{Recorded, Transcripts};
 use crate::flow::page::{Item, Page};
 use crate::flowcmd::moved::Moved;
 use crate::oldrun::coverage::WayOut;
@@ -16,6 +16,7 @@ use crate::oldrun::rules::Standing;
 use crate::oldrun::sentences::{collapsed, says};
 use crate::oldrun::{check, detect, moving_here, state, units};
 use crate::refusal::{from_key, R};
+use crate::state::fold::Turn;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
@@ -42,12 +43,12 @@ impl Said {
     /// question it was picked for does.
     pub(super) fn answers(&self, words: &str, ids: &[&str]) -> Option<String> {
         let names = |text: &str| ids.iter().any(|id| check::mentions(text, id));
-        let answers = |x: &&Turn| {
-            names(&x.about())
-                && says(&x.text, words)
-                && crate::gates::not_typed(&self.p, &x.session, &x.prompt, &x.text).is_none()
-        };
-        let found = self.turns.iter().rev().find(answers)?;
+        let fits = |x: &&Turn| names(&x.about()) && says(&x.text, words);
+        let fitting: Vec<&Turn> = self.turns.iter().rev().filter(fits).collect();
+        let asked = fitting.iter().map(|x| Recorded::of_turn(x));
+        let transcripts = Transcripts::of(&self.p).expecting(asked);
+        let is_typed = |x: &&Turn| transcripts.not_typed(Recorded::of_turn(x)).is_none();
+        let found = fitting.into_iter().find(is_typed)?;
         let text = collapsed(&found.text);
         Some(match found.picked {
             false => text,

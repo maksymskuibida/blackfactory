@@ -122,6 +122,12 @@ impl Drop for Remember {
     }
 }
 
+/// Somebody was waited for, and they or the person may have changed anything meanwhile: nothing that was answered counts.
+pub fn forget_after_a_wait() {
+    forget();
+    SETTLED.with(|s| s.borrow_mut().clear());
+}
+
 /// Another process may have changed the repository: what was answered is asked again.
 pub fn forget() {
     KEPT.with(|k| k.borrow_mut().1.clear());
@@ -136,6 +142,116 @@ fn answer(q: Question, out: &Out) {
         let mut k = k.borrow_mut();
         if k.0 > 0 {
             k.1.insert(q, out.clone());
+        }
+    });
+}
+
+// ---- answers that nothing changes while one piece of work runs ----
+
+/// How much of the answers of [`settled`] is held at most, in bytes. What does not fit is asked again.
+const SETTLED_BYTES: usize = 32 << 20;
+
+#[derive(Default)]
+struct Settled {
+    holders: usize,
+    /// How many of them hold the person's ignore setting too.
+    of_the_setting: usize,
+    bytes: usize,
+    answers: std::collections::HashMap<(std::path::PathBuf, Vec<String>), Out>,
+}
+
+impl Settled {
+    fn clear(&mut self) {
+        self.answers.clear();
+        self.bytes = 0;
+    }
+}
+
+thread_local! {
+    static SETTLED: std::cell::RefCell<Settled> = Default::default();
+}
+
+/// While it lives, the few questions of [`is_settled`] are asked once. Unlike [`Remember`] it keeps their answers through
+/// a commit and a fetch, and it never keeps what a branch or a file of the working tree says. A wait for a lock forgets
+/// them all.
+pub struct Settle {
+    has_setting: bool,
+}
+
+pub fn settled() -> Settle {
+    hold(false)
+}
+
+/// The same with the person's own ignore setting, which they can change at any time. Hold it only while one look is taken,
+/// and never over a lock, a fetch or a push: what the person ignores by then must not be sent.
+pub fn settled_for_one_look() -> Settle {
+    hold(true)
+}
+
+fn hold(has_setting: bool) -> Settle {
+    SETTLED.with(|s| {
+        let mut s = s.borrow_mut();
+        s.holders += 1;
+        s.of_the_setting += usize::from(has_setting);
+    });
+    Settle { has_setting }
+}
+
+impl Drop for Settle {
+    fn drop(&mut self) {
+        SETTLED.with(|s| {
+            let mut s = s.borrow_mut();
+            s.holders -= 1;
+            s.of_the_setting -= usize::from(self.has_setting);
+            if s.holders == 0 {
+                s.clear();
+            } else if s.of_the_setting == 0 {
+                s.answers.retain(|(_, args), _| *args != IGNORE_FILE);
+            }
+        });
+    }
+}
+
+/// The question for the person's own ignore file.
+pub const IGNORE_FILE: [&str; 4] = ["config", "--path", "--get", "core.excludesFile"];
+
+/// The questions whose answers may be held: the top of the repository, what is named by the whole id of a commit or a blob,
+/// and the person's own ignore file, which only [`settled_for_one_look`] holds.
+fn is_settled(args: &[&str]) -> bool {
+    let is_id = |x: &str| {
+        matches!(x.len(), 40 | 64) && x.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    match args {
+        ["rev-parse", "--show-toplevel"] => true,
+        ["rev-parse", "--verify", "--quiet", name] => {
+            name.strip_suffix("^{commit}").is_some_and(is_id)
+        }
+        ["cat-file", "blob", name] => is_id(name.split_once(':').map_or(name, |(id, _)| id)),
+        _ => *args == IGNORE_FILE,
+    }
+}
+
+/// Whether an answer may be kept: a "no" can turn into a "yes" when a fetch brings the object. That the person names no
+/// ignore file is an answer without a word.
+fn is_final(args: &[&str], out: &Out) -> bool {
+    out.ok || (*args == IGNORE_FILE && out.stderr.is_empty())
+}
+
+fn settled_answer(q: &(std::path::PathBuf, Vec<String>)) -> Option<Out> {
+    SETTLED.with(|s| s.borrow().answers.get(q).cloned())
+}
+
+fn settle(q: (std::path::PathBuf, Vec<String>), out: &Out) {
+    SETTLED.with(|s| {
+        let mut s = s.borrow_mut();
+        let bytes = s.bytes + out.stdout.len();
+        let is_held = match q.1 == IGNORE_FILE {
+            true => s.of_the_setting > 0,
+            false => s.holders > 0,
+        };
+        if is_held && bytes <= SETTLED_BYTES {
+            s.bytes = bytes;
+            s.answers.insert(q, out.clone());
         }
     });
 }
@@ -320,11 +436,51 @@ fn run_git(dir: &Path, args: &[&str], envs: &[(&str, &str)], call: Call) -> R<Ou
     if let Some(out) = asked.as_ref().and_then(answered) {
         return Ok(out);
     }
-    let out = start_git(dir, args, envs, call)?;
+    if matches!(call, Call::Sync(how) if how.writes_factory) {
+        // The settings can name a file of the working tree.
+        SETTLED.with(|s| s.borrow_mut().clear());
+    }
+    let keeps = matches!(call, Call::Sync(_)) && envs.is_empty() && is_settled(args);
+    let kept = keeps.then(|| {
+        let args = args.iter().map(|a| a.to_string()).collect();
+        (dir.to_path_buf(), args)
+    });
+    let out = match kept.as_ref().and_then(settled_answer) {
+        Some(out) => {
+            if !plain {
+                // As the call itself would have done.
+                forget();
+            }
+            out
+        }
+        None => {
+            // Kept as it is, with the blank space at its ends, for both ways to ask.
+            let out = start_git(dir, args, envs, if keeps { with_ends(call) } else { call })?;
+            if let Some(kept) = kept.filter(|_| is_final(args, &out)) {
+                settle(kept, &out);
+            }
+            out
+        }
+    };
+    let out = match keeps && !whole {
+        true => Out {
+            stdout: out.stdout.trim().to_string(),
+            ..out
+        },
+        false => out,
+    };
     if let Some(asked) = asked {
         answer(asked, &out);
     }
     Ok(out)
+}
+
+/// The same call with its output taken as it is.
+fn with_ends(call: Call) -> Call {
+    match call {
+        Call::Sync(how) => Call::Sync(How { whole: true, ..how }),
+        engine => engine,
+    }
 }
 
 fn start_git(dir: &Path, args: &[&str], envs: &[(&str, &str)], call: Call) -> R<Out> {
@@ -748,5 +904,126 @@ mod remembered {
         commit();
         drop(kept);
         assert_ne!(ask(), second, "nothing is kept once the work is over");
+    }
+
+    #[test]
+    fn only_a_question_that_nothing_changes_is_settled() {
+        let id = "0123456789abcdef0123456789abcdef01234567";
+        let of = |id: &str| format!("{id}^{{commit}}");
+        assert!(is_settled(&["rev-parse", "--show-toplevel"]) && is_settled(&IGNORE_FILE));
+        assert!(is_settled(&["rev-parse", "--verify", "--quiet", &of(id)]));
+        assert!(is_settled(&["cat-file", "blob", id]));
+        assert!(is_settled(&["cat-file", "blob", &format!("{id}:a:b")]));
+        for name in ["HEAD", "refs/heads/main", &id[..39], &id.to_uppercase()] {
+            assert!(!is_settled(&["cat-file", "blob", &format!("{name}:a")]));
+            assert!(!is_settled(&[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &of(name)
+            ]));
+        }
+        assert!(!is_settled(&["rev-parse", "HEAD"]));
+        assert!(!is_settled(&["config", "--get", "branch.main.remote"]));
+    }
+
+    #[test]
+    fn the_ignore_setting_is_held_for_one_look_and_nothing_over_a_wait_for_a_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        run_how(dir.path(), &["init", "-q"], How::default()).unwrap();
+        let ask = |args: &[&str]| run_how(dir.path(), args, How::default()).unwrap().stdout;
+        let names = |file: &str| {
+            run_how(
+                dir.path(),
+                &["config", "core.excludesFile", file],
+                How::default(),
+            )
+            .unwrap();
+        };
+        names("one");
+        let work = settled();
+        assert_eq!(ask(&IGNORE_FILE), "one");
+        names("two");
+        assert_eq!(ask(&IGNORE_FILE), "two", "a longer work does not hold it");
+        let look = settled_for_one_look();
+        assert_eq!(ask(&IGNORE_FILE), "two");
+        names("three");
+        assert_eq!(ask(&IGNORE_FILE), "two");
+        drop(look);
+        assert_eq!(ask(&IGNORE_FILE), "three");
+        drop(work);
+
+        let _look = settled_for_one_look();
+        let lock = dir.path().join("a.lock");
+        let wait = |held: std::fs::File| {
+            let free = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                held.unlock().unwrap();
+            });
+            crate::lock::on_folder(&lock, false, None, "x").unwrap();
+            free.join().unwrap();
+        };
+        let top = ["rev-parse", "--show-toplevel"];
+        assert!(!ask(&top).is_empty() && ask(&IGNORE_FILE) == "three");
+        names("four");
+        let held = std::fs::File::create(&lock).unwrap();
+        held.lock().unwrap();
+        wait(held);
+        assert!(!ask(&top).is_empty() && ask(&IGNORE_FILE) == "four");
+        std::fs::rename(dir.path().join(".git"), dir.path().join("away")).unwrap();
+        assert!(!ask(&top).is_empty(), "held until the next wait");
+        let held = std::fs::File::create(&lock).unwrap();
+        held.lock().unwrap();
+        wait(held);
+        assert_eq!(ask(&top), "");
+    }
+
+    #[test]
+    fn a_settled_answer_stays_through_a_commit_and_a_no_does_not_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let ask = |args: &[&str], whole: bool| {
+            let how = How {
+                whole,
+                ..How::default()
+            };
+            run_how(dir.path(), args, how).unwrap()
+        };
+        let top = ["rev-parse", "--show-toplevel"];
+        let kept = settled();
+        assert!(!ask(&top, false).ok, "no repository yet");
+        ask(&["init", "-q"], false);
+        let first = ask(&top, false);
+        assert!(first.ok, "a no is asked again");
+        let file = dir.path().join("a");
+        let blob_of = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            ask(&["hash-object", "a"], false).stdout
+        };
+        let id = blob_of("\none\n\n");
+        let blob = ["cat-file", "blob", id.as_str()];
+        assert!(!ask(&blob, false).ok, "the object is not there yet");
+        ask(&["hash-object", "-w", "a"], false);
+        // Without the repository, only memory can answer.
+        let hide = |from: &str, to: &str| {
+            std::fs::rename(dir.path().join(from), dir.path().join(to)).unwrap()
+        };
+        assert_eq!(ask(&blob, false).stdout, "one");
+        hide(".git", "away");
+        assert_eq!(ask(&top, false).stdout, first.stdout);
+        assert_eq!(ask(&blob, false).stdout, "one");
+        assert_eq!(ask(&blob, true).stdout, "\none\n\n");
+        // A call that writes the working tree forgets, and so does the end of the work.
+        let writes = How {
+            writes_factory: true,
+            ..How::default()
+        };
+        run_how(dir.path(), &["status"], writes).unwrap();
+        assert!(!ask(&blob, false).ok);
+        hide("away", ".git");
+        assert!(ask(&blob, false).ok);
+        hide(".git", "away");
+        assert!(ask(&blob, false).ok);
+        drop(kept);
+        assert!(!ask(&blob, false).ok);
     }
 }

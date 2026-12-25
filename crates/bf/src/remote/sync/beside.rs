@@ -3,9 +3,24 @@
 //! this machine goes on where it is and gives no line up. Nothing is committed on the branch checked out, and no other
 //! file of it is carried: the report names those of the factory that differ.
 
-use super::*;
+use super::sides::{begins, is_history};
+use super::{Rewritten, Run, MOVE_MS, RETRIES};
+use crate::events::Place;
 use crate::hook::shape::{self, Shape};
+use crate::log::place::log_at;
+use crate::refusal::{from_key, R};
 use crate::remote::any_remote;
+use crate::remote::compare::uncommitted;
+use crate::remote::join::lines;
+use crate::remote::own::Kind;
+use crate::remote::{join, notice, shown_dir, shown_name, taken, waiting, Factory, Upstream};
+use crate::store::{layout, Project};
+use crate::strings::t;
+use crate::{events, gitx, util};
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 /// Where a sync takes the lines from, when that is not the state branch.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,7 +44,7 @@ pub(in crate::remote) fn upstream(f: &Factory, state: &str) -> R<Option<Upstream
 }
 
 /// The seals that the lines of a log had first. A line of this set lies in the log, whatever number it has now.
-fn seals(text: Option<&str>) -> BTreeSet<String> {
+pub(super) fn seals(text: Option<&str>) -> BTreeSet<String> {
     let all = lines(text).into_iter();
     let all = all.filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
     let first = |e: serde_json::Value| {
@@ -59,6 +74,19 @@ fn logs_here(f: &Factory) -> Vec<(String, Project, Place)> {
         Some((format!("{}{below}", f.prefix), q, place))
     })
     .collect()
+}
+
+/// The bytes of a log here, none when there is no such file. One that is there and cannot be read is a "no": taken for an
+/// empty one, it would be written over.
+fn bytes_here(file: &Path, path: &str) -> R<Vec<u8>> {
+    match fs::read(file) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => {
+            let of = [("path", path), ("why", &e.to_string())];
+            Err(from_key("sync.refuse.log_unread", &of))
+        }
+        Ok(bytes) => Ok(bytes),
+    }
 }
 
 /// The logs here with lines that the remote's state branch lacks, as of the last fetch.
@@ -183,6 +211,8 @@ impl Run<'_, '_> {
         };
         let came = self.between(&head, &commit)?;
         self.with_taken_there(&mut logs, &head, &commit, &came)?;
+        let carried = logs_here(&self.f).into_iter().map(|(path, ..)| path);
+        let carried: BTreeSet<String> = carried.collect();
         let mut new: Vec<(PathBuf, String)> = Vec::new();
         let all = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", &commit];
         for path in self.f.list(&all)? {
@@ -201,12 +231,16 @@ impl Run<'_, '_> {
                 continue;
             }
             let file = place.log_path(&q);
-            let here = fs::read(&file).unwrap_or_default();
-            let here = String::from_utf8_lossy(&here).into_owned();
+            let bytes = bytes_here(&file, &path)?;
+            let here = String::from_utf8_lossy(&bytes).into_owned();
             let (old, now) = (lines(Some(&here)), lines(Some(&text)));
             if old == now {
                 logs.remove(&path);
                 continue;
+            }
+            // `logs_here` left it out, so nothing of it is in the joined log. A text with no line break counts too.
+            if !carried.contains(&path) && !bytes.trim_ascii().is_empty() {
+                return Err(from_key("sync.refuse.log_strange", &[("path", &path)]));
             }
             if !begins(&old, &now) && !logs.contains_key(&path) {
                 logs.insert(path, join::instead(&place.show(&q), &here, &text));
@@ -283,7 +317,7 @@ impl Run<'_, '_> {
     /// What stands behind the last line break is taken away, as the next append would.
     fn guard_beside(&mut self, path: &str, q: &Project, place: Place, tip: &str) -> R<()> {
         let file = place.log_path(q);
-        let bytes = fs::read(&file).unwrap_or_default();
+        let bytes = bytes_here(&file, path)?;
         let whole = bytes
             .iter()
             .rposition(|b| *b == b'\n')

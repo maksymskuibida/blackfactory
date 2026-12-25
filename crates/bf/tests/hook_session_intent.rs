@@ -26,7 +26,7 @@ fn workspace() -> TwoIntents {
     );
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(bf::absent::is_on(
-        &bf::events::replay(&w.project("default", "alpha")).unwrap()
+        &bf::state::fold::replay(&w.project("default", "alpha")).unwrap()
     ));
     w
 }
@@ -120,7 +120,7 @@ fn each_event_does_its_work_on_a_workspace_with_no_flat_first_intent() {
 fn with_no_session_id_the_workspaces_current_intent_is_opened() {
     let w = workspace();
     // The current intent is read against the workspace log, which the fixture's folders alone do not fill.
-    bf::events::append_to(
+    bf::context::record::append_to(
         &w.project("default", "alpha"),
         &bf::events::Scope::Workspace,
         bf::events::Event::new(

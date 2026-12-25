@@ -4,9 +4,11 @@
 
 use super::checkout;
 use super::content::{self, Place};
+use super::kept;
 use super::proof::{self, Wanted};
 use super::results::{self, Said};
 use super::tokens;
+use crate::context::caller::Caller;
 use crate::evidence::Receipt;
 use crate::flow::decide::{answer, decide, Answer, Content, Ev, Input, Reason, Try};
 use crate::flow::fingerprint::{promise_set_hash, Promise};
@@ -14,7 +16,6 @@ use crate::flowcmd::events::{verify_recorded, VERIFY_ABANDONED, VERIFY_RECORDED}
 use crate::flowcmd::gather::{gather, Want};
 use crate::flowcmd::reasons::refusal;
 use crate::flowcmd::token;
-use crate::guard::caller::Caller;
 use crate::refusal::{err, from_key, Fail, R};
 use crate::statecache::Cx;
 use crate::store::Project;
@@ -39,6 +40,8 @@ pub struct Recorded {
     pub failed: Vec<String>,
     /// One sentence for each thing that keeps the verification from passing.
     pub why: Vec<String>,
+    /// One sentence for each thing that is wrong with the receipts and the evidence of the intent.
+    pub kept: Vec<String>,
     /// Every promise passed with sealed receipts or steps.
     pub passing: bool,
     /// The recorded content is the one now and the promises are the ones now.
@@ -198,9 +201,11 @@ pub fn record(cx: &mut Cx, caller: &Caller, handed: &Handed) -> R<Recorded> {
         mode: after.mode,
     });
     let state = standing.verification;
+    let kept = kept::look(&p, &cx.log_lines()?, &receipts).sentences();
     Ok(Recorded {
         n,
         why: reasons(&said, &g.promises, &wanted, &receipts),
+        kept,
         items: items.len(),
         failed: items
             .iter()

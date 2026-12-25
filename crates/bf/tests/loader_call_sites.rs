@@ -16,7 +16,7 @@
 //! 4. a copy (`.clone()`, `.to_owned()`, `.to_vec()`) of the result of an ask of the context, in a
 //!    function that takes a lock after that copy;
 //! 5. a call of a function of `lock::raw` outside `events/` and `statecache/`, but the two functions the
-//!    append section reaches with no context: `session::files::mark_conductor` and
+//!    append section reaches with no context: `session::marks::mark_conductor` and
 //!    `Project::write_guard`;
 //! 6. a source file other than `lock.rs` that names `engine.lock` in a call that opens or takes a lock;
 //! 8. a call of one of the three pass-throughs to a raw loader that live in `statecache/loaded.rs`
@@ -63,23 +63,39 @@ const ASKS: [&str; 9] = [
 ];
 /// The bodies of the raw loaders themselves: (file under `src`, function).
 const LOADER_BODIES: [(&str, &str); 8] = [
-    ("events.rs", "replay"),
-    ("events.rs", "require_chain"),
-    ("events.rs", "load_log"),
-    ("events.rs", "load_workspace_log"),
-    ("events.rs", "load_log_at"),
-    ("evidence.rs", "load_receipts"),
-    ("intents.rs", "load"),
-    ("summary.rs", "read"),
+    ("state/fold.rs", "replay"),
+    ("state/fold.rs", "require_chain"),
+    ("log/load.rs", "load_log"),
+    ("log/load.rs", "load_workspace_log"),
+    ("log/load.rs", "load_log_at"),
+    ("state/receipts.rs", "load_receipts"),
+    ("state/registry.rs", "load"),
+    ("standing/summary.rs", "read_stored"),
+];
+/// The functions that read a log which may not verify as it lies on the disk now: they take one as it stands, or say what
+/// is wrong with it. They are let off rule 1 alone.
+const DISK_READERS: [(&str, &str); 3] = [
+    ("upkeep/take.rs", "accept_head"),
+    ("upkeep/take.rs", "words_that_take"),
+    ("upkeep/take.rs", "workspace_problem"),
 ];
 /// Files whose whole body is a raw loader's (the workspace log's memo, C-48).
-const LOADER_FILES: [&str; 2] = ["events/memo.rs", "events/workspace.rs"];
+const LOADER_FILES: [&str; 2] = ["state/memo.rs", "state/workspace.rs"];
 /// The functions of `cli.rs` that hold the arms of the dispatch.
 const DISPATCH_FNS: [&str; 2] = ["dispatch", "dispatch_stamped"];
 /// The functions outside `events/` and `statecache/` that call `lock::raw`, as (file, function): two that the append
-/// section reaches with no context, and the locks of a log and of its head where the head is written.
-const RAW_CALLERS: [(&str, &str); 6] = [
-    ("session/files.rs", "mark_conductor"),
+/// section reaches with no context, the acts on the hook table, which hold it without one, the making of the state folder, before
+/// which there is none, and the locks of a log and of
+/// its head where the head is written.
+const RAW_CALLERS: [(&str, &str); 13] = [
+    ("upkeep/rebuild.rs", "take"),
+    ("upkeep/rebuild.rs", "finish_the_taking"),
+    ("upkeep/rebuild.rs", "seal_the_refused"),
+    ("upkeep/rebuild.rs", "finish_a_stopped_one"),
+    ("upkeep/rebuild.rs", "held"),
+    ("context/hook_table.rs", "hold"),
+    ("context/hook_table.rs", "end"),
+    ("session/marks.rs", "mark_conductor"),
     ("guardtable.rs", "write_guard"),
     ("project/head.rs", "lock"),
     ("project/head.rs", "lock_shared"),
@@ -90,10 +106,10 @@ const RAW_CALLERS: [(&str, &str); 6] = [
 /// paths, so a call of one from anywhere else would be a raw load the scan cannot see: (name, file under
 /// `src`, function). Each pair is a real call site, with its reason.
 const WRAPPER_SITES: [(&str, &str, &str); 6] = [
-    // another intent's log, for the summary built from it (`summary::read` is the raw loader, `build` its body)
-    ("replay_of_intent", "summary.rs", "build"),
+    // another intent's log, for the summary built from it (`summary::read_stored` is the raw loader, `build` its body)
+    ("replay_of_intent", "standing/summary.rs", "build"),
     // the cap's totals of an intent the command is not placed at
-    ("replay_of_intent", "summary.rs", "totals"),
+    ("replay_of_intent", "standing/summary.rs", "totals"),
     // the count of other intents that wait, which reads each other intent's own state
     ("replay_of_intent", "decisions.rs", "same_waiting"),
     // the intent a message belongs to, found by reading every other intent's log
@@ -101,7 +117,7 @@ const WRAPPER_SITES: [(&str, &str, &str); 6] = [
     // part of `replay`'s own body (the pass over the state it folded), which has no context to ask
     ("plan_for_replay", "events.rs", "mark_unconfirming"),
     // `bf init` upgrade path: opens a project before any context exists
-    ("log_whole", "events/head.rs", "ensure_head"),
+    ("log_whole", "cli/init.rs", "ensure_head"),
 ];
 /// Calls that open or take a lock file when an argument names `engine.lock`.
 const LOCK_OPENERS: [&str; 9] = [
@@ -701,7 +717,7 @@ fn ends(g: &[String], tail: &[&str]) -> bool {
 
 /// The names a glob import of the module `g` brings that rules 1, 2, 3 and 5 look for (only the
 /// modules of the rules: `lock`, `lock::guards`, `lock::raw`, `plan`, `events`, `evidence`, `summary`,
-/// `intents`, `store` and `statecache`: every module that owns a name of `RAW_LOADERS`).
+/// `intents`, `state::fold`, `state::registry`, `store` and `statecache`: every module that owns a name of `RAW_LOADERS`).
 fn glob_names(g: &[String]) -> Vec<String> {
     let strs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let locks: Vec<String> = DECIDING
@@ -721,26 +737,24 @@ fn glob_names(g: &[String]) -> Vec<String> {
         v
     } else if ends(g, &["statecache"]) {
         strs(&["Cx"])
-    } else if let Some(q) = ["events", "evidence", "summary"]
-        .into_iter()
-        .find(|q| ends(g, &[q]))
-    {
-        // the functions of these modules that are raw loaders
-        RAW_LOADERS
-            .iter()
-            .filter_map(|l| {
-                let s: Vec<&str> = l.split("::").collect();
-                (s[s.len() - 2] == q).then(|| s[s.len() - 1].to_string())
-            })
-            .collect()
-    } else if ends(g, &["intents"]) {
+    } else if ends(g, &["intents"]) || ends(g, &["state", "registry"]) {
         // `intents::Registry::load`: the glob brings the type
         strs(&["Registry"])
     } else if ends(g, &["store"]) {
         // `Project::list_records`, `Project::scan_records`: the glob brings the type
         strs(&["Project"])
     } else {
-        Vec::new()
+        // the functions of this module that are raw loaders
+        let split = RAW_LOADERS.iter().filter_map(|l| l.rsplit_once("::"));
+        let is_here = |module: &str| {
+            let path: Vec<&str> = module.split("::").collect();
+            let last = path[path.len() - 1];
+            // `Registry` is a type, which nothing is brought from by a glob.
+            !last.starts_with(char::is_uppercase)
+                && (ends(g, &path) || ends(g, &["super", last]) || ends(g, &["self", last]))
+        };
+        let here = split.filter(|(module, _)| is_here(module));
+        here.map(|(_, name)| name.to_string()).collect()
     }
 }
 
@@ -872,6 +886,8 @@ fn raw_loader_calls(f: &File, pend: &Pending, out: &mut Vec<String>) {
     if under(f.rel, "statecache/") || LOADER_FILES.contains(&f.rel) || pend.file(f.rel) {
         return;
     }
+    // A loader that stands in the list under two paths is one problem at one call.
+    let mut said = BTreeSet::new();
     for full in RAW_LOADERS {
         let segs: Vec<&str> = full.split("::").collect();
         let l = segs[segs.len() - 1];
@@ -891,7 +907,9 @@ fn raw_loader_calls(f: &File, pend: &Pending, out: &mut Vec<String>) {
                 continue;
             }
             let name = f.fn_name_at(p);
-            if LOADER_BODIES.contains(&(f.rel, name)) || pend.form(f.rel, name) {
+            if LOADER_BODIES.contains(&(f.rel, name))
+                || DISK_READERS.contains(&(f.rel, name))
+                || pend.form(f.rel, name) || !said.insert(p) {
                 continue;
             }
             out.push(f.at(
@@ -1286,6 +1304,15 @@ fn guarded_path(segs: &[String]) -> bool {
         || !glob_names(segs).is_empty() {
         return true;
     }
+    is_raw_loader(segs)
+}
+
+/// The path of a file as a module: `state/fold.rs` is `state::fold`.
+fn module_path(rel: &str) -> String {
+    rel.trim_end_matches(".rs").replace('/', "::")
+}
+
+fn is_raw_loader(segs: &[String]) -> bool {
     RAW_LOADERS.iter().any(|l| {
         let s: Vec<&str> = l.split("::").collect();
         segs.len() >= 2
@@ -1295,7 +1322,8 @@ fn guarded_path(segs: &[String]) -> bool {
 }
 
 /// Rule 7: a `pub use` of a lock function, a raw loader or the context outside `lock.rs`, `lock/`,
-/// `events/` and `statecache/` (a call through the re-export from another file would not be resolved).
+/// `events/` and `statecache/` (a call through the re-export from another file would not be resolved). The file of a
+/// loader's old path may hand it on under its own name, because the list of the loaders holds that path too.
 fn reexports(f: &File, out: &mut Vec<String>) {
     if under(f.rel, "lock/")
         || under(f.rel, "events/")
@@ -1319,8 +1347,12 @@ fn reexports(f: &File, out: &mut Vec<String>) {
         };
         let mut uses = Uses::new();
         use_tree(&[], &f.m[p + 3..p + end], &mut uses);
-        for segs in uses.into_values() {
-            if guarded_path(&segs) {
+        for (local, segs) in uses {
+            let old_path = format!("{}::{local}", module_path(f.rel));
+            let is_door = segs.last() == Some(&local)
+                && is_raw_loader(&segs)
+                && RAW_LOADERS.contains(&old_path.as_str());
+            if guarded_path(&segs) && !is_door {
                 out.push(f.at(
                     p,
                     &format!(
@@ -1610,7 +1642,7 @@ fn a_raw_loader_below_the_command_is_refused_with_file_and_line() {
     for call in [
         "evidence::load_receipts(p)",
         "Registry::load(p)",
-        "summary::read(p, a, b)",
+        "summary::read_stored(p, a, b)",
         "events::load_log(p)",
         "load_workspace_log(p)",
     ] {
@@ -1623,12 +1655,12 @@ fn a_raw_loader_below_the_command_is_refused_with_file_and_line() {
 fn a_raw_loader_is_allowed_in_its_own_places() {
     let src = "fn f(p: &Project) {\n    let s = events::replay(p);\n}\n";
     assert!(bad("statecache/loaded.rs", src, &Pending::default()).is_empty());
-    assert!(bad("events/memo.rs", src, &Pending::default()).is_empty());
+    assert!(bad("state/memo.rs", src, &Pending::default()).is_empty());
     assert!(bad("x.rs", src, &pend_file("x.rs")).is_empty());
     assert!(bad("x.rs", src, &pend_form("x.rs", "f")).is_empty());
     assert!(bad("x.rs", src, &pend_form("x.rs", "g")).len() == 1);
     let body = "pub fn replay(p: &Project) {\n    let s = load_log(p);\n}\n";
-    assert!(bad("events.rs", body, &Pending::default()).is_empty());
+    assert!(bad("state/fold.rs", body, &Pending::default()).is_empty());
     let in_comment = "fn f() {\n    // events::replay(p)\n    let s = \"evidence::load_receipts(p)\";\n}\n";
     assert!(bad("x.rs", in_comment, &Pending::default()).is_empty());
     let test_mod = "#[cfg(test)]\nmod t {\n    fn f(p: &Project) { events::replay(p); }\n}\n";
@@ -1644,6 +1676,21 @@ fn a_files_own_fold_step_of_a_loaders_name_is_not_the_loader() {
         bad("scope/order.rs", qualified, &Pending::default()).len(),
         1
     );
+}
+
+#[test]
+fn a_reader_of_a_log_as_it_lies_there_is_let_off_the_raw_read_alone() {
+    let none = Pending::default();
+    let (file, name) = DISK_READERS[0];
+    let with = |line: &str| format!("fn {name}(p: &Project) {{\n    {line}\n}}\n");
+    assert!(bad(file, &with("let l = load_log(p);"), &none).is_empty());
+    for line in ["let c = Cx::new(p);", "let _l = lock::engine(p, \"x\");", "let _l = lock::raw::workspace(p, \"x\");"] {
+        assert_eq!(bad(file, &with(line), &none).len(), 1, "{line}");
+    }
+    for (file, name) in DISK_READERS {
+        let text = fs::read_to_string(src_root().join(file)).unwrap();
+        assert!(fns(&mask(&text)).iter().any(|f| f.name == name), "{file} has no `{name}`");
+    }
 }
 
 #[test]
@@ -1771,7 +1818,7 @@ fn a_lock_raw_call_outside_events_and_statecache_is_refused() {
     assert!(bad("statecache/loaded.rs", src, &Pending::default()).is_empty());
     let mc =
         "pub fn mark_conductor(p: &Project) {\n    let _l = raw::main_note_file(p, \"x\");\n}\n";
-    assert!(bad("session/files.rs", mc, &Pending::default()).is_empty());
+    assert!(bad("session/marks.rs", mc, &Pending::default()).is_empty());
     assert_eq!(bad("session.rs", mc, &Pending::default()).len(), 1);
     let wg = "pub fn write_guard(&self) {\n    let _l = lock::raw::workspace(p, \"x\");\n}\n";
     assert!(bad("guardtable.rs", wg, &Pending::default()).is_empty());
@@ -2037,7 +2084,7 @@ fn imported_and_renamed_names_are_caught_like_qualified_ones() {
         "use crate::evidence as pl;\nfn f(p: &Project) {\n    let _s = pl::load_receipts(p);\n}\n",
         "use crate::events::replay as rp;\nfn f(p: &Project) {\n    let _s = rp(p);\n}\n",
         "use crate::events::{replay, Event};\nfn f(p: &Project) {\n    let _s = replay(p);\n}\n",
-        "use crate::summary::{self as sm};\nfn f(p: &Project) {\n    let _s = sm::read(p, a, b);\n}\n",
+        "use crate::standing::summary::{self as sm};\nfn f(p: &Project) {\n    let _s = sm::read_stored(p, a, b);\n}\n",
         "use crate::intents::Registry as Reg;\nfn f(p: &Project) {\n    let _s = Reg::load(p);\n}\n",
         "use crate::evidence::load_receipts as lr;\nfn f(p: &Project) {\n    let _s = lr(p);\n}\n",
         // rule 2: a renamed context
@@ -2104,11 +2151,67 @@ fn a_const_or_let_holding_engine_lock_is_refused_outside_lock_rs() {
 }
 
 #[test]
+fn a_raw_loader_is_known_at_the_path_where_it_lies_too() {
+    let none = Pending::default();
+    for l in RAW_LOADERS.iter().filter(|l| l.split("::").count() > 2 && !l.contains("Registry")) {
+        let (module, name) = l.rsplit_once("::").unwrap();
+        let last = module.rsplit("::").next().unwrap();
+        let own = format!("fn {name}(st: &mut S) {{}}\n");
+        for src in [
+            // a plain path, also in a file with a function of that name, an import, a new name and a glob
+            format!("fn f(p: &Project) {{\n    let s = crate::{l}(p);\n}}\n"),
+            format!("{own}fn f(p: &Project) {{\n    let s = crate::{l}(p);\n}}\n"),
+            format!("use crate::{module};\nfn f(p: &Project) {{\n    let s = {}::{name}(p);\n}}\n", last),
+            format!("use crate::{l} as r;\nfn f(p: &Project) {{\n    let s = r(p);\n}}\n"),
+            format!("use crate::{module}::*;\nfn f(p: &Project) {{\n    let s = {name}(p);\n}}\n"),
+            format!("use super::{}::*;\nfn f(p: &Project) {{\n    let s = {name}(p);\n}}\n", last),
+            // handed on
+            format!("pub use crate::{l};\n"),
+            format!("pub use crate::{l} as r;\n"),
+            format!("pub(crate) use crate::{module}::{{{name}, Fold}};\n"),
+            format!("pub use crate::{module}::*;\n"),
+        ] {
+            let r = bad("x.rs", &src, &none);
+            assert_eq!(r.len(), 1, "{src}: {r:?}");
+        }
+        // The file of its old path hands it on, under its own name and by name.
+        let is_old = |o: &&&str| **o != *l && o.ends_with(&format!("::{name}"));
+        let Some(old) = RAW_LOADERS.iter().find(is_old) else {
+            continue;
+        };
+        let door = format!("{}.rs", old.split("::").next().unwrap());
+        assert!(bad(&door, &format!("pub use crate::{l};\n"), &none).is_empty());
+        assert_eq!(bad(&door, &format!("pub use crate::{l} as r;\n"), &none).len(), 1);
+        assert_eq!(bad(&door, &format!("pub use crate::{module}::*;\n"), &none).len(), 1);
+    }
+    assert_eq!(bad("x.rs", "pub use crate::state::registry::*;\n", &none).len(), 1);
+}
+
+/// A loader that moved out of the file of its old path stands in the list where it lies now, too.
+#[test]
+fn every_raw_loader_is_listed_where_it_lies() {
+    for (home, name) in LOADER_BODIES.iter() {
+        let text = fs::read_to_string(src_root().join(home)).unwrap();
+        assert!(fns(&mask(&text)).iter().any(|f| f.name == *name), "{home} has no `{name}`");
+        // `Registry::load` is known by its type, wherever that lies.
+        let here = match *home {
+            "state/registry.rs" => "intents::Registry::load".to_string(),
+            _ => format!("{}::{name}", module_path(home)),
+        };
+        assert!(RAW_LOADERS.contains(&here.as_str()), "`{name}` lies in {home}: add `{here}` to the list");
+    }
+    for l in RAW_LOADERS {
+        let name = l.rsplit("::").next().unwrap();
+        assert!(LOADER_BODIES.iter().any(|(_, n)| *n == name), "{l} names no body");
+    }
+}
+
+#[test]
 fn a_glob_import_of_every_module_that_owns_a_raw_loader_counts_its_names() {
     let none = Pending::default();
     // one fixture for each module of `RAW_LOADERS` that a glob can bring bare names or the type from
     let cases = [
-        "use crate::summary::*;\nfn f(p: &Project) {\n    let _s = read(p, \"a\", \"b\");\n}\n",
+        "use crate::standing::summary::*;\nfn f(p: &Project) {\n    let _s = read_stored(p, \"a\", \"b\");\n}\n",
         "use crate::evidence::*;\nfn f(p: &Project) {\n    let _s = load_receipts(p);\n}\n",
         "use crate::intents::*;\nfn f(p: &Project) {\n    let _s = Registry::load(p);\n}\n",
     ];
@@ -2118,15 +2221,15 @@ fn a_glob_import_of_every_module_that_owns_a_raw_loader_counts_its_names() {
         assert!(r[0].starts_with("x.rs:3:"), "{r:?}");
         assert!(bad("statecache/loaded.rs", src, &none).is_empty(), "{src}");
     }
-    // a file's own `read` is not the loader, and a glob of a module that owns no loader is left alone
+    // a file's own `read_stored` is not the loader, and a glob of a module that owns no loader is left alone
     let own =
-        "use crate::summary::*;\nfn read(p: &Project) {}\nfn f(p: &Project) {\n    read(p);\n}\n";
+        "use crate::standing::summary::*;\nfn read_stored(p: &Project) {}\nfn f(p: &Project) {\n    read_stored(p);\n}\n";
     assert!(bad("x.rs", own, &none).is_empty());
     let other = "use crate::mockup::*;\nfn f(p: &Project, a: &A) {\n    let _s = read(p, a);\n}\n";
     assert!(bad("x.rs", other, &none).is_empty());
     // the re-export of such a glob is refused as well (rule 7)
     for src in [
-        "pub use crate::summary::*;\n",
+        "pub use crate::standing::summary::*;\n",
         "pub use crate::evidence::*;\n",
         "pub use crate::intents::*;\n",
     ] {

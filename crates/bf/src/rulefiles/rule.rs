@@ -12,14 +12,20 @@ use super::quick::{self, Quick};
 use super::sha_of;
 use super::stands::{self, Stuck};
 use super::watch::{canon, prefix_of, roots_in, stands_for_other, Watch, LIMIT};
-use crate::events::{append_many_at, Place, RULEFILE_PROPOSED};
-use crate::reader::own;
+use crate::context::record::append_many_at;
+use crate::events::{Place, RULEFILE_PROPOSED};
+use crate::facts::own_lines as own;
 use crate::refusal::{from_key, R};
 use crate::remote::own::{is_rule, space_of, space_of_rules, space_rules, RULE_ROOTS};
+pub use crate::state::rulefiles::step::{
+    carried_of, holds, in_force, is_archived, is_done, is_done_in, made_in, one_line, step_of,
+    text_now, with_rule,
+};
+pub use crate::store::accepted::{Carried, Step};
 use crate::store::Project;
 use crate::strings::t;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 /// Where a proposed rule holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,95 +61,6 @@ impl Level {
     }
 }
 
-/// The one step that a proposal makes in the rules of its file. Without one the proposal brings a whole text.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Step {
-    /// The rule that it brings, in these words.
-    pub rule: Option<String>,
-    /// The rule that stands there, which it changes, or takes out when it brings none.
-    pub replaces: Option<String>,
-    /// For a rule of an earlier run the layer it stood in there, which the engine writes under it.
-    #[serde(default)]
-    pub layer: Option<String>,
-}
-
-impl Step {
-    pub fn of(line: &Value) -> Step {
-        let of = |k: &str| line[k].as_str().map(str::to_string);
-        Step {
-            rule: of("rule"),
-            replaces: of("replaces"),
-            // A line without a seal can hold any words there. An older engine wrote none of a carried rule.
-            layer: match of("layer") {
-                Some(layer) => Some(layer::name_of(&layer)),
-                None => (line["carried"].is_object() && line["rule"].is_string())
-                    .then(|| layer::UNKNOWN.to_string()),
-            },
-        }
-    }
-
-    pub fn is_one(&self) -> bool {
-        self.rule.is_some() || self.replaces.is_some()
-    }
-
-    /// The text with the step made in it.
-    pub fn made_in(&self, text: Option<&str>) -> Result<String, Stuck> {
-        match (&self.replaces, &self.rule) {
-            (Some(old), new) => stands::swapped(text.unwrap_or(""), old, new.as_deref()),
-            (None, Some(rule)) => Ok(with_carried(text, rule, self.layer.as_deref())),
-            (None, None) => Ok(text.unwrap_or("").to_string()),
-        }
-    }
-
-    /// Whether the rule that the step changes or takes out went another way when `text` replaced `before`.
-    pub fn is_overtaken(&self, before: &str, text: &str) -> bool {
-        let Some(old) = &self.replaces else {
-            return false;
-        };
-        let made = match &self.rule {
-            Some(new) => stands::has_piece(text, new),
-            None => stands::only_less(text, before),
-        };
-        stands::has_piece(before, old) && !stands::has_piece(text, old) && !made
-    }
-
-    /// Whether a step that was overtaken still is in this text: its old rule is not back, and its new one is not there.
-    pub fn stays_overtaken(&self, text: &str) -> bool {
-        let there = |rule: &Option<String>| {
-            let rule = rule.as_deref();
-            rule.is_some_and(|r| stands::has_piece(text, r))
-        };
-        !there(&self.replaces) && !there(&self.rule)
-    }
-
-    /// Whether this text leaves the step nothing to do: it holds the new rule, or no longer the one to change.
-    pub fn is_done_in(&self, text: &str) -> bool {
-        match (&self.replaces, &self.rule) {
-            (Some(old), _) => !stands::has_piece(text, old),
-            (None, Some(rule)) => holds(text, rule),
-            (None, None) => false,
-        }
-    }
-}
-
-/// Whether the step has nothing left to do for the file at `path`.
-pub fn is_done(q: &Quick, path: &str, step: &Step) -> bool {
-    match (&step.replaces, &step.rule) {
-        (Some(_), _) => q
-            .files
-            .get(path)
-            .is_some_and(|h| step.is_done_in(h.text.as_deref().unwrap_or(""))),
-        (None, Some(rule)) => in_force(q, path, rule).is_some(),
-        (None, None) => false,
-    }
-}
-
-/// Whether the file at `path` holds the rules of a space that is archived. They reach nobody, and nothing is proposed
-/// there until the space is back.
-pub fn is_archived(q: &Quick, path: &str) -> bool {
-    space_of_rules(&format!("{}factory", q.prefix), path).is_some_and(|s| q.archived.contains(s))
-}
-
 /// What a proposal changes in its file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum What {
@@ -151,21 +68,6 @@ pub enum What {
     One(Step),
     /// This text in the place of the whole file.
     Whole(String),
-}
-
-/// The rule of an earlier engine's run that a proposal carries over.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Carried {
-    /// The run, as `<space>/<intent>`.
-    pub run: String,
-    /// The id that the rule had there.
-    pub rule: String,
-}
-
-impl Carried {
-    pub fn of(line: &Value) -> Option<Carried> {
-        serde_json::from_value(line["carried"].clone()).ok()
-    }
 }
 
 /// What a look into the old run found of a carried rule, as the line of the proposal holds it.
@@ -242,102 +144,6 @@ pub struct Proposed {
 /// The rule file of a space, as the lines name it.
 pub fn file_of_space(prefix: &str, space: &str) -> String {
     space_rules(&format!("{prefix}factory"), space)
-}
-
-/// The words of a rule on one line, with no list mark before them.
-pub fn one_line(text: &str) -> String {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let line = words.join(" ");
-    let bare = line.strip_prefix("- ").or(line.strip_prefix("* "));
-    bare.unwrap_or(&line).to_string()
-}
-
-/// Whether the text holds the rule as a rule of its own, however its lines are broken: see [`super::stands`].
-pub fn holds(text: &str, rule: &str) -> bool {
-    super::stands::find_in(&one_line(rule), text).is_some()
-}
-
-/// The rule file in force that holds the rule in the same words, when one does, for a rule that is meant for the file at
-/// `path`. What a space holds says nothing of another space and nothing of the whole factory, so it counts only for that
-/// space.
-pub fn in_force(q: &Quick, path: &str, rule: &str) -> Option<String> {
-    let factory = format!("{}factory", q.prefix);
-    let mine = space_of(&factory, path);
-    let mut files = q
-        .files
-        .iter()
-        .filter(|(there, _)| space_of(&factory, there).is_none_or(|s| Some(s) == mine));
-    files
-        .find(|(_, h)| {
-            let text = h.text.as_deref().filter(|t| !stands_for_other(Some(t)));
-            text.is_some_and(|t| holds(t, rule))
-        })
-        .map(|(path, _)| path.clone())
-}
-
-/// The heading of a line, as the number of its signs and its words.
-fn heading_of(line: &str) -> Option<(usize, &str)> {
-    let words = line.trim_start_matches('#');
-    let n = line.len() - words.len();
-    (n > 0 && words.starts_with(' ')).then(|| (n, words.trim()))
-}
-
-/// The text of a file with the rule as one item more, under a heading of its own at the end. What the file says last may
-/// turn a list around, such as "Never do these:", so the rule never goes on with it. The heading is of the highest rank
-/// in the file, so it stands below no other one. Later rules go under the same heading.
-pub fn with_rule(text: Option<&str>, rule: &str) -> String {
-    let text = text.unwrap_or("");
-    if holds(text, rule) {
-        return text.to_string();
-    }
-    let own = t("rules.heading", &[]);
-    let before = text.trim_end();
-    let last = before
-        .lines()
-        .enumerate()
-        .filter(|(_, l)| heading_of(l).is_some())
-        .last();
-    let goes_on = last.is_some_and(|(at, _)| {
-        let mut below = before.lines().skip(at);
-        let ours = below
-            .next()
-            .and_then(heading_of)
-            .is_some_and(|(_, w)| w == own);
-        let is_item = |l: &str| l.trim().is_empty() || l.starts_with("- ") || l.starts_with("  ");
-        ours && below.all(is_item)
-    });
-    if goes_on {
-        let bare = last.is_some_and(|(at, _)| at + 1 == before.lines().count());
-        let gap = if bare { "\n\n" } else { "\n" };
-        return format!("{before}{gap}- {rule}\n");
-    }
-    let rank = before.lines().filter_map(heading_of).map(|(n, _)| n).min();
-    let signs = "#".repeat(rank.unwrap_or(1));
-    let gap = if before.is_empty() { "" } else { "\n\n" };
-    format!("{before}{gap}{signs} {own}\n\n- {rule}\n")
-}
-
-/// The same for a rule of an earlier run, with the engine's own line on its layer under it.
-fn with_carried(text: Option<&str>, rule: &str, layer: Option<&str>) -> String {
-    let out = with_rule(text, rule);
-    match layer {
-        // A rule that stands there already stays as it is. A new one is the last line.
-        Some(layer) if Some(&*out) != text => format!("{out}  {}\n", layer::sentence(layer)),
-        _ => out,
-    }
-}
-
-/// The text that a proposal is to bring: for one step the accepted text of now with the step made, and else the text
-/// that was written down. A step that can no longer be made leaves the accepted text.
-pub fn text_now(q: &Quick, path: &str, step: &Step, written: Option<String>) -> Option<String> {
-    if !step.is_one() {
-        return written;
-    }
-    let now = q.accepted(path);
-    match step.made_in(now.as_deref()) {
-        Ok(text) => Some(text),
-        Err(_) => now,
-    }
 }
 
 /// The path of the target from the top of the repository, as the lines name it. The checkout may stand on another
@@ -474,7 +280,7 @@ fn stepped(q: &Quick, path: &str, old: Option<&str>, step: &Step) -> R<String> {
     if path.ends_with(".toml") {
         return Err(from_key("rules.propose.settings", &[("path", path)]));
     }
-    let text = step.made_in(old).map_err(|why| {
+    let text = made_in(step, old).map_err(|why| {
         let of = step.replaces.as_deref().unwrap_or("");
         let key = match why {
             Stuck::NotThere => "rules.propose.not_a_rule",
@@ -515,9 +321,49 @@ pub(super) fn same(a: (&Step, &str, &str), b: (&Step, &str, &str)) -> bool {
 
 type Written = (String, bool, bool);
 
+/// The proposal of this rule that an intent of the space is under already, whether it waits or the human closed it: in the
+/// rules of the space first, and then in any rule file of the factory. It is the look that [`propose`] takes before it
+/// writes, so that a rule set for one intent goes around no answer of the human.
+pub fn proposed_above(p: &Project, space: &str, words: &str) -> R<Option<Proposed>> {
+    let q = settle(p)?;
+    let prefix = prefix_of(p);
+    let own = own_proposals(p);
+    let all = q.proposals.iter().map(|x| &x.path);
+    let all = all.chain(own.iter().map(|w| &w.path));
+    let of_factory = all.filter(|path| Level::of_path(&prefix, path) == Level::Factory);
+    let of_factory: BTreeSet<String> = of_factory.cloned().collect();
+    let step = Step {
+        rule: Some(one_line(words)),
+        ..Step::default()
+    };
+    for path in std::iter::once(file_of_space(&prefix, space)).chain(of_factory) {
+        let old = q.accepted(&path);
+        // Where the rule cannot be added, as in the policy file, only its words are compared: no proposal leaves a text as it is.
+        let new = stepped(&q, &path, old.as_deref(), &step).ok();
+        let new = new.or_else(|| old.clone());
+        let change = Change {
+            path: path.clone(),
+            back: None,
+            old,
+            new,
+        };
+        let line = json!({"rule": step.rule});
+        if let Some((id, known, closed)) = known(p, &q, &change, &line) {
+            return Ok(Some(Proposed {
+                id,
+                level: Level::of_path(&prefix, &path),
+                path,
+                known,
+                closed,
+            }));
+        }
+    }
+    Ok(None)
+}
+
 /// The proposal that says the same already.
 fn known(p: &Project, q: &Quick, c: &Change, line: &Value) -> Option<Written> {
-    let (step, from) = (Step::of(line), Carried::of(line));
+    let (step, from) = (step_of(line), carried_of(line));
     let named = |there: &Option<Carried>| stands_for(there.as_ref(), from.as_ref());
     let (old, new) = (c.old_sha(), c.new_sha());
     let mine = (&step, old.as_str(), new.as_str());

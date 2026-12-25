@@ -29,7 +29,7 @@
 #   BF=$HOME/.local/bin/bf ./old-hooks-check.sh      the old binary: proves the script itself (all answered)
 # Environment:
 #   BF            the binary under test (required)
-#   OLD_REV       the revision of the old harness            (default 0eabdb72)
+#   OLD_REV       the revision of the old harness            (default: set below)
 #   HARNESS_DIR   the new harness folder to install          (default: harness/claude of this repository)
 #   NEW_INSTALL   no: skip the new install                  (default: yes)
 #   HOOK_GARBAGE  info | assert | off                        (default: info)

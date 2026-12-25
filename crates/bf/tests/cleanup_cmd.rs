@@ -171,7 +171,7 @@ fn an_entry_that_stays_shows_its_size() {
     fx.must(&["cleanup", "stays", "C-1", "--why", "needed"]);
     let mut cx = bf::statecache::Cx::uncached(&fx.project());
     let log = cx.log_lines().unwrap();
-    let list = bf::reader::own::whole_cleanup(&fx.project(), &log);
+    let list = bf::standing::own::whole_cleanup(&fx.project(), &log);
     let size = bf::around::sizes::Size {
         bytes: 2_000_000,
         files: 1,
@@ -212,7 +212,7 @@ fn on_the_final_page(fx: &Fx) -> Vec<String> {
     let want = bf::flowcmd::gather::Want { content: false };
     let g = bf::flowcmd::gather::gather(&mut cx, None, want).unwrap();
     let standing = bf::flow::decide::decide(&g.input());
-    let (_, sections) = bf::verify::summary::final_parts(&mut cx, &g, &standing).unwrap();
+    let (_, sections) = bf::flowcmd::final_page::final_parts(&mut cx, &g, &standing).unwrap();
     let last = sections.last().unwrap().entries.iter();
     last.map(|e| format!("{} {}", e.kind, e.sentence)).collect()
 }

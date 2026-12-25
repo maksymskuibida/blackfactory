@@ -50,7 +50,8 @@ fn a_design_gate_opens_writes_its_page_data_and_records_one_event() {
     let json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&o.data_json).unwrap()).unwrap();
     assert_eq!(json["sections"][0]["name"], "Open list");
-    assert_eq!(json["name"], "gate-plan");
+    assert_eq!(json["name"], o.page.as_str());
+    assert!(o.page.starts_with("gate-plan-"), "{}", o.page);
     let after = kinds(&p);
     assert_eq!(after.len(), before + 1);
     assert_eq!(after.last().unwrap(), "gate.opened");

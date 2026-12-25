@@ -1,6 +1,16 @@
 //! The check of the whole message that a word rests on, whatever part of it the command quotes.
 
-use super::*;
+use super::acts::left_out_of;
+use super::names::Names;
+use super::refusals::{refuse_other_names, refuse_part_only, refuse_refusing, refuse_unnamed};
+use super::{record, WordIn};
+use crate::flow::decide::{Act, Standing};
+use crate::flowcmd::declined::Declined;
+use crate::flowcmd::gather::Gathered;
+use crate::refusal::R;
+use crate::statecache::Cx;
+use crate::strings::t;
+use std::collections::BTreeSet;
 
 /// A message with what the command settles by it.
 pub(super) struct Whole<'a> {

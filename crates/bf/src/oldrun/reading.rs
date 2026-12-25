@@ -86,10 +86,15 @@ pub fn answers(item: &Read) -> BTreeMap<String, String> {
     out
 }
 
-/// The hash of what stands over a promise in its file. The lines themselves can be many, and would stand in the log with each verdict.
+/// The hash of what stands over a promise in its file, and beside it. The lines themselves can be many, and would stand in the log with each verdict.
 fn over(item: &Read) -> Option<String> {
     let lines = item.judged_above()?;
-    Some(crate::util::sha256_hex(json!(lines).to_string().as_bytes()))
+    // A verdict from before the lines beside a promise were read stands where there are none.
+    let all = match item.beside.is_empty() {
+        true => json!(lines),
+        false => json!([lines, item.beside]),
+    };
+    Some(crate::util::sha256_hex(all.to_string().as_bytes()))
 }
 
 /// What the read-back prints for the texts of an item, and a verdict names: a hash of all that a reader sees, also of what the
@@ -819,6 +824,7 @@ mod tests {
             overruled: Vec::new(),
             picks: Vec::new(),
             above: Vec::new(),
+            beside: Vec::new(),
             elsewhere: Vec::new(),
             messages: Vec::new(),
             waits: Default::default(),
@@ -1092,7 +1098,7 @@ mod tests {
             field: "text".into(),
             under: Default::default(),
             text: format!("Unit {n}."),
-            names: None,
+            names: Vec::new(),
             numbered: false,
         };
         let old = super::super::pairs::Old {

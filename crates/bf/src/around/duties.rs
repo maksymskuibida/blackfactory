@@ -7,17 +7,20 @@
 use crate::around::checklist::{HandbackDoubt, Rule, Rules, RulesSet};
 use crate::around::hooktable::{self, Scope};
 use crate::around::limits;
-use crate::around::who::{under_another, Who};
-use crate::events::{DUTY_ADDED, DUTY_DROPPED, DUTY_PROVED, FIRST_SEAL, HANDED_BACK};
-use crate::evidence::Receipt;
-use crate::flow::decide::in_ranges;
-use crate::flowcmd::events::put_before;
+use crate::context::caller::who::{under_another, Who};
 use crate::refusal::R;
+pub(crate) use crate::state::duties::any;
+pub use crate::state::duties::{
+    argv_of, checkout_id, copy_from, drop_quick, fold, who_json, About, Attached, Book, Duty,
+    Owner, Proof, Ran, Seal,
+};
+use crate::state::duties::{
+    attached_of, names, quick_dir, quick_file, ran_of, text, who_of, write_quick, Quick, QuickShown,
+};
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
 use crate::util;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -26,210 +29,12 @@ use std::path::{Path, PathBuf};
 /// The largest file `bf duty prove` takes, in bytes.
 pub const MAX_FILE: u64 = 10 * 1024 * 1024;
 
-/// What proves a duty.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Proof {
-    /// A receipt of `bf duty run`.
-    Check,
-    /// The file an agent of a review, an audit or a verification wrote.
-    Record,
-    /// Any file.
-    Evidence,
-}
-
-impl Proof {
-    pub fn named(word: &str) -> Option<Proof> {
-        match word {
-            "check" => Some(Proof::Check),
-            "record" => Some(Proof::Record),
-            "evidence" => Some(Proof::Evidence),
-            _ => None,
-        }
-    }
-
-    pub fn word(self) -> &'static str {
-        match self {
-            Proof::Check => "check",
-            Proof::Record => "record",
-            Proof::Evidence => "evidence",
-        }
-    }
-}
-
-/// One duty that is set.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Duty {
-    pub name: String,
-    pub scope: Scope,
-    pub proof: Proof,
-    #[serde(default)]
-    pub firm: bool,
-    pub why: String,
-    /// The command the setter named; empty when the worker brings its own.
-    #[serde(default)]
-    pub command: String,
-    /// The number of the line that set it. A duty that was dropped and set again is another one, and what the
-    /// first was shown with does not count for it.
-    #[serde(default)]
-    pub set: u64,
-    /// The whole line of the log, for who set it and when.
-    #[serde(skip)]
-    pub line: Value,
-}
-
-impl Duty {
-    /// The seal its line had first. A sync may give the line another number and another seal, and this stays.
-    pub fn seal(&self) -> String {
-        match text(&self.line, FIRST_SEAL) {
-            first if first.is_empty() => text(&self.line, "h"),
-            first => first,
-        }
-    }
-
-    /// The number of the line that a receipt was made for, as it is now: the one of this duty when the receipt names
-    /// its seal. A receipt of an older engine names the number alone, which says nothing once the line has moved.
-    fn number_for(&self, seal: &str, set: u64) -> u64 {
-        let moved = self.line.get(FIRST_SEAL).is_some();
-        match seal {
-            "" if moved => 0,
-            "" => set,
-            seal if seal == self.seal() => self.set,
-            _ => 0,
-        }
-    }
-}
-
-/// A record or a piece of evidence that was attached.
-#[derive(Clone, Debug)]
-pub struct Attached {
-    pub duty: String,
-    pub set: u64,
-    /// Its copy, as a path below the project.
-    pub file: String,
-    pub sha256: String,
-    /// Who attached it, or nobody the engine could tell.
-    pub by: Option<Who>,
-    pub about: About,
-    /// The code as it stood then: the repository, the checkout and the hash of its files.
-    pub places: Vec<(String, String, String)>,
-    pub sealed: bool,
-}
-
-/// Whose work an attached file is about: the job it names, or without one the session it was attached in.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct About {
-    pub session: String,
-    pub job: String,
-}
-
-impl About {
-    fn of(v: &Value) -> About {
-        let session = match text(v, "in") {
-            s if s.is_empty() => text(&v["by"], "session"),
-            s => s,
-        };
-        About {
-            session,
-            job: text(v, "job"),
-        }
-    }
-
-    /// Whether the file is about the owner's work. An agent of the owner's own kind is another worker, and what it
-    /// attached is about its own.
-    fn is_of(&self, d: &Duty, by: Option<&Who>, o: &Owner) -> bool {
-        if !self.job.is_empty() && !o.job.is_empty() {
-            return self.job == o.job;
-        }
-        if !self.job.is_empty() {
-            // Outside a hand-back nobody says which job is meant. A file given in the owner's own session, or for a
-            // duty that names it, is about its work.
-            return self.session == o.who.session || names(d, &o.who.session);
-        }
-        let another =
-            |by: &Who| !o.who.agent.is_empty() && by.agent != o.who.agent && by.role == o.who.role;
-        self.session == o.who.session && !by.is_some_and(another)
-    }
-}
-
-/// How a receipt stands by its seal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Seal {
-    Good,
-    /// A machine without the key wrote it.
-    None,
-    /// It has one, and this machine holds no key to check it with.
-    Unchecked,
-    Broken,
-}
-
-/// A receipt of `bf duty run`.
-#[derive(Clone, Debug)]
-pub struct Ran {
-    pub duty: String,
-    pub set: u64,
-    pub id: String,
-    pub command: String,
-    pub exit: i64,
-    pub by: Option<Who>,
-    pub repo: String,
-    pub checkout: String,
-    pub content: String,
-    /// The branch it ran on, or the commit when it was on none.
-    pub branch: String,
-    pub seal: Seal,
-}
-
-/// Everything the intent holds on duties.
-#[derive(Clone, Debug, Default)]
-pub struct Book {
-    pub duties: Vec<Duty>,
-    pub attached: Vec<Attached>,
-    pub ran: Vec<Ran>,
-    /// The sealed line of the last hand-back of each job.
-    pub handbacks: BTreeMap<String, Value>,
-}
-
-/// Who owes a duty: a caller, and for a hand-back the job with the role or session that it is for.
-#[derive(Clone, Debug, Default)]
-pub struct Owner {
-    pub who: Who,
-    /// Only the session is known, and any agent of it may be the one who asks.
-    pub untold: bool,
-    /// The session of an agent that asks is itself under another. A lead is not: what it attached is a look at the
-    /// work of its agent.
-    pub under: bool,
-    /// The job that is handed back; empty outside a hand-back.
-    pub job: String,
-    pub job_for: String,
-}
-
 /// What a duty was shown with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Met {
     Shown(String),
     /// It is open, with what falls short when something is there.
     Missing(Option<String>),
-}
-
-fn text(v: &Value, key: &str) -> String {
-    v[key].as_str().unwrap_or("").to_string()
-}
-
-pub fn who_json(who: Option<&Who>) -> Value {
-    who.map_or(
-        Value::Null,
-        |w| json!({"session": w.session, "agent": w.agent, "role": w.role}),
-    )
-}
-
-fn who_of(v: &Value) -> Option<Who> {
-    let who = Who {
-        session: text(v, "session"),
-        agent: text(v, "agent"),
-        role: text(v, "role"),
-    };
-    (!who.session.is_empty()).then_some(who)
 }
 
 /// A name for somebody in a sentence.
@@ -246,112 +51,6 @@ fn who_words(who: Option<&Who>) -> String {
             ],
         ),
     }
-}
-
-/// The words the runner is given for a command the setter named: the shell reads it, so it may hold an `&&`.
-pub fn argv_of(command: &str) -> Vec<String> {
-    ["sh", "-c", command].map(str::to_string).to_vec()
-}
-
-/// The name of a checkout in a receipt: no path of a machine goes into a file that travels.
-pub fn checkout_id(dir: &Path) -> String {
-    let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    util::sha256_hex(dir.to_string_lossy().as_bytes())[..16].to_string()
-}
-
-fn attached_of(v: &Value, sealed: bool) -> Attached {
-    Attached {
-        duty: text(v, "name"),
-        set: v["set"].as_u64().unwrap_or(0),
-        file: text(v, "file"),
-        sha256: text(v, "sha256"),
-        by: who_of(&v["by"]),
-        about: About::of(v),
-        places: v["places"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|p| (text(p, "repo"), text(p, "checkout"), text(p, "files")))
-            .collect(),
-        sealed,
-    }
-}
-
-fn ran_of(r: &Receipt, reader: bool) -> Option<Ran> {
-    let duty = text(&r.v, "duty");
-    if duty.is_empty() || !r.is_run() {
-        return None;
-    }
-    let by = text(&r.v, "ran_by");
-    let (session, agent) = by.split_once('/').unwrap_or((&by, ""));
-    Some(Ran {
-        duty,
-        set: r.v["duty_set"].as_u64().unwrap_or(0),
-        id: r.id().to_string(),
-        command: text(&r.v, "command"),
-        exit: r.v["exit"].as_i64().unwrap_or(-1),
-        by: (!session.is_empty()).then(|| Who {
-            session: session.to_string(),
-            agent: agent.to_string(),
-            role: String::new(),
-        }),
-        repo: text(&r.v, "repo"),
-        checkout: text(&r.v, "checkout"),
-        content: r.content().to_string(),
-        branch: text(&r.v, "duty_branch"),
-        seal: if r.seal_ok {
-            Seal::Good
-        } else if r.v["sealed"] == json!(false) {
-            Seal::None
-        } else if reader {
-            Seal::Unchecked
-        } else {
-            Seal::Broken
-        },
-    })
-}
-
-/// The duties, the attached files and the hand-backs of the log.
-pub fn fold(log: &[Value]) -> Book {
-    let mut book = Book::default();
-    for ev in log {
-        match ev["kind"].as_str() {
-            Some(DUTY_ADDED) => {
-                let Ok(mut d) = serde_json::from_value::<Duty>(ev.clone()) else {
-                    continue;
-                };
-                d.set = ev["seq"].as_u64().unwrap_or(0);
-                d.line = ev.clone();
-                // Of two that two machines set under one name, the firm one stays.
-                let other = book.duties.iter().find(|o| o.name == d.name);
-                if other.is_some_and(|o| in_ranges(&put_before(ev), o.set) && o.firm && !d.firm) {
-                    continue;
-                }
-                book.duties.retain(|o| o.name != d.name);
-                book.duties.push(d);
-            }
-            Some(DUTY_DROPPED) => {
-                let name = text(ev, "name");
-                // One that another machine set, which this line did not know, stays.
-                let hides = put_before(ev);
-                let is = |d: &Duty| d.name == name;
-                if book
-                    .duties
-                    .iter()
-                    .any(|d| is(d) && in_ranges(&hides, d.set))
-                {
-                    continue;
-                }
-                book.duties.retain(|d| !is(d));
-            }
-            Some(DUTY_PROVED) => book.attached.push(attached_of(ev, true)),
-            Some(HANDED_BACK) => {
-                book.handbacks.insert(text(ev, "name"), ev.clone());
-            }
-            _ => {}
-        }
-    }
-    book
 }
 
 /// Everything on duties of the intent in hand. The receipts are read only when a check is among the duties.
@@ -818,31 +517,6 @@ pub fn is_line(l: &str) -> bool {
 
 // The quick copy.
 
-/// What the end of a turn reads: the duties of one intent and what each was shown with, compared with no file.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-struct Quick {
-    duties: Vec<Duty>,
-    shown: Vec<QuickShown>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct QuickShown {
-    duty: String,
-    set: u64,
-    by: Value,
-    #[serde(default)]
-    about: About,
-}
-
-fn quick_dir(state: &Path) -> PathBuf {
-    state.join("duties.open")
-}
-
-fn quick_file(p: &Project) -> PathBuf {
-    let name = [p.space(), p.intent(), "json"].join(".");
-    quick_dir(&p.state_dir()).join(name)
-}
-
 /// The quick copies that speak to the caller whose turn ends. A session is often tied to no intent and names one
 /// with each command: then it hears of the one intent that has duties. With several the engine cannot tell which is
 /// meant, and only a duty that names the session speaks (`true`). Beside each copy stand the words that name its
@@ -872,43 +546,6 @@ fn quick_copies(p: &Project) -> (Vec<(String, Quick)>, bool) {
     (all, several)
 }
 
-fn quick_of(book: &Book) -> Quick {
-    let of_duty = |name: &str, set: u64| {
-        book.duties
-            .iter()
-            .find(|d| d.name == name && d.set == set)
-            .cloned()
-    };
-    let mut shown: Vec<QuickShown> = Vec::new();
-    let mut add = |duty: &str, set: u64, by: Option<&Who>, about: About| {
-        let one = QuickShown {
-            duty: duty.to_string(),
-            set,
-            by: who_json(by),
-            about,
-        };
-        if !shown.contains(&one) {
-            shown.push(one);
-        }
-    };
-    for a in &book.attached {
-        if of_duty(&a.duty, a.set).is_some() {
-            add(&a.duty, a.set, a.by.as_ref(), a.about.clone());
-        }
-    }
-    for r in &book.ran {
-        let fits = of_duty(&r.duty, r.set)
-            .is_some_and(|d| d.command.is_empty() || argv_of(&d.command).join(" ") == r.command);
-        if fits && r.seal == Seal::Good && r.exit == 0 {
-            add(&r.duty, r.set, r.by.as_ref(), About::default());
-        }
-    }
-    Quick {
-        duties: book.duties.clone(),
-        shown,
-    }
-}
-
 /// Writes the quick copy when it is not as the book says. Without it the end of a turn says nothing, and no more;
 /// the next read of the checklist writes it again.
 fn keep_quick(cx: &mut Cx, book: &Book, over: bool) {
@@ -923,56 +560,11 @@ fn keep_quick(cx: &mut Cx, book: &Book, over: bool) {
     };
 }
 
-/// Takes the quick copy of an intent out, when it is archived: its duties hold nobody any more.
-pub fn drop_quick(p: &Project, space: &str, intent: &str) {
-    if let Ok(q) = p.clone().with_intent(space, intent) {
-        let _ = write_quick(&q, &Book::default());
-    }
-}
-
-/// The quick copy made whole from the lines of the intent's log, for a state folder that was lost. The receipts are
-/// not among the lines: until the next read of the checklist a check counts as open.
-pub fn copy_from(p: &Project, intent_events: &[Value]) -> std::io::Result<()> {
-    write_quick(p, &fold(intent_events))
-}
-
-/// With no duty there is no file.
-fn write_quick(p: &Project, book: &Book) -> std::io::Result<()> {
-    if crate::reader::is_reader(p) || !p.layout.has_intent() {
-        return Ok(());
-    }
-    let file = quick_file(p);
-    let before = std::fs::read_to_string(&file).ok();
-    if book.duties.is_empty() {
-        if before.is_some() {
-            std::fs::remove_file(&file)?;
-        }
-        return Ok(());
-    }
-    let text = serde_json::to_string(&quick_of(book))?;
-    if before.as_deref() != Some(text.as_str()) {
-        std::fs::create_dir_all(quick_dir(&p.state_dir()))?;
-        util::atomic_write(&file, text.as_bytes())?;
-    }
-    Ok(())
-}
-
 /// Reads everything anew and keeps the quick copy, after a command that changed something.
 pub fn renew_quick(cx: &mut Cx) {
     if let Ok(book) = book(cx) {
         keep_quick(cx, &book, false);
     }
-}
-
-/// Whether the quick copy in the state folder holds a duty at all. Every end of a turn asks this, so it is one
-/// look at the state folder and no log.
-pub(crate) fn any(state: &Path) -> bool {
-    std::fs::read_dir(quick_dir(state)).is_ok_and(|mut d| d.next().is_some())
-}
-
-/// Whether a duty is for this one session.
-fn names(d: &Duty, session: &str) -> bool {
-    !session.is_empty() && matches!(&d.scope, Scope::Session { id } if id == session)
 }
 
 /// Whether an agent itself attached a file for a duty. It did its part, and whether the file meets the duty shows

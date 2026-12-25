@@ -4,7 +4,9 @@
 //! says about a log is checked by `bounded.rs` on every short log, because the maps and the texts that `decide`
 //! works with are too heavy for the tool in logs long enough to open a final gate.
 
-use super::*;
+use super::answer::final_reasons;
+use super::decide::*;
+use std::collections::BTreeMap;
 
 fn few(n: usize) -> Vec<String> {
     if n == 0 {

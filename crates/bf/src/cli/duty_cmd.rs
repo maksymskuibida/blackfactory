@@ -5,7 +5,7 @@ use super::{out, Args};
 use crate::around::duties::{self, Book, Duty, Now, Proof};
 use crate::around::hooktable::{self, Scope};
 use crate::around::setters::{self, Act, Asker, Off};
-use crate::around::who::Who;
+use crate::context::caller::who::Who;
 use crate::events::{Item, DUTY_ADDED, DUTY_DROPPED, DUTY_PROVED};
 use crate::evidence::free::{self, FreeRun};
 use crate::lock::guards;
@@ -42,8 +42,8 @@ pub(crate) fn cmd_duty(args: &Args, cx: &mut Cx) -> R<()> {
 /// Who runs a command: as the guard named the call, or nobody. A name in the environment is the session's and says
 /// nothing of its agents, so it is not taken for one.
 pub(super) fn told(args: &Args, p: &Project) -> Option<Who> {
-    let named = crate::guard::caller::take(p, args).ok()?;
-    Some(Who::of_caller(&named))
+    let named = crate::context::caller::take(p, args).ok()?;
+    Some(crate::context::caller::who::of_caller(&named))
 }
 
 fn name_of(args: &Args) -> R<&str> {

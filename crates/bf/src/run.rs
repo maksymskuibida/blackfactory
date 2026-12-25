@@ -1,19 +1,13 @@
 //! The links of the published pages.
 
-use crate::events::{self, State};
 use crate::refusal::{refuse, R};
+use crate::state::fold::State;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings;
 use serde_json::{json, Value};
 
 // ---- the tokens ----
-
-/// Take the file away in which an engine of before kept the text of the tokens of the intent in hand. The lines
-/// of the log hold their hashes.
-pub(crate) fn forget_old_tokens(p: &Project) {
-    let _ = std::fs::remove_file(p.tokens_path());
-}
 
 // ---- the pages ----
 
@@ -33,7 +27,7 @@ pub fn page_set(p: &Project, name: &str, url: &str) -> R<Value> {
 
 /// The same for a command that has its context.
 pub fn page_set_cx(cx: &mut Cx, name: &str, url: &str) -> R<Value> {
-    events::require_sound(cx.state_now()?)?;
+    crate::state::fold::require_sound(cx.state_now()?)?;
     if name.is_empty()
         || !name
             .chars()
@@ -55,7 +49,7 @@ pub fn page_set_cx(cx: &mut Cx, name: &str, url: &str) -> R<Value> {
             strings::t("sweep_core.run_status.page_set.4", &[]),
         ));
     }
-    events::append(
+    crate::context::record::append(
         cx.project(),
         "page.published",
         json!({"name": name, "url": url}),

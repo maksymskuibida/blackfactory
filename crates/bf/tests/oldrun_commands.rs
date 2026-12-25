@@ -858,7 +858,7 @@ fn a_run_set_aside_is_not_filed_in_an_archived_intent() {
     tie(&fx, "first");
     fs::create_dir_all(fx.root.join("factory/spaces/default/intents/shut")).unwrap();
     let place = json!({"space": "default", "intent": "shut"});
-    bf::events::append_many_at(
+    bf::context::record::append_many_at(
         &fx.project(),
         bf::events::Place::Workspace,
         vec![("intent.archived".to_string(), place)],

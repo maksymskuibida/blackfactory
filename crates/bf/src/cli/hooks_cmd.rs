@@ -205,7 +205,7 @@ fn add(args: &Args, cx: &mut Cx, p: &Project, asker: &Asker) -> R<()> {
         new.by = setting.by.clone();
         who = setting.fields();
     }
-    let id = hooklog::add(p, new, who)?.map_err(add_error)?;
+    let id = crate::context::hook_table::add(p, new, who)?.map_err(add_error)?;
     out(args, &json!({"id": id}), || {
         let mut said = t("around.hooks.cmd.added", &[("id", &id)]);
         if by_path {
@@ -229,7 +229,7 @@ fn remove(args: &Args, cx: &mut Cx, p: &Project, asker: &Asker) -> R<()> {
     let why = args.flag("why").map(str::trim).filter(|w| !w.is_empty());
     let mut who = Map::new();
     asker.knows_entry(cx, id)?;
-    if let Some(rule) = hooklog::find(p, id)?.filter(Entry::is_refusal) {
+    if let Some(rule) = crate::context::hook_table::find(p, id)?.filter(Entry::is_refusal) {
         if why.is_none() {
             return Err(from_key("around.limits.refuse.why", &[("id", id)]));
         }
@@ -241,7 +241,7 @@ fn remove(args: &Args, cx: &mut Cx, p: &Project, asker: &Asker) -> R<()> {
         who = asker.may_set(cx, args.flag("quote"), &off)?.fields();
     }
     let why = why.map_or_else(|| t("rebuild.hooks.why.removed", &[]), str::to_string);
-    if !hooklog::remove(p, id, &why, who)? {
+    if !crate::context::hook_table::remove(p, id, &why, who)? {
         // The entry may stand in the old table that could not be read.
         if let Some((path, why)) = hooklog::unread(p) {
             let of = [("id", id), ("path", path.as_str()), ("why", why.as_str())];
@@ -290,7 +290,7 @@ fn setter(args: &Args, cx: &mut Cx, p: &Project, asker: &Asker) -> R<()> {
             line["why"] = json!(why);
         }
         let kind = if add { SETTER_ADDED } else { SETTER_DROPPED };
-        events::append_to(p, &events::Scope::Workspace, Event::new(kind, line))?;
+        crate::context::record::append_to(p, &events::Scope::Workspace, Event::new(kind, line))?;
     }
     out(
         args,
@@ -331,7 +331,7 @@ fn list_on_reader(args: &Args, p: &Project) -> R<()> {
 
 fn list(args: &Args, cx: &mut Cx, p: &Project, asker: &Asker) -> R<()> {
     let state = &p.state_dir();
-    let (tb, ignored) = match hooklog::current(p) {
+    let (tb, ignored) = match crate::context::hook_table::current(p) {
         Read::Missing => (Table::default(), None),
         Read::Table(tb) => (tb, None),
         Read::Ignored(why) => (Table::default(), Some(why)),

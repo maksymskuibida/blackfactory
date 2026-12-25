@@ -1,6 +1,6 @@
 # Files not yet converted by U-234 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
 # The tests look at the files of a space through them.
-spacefiles/edit.rs::look
-spacefiles/edit.rs::look_state
-spacefiles/edit.rs::put_back_rows
-policy/space.rs::notes
+spacefiles/edit/look.rs::look
+spacefiles/edit/look.rs::look_state
+spacefiles/edit/look.rs::put_back_rows
+context/policy_notes.rs::notes

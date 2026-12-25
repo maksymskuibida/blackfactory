@@ -1,7 +1,6 @@
 //! The `--space` and `--intent` flags: the names they take and what they act on.
 
 use crate::common;
-use bf::events::self;
 use bf::session::SessionSource;
 use common::*;
 
@@ -51,11 +50,11 @@ fn the_flag_naming_the_first_intent_acts_on_it() {
 #[test]
 fn a_space_flag_without_an_intent_is_refused_and_changes_nothing() {
     let fx = Fx::new();
-    let before = events::workspace_count(&fx.project()).unwrap();
+    let before = bf::state::workspace::workspace_count(&fx.project()).unwrap();
     let o = fx.bf(&["status", "--space", "docs"]);
     assert_ne!(o.code, 0, "{}", o.all());
     assert!(o.all().contains("--intent"), "{}", o.all());
-    assert_eq!(events::workspace_count(&fx.project()).unwrap(), before);
+    assert_eq!(bf::state::workspace::workspace_count(&fx.project()).unwrap(), before);
     let named = fx.bf(&["status", "--space", "default"]);
     assert_eq!(named.code, 0, "{}", named.all());
 }

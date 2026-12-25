@@ -1,6 +1,5 @@
 //! `bf doctor`: health checks and `--perf` timings.
 
-use crate::events;
 use crate::evidence;
 use crate::guard;
 use crate::refusal::R;
@@ -64,65 +63,106 @@ pub fn checkout(p: &Project, start: &std::path::Path) -> (Vec<(String, String)>,
     )
 }
 
+/// The rows of the doctor's answer.
+struct Rows {
+    checks: Vec<Value>,
+    holds_key: bool,
+}
+
+impl Rows {
+    /// `needs_key`: what a machine without the key cannot check, and does not report as a problem.
+    fn add(&mut self, name: &str, good: bool, note: String, needs_key: bool) {
+        let unchecked = needs_key && !self.holds_key;
+        self.checks.push(json!({
+            "check": name,
+            "ok": good || unchecked,
+            "note": if unchecked { t("reader.doctor.unchecked") } else { note },
+        }));
+    }
+}
+
+fn t(key: &str) -> String {
+    strings::t(key, &[])
+}
+
 /// The checks of the one flow: the key, the policy, the log, the signed table, the hooks and the disk.
 /// Nothing here speaks of a plan, a checkpoint or an amendment.
 pub fn doctor(cx: &mut Cx) -> R<Value> {
+    use crate::hook::shape::{of, Shape};
     let p = &cx.project().clone();
-    use crate::hook::shape::{self, Shape};
-    let has_intent = p.layout.has_intent();
-    let old_run = has_intent && shape::of(p) == Shape::Old;
-    let holds_key = crate::reader::holds_key(p);
-    let mut checks: Vec<Value> = Vec::new();
-    // `needs_key`: what a machine without the key cannot check, and does not report as a problem.
-    let mut add = |name: &str, good: bool, note: String, needs_key: bool| {
-        let unchecked = needs_key && !holds_key;
-        checks.push(json!({
-            "check": name,
-            "ok": good || unchecked,
-            "note": if unchecked { strings::t("reader.doctor.unchecked", &[]) } else { note },
-        }));
+    let is_old_run = p.layout.has_intent() && of(p) == Shape::Old;
+    let mut rows = Rows {
+        checks: Vec::new(),
+        holds_key: crate::reader::holds_key(p),
     };
-    let t = |key: &str| strings::t(key, &[]);
-    add(
+    machine(&mut rows, cx);
+    project(&mut rows, p);
+    // The rows of a log are left out where there is none to read: a session with no intent (D-51), and a
+    // run of the old flow, whose log the one flow never replays.
+    if is_old_run {
+        let run = [p.space(), p.intent()].join("/");
+        rows.add(
+            &t("sweep_core.doctor.doctor.28"),
+            true,
+            strings::t("oldrun.here.said", &[("run", &run)]),
+            false,
+        );
+    } else if p.layout.has_intent() {
+        log(&mut rows, cx)?;
+    }
+    hooks(&mut rows, p);
+    let checks = rows.checks;
+    let ok = checks.iter().all(|c| c["ok"] == true);
+    Ok(json!({"ok": ok, "checks": checks, "locks": locks_json(p)}))
+}
+
+/// The key, the session, the state folder and the programs.
+fn machine(rows: &mut Rows, cx: &mut Cx) {
+    let p = &cx.project().clone();
+    rows.add(
         "key",
         evidence::read_key(p).is_some(),
         t("sweep_core.doctor.doctor.1"),
         true,
     );
     for (name, note) in crate::session::doctor_lines() {
-        add(&name, true, note, false);
+        rows.add(&name, true, note, false);
     }
     // The look at the space's files adds its lines.
-    for line in crate::spacefiles::look_cx(cx) {
-        add(&t("spacefiles.doctor.name"), true, line, false);
+    for (good, line) in crate::spacefiles::look_cx(cx).checks() {
+        rows.add(&t("spacefiles.doctor.name"), good, line, false);
     }
     if let Some(line) = crate::session::state::doctor_line(Some(p)) {
-        add(&t("sweep_core.doctor.doctor.3"), true, line, false);
+        rows.add(&t("sweep_core.doctor.doctor.3"), true, line, false);
     }
-    add(
+    rows.add(
         &t("reader.doctor.name"),
         true,
         crate::reader::doctor_line(p),
         false,
     );
-    for line in events::rebuild::doctor_lines(p) {
-        add(&t("rebuild.doctor.name"), true, line, false);
+    for line in crate::upkeep::rebuild::doctor_lines(p) {
+        rows.add(&t("rebuild.doctor.name"), true, line, false);
     }
     if let Some(line) = crate::store::programs::doctor_line(p) {
-        add(&t("rebuild.doctor.programs.name"), true, line, false);
+        rows.add(&t("rebuild.doctor.programs.name"), true, line, false);
     }
     let unwatched = crate::rulefiles::watch::unwatched(p);
     if !unwatched.is_empty() {
         let files = unwatched.join(", ");
-        add(
+        rows.add(
             &t("rulefiles.doctor.name"),
             true,
             strings::t("rulefiles.doctor.unwatched", &[("files", &files)]),
             false,
         );
     }
+}
+
+/// The sandbox, the code repositories and what git is kept from.
+fn project(rows: &mut Rows, p: &Project) {
     let sandbox = p.policy.exec.sandbox && crate::sandbox::available();
-    add(
+    rows.add(
         "sandbox",
         true,
         t(if sandbox {
@@ -133,7 +173,7 @@ pub fn doctor(cx: &mut Cx) -> R<Value> {
         false,
     );
     for r in p.repos.iter().filter(|r| r.configured != r.branch) {
-        add(
+        rows.add(
             &t("sweep_core.doctor.doctor.6"),
             false,
             strings::t(
@@ -148,7 +188,7 @@ pub fn doctor(cx: &mut Cx) -> R<Value> {
         );
     }
     let notes = evidence::path_notes(p);
-    add(
+    rows.add(
         &t("sweep_core.doctor.doctor.15"),
         true,
         if notes.is_empty() {
@@ -159,95 +199,96 @@ pub fn doctor(cx: &mut Cx) -> R<Value> {
         false,
     );
     if p.workspace && !p.nested_repo_lines().is_empty() {
-        // Put back (a fresh clone of the workspace has no exclude file), then say so.
-        let missing = p.missing_excludes();
-        let put = if missing.is_empty() {
-            Vec::new()
-        } else {
-            p.ensure_excludes().unwrap_or_default()
-        };
-        let note = if missing.is_empty() {
-            t("sweep_core.doctor.doctor.12")
-        } else if put.is_empty() {
+        excludes(rows, p);
+    }
+}
+
+fn excludes(rows: &mut Rows, p: &Project) {
+    // Put back (a fresh clone of the workspace has no exclude file), then say so.
+    let missing = p.missing_excludes();
+    let put = if missing.is_empty() {
+        Vec::new()
+    } else {
+        p.ensure_excludes().unwrap_or_default()
+    };
+    let note = if missing.is_empty() {
+        t("sweep_core.doctor.doctor.12")
+    } else if put.is_empty() {
+        strings::t(
+            "sweep_core.doctor.doctor.13",
+            &[("v1", &missing.join(", "))],
+        )
+    } else {
+        strings::t("sweep_core.doctor.doctor.14", &[("v1", &put.join(", "))])
+    };
+    rows.add(
+        &t("sweep_core.doctor.doctor.11"),
+        missing.is_empty() || !put.is_empty(),
+        note,
+        false,
+    );
+}
+
+/// The log of the intent: the messages of the human, the head, the seals, and the lines that count for nothing.
+fn log(rows: &mut Rows, cx: &mut Cx) -> R<()> {
+    let st = cx.state_now()?.clone();
+    rows.add(
+        &t("sweep_core.doctor.doctor.8"),
+        true,
+        match st.human_turns_note() {
+            Some(n) => strings::t("sweep_core.doctor.doctor.9", &[("n", &n)]),
+            None => strings::t(
+                "sweep_core.doctor.doctor.10",
+                &[("human_events", &st.human_events.to_string())],
+            ),
+        },
+        false,
+    );
+    rows.add(
+        &t("sweep_core.doctor.doctor.18"),
+        st.head_error.is_none(),
+        st.head_error
+            .clone()
+            .unwrap_or_else(|| t("sweep_core.doctor.doctor.19")),
+        true,
+    );
+    rows.add(
+        &t("sweep_core.doctor.doctor.28"),
+        st.chain_ok,
+        st.chain_error.clone().unwrap_or_else(|| {
             strings::t(
-                "sweep_core.doctor.doctor.13",
-                &[("v1", &missing.join(", "))],
+                "sweep_core.doctor.doctor.38",
+                &[("event_count", &st.event_count.to_string())],
             )
+        }),
+        true,
+    );
+    rows.add(
+        &t("sweep_core.doctor.doctor.31"),
+        st.ignored.is_empty(),
+        if st.ignored.is_empty() {
+            t("sweep_core.doctor.doctor.31_none")
         } else {
-            strings::t("sweep_core.doctor.doctor.14", &[("v1", &put.join(", "))])
-        };
-        add(
-            &t("sweep_core.doctor.doctor.11"),
-            missing.is_empty() || !put.is_empty(),
-            note,
-            false,
-        );
-    }
-    // The rows of a log are left out where there is none to read: a session with no intent (D-51), and a
-    // run of the old flow, whose log the one flow never replays.
-    if old_run {
-        let run = [p.space(), p.intent()].join("/");
-        add(
-            &t("sweep_core.doctor.doctor.28"),
-            true,
-            strings::t("oldrun.here.said", &[("run", &run)]),
-            false,
-        );
-    } else if has_intent {
-        let st = cx.state_now()?.clone();
-        add(
-            &t("sweep_core.doctor.doctor.8"),
-            true,
-            match st.human_turns_note() {
-                Some(n) => strings::t("sweep_core.doctor.doctor.9", &[("n", &n)]),
-                None => strings::t(
-                    "sweep_core.doctor.doctor.10",
-                    &[("human_events", &st.human_events.to_string())],
-                ),
-            },
-            false,
-        );
-        add(
-            &t("sweep_core.doctor.doctor.18"),
-            st.head_error.is_none(),
-            st.head_error
-                .clone()
-                .unwrap_or_else(|| t("sweep_core.doctor.doctor.19")),
-            true,
-        );
-        add(
-            &t("sweep_core.doctor.doctor.28"),
-            st.chain_ok,
-            st.chain_error.clone().unwrap_or_else(|| {
-                strings::t(
-                    "sweep_core.doctor.doctor.38",
-                    &[("event_count", &st.event_count.to_string())],
-                )
-            }),
-            true,
-        );
-        add(
-            &t("sweep_core.doctor.doctor.31"),
-            st.ignored.is_empty(),
-            if st.ignored.is_empty() {
-                t("sweep_core.doctor.doctor.31_none")
-            } else {
-                st.ignored.join("; ")
-            },
-            false,
-        );
-    }
+            st.ignored.join("; ")
+        },
+        false,
+    );
+    Ok(())
+}
+
+/// The table of the guard, the hooks that were never reached, and the ignore file.
+fn hooks(rows: &mut Rows, p: &Project) {
     let table = std::fs::read_to_string(p.guard_path())
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    add(
+    rows.add(
         &t("sweep_core.doctor.doctor.29"),
         table.is_some(),
         t("sweep_core.doctor.doctor.guard_json_readable"),
         true,
     );
     let never = crate::hooks::unreached_list(p);
-    add(
+    rows.add(
         &t("doctor.hooks.name"),
         true,
         // The hooks leave no mark on a machine without the key, so nobody counted there.
@@ -261,7 +302,7 @@ pub fn doctor(cx: &mut Cx) -> R<Value> {
         false,
     );
     let ignore = std::fs::read_to_string(p.root.join(".gitignore")).unwrap_or_default();
-    add(
+    rows.add(
         ".gitignore",
         ignore
             .lines()
@@ -269,8 +310,6 @@ pub fn doctor(cx: &mut Cx) -> R<Value> {
         t("sweep_core.doctor.doctor.30"),
         false,
     );
-    let ok = checks.iter().all(|c| c["ok"] == true);
-    Ok(json!({"ok": ok, "checks": checks, "locks": locks_json(p)}))
 }
 
 /// Each lock of the workspace with the holder its lock file names (F-121).

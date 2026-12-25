@@ -4,51 +4,54 @@
 # Writes the head of a log.
 head cli/init.rs cmd_init
 head cli/repo.rs note_main_branch
-head events.rs accept_head
-head events.rs accept_workspace
-head events.rs append_core
+head upkeep/take.rs accept_head
+head upkeep/take.rs accept_workspace
+head log/append.rs move_head
 head project/head.rs create_head
-head events/head.rs ensure_head
+head cli/init.rs ensure_head
 head project/head.rs update_head_by
 head project/head.rs write_head
 head project/head.rs write_head_at
-head events/rebuild.rs not_after_a_new_key
-head events/rebuild.rs write
+head upkeep/rebuild.rs not_after_a_new_key
+head upkeep/rebuild.rs write
 head events/takein.rs run
 head intents.rs create
-head remote/sync.rs put_back
-head remote/sync.rs put_heads
+head remote/sync/moved.rs put_back
+head remote/sync/moved.rs put_heads
 
 # Writes a file in the code that keeps, joins or takes over logs, or writes a file and names a log.
-# These write or cut a log: append_core, chain_again, take, put_back, drop_unfinished, put_logs, guard_beside,
+# These write or cut a log: append_lines, chain_again, take, put_back, drop_unfinished, put_logs, guard_beside,
 # move_logs. The others write notes, copies and lists.
-write events.rs append_core
-write events.rs chain_again
-write events/before_the_key.rs note
+write log/append.rs append_lines
+write log/seals.rs chain_again
+write log/before_the_key.rs note
 write project/head.rs write_head_at
 write project/head.rs write_note_with
-write events/memo.rs remember
-write events/rebuild.rs put_back
-write events/rebuild.rs take
-write events/rebuild.rs write_mark
-write events/rebuild.rs write_notes
-write events/sidecar.rs open_plain
-write events/told.rs write
+write state/memo.rs remember
+write upkeep/catch_up.rs catch_up
+write upkeep/catch_up.rs of_message
+write upkeep/catch_up.rs renew_the_tables
+write upkeep/rebuild.rs put_back
+write upkeep/rebuild.rs take
+write upkeep/rebuild.rs write_mark
+write upkeep/rebuild.rs write_notes
+write log/sidecar.rs open_plain
+write remote/once.rs write
+write upkeep/told.rs write
 write remote/notice.rs remember_push
 write remote/sessions.rs settle
-write remote/sync.rs commit
-write remote/sync.rs commit_from
-write remote/sync.rs commit_part
-write remote/sync.rs commit_text
-write remote/sync.rs drop_copy
-write remote/sync.rs drop_unfinished
-write remote/sync.rs name_state_branch
-write remote/sync.rs put_logs
-write remote/sync.rs write
+write remote/sync/commit.rs commit
+write remote/sync/commit.rs commit_from
+write remote/sync/commit.rs commit_part
+write remote/sync/commit.rs commit_text
+write remote/sync/rebase.rs drop_copy
+write remote/sync/commit.rs drop_unfinished
+write remote/sync/state_branch.rs name_state_branch
+write remote/sync/rebase.rs put_logs
+write remote/sync/solved.rs write
 write remote/sync/beside.rs commit_beside
 write remote/sync/beside.rs guard_beside
 write remote/sync/beside.rs move_logs
-write spacefiles/edit.rs look_space
 
 # Adds methods to a type of another box.
 method guardtable.rs Project
@@ -58,7 +61,7 @@ program around/actions.rs -
 program doctor.rs -
 program evidence.rs -
 program gitx.rs -
-program guard.rs -
+program guard/process.rs -
 program key.rs -
 program sandbox.rs -
 program scan.rs -

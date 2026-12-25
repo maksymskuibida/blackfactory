@@ -2,15 +2,15 @@
 
 use super::{out, Args};
 use crate::around::watch::{self, Ask, Wakes, LIFE, MINUTES, SLOW_AFTER};
-use crate::around::who::Who;
+use crate::context::caller::who::Who;
 use crate::refusal::{err, R};
 use crate::statecache::Cx;
 use crate::strings::t;
 
 /// The caller: whom the guard named, or the session the command runs in.
 fn caller(args: &Args, cx: &Cx) -> Who {
-    match crate::guard::caller::take(cx.project(), args) {
-        Ok(c) => Who::of_caller(&c),
+    match crate::context::caller::take(cx.project(), args) {
+        Ok(c) => crate::context::caller::who::of_caller(&c),
         Err(_) => super::views_cmd::who_runs(args),
     }
 }

@@ -259,8 +259,8 @@ fn a_kind_without_a_row_and_a_bad_seal_here_stop_the_join() {
 #[test]
 fn every_kind_that_the_source_appends_is_in_the_table() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let named = ["events.rs", "flowcmd/events.rs", "log/kinds/lead.rs", "log/kinds/flow.rs", "log/kinds/oldrun.rs"];
-    let mut files = named.map(|f| src.join(f)).to_vec();
+    let mut files = vec![src.join("events.rs"), src.join("state/flow.rs")];
+    files.extend(std::fs::read_dir(src.join("log/kinds")).unwrap().map(|f| f.unwrap().path()));
     let named = kinds_named(&files.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect::<String>());
     assert!(named.len() > 30, "{named:?}");
     let mut dirs = vec![src];
@@ -278,7 +278,7 @@ fn every_kind_that_the_source_appends_is_in_the_table() {
     for f in files {
         let text = std::fs::read_to_string(f).unwrap();
         // What follows an append or a new event up to the first text in quotes.
-        for start in ["events::append(", "Event::new(", " append("] {
+        for start in ["record::append(", "events::append(", "Event::new(", " append("] {
             for (at, _) in text.match_indices(start) {
                 let rest = &text[at + start.len()..];
                 let head: String = rest.chars().take(60).collect();

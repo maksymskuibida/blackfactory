@@ -13,25 +13,25 @@ pub mod loaded;
 pub mod parts;
 
 pub use loaded::Cx;
-
-use crate::store::Project;
-use std::path::PathBuf;
+pub use parts::cache_dir;
 
 /// Every function that reads the log, the receipts, the workspace log or a summary from
 /// disk, by path. They keep their names and signatures; only the cells of a command's context call them
-/// in the engine, which the scan test of C-66 enforces.
+/// in the engine, which the scan test of C-66 enforces. One that has moved stands here twice: where it lies, and under its
+/// old path, so that a call by that one is found too.
 pub const RAW_LOADERS: &[&str] = &[
     "events::replay",
     "events::require_chain",
+    "state::fold::replay",
+    "state::fold::require_chain",
     "events::load_log",
     "events::load_workspace_log",
     "events::load_log_at",
+    "log::load::load_log",
+    "log::load::load_workspace_log",
+    "log::load::load_log_at",
     "evidence::load_receipts",
+    "state::receipts::load_receipts",
     "intents::Registry::load",
-    "summary::read",
+    "standing::summary::read_stored",
 ];
-
-/// The folder of the intent's cache parts, in the intent's state folder, never under `factory/`.
-pub fn cache_dir(p: &Project) -> PathBuf {
-    p.intent_state_file("cache")
-}

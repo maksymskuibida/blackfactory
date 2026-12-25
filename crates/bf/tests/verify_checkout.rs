@@ -16,7 +16,7 @@ fn with_design(fx: Fx) -> Fx {
 }
 
 fn try_start(fx: &Fx) -> Result<String, bf::refusal::Fail> {
-    let by = bf::guard::caller::Caller {
+    let by = bf::context::caller::Caller {
         session: "asker".into(),
         agent: String::new(),
         agent_type: String::new(),
@@ -36,7 +36,7 @@ fn caution_with(fx: &Fx, token: &str, proof: &str) -> String {
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("results.md");
     fs::write(&file, format!("- N-1 | pass | It loads.\n  {proof}\n")).unwrap();
-    let by = bf::guard::caller::Caller {
+    let by = bf::context::caller::Caller {
         session: "verifier".into(),
         agent: String::new(),
         agent_type: String::new(),
@@ -50,7 +50,7 @@ fn caution_with(fx: &Fx, token: &str, proof: &str) -> String {
     let want = bf::flowcmd::gather::Want { content: true };
     let g = bf::flowcmd::gather::gather(&mut cx, None, want).unwrap();
     let standing = bf::flow::decide::decide(&g.input());
-    bf::verify::summary::final_parts(&mut cx, &g, &standing).unwrap().0
+    bf::flowcmd::final_page::final_parts(&mut cx, &g, &standing).unwrap().0
 }
 
 /// What is missing stands in the brief, in the receipt under its seal, and at the top of the final gate's page.
@@ -71,7 +71,7 @@ fn named_everywhere(fx: &Fx, token: &str, receipt: &serde_json::Value, gap: &str
     let caution = caution_with(fx, token, &format!("receipts: {id}"));
     assert!(caution.starts_with("Caution") && caution.contains(gap), "{caution}");
     // A start says it before anything runs.
-    let by = bf::guard::caller::Caller {
+    let by = bf::context::caller::Caller {
         session: "asker".into(),
         agent: String::new(),
         agent_type: String::new(),
@@ -164,14 +164,14 @@ fn the_checkout_goes_with_its_verification() {
     let now = kept(&fx);
     assert!(now.len() == 1 && now[0].to_string_lossy().ends_with("V-3"), "{now:?}");
     // A record takes it away too.
-    let verifier = bf::guard::caller::Caller {
+    let verifier = bf::context::caller::Caller {
         session: "verifier".into(),
         agent: String::new(),
         agent_type: String::new(),
     };
     let ident = format!("verify record {token}");
     let key = fx.project().read_key().unwrap();
-    bf::guard::caller::write_pass_in(&key, &fx.state_dir(), &ident, &verifier).unwrap();
+    bf::context::caller::write_pass_in(&key, &fx.state_dir(), &ident, &verifier).unwrap();
     let file = fx.root.parent().unwrap().join("results.md");
     fs::write(&file, "- N-1 | pass | It loads.\n  steps: Opened it.\n").unwrap();
     fx.must(&["verify", "record", "--token", &token, "--file", file.to_str().unwrap()]);
@@ -292,7 +292,7 @@ fn a_submodule_commit_that_only_a_linked_worktree_has_is_found() {
     commit(&part, &[("new.txt", "two\n")]);
     git(&tree.join("part"), &["-c", allow, "pull", "-q", "origin", "main"]);
     git(&tree, &["commit", "-qam", "bump"]);
-    let by = bf::guard::caller::Caller {
+    let by = bf::context::caller::Caller {
         session: "asker".into(),
         agent: String::new(),
         agent_type: String::new(),
@@ -426,7 +426,7 @@ fn a_failed_run_of_the_same_check_is_shown_beside_the_proof() {
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("results.md");
     fs::write(&file, format!("- N-1 | pass | It loads.\n  receipts: {good}\n")).unwrap();
-    let by = bf::guard::caller::Caller {
+    let by = bf::context::caller::Caller {
         session: "verifier".into(),
         agent: String::new(),
         agent_type: String::new(),

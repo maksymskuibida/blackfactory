@@ -43,11 +43,14 @@
 "layout.token.other_intent.do_this.1" = "Leave out `--space` and `--intent`, so the command acts on the intent the token was issued for."
 "layout.token.other_intent.do_this.2" = "Or run the command from the project folder, as the conductor."
 "layout.token.other_intent.worked_when" = "The context line of the command names `{space}/{intent}`."
-"layout.space.session_needs_intent.refused" = "act on the space `{space}` with no intent"
-"layout.space.session_needs_intent.because" = "this session works in the space `{space}` and in no intent, so a command that needs an intent has none to act on"
-"layout.space.session_needs_intent.do_this.1" = "Choose an intent of the space with `bf intent use <name> --quote <the human's words>`, or create one with `bf intent new <name> --quote <the human's words>`."
-"layout.space.session_needs_intent.worked_when" = "The context line of the command names the space and an intent."
 "layout.space.needs_intent.refused" = "act on the space `{space}` without naming an intent"
 "layout.space.needs_intent.because" = "a space cannot yet name its current intent, so `--space` alone would act on the intent of the space `{opened}` instead"
 "layout.space.needs_intent.do_this.1" = "Name the intent as well: add `--intent <name>` to the command."
 "layout.space.needs_intent.worked_when" = "The command names the space and the intent it acts on."
+
+# A file of the human that the engine would add a line to.
+"layout.unread_file.refused" = "add to the file `{file}`"
+"layout.unread_file.because" = "it cannot be read ({error}), and what it holds must not be lost"
+"layout.unread_file.do_this.1" = "Make `{file}` an ordinary file that you may read, or move it away."
+"layout.unread_file.do_this.2" = "Run the same command again."
+"layout.unread_file.worked_when" = "The command goes through, and the file holds what it held before."

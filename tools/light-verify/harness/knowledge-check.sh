@@ -7,7 +7,7 @@
 #   procedure | knowledge-kept-in:<file> | LOST
 #
 # Usage:
-#   knowledge-check.sh [OLD_REV [NEW_REV]]     defaults: OLD_REV=0eabdb72  NEW_REV=HEAD
+#   knowledge-check.sh [OLD_REV [NEW_REV]]     defaults: OLD_REV=the old harness's  NEW_REV=HEAD
 #   NEW_DIR=/path/to/tree knowledge-check.sh   compare against a plain directory (a tree with the same layout as
 #                                              the repository root) instead of a revision. A NEW_REV that is an
 #                                              existing directory is taken the same way.

@@ -119,7 +119,7 @@ fn a_rule_that_matches_stays_fast_for_a_worker_and_the_lead() {
         let line = serde_json::json!({"text": text, "session": "lead", "prompt_id": text});
         ("human.turn".to_string(), line)
     };
-    bf::events::append_many(&p, (0..1500).map(note).collect()).unwrap();
+    bf::context::record::append_many(&p, (0..1500).map(note).collect()).unwrap();
     let later = (bf::util::now_secs() + 600).to_string();
     for (session, stopped) in [("worker", true), ("lead", false)] {
         let payload = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": "ls"},
@@ -154,7 +154,7 @@ fn a_hook_with_nothing_to_say_stays_fast() {
         ("workspace.note".to_string(), line)
     };
     let lines = (0..5000).map(note).collect();
-    bf::events::append_many_at(&p, bf::events::Place::Workspace, lines).unwrap();
+    bf::context::record::append_many_at(&p, bf::events::Place::Workspace, lines).unwrap();
     let session = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
     let payload = serde_json::json!({"session_id": session, "tool_name": "Read",
         "tool_input": {"file_path": "README.md"}, "cwd": fx.root.to_string_lossy()});

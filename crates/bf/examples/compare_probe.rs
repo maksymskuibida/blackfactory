@@ -14,11 +14,12 @@
 //!                                 line; what the engine takes it for, on one line
 //! ```
 
-use bf::events::{Fold, Log};
+use bf::events::Log;
 use bf::flow::decide::{decide, Content, Ev, Input, JudgeMode, RepoContent};
 use bf::flow::{decide, fingerprint};
 use bf::flowcmd::events as lines;
 use bf::flowcmd::snapshot::Snap;
+use bf::state::fold::Fold;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -136,7 +137,7 @@ fn fold(case: &Value) -> Value {
         content: &content,
         mode: decoded.start_mode.unwrap_or(JudgeMode::Normal),
     });
-    let workspace = bf::events::workspace::replay_log_words(
+    let workspace = bf::state::workspace::replay_log_words(
         &Log {
             last_hash: String::new(),
             chain_ok: true,

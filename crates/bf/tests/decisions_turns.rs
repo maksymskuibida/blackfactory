@@ -6,7 +6,8 @@ use bf::decisions::audit::{rows, Scope};
 use bf::decisions::{
     holds_name, holds_space, judge, names_space_loosely, Decide, Kind, Named, Thing,
 };
-use bf::events::{State, Turn};
+use bf::state::fold::State;
+use bf::state::fold::Turn;
 use common::*;
 use serde_json::json;
 

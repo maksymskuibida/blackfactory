@@ -9,8 +9,8 @@ use super::{
     exec_capture, failing_tests, keep_outputs_bounded, machine_load, sandbox_name,
     shell_operator_word, write_output_ignore, write_receipt, CHECK_SHELL,
 };
-use crate::around::duties::Duty;
 use crate::refusal::{refuse, R};
+use crate::state::duties::Duty;
 use crate::statecache::Cx;
 use crate::strings;
 use crate::util;
@@ -61,7 +61,7 @@ pub fn run(cx: &mut Cx, ask: &FreeRun) -> R<Value> {
 /// The same for a duty: the receipt names the duty, the line of the log that set it and the checkout. It names
 /// no verification, so no verification counts it.
 pub fn run_for_duty(cx: &mut Cx, ask: &FreeRun, duty: &Duty) -> R<Value> {
-    let checkout = crate::around::duties::checkout_id(ask.dir);
+    let checkout = crate::state::duties::checkout_id(ask.dir);
     let ask = FreeRun {
         verification: "",
         ..*ask
@@ -106,7 +106,11 @@ pub fn fits(name: &str, argv: &[String]) -> R<()> {
             strings::t("verify.run.no_command.worked", &[]),
         ));
     }
-    if argv.iter().any(|w| w.contains(super::SEPARATOR)) || name.contains(super::SEPARATOR) {
+    if argv
+        .iter()
+        .any(|w| w.contains(crate::state::receipts::SEPARATOR))
+        || name.contains(crate::state::receipts::SEPARATOR)
+    {
         return Err(crate::refusal::from_key("verify.run.separator", &[]));
     }
     if let Some(w) = shell_operator_word(argv, false) {

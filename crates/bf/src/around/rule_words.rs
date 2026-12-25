@@ -67,6 +67,8 @@ pub enum No {
     Other,
     /// They are a part of a sentence.
     Part,
+    /// The message says more than that the thing goes.
+    More,
 }
 
 fn list(key: &str) -> Vec<String> {
@@ -284,6 +286,53 @@ pub fn take_off(said: &Said, rule: &Rule) -> Result<(), No> {
         return Err(No::Other);
     }
     Ok(())
+}
+
+/// Whether the words let a file go: a sentence that is quoted holds its name and one phrase of taking off beside it, and
+/// nothing else. Every other sentence of the message says the same of another file, or is a short yes or a thank you. What
+/// is let go is lost, so no other word is read past.
+pub fn let_go(said: &Said, rule: &Rule) -> Result<(), No> {
+    take_off(said, rule)?;
+    let removal = Removal::of(said.removal);
+    let phrase = |words: &[String], all: &[String]| all.contains(&words.join(" "));
+    // Any other sign, such as a thumb that points down or the mark of a quoted line, can turn the words around.
+    let only_words = |text: &str| -> Option<Vec<String>> {
+        let mut words = words_of(text);
+        words.retain(|w| ![".", ",", "!"].contains(&w.as_str()));
+        words.iter().all(|w| is_word(w)).then_some(words)
+    };
+    let is_plain = |marked: &str| {
+        let words = only_words(marked).unwrap_or_default();
+        match (words.first(), words.last()) {
+            (Some(first), _) if first == NAME => phrase(&words[1..], &removal.after),
+            (_, Some(last)) if last == NAME => phrase(&words[..words.len() - 1], &removal.before),
+            _ => false,
+        }
+    };
+    let touched = sentences_of(said.message, said.quote);
+    let says_it = touched.iter().any(|s| is_plain(&rule.marked(s)));
+    // The name of another file holds a slash, as this one does.
+    let of_any = |sentence: &str| {
+        let of_a_path = |c: char| c.is_alphanumeric() || "/-_.!,\"'`".contains(c);
+        let is_path = |w: &str| w.contains('/') && w.chars().all(of_a_path);
+        let words = sentence.split_whitespace().map(|w| match is_path(w) {
+            true => NAME,
+            false => w,
+        });
+        words.collect::<Vec<_>>().join(" ")
+    };
+    let polite = list("polite");
+    let is_harmless = |sentence: &str| {
+        let Some(words) = only_words(&of_any(sentence)) else {
+            return false;
+        };
+        words.is_empty() || polite.contains(&words.join(" ")) || is_plain(&of_any(sentence))
+    };
+    let all = sentences_of(said.message, said.message);
+    match says_it && all.iter().all(|s| is_harmless(s)) {
+        true => Ok(()),
+        false => Err(No::More),
+    }
 }
 
 /// Whether the words set a rule. "Never push" is the wish itself, so no word is held against a typed message: it has

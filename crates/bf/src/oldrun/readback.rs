@@ -9,9 +9,10 @@ use super::coverage::ranges;
 use super::facts::{Dropped, Facts, Text, IDEA_FILE};
 use super::keeping::{finding_id, named_in_from};
 use super::kept::{self, Why};
-use super::pairs::{Pick, Said, Texts};
+use super::pairs::{is_contradiction, Pick, Said, Texts};
 use super::units::{self, lines_of, Unit};
-use crate::flow::page::{Item, Page};
+use crate::flow::above::{Kind as LooseKind, Loose};
+use crate::flow::page::{Item, Page, PROMISE_KIND};
 use crate::strings::{clean, t};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -72,6 +73,8 @@ pub struct Read {
     pub overruled: Vec<String>,
     /// What stands over it in its file, as written: that can turn its words around.
     pub above: Vec<String>,
+    /// What stands nearest to it in its file and belongs to no promise, but for the items that are read or picked by themselves.
+    pub beside: Vec<String>,
     /// Which text holds where two that it draws on contradict each other.
     pub picks: Vec<Pick>,
     /// Where the reader who did not see the brackets gave other units to a line than they name, in words. Empty until
@@ -143,12 +146,19 @@ pub fn items_told(facts: &Facts, pages: &[Page], only: &[String], said: Said) ->
     let mut out = Vec::new();
     for p in pages {
         let promises: BTreeSet<usize> = p.promises().iter().map(|i| i.line).collect();
+        let has_reader = |i: &Item| is_contradiction(i) || read(facts, p, i, false).is_some();
+        let of_others = p.items.iter().filter(|i| !promises.contains(&i.line));
+        let with_reader = of_others.filter(|i| has_reader(i));
+        let with_reader: BTreeSet<&str> = with_reader.map(|i| i.id.as_str()).collect();
         let asked = p.items.iter();
         for i in asked.filter(|i| only.is_empty() || only.contains(&i.id)) {
             let Some(mut item) = read(facts, p, i, promises.contains(&i.line)) else {
                 continue;
             };
             item.conditions = conditions(&texts, i, &disputed);
+            let is_loose = |x: &&Loose| matches!(&x.kind, LooseKind::Item(id) if !with_reader.contains(id.as_str()));
+            let beside = i.beside.iter().filter(is_loose);
+            item.beside = beside.map(|x| x.text.to_string()).collect();
             if item.promise || item.not_carried {
                 // By the text and not by the unit: that would tell which units the promise names.
                 let ids: BTreeSet<&String> = item.sources.iter().map(|s| &s.id).collect();
@@ -284,6 +294,7 @@ fn read(facts: &Facts, page: &Page, item: &Item, promise: bool) -> Option<Read> 
         overruled: Vec::new(),
         picks: Vec::new(),
         above: item.above.iter().map(|x| x.to_string()).collect(),
+        beside: Vec::new(),
         elsewhere: Vec::new(),
         messages: Vec::new(),
         waits: Waits::default(),
@@ -523,9 +534,12 @@ fn said(mut fields: Value) -> Option<Value> {
     (!map.is_empty()).then_some(fields)
 }
 
-/// The promise that was printed last.
+/// The promise that was printed last, or the first of those before it with the same lines over them: there the lines are printed.
 pub fn last_promise(printed: &[Read]) -> Option<&Read> {
-    printed.iter().rfind(|i| i.promise)
+    let mut before = printed.iter().rev().filter(|i| i.promise);
+    let last = before.next()?;
+    let same = before.take_while(|i| i.above == last.above);
+    Some(same.last().unwrap_or(last))
 }
 
 /// The items as text. The sources of an id are printed once, and an item further down says where they stand.
@@ -603,17 +617,30 @@ impl Read {
         self.promise.then_some(&self.above)
     }
 
-    /// These lines for a reader, in the form that `show` gives them. `last` is the promise that was printed last: the lines that stand
+    /// The kind of a promise that is not called one, because it is a free text that the page shows.
+    pub fn told_kind(&self) -> Option<String> {
+        let is_free = self.promise && !self.kind.eq_ignore_ascii_case(PROMISE_KIND);
+        is_free.then(|| t("oldrun.readback.kind", &[("kind", &self.kind)]))
+    }
+
+    /// These lines for a reader, in the form that `show` gives them, and those beside the item. `last` is the promise that was printed last: the lines that stand
     /// over both are named and not repeated.
     pub fn told_above(
         &self,
         last: Option<&Read>,
         show: &dyn Fn(&[String]) -> Vec<String>,
     ) -> Vec<String> {
-        let Some(above) = self.judged_above().filter(|x| !x.is_empty()) else {
-            return Vec::new();
-        };
         let line = |x: &String| t("oldrun.readback.above.line", &[("text", &clean(x))]);
+        let beside = Some(show(&self.beside)).filter(|x| self.promise && !x.is_empty());
+        let beside = beside.into_iter().flat_map(|lines| {
+            let head = t("oldrun.readback.beside", &[]);
+            [head]
+                .into_iter()
+                .chain(lines.iter().map(line).collect::<Vec<_>>())
+        });
+        let Some(above) = self.judged_above().filter(|x| !x.is_empty()) else {
+            return beside.collect();
+        };
         let last = last.filter(|x| !x.above.is_empty() && above.starts_with(&x.above));
         let (head, more) = match last {
             None => (t("oldrun.readback.above", &[]), &above[..]),
@@ -629,6 +656,7 @@ impl Read {
         [head]
             .into_iter()
             .chain(show(more).iter().map(line))
+            .chain(beside)
             .collect()
     }
 
@@ -660,6 +688,7 @@ impl Read {
             ],
         )];
         out.extend(part_lines(&self.parts, "  "));
+        out.extend(self.told_kind());
         out.extend(self.told_above(last, &|lines| lines.to_vec()));
         out.push(t("oldrun.readback.mark", &[("mark", &self.mark)]));
         if self.promise {
@@ -688,6 +717,9 @@ impl Read {
         let bare = self.conditions.first().is_some_and(|c| c.units.is_empty());
         if self.promise && bare && !self.units().is_empty() {
             out.push(t("oldrun.readback.bare", &[]));
+        }
+        if self.waits.blind {
+            out.push(t("oldrun.readback.blind_first", &[]));
         }
         out.extend(self.lines_to_judge());
         out.extend(self.elsewhere.iter().cloned());

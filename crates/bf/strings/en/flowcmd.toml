@@ -1,6 +1,7 @@
 # Commands of the one flow that carry promises and gates: the page data of a gate.
 "flowcmd.page.title" = "Gate {name}"
 "flowcmd.page.intro" = "This is the {kind} gate {name}, round {round}. What you approve is kept exactly as it stands here."
+"flowcmd.page.earlier" = "Earlier rounds of this gate stand in the old page `{page}`, so this page does not mark what changed since them."
 "flowcmd.page.question" = "Do you approve what this page lists as promises?"
 "flowcmd.page.open.title" = "Open list"
 "flowcmd.page.open.note" = "These are the changes and decisions that wait for your word."
@@ -141,7 +142,7 @@
 # What `bf gate open` prints when it opened a gate.
 "flowcmd.gate.opened.line" = "Opened the {kind} gate {name}, round {round}, with {count} promises."
 "flowcmd.gate.opened.data" = "Page data: {path}"
-"flowcmd.gate.opened.next" = "Next: build the page with `python3 .claude/skills/factory/page/build.py {path} --name gate-{name} --out .bf/pages`, publish `.bf/pages/gate-{name}/index.html` (the first time with the `db` capability), record its link with `bf page set gate-{name} URL`, then show it to the human."
+"flowcmd.gate.opened.next" = "Next: build the page with `python3 .claude/skills/factory/page/build.py {path} --name {page} --out .bf/pages`, publish `.bf/pages/{page}/index.html` (the first time with the `db` capability), record its link with `bf page set gate-{name} URL`, then show it to the human."
 
 # The entries of the open list and of the notes, in words.
 "flowcmd.entry.edited" = "{id} was edited and the judge says the edit changes what you approved."

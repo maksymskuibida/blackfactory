@@ -7,7 +7,7 @@
 //! The engine does not see who runs a command; the guard does. So the guard files a signed one-use pass
 //! for each call of `bf verdict ask` (who asked, whatever the agent) and for each call of `bf verdict give`
 //! that came from the judge's agent type (who answers), as for every command that needs its caller
-//! (`guard::caller`). The command line takes the pass before anything else. `ask` records the
+//! (`context::caller`). The command line takes the pass before anything else. `ask` records the
 //! asker with the pairs it lists and issues a one-use token; `give` takes the token, the pass and the role
 //! file, refuses the asker, checks that the items name exactly the pairs listed and that they are still
 //! the pairs now, and writes one `verdict.given` for each item.
@@ -20,72 +20,19 @@ use super::events::{
 };
 use super::gather::{gather, Gathered, Want};
 use super::openlist::kept_text;
-use super::reasons::refusal;
+pub(crate) use super::reasons::{give_refusal, reason_of, with_new_ask};
 use super::snapshot::take;
 use super::token;
+use crate::context::caller::asked::{asker_of, judge_of, not_judge};
+pub use crate::context::caller::asked::{who, Called};
 use crate::events::{Item, TOKEN_HASH};
 use crate::flow::decide::{decide, Reason, VerdictKind};
-use crate::guard::caller::{Caller, Lack};
-use crate::refusal::{from_key, refuse_owned, Fail, R};
+use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-
-/// The identity of a caller: its session and, for an agent, its agent id.
-pub fn who(session: &str, agent: &str) -> String {
-    format!("{session}/{agent}")
-}
-
-/// Who a call of the judge's commands came from, or why nobody can say.
-pub type Called = Result<Caller, Lack>;
-
-/// Why there is no pass, as a sentence.
-fn lack_text(lack: Lack) -> String {
-    let key = match lack {
-        Lack::None | Lack::NoSession | Lack::OtherCall => "flowcmd.verdict.pass.none",
-        Lack::BadSignature => "flowcmd.verdict.pass.bad_signature",
-        Lack::Stale => "flowcmd.verdict.pass.stale",
-        Lack::Contested => "flowcmd.verdict.pass.contested",
-    };
-    t(key, &[])
-}
-
-/// The identity of the asker, or the refusal of an ask that nobody can be named for.
-pub(crate) fn asker_of(caller: &Called) -> R<Caller> {
-    caller.clone().map_err(|lack| {
-        let step = match lack {
-            Lack::Contested => "flowcmd.verdict.ask.step_again",
-            _ => "flowcmd.verdict.ask.step",
-        };
-        refuse_owned(
-            t("flowcmd.verdict.ask.refused", &[]),
-            lack_text(lack),
-            vec![t(step, &[])],
-            t("flowcmd.verdict.ask.worked_when", &[]),
-        )
-    })
-}
-
-/// The judge that gives a verdict, or the refusal of anybody else.
-pub(crate) fn judge_of(caller: &Called) -> R<Caller> {
-    let judge = caller.clone().map_err(|lack| {
-        let step = match lack {
-            Lack::Contested => "flowcmd.verdict.give.step_again",
-            _ => "flowcmd.verdict.give.step",
-        };
-        let mut refused = not_judge(lack_text(lack));
-        if let Fail::Refused(r) = &mut refused {
-            r.do_this.push(t(step, &[]));
-        }
-        refused
-    })?;
-    if judge.agent_type != crate::judge::ROLE || judge.agent.is_empty() {
-        return Err(not_judge(t("flowcmd.verdict.pass.not_judge", &[])));
-    }
-    Ok(judge)
-}
 
 // ---- ask ----
 
@@ -159,7 +106,7 @@ pub fn ask(cx: &mut Cx, caller: &Called) -> R<AskDone> {
     let mut line = verdict_asked(&who(&asker.session, &asker.agent), &pairs);
     line[TOKEN_HASH] = json!(token::hash(&token));
     super::gather::append(cx, vec![(VERDICT_ASKED.to_string(), line)])?;
-    crate::run::forget_old_tokens(&p);
+    crate::project::runs::forget_old_tokens(&p);
     crate::guardtable::write(cx)?;
     Ok(AskDone { token, items })
 }
@@ -245,23 +192,6 @@ pub struct Given {
     pub changes: Vec<String>,
 }
 
-pub(crate) fn give_refusal(reasons: &[Reason]) -> Fail {
-    refusal(
-        t("flowcmd.verdict.give.refused", &[]),
-        t("flowcmd.verdict.give.worked_when", &[]),
-        reasons,
-    )
-}
-
-pub(crate) fn not_judge(why: String) -> Fail {
-    refuse_owned(
-        t("flowcmd.verdict.give.refused", &[]),
-        why,
-        vec![t("flowcmd.verdict.give.not_judge_step", &[])],
-        t("flowcmd.verdict.give.worked_when", &[]),
-    )
-}
-
 /// Whether a line ends the ask with that number: a verdict given after it, or a refused try of it.
 fn closes(e: &Value, ask: u64) -> bool {
     e["kind"] == VERDICT_GIVEN || (e["kind"] == VERDICT_REFUSED && e["ask"].as_u64() == Some(ask))
@@ -317,25 +247,6 @@ pub fn give(cx: &mut Cx, caller: &Called, token: &str, items: &str) -> R<Given> 
     judged.map(|(given, _)| given).map_err(with_new_ask)
 }
 
-/// Why a try was refused, in one text.
-pub(crate) fn reason_of(e: &Fail) -> String {
-    match e {
-        Fail::Refused(r) => r.because.clone(),
-        other => other.to_string(),
-    }
-}
-
-/// The refusal with the step that a new try needs: the token is gone.
-pub(crate) fn with_new_ask(e: Fail) -> Fail {
-    match e {
-        Fail::Refused(mut r) => {
-            r.do_this.push(t("flowcmd.verdict.give.new_ask", &[]));
-            Fail::Refused(r)
-        }
-        other => other,
-    }
-}
-
 /// The verdicts of one try and the lines that record them, or why the try is refused.
 fn judged(
     p: &Project,
@@ -345,7 +256,7 @@ fn judged(
     items: &str,
 ) -> R<(Given, Vec<(String, Value)>)> {
     let judge = judge_of(caller)?;
-    if let Some(why) = crate::judge::role_file_problem(p) {
+    if let Some(why) = crate::context::caller::judge::role_file_problem(p) {
         return Err(not_judge(why));
     }
     let by = who(&judge.session, &judge.agent);
@@ -419,6 +330,7 @@ pub fn given_text(g: &Given) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::refusal::Fail;
 
     #[test]
     fn every_line_is_one_answer_with_an_id_a_fix_or_change_and_a_reason() {

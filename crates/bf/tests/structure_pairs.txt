@@ -1,49 +1,8 @@
 # Pairs of boxes that use each other. Only delete lines; see structure_ratchet.rs.
-approval context
-approval hooks
-approval intents
-approval log
-approval state
-cli hooks
-cli lead
-cli verify
-context intents
-context log
-context oldrun
-context project
-context rules
-context standing
-context state
-context upkeep
-context verify
-facts state
-gates guard
-gates lead
-gates rules
-gates standing
-gates state
-gates verify
-guard lead
-history log
-hooks lead
-intents log
-intents rules
-intents standing
-intents state
-lead log
-lead rules
-lead state
-lead verify
-log state
-log upkeep
-project rules
-rules standing
-rules state
 
 # Pairs of top-level modules that use each other inside one box. Only delete lines, or carry one over in a move:
 # `module context guardtable (was guardtable statecache)` when a module has a new name, `module history remote (inside
 # remote)` when code of one module moved into the folder of its box.
 module gitx store
-module guardtable statecache
 module key store
 module policy store

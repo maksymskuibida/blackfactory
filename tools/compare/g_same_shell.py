@@ -21,7 +21,7 @@ from common import Comparison, in_processes, text_difference  # noqa: E402
 # What the reader has a rule of its own for.
 SIGNS = ["\\", "'", '"', "$(", ")", "`", "$'", "\\x72", "\\157", "$[", "]", "${", "}", "${ ", "${|", "${x:-", "${(e)x}", "${x@P}", "$((", "((", "))", "(", "|",
          "||", "&", "&&", "&>", "&>>", ";", ";;", "\n", " ", "\t", "\r", "#", " # ", "<", ">", ">>", ">|", "<>", "<(", ">(", "=(", "<<", "<<-", "<<<", ">&", "<&", ">& ",
-         "2>", "{fd}>", "<->", "<1-9>", "<<EOF\n", "<<'E F'\n", "\nEOF\n", "\nE F\n", "<<$(x)\n", "x(N)", "x(e:'bf status':)", "(#qe{ls})", "@(a|b)", "a=(", "f()", "()",
+         "2>", "{fd}>", "<->", "<1-9>", "<<EOF\n", "<<'E F'\n", "<<$'E'\n", '<<$"E"\n', "\nE\n", "if((", "'for'((", "\nEOF\n", "\nE F\n", "<<$(x)\n", "x(N)", "x(e:'bf status':)", "(#qe{ls})", "@(a|b)", "a=(", "f()", "()",
          "case x in ", "x) ", "esac", "for x (", "for ((", "if [[ x ]] ", "then ", "do ", "done", "while ", "{ ", "coproc ", "function f ", "time ", "! ", "env ", "env -C / ",
          "env -S '", "sudo ", "xargs ", "sh -c '", "eval ", "trap 'bf next' EXIT", "source /dev/stdin", "find . -name x -exec ", " {} ;", " {} +", "cargo run -- ",
          "printf '%s\\n' ", "echo ", "cat ", "export ", "$x", "~", "=bf", "bf ", "BF ", "é"]

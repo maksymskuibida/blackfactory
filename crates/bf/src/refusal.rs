@@ -34,6 +34,42 @@ impl Refusal {
         })
     }
 
+    /// The refusal of a key stem, as [`from_key`] builds it, for a caller that shows it and goes on.
+    pub fn of_key(stem: &str, values: &[(&str, &str)]) -> Refusal {
+        let part = |p: &str| strings::t(&format!("{stem}.{p}"), values);
+        let mut steps = Vec::new();
+        loop {
+            let step = part(&format!("do_this.{}", steps.len() + 1));
+            if step.is_empty() {
+                break;
+            }
+            steps.push(step);
+        }
+        let r = Refusal {
+            refused: part("refused"),
+            because: part("because"),
+            do_this: steps,
+            worked_when: part("worked_when"),
+        };
+        debug_assert!(!r.refused.is_empty() && !r.because.is_empty() && !r.worked_when.is_empty());
+        debug_assert!(!r.do_this.is_empty());
+        r
+    }
+
+    /// The refusal that `to_json` wrote, or `None` for any other value.
+    pub fn from_json(v: &Value) -> Option<Refusal> {
+        let part = |name: &str| v[name].as_str().map(str::to_string);
+        let steps = v["do_this"].as_array()?.iter();
+        Some(Refusal {
+            refused: part("refused")?,
+            because: part("because")?,
+            do_this: steps
+                .filter_map(|s| s.as_str().map(str::to_string))
+                .collect(),
+            worked_when: part("it_worked_when")?,
+        })
+    }
+
     /// Plain-text form, the same four parts in the same order, each under its label from a key.
     pub fn text(&self) -> String {
         let label = |part: &str| strings::t(&format!("cli.refusal.part.{part}"), &[]);
@@ -89,24 +125,7 @@ pub fn refuse(
 /// Build a refusal from a key stem: `<stem>.refused`, `<stem>.because`, `<stem>.do_this.1` and
 /// following, and `<stem>.worked_when`. Places are filled from `values`.
 pub fn from_key(stem: &str, values: &[(&str, &str)]) -> Fail {
-    let part = |p: &str| strings::t(&format!("{stem}.{p}"), values);
-    let mut steps = Vec::new();
-    loop {
-        let step = part(&format!("do_this.{}", steps.len() + 1));
-        if step.is_empty() {
-            break;
-        }
-        steps.push(step);
-    }
-    let r = Refusal {
-        refused: part("refused"),
-        because: part("because"),
-        do_this: steps,
-        worked_when: part("worked_when"),
-    };
-    debug_assert!(!r.refused.is_empty() && !r.because.is_empty() && !r.worked_when.is_empty());
-    debug_assert!(!r.do_this.is_empty());
-    Fail::Refused(r)
+    Fail::Refused(Refusal::of_key(stem, values))
 }
 
 pub fn refuse_owned(

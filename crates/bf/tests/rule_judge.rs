@@ -547,7 +547,7 @@ fn in_a_log_that_no_sync_joined_the_numbers_decide_whatever_the_clock_did() {
             "word_log": "default/first", "message_log": "default/first",
             "message_at": "2020-01-01T00:00:00Z"})),
     ];
-    bf::events::append_many_at(&p, bf::events::Place::Workspace, lines).unwrap();
+    bf::context::record::append_many_at(&p, bf::events::Place::Workspace, lines).unwrap();
     r.write("CLAUDE.md", BRIEF);
     let text = no(ask(&r, &["--rule", "CLAUDE.md"], WORDS));
     assert!(text.contains("closed a proposal"), "{text}");

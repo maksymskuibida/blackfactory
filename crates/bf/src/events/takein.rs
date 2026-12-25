@@ -33,7 +33,7 @@ fn may_be_longer(p: &Project, place: Place) -> bool {
 }
 
 /// The intents of the one flow that hold a log, each as a project of its own.
-pub(super) fn intents(p: &Project) -> Vec<Project> {
+pub(crate) fn intents(p: &Project) -> Vec<Project> {
     layout::intents_of(&p.root)
         .into_iter()
         .filter_map(|(space, intent)| p.clone().with_intent(&space, &intent).ok())
@@ -42,7 +42,7 @@ pub(super) fn intents(p: &Project) -> Vec<Project> {
 }
 
 /// The head that stands on the last line of a log. Its last line counts as one that may change the guard's table.
-pub(super) fn head_on(log: &Log, was: Head) -> Head {
+pub(crate) fn head_on(log: &Log, was: Head) -> Head {
     let count = log.events.len() as u64;
     Head {
         count,
@@ -53,7 +53,7 @@ pub(super) fn head_on(log: &Log, was: Head) -> Head {
     }
 }
 
-pub(super) fn sound(log: &Log) -> bool {
+pub(crate) fn sound(log: &Log) -> bool {
     log.chain_ok && log.head_error.is_none()
 }
 
@@ -107,7 +107,8 @@ pub fn run(p: &Project) -> R<Taken> {
         }
         new.intents
             .push((q.clone(), log.events[seen(q, Place::Intent)..].to_vec()));
-        let was = read_head_at(q, Place::Intent).unwrap_or_else(|| super::rebuild::fresh_head(q));
+        let was =
+            read_head_at(q, Place::Intent).unwrap_or_else(|| crate::project::head::fresh_head(q));
         heads.push((q, head_on(&log, was), held));
     }
     let taken = Taken {
@@ -177,7 +178,7 @@ fn expect(p: &Project, names: &BTreeSet<String>) -> R<()> {
 }
 
 /// The lines of every log.
-pub(super) fn all_lines(p: &Project) -> R<Lines> {
+pub(crate) fn all_lines(p: &Project) -> R<Lines> {
     lines_with(p, &load_whole(p, Place::Workspace)?)
 }
 
@@ -194,4 +195,9 @@ fn lines_with(p: &Project, workspace: &Log) -> R<Lines> {
         }
     }
     Ok(all)
+}
+
+/// The same from the logs as they lie here.
+pub(crate) fn is_filed_in(p: &Project, run: &str, at: u64) -> bool {
+    all_lines(p).is_ok_and(|lines| copies::is_filed(&lines, run, at))
 }

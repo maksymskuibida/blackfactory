@@ -29,18 +29,7 @@ pub const MAX_BYTES: u64 = 32 * 1024 * 1024;
 /// knowledge (D-12, D-64, D-66).
 pub const FOLDERS: [&str; 4] = ["rules", "templates", "documents", "code"];
 
-/// The layers of the rules, one file each, in the fixed order of a brief (D-64).
-pub const LAYERS: [&str; 9] = [
-    "organisation",
-    "team",
-    "project",
-    "idea",
-    "requirements",
-    "ui",
-    "architecture",
-    "plan",
-    "build",
-];
+pub use crate::state::rulefiles::layer::LAYERS;
 
 /// The folder of a space's files in force.
 pub fn space_dir(p: &Project, space: &str) -> PathBuf {
@@ -79,13 +68,13 @@ pub struct Accepted {
 /// The accepted hash and size of each file in force of a space, as the engine last wrote it, from
 /// the state of the workspace log and with no walk of the disk (H-11, D-49).
 pub fn accepted(p: &Project, space: &str) -> R<BTreeMap<String, Accepted>> {
-    let st = events::workspace::replay_workspace(p)?;
+    let st = crate::state::workspace::replay_workspace(p)?;
     Ok(accepted_in(&st, space))
 }
 
 /// The same, from a state already replayed.
 pub fn accepted_in(
-    st: &events::workspace::WorkspaceState,
+    st: &crate::state::workspace::WorkspaceState,
     space: &str,
 ) -> BTreeMap<String, Accepted> {
     let sizes = st.accepted_sizes.get(space);
@@ -229,6 +218,35 @@ fn check_folders(root: &Path, rel: &str) -> R<()> {
     Ok(())
 }
 
+/// Refuse changes at a place where something stands that would be lost: a folder, a link, or a file with a text that is neither
+/// the accepted one nor the one to write. The look puts such a file back and keeps its text, or says why it cannot.
+pub fn check_places(
+    p: &Project,
+    space: &str,
+    accepted: &BTreeMap<String, Accepted>,
+    changes: &[Change],
+) -> R<()> {
+    let root = space_dir(p, space);
+    for c in changes {
+        let full = root.join(&c.path);
+        let Ok(m) = std::fs::symlink_metadata(&full) else {
+            continue;
+        };
+        if m.is_dir() {
+            return Err(from_key("spacefiles.folder_in_place", &[("path", &c.path)]));
+        }
+        let there = m.is_file().then(|| std::fs::read(&full).ok()).flatten();
+        let is_known = there.is_some_and(|bytes| {
+            c.bytes.as_ref() == Some(&bytes)
+                || accepted.get(&c.path).map(|a| &a.hash) == Some(&util::sha256_hex(&bytes))
+        });
+        if !is_known {
+            return Err(from_key("spacefiles.would_be_lost", &[("path", &c.path)]));
+        }
+    }
+    Ok(())
+}
+
 fn c_writes(changes: &[Change]) -> bool {
     changes.iter().any(|c| c.bytes.is_some())
 }
@@ -251,7 +269,8 @@ pub fn write(
             return Err(from_key("spacefiles.bad_path", &[("path", &c.path)]));
         }
     }
-    check_limit(p, space, changes)?;
+    let in_force = accepted(p, space)?;
+    check_limit_in(&in_force, changes)?;
     let root = space_dir(p, space);
     let seen = seen_dir(p, space);
     events::require_writable(p, events::Place::Workspace)?;
@@ -260,6 +279,7 @@ pub fn write(
     for c in changes {
         check_folders(&root, &c.path)?;
     }
+    check_places(p, space, &in_force, changes)?;
     if c_writes(changes) {
         check_folders(&root, "seen/x")?;
     }
@@ -294,7 +314,7 @@ pub fn write(
     data.insert("hashes".into(), json!(w.hashes));
     data.insert("sizes".into(), json!(w.sizes));
     data.insert("removed".into(), json!(w.removed));
-    events::append_to(
+    crate::context::record::append_to(
         p,
         &Scope::Workspace,
         Event::new(event_kind, Value::Object(data)),

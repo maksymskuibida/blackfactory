@@ -1042,6 +1042,57 @@ fn a_file_that_the_persons_own_settings_ignore_is_not_carried() {
     assert_eq!(n.in_head(), [format!("{}/a.md", n.records())]);
 }
 
+/// Another process holds the log while a sync waits for it, and meanwhile the person has git ignore a file.
+#[test]
+fn a_file_that_the_person_ignores_while_a_sync_waits_for_a_log_stays_here() {
+    let stop = serde_json::json!({"session_id": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab", "hook_event_name": "Stop"});
+    for (args, input) in [(&["hook", "stop"][..], stop.to_string()), (&["sync"], String::new())] {
+        let n = net();
+        let (secret, plain) = (format!("{}/secret.md", n.records()), format!("{}/a.md", n.records()));
+        n.write(&secret, "# Secret\n");
+        n.write(&plain, "# A\n");
+        // This git tells when the sync has asked what is ignored, which is its last question before it takes the logs.
+        let asked = n.tmp.path().join("asked");
+        let git = n.tmp.path().join("git");
+        let script = format!(
+            "#!/bin/sh\ngit \"$@\"\ncode=$?\ncase \"$*\" in *' --ignored '*) touch '{}' ;; esac\nexit $code\n",
+            asked.display()
+        );
+        fs::write(&git, script).unwrap();
+        fs::set_permissions(&git, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let policy = n.read("factory/policy.toml");
+        let line = policy.lines().find(|l| l.starts_with("git = ")).unwrap();
+        n.fx.set_policy(line, &format!("git = \"{}\"", git.display()));
+        // The end of a turn syncs where the key comes from the environment.
+        let key = n.fx.project().read_key().unwrap();
+        let env = [(bf::key::VARIABLE, key.as_str())];
+        if args[0] == "hook" {
+            fs::remove_file(n.fx.state_dir().join("key")).unwrap();
+        }
+        let held = fs::File::open(n.fx.project().engine_lock_file("log.lock")).unwrap();
+        held.lock().unwrap();
+        let o = std::thread::scope(|s| {
+            let run = s.spawn(|| n.fx.bf_env(n.root(), args, &input, &env));
+            while !asked.exists() && !run.is_finished() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            ignores_at_home(&n, "secret.md\n");
+            held.unlock().unwrap();
+            run.join().unwrap()
+        });
+        assert!(asked.exists() && o.code == 0, "{args:?}: {}", o.all());
+        let sent = git_files(&n.bare());
+        assert!(sent.contains(&plain), "{args:?}: {}", o.all());
+        assert!(!sent.contains(&secret), "{args:?}: an ignored file went to the remote");
+    }
+}
+
+/// The files of the main branch.
+fn git_files(repo: &Path) -> Vec<String> {
+    let all = git(repo, &["ls-tree", "-r", "--name-only", "main"]);
+    all.lines().map(str::to_string).collect()
+}
+
 #[test]
 fn a_factory_that_the_persons_own_settings_ignore_is_a_no() {
     let n = bare_net();
@@ -1233,7 +1284,7 @@ fn a_machine_that_lost_its_key_is_told_of_the_lines_that_only_it_has() {
     let was = n.read(&log);
     let mine = format!("{was}{{\"seq\":99,\"only\":\"here\"}}\n");
     let copies = |text: &str| -> Vec<String> {
-        let all = printed(text, "cp ");
+        let all = printed(text, "{ test -e ");
         assert_eq!(all.len(), 1, "{text}");
         assert!(text.contains("1 line(s) that only this clone has"), "{text}");
         assert!(text.contains("put the project's key back"), "{text}");

@@ -80,8 +80,8 @@ fn the_recheck_refuses_the_decision_kinds_and_only_them() {
     let o = bfs(&fx, A, &["intent", "new", "beta", "--quote", words]);
     assert_eq!(o.code, 0, "{}", o.all());
     // The absence flag's event cites a message the replay judges: refused.
-    let r = events::append(&p, "absent.set", json!({"session": A, "turn": seq}));
+    let r = bf::context::record::append(&p, "absent.set", json!({"session": A, "turn": seq}));
     assert!(r.is_err(), "absent.set citing a used message was written");
     // A kind the replay never judges against a message is written.
-    assert!(events::append(&p, "question.answered", json!({"question": "Q-9", "turn": seq})).is_ok());
+    assert!(bf::context::record::append(&p, "question.answered", json!({"question": "Q-9", "turn": seq})).is_ok());
 }

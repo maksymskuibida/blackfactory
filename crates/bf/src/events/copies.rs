@@ -2,12 +2,13 @@
 //! current intent, what was said about the runs of the old flow. The hook table and the rule files have a module of
 //! their own.
 
+use super::hooklog;
 use super::kinds::{copy_of, Copy};
-use super::{hooklog, rulefile};
 use crate::flowcmd::events::{DECISION_ADDED, OLD_RUN};
 use crate::oldrun::state::{self as old_runs, Entry};
 use crate::refusal::R;
-use crate::session::{current, files};
+use crate::session::{current, files, marks};
+use crate::state::rulefiles::in_force as rulefile;
 use crate::store::Project;
 use crate::util;
 use serde_json::Value;
@@ -18,7 +19,7 @@ const KEPT_SECONDS: u64 = 30 * 24 * 3600;
 
 /// The lines of the workspace log and of the logs of the intents.
 #[derive(Default)]
-pub(super) struct Lines {
+pub(crate) struct Lines {
     pub workspace: Vec<Value>,
     /// The lines of each intent of the one flow.
     pub intents: Vec<(Project, Vec<Value>)>,
@@ -46,7 +47,7 @@ impl Lines {
 }
 
 /// Every quick copy.
-pub(super) const ALL: &[Copy] = &[
+pub(crate) const ALL: &[Copy] = &[
     Copy::HookTable,
     Copy::RuleFiles,
     Copy::Sessions,
@@ -57,7 +58,7 @@ pub(super) const ALL: &[Copy] = &[
 
 /// Write these quick copies from all the lines. `new` holds the lines this machine had not seen: only a session that
 /// one of them speaks of gets its file written.
-pub(super) fn write(p: &Project, all: &Lines, new: &Lines, which: &[Copy]) -> R<()> {
+pub(crate) fn write(p: &Project, all: &Lines, new: &Lines, which: &[Copy]) -> R<()> {
     for copy in which {
         match copy {
             Copy::None => {}
@@ -76,7 +77,7 @@ pub(super) fn write(p: &Project, all: &Lines, new: &Lines, which: &[Copy]) -> R<
                     } else {
                         &events[..]
                     };
-                    crate::around::duties::copy_from(q, open)?;
+                    crate::state::duties::copy_from(q, open)?;
                 }
             }
         }
@@ -220,7 +221,7 @@ fn write_sessions(p: &Project, all: &Lines, new: &Lines) -> R<()> {
         })?;
     }
     for id in conductors(new) {
-        files::mark_conductor(p, id)?;
+        marks::mark_conductor(p, id)?;
     }
     Ok(())
 }
@@ -236,7 +237,7 @@ fn write_current(p: &Project, workspace: &[Value]) -> R<()> {
 }
 
 /// Whether the log of an intent holds the entry for the human's list of `run`, set aside at `at`.
-fn is_filed(lines: &Lines, run: &str, at: u64) -> bool {
+pub(crate) fn is_filed(lines: &Lines, run: &str, at: u64) -> bool {
     let of_it = |e: &Value| {
         e["kind"] == DECISION_ADDED
             && text(e, OLD_RUN) == run
@@ -246,11 +247,6 @@ fn is_filed(lines: &Lines, run: &str, at: u64) -> bool {
         .intents
         .iter()
         .any(|(_, events)| events.iter().any(of_it))
-}
-
-/// The same from the logs as they lie here.
-pub(crate) fn is_filed_in(p: &Project, run: &str, at: u64) -> bool {
-    super::takein::all_lines(p).is_ok_and(|lines| is_filed(&lines, run, at))
 }
 
 fn write_old_runs(p: &Project, lines: &Lines) -> R<()> {

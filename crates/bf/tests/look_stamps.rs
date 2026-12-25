@@ -246,7 +246,7 @@ fn two_spaces_with_put_backs_in_one_look_leave_the_state_of_a_full_replay() {
     let st = st.unwrap();
     let log = events::load_workspace_log(&p).unwrap();
     assert!(log.chain_ok, "{:?}", log.chain_error);
-    let full = events::workspace::replay_log(&log);
+    let full = bf::state::workspace::replay_log(&log);
     assert_eq!(format!("{st:?}"), format!("{full:?}"));
     assert_eq!(st.count as usize, log.events.len());
     assert_eq!(put_backs(&fx).len(), 4);

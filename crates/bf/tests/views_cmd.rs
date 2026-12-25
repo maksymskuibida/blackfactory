@@ -386,7 +386,7 @@ fn the_ledger_names_a_verification_under_way_and_what_a_gate_says() {
     assert_eq!(engine["under_way"], serde_json::Value::Null, "{engine}");
     assert_eq!(engine["gates"][0]["moved"], false, "{engine}");
     assert!(engine["hooks_fault"].is_null(), "{engine}");
-    let asker = bf::guard::caller::Caller {
+    let asker = bf::context::caller::Caller {
         session: "asker".into(),
         agent: String::new(),
         agent_type: String::new(),

@@ -92,6 +92,9 @@
 # Words of a sentence that says a rule stays, beside the policy's words of refusal.
 "around.setters.stays" = "keep|keeps|stay|stays|remain|remains|leave|bleibt|bleiben|behalte|behalten|niemand|garder|garde|reste|personne|mantener|queda|nadie|ні|не|ніхто|ніколи|залиш|залишити|залишається|почекай|зачекай|стій"
 
+# A sentence that may stand beside the one that lets a file go.
+"around.setters.polite" = "yes|ok|okay|fine|thanks|thank you|ja|danke|oui|merci|sí|gracias|так|добре|дякую"
+
 "around.setters.refuse.unnamed.refused" = "take off the rule {rule} with these words"
 "around.setters.refuse.unnamed.because" = "the sentence that is quoted does not name {rule}, and the engine does not guess what it is about"
 "around.setters.refuse.unnamed.do_this.1" = "Quote the sentence that names {rule} and says that it goes, or ask the human for one. The name of a duty counts beside the word duty or rule."
@@ -142,6 +145,11 @@
 "around.setters.refuse.picked.because" = "an answer picked in a question box takes off only the rule that the answer itself names, and the question does not count for it: {question}"
 "around.setters.refuse.picked.do_this.1" = "Ask the human again with an answer such as \"Take {named} off\" among the options, or let them type it."
 "around.setters.refuse.picked.worked_when" = "The command takes the words and says that {rule} is taken off."
+
+"around.setters.refuse.more.refused" = "take {rule} as let go with these words"
+"around.setters.refuse.more.because" = "the message says more than that {named} goes, and the engine does not guess what the rest means"
+"around.setters.refuse.more.do_this.1" = "Ask the human for a message that says only that, such as \"{named} can go\"."
+"around.setters.refuse.more.worked_when" = "The command says that {rule} is let go."
 
 "around.setters.refuse.asks.refused" = "take off the rule {rule} with a message that asks something"
 "around.setters.refuse.asks.because" = "the message holds a question mark, and a question takes no rule off"

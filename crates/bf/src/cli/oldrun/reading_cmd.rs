@@ -3,13 +3,14 @@
 //! changes or the main session clears it, which the human sees on their list. All three write to the log of the new
 //! intent.
 //!
-//! The engine knows who asked and who reads from the guard ([`crate::guard::caller`]). It takes no verdict from whoever
+//! The engine knows who asked and who reads from the guard ([`crate::context::caller`]). It takes no verdict from whoever
 //! asked, nor from an agent of the migrator's type. An agent of another type that wrote the files cannot be told from
 //! any other, so that one is a rule for the agents alone.
 
 use super::super::{out, Args};
 use super::files::{from_here, new_files, texts_of};
 use super::{check_cmd, facts_of, gate_page, readback_cmd, run_of, waits};
+use crate::context::caller::{self, Caller};
 use crate::events::{self, Place, TOKEN_HASH};
 use crate::flow::decide::{Act, Ev};
 use crate::flow::page;
@@ -17,7 +18,6 @@ use crate::flowcmd::decision::{self, NewDecision};
 use crate::flowcmd::events::{decode_with, FAILS};
 use crate::flowcmd::gather;
 use crate::flowcmd::token;
-use crate::guard::caller::{self, Caller};
 use crate::oldrun::pairs::{approved_texts, is_contradiction};
 use crate::oldrun::reading::{self, Left, Readings, Said, Verdict};
 use crate::oldrun::{blind, facts, readback, state};

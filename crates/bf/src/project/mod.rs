@@ -6,3 +6,4 @@ pub mod head;
 pub mod own_files;
 pub mod runs;
 pub mod seal;
+pub mod worktrees;

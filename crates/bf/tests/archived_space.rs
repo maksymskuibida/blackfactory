@@ -221,7 +221,7 @@ fn an_archived_space_leaves_the_list_takes_no_intent_and_comes_back_with_its_int
 #[test]
 fn the_open_acts_of_an_archived_intent_are_over_after_it_is_unarchived() {
     use bf::flowcmd::verdict;
-    use bf::guard::caller::Caller;
+    use bf::context::caller::Caller;
     use bf::statecache::Cx;
     let fx = Fx::new();
     assert_eq!(new_intent(&fx, "alpha", "Start the alpha work.").code, 0);
@@ -251,7 +251,7 @@ fn the_open_acts_of_an_archived_intent_are_over_after_it_is_unarchived() {
     fs::create_dir_all(&agents).unwrap();
     let judge = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     fs::copy(judge.join("../../harness/claude/agents/judge.md"), agents.join("judge.md")).unwrap();
-    let asked = verdict::ask(&mut Cx::new(&p), &Ok(bf::guard::caller::Caller { session: "main".into(), agent: "".into(), agent_type: "".into() })).unwrap().token;
+    let asked = verdict::ask(&mut Cx::new(&p), &Ok(bf::context::caller::Caller { session: "main".into(), agent: "".into(), agent_type: "".into() })).unwrap().token;
     assert_eq!(bf::verify::tokens::n_of(&p, &started), Some(1));
 
     say(&fx, "Archive alpha for now.");
@@ -265,7 +265,7 @@ fn the_open_acts_of_an_archived_intent_are_over_after_it_is_unarchived() {
     let run = ["--intent", "alpha", "verify", "run", "--token", &started, "x", "--", "true"];
     let o = bfs(&fx, &run);
     assert_eq!(o.code, 2, "{}", o.all());
-    let given = verdict::give(&mut Cx::new(&p), &Ok(bf::guard::caller::Caller { session: "main".into(), agent: "judge-1".into(), agent_type: "judge".into() }), &asked, "- N-1 | fix | Wording.");
+    let given = verdict::give(&mut Cx::new(&p), &Ok(bf::context::caller::Caller { session: "main".into(), agent: "judge-1".into(), agent_type: "judge".into() }), &asked, "- N-1 | fix | Wording.");
     assert!(given.is_err(), "{given:?}");
     let lines = bf::events::load_log(&p).unwrap().events;
     assert!(lines.iter().all(|e| e["kind"] != "verdict.given"));

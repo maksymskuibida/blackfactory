@@ -31,7 +31,7 @@ fn state(up: &Upstream) -> &str {
 
 /// The waiting branch of this machine.
 pub fn own_name(p: &Project, up: &Upstream) -> R<String> {
-    let machine = crate::reader::own::machine(p)?;
+    let machine = crate::facts::own_lines::machine(p)?;
     Ok([FOLDER, state(up), &machine].join("/"))
 }
 

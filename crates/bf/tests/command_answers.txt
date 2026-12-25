@@ -1,0 +1,176 @@
+nosuch:
+    nosuch --json:
+    nosuch --help: state-as-it-is, no-state-needed
+    nosuch --version: session-nothing, state-as-it-is, no-state-needed
+    nosuch --verify:
+    nosuch --verify --all:
+    nosuch --whole:
+    nosuch --gate g:
+    nosuch --level intent:
+    nosuch --level space:
+    nosuch --token t:
+: session-nothing, not-heard, state-as-it-is, no-state-needed, spool-stays
+     --help:
+     --version:
+-h: as nosuch
+absent: as nosuch
+absent off: sealed
+absent on: sealed
+absent status: shows-a-run
+amend: gone
+answer: gone
+ask: gone
+audit: shows-a-run
+brief: gone
+change: work, sealed
+checkpoint: gone
+checks: gone
+clean: gone
+cleanup: caller(cleanup: list)
+    cleanup --json: no caller(cleanup: list)
+cleanup add: caller(cleanup add: )
+    cleanup add --json:
+cleanup done: caller(cleanup done: )
+    cleanup done --json:
+cleanup list: shows-a-run, caller(cleanup: list)
+cleanup stays: caller(cleanup stays: )
+    cleanup stays --json:
+cloud: not-heard, state-as-it-is, no-state-needed, spool-stays
+    cloud --help:
+    cloud --version: session-nothing
+cost: gone
+decision: work
+decision list: work, caller(decision list: list)
+    decision list --json: no caller(decision list: list)
+decision redone: work, sealed
+doctor: session-spared, no-state-needed, whole-check-first, whole-check-step, needs-no-intent
+    doctor --help: state-as-it-is
+    doctor --version: no session-spared, session-nothing, state-as-it-is
+duty: as nosuch
+duty add: sealed, caller(duty add: serves-its-line)
+duty drop: sealed, caller(duty drop: serves-its-line)
+duty prove: caller(duty prove: serves-its-line)
+duty run: caller(duty run: serves-its-line)
+evidence: gone
+gate: gone
+gate approve: whole-check-first, whole-check-step, work, sealed
+gate list: shows-a-run
+gate open: work, sealed
+gate show: shows-a-run
+guard: session-nothing, not-heard, state-as-it-is, no-state-needed, spool-stays
+    guard --help:
+    guard --version:
+hand-in: gone
+harness: as nosuch
+head: as nosuch
+head accept: sealed
+help: session-nothing, not-heard, state-as-it-is, no-state-needed, spool-stays
+    help --help:
+    help --version:
+hook: session-payload, not-heard, state-as-it-is, no-state-needed, spool-stays
+    hook --help:
+    hook --version: no session-payload, session-nothing
+hooks: as nosuch
+hooks add: sealed, caller(hooks add: serves-its-line)
+hooks list: caller(hooks list: list)
+    hooks list --json: no caller(hooks list: list)
+hooks remove: sealed, caller(hooks remove: serves-its-line)
+hooks setter: sealed, caller(hooks setter: serves-its-line)
+human-turn: session-payload, not-heard, state-as-it-is, no-state-needed, spool-stays
+    human-turn --help:
+    human-turn --version: no session-payload, session-nothing
+id: gone
+init: session-payload, not-heard, spool-stays
+    init --version: no session-payload, session-nothing, state-as-it-is, no-state-needed
+intent: as nosuch
+intent nosuch: sealed
+intent list:
+intent show:
+job: as nosuch
+job handback: caller(job handback: )
+judge: as nosuch
+    judge --gate g: whole-check-first
+    judge nosuch accept: sealed
+    judge nosuch strict: sealed
+knowledge: gone
+ledger: shows-a-run, caller(ledger: list)
+    ledger --json: no caller(ledger: list)
+ledger nosuch: gone, caller(ledger: list)
+legal: gone
+log: needs-no-intent
+    log --verify: reads-an-intents-log
+    log --whole: reads-an-intents-log
+log rotate: whole-check-step, needs-no-intent, sealed
+map: gone
+mockup: gone
+next: needs-no-intent, answers-for-no-intent, work, shows-a-run, caller(next: list)
+    next --json: no caller(next: list), caller(next --json: list)
+oldrun: as nosuch
+oldrun aside: sealed
+oldrun ask: sealed, caller(oldrun ask: needed)
+oldrun clear: sealed, caller(oldrun clear: needed)
+oldrun done: sealed
+oldrun outside-ask: sealed, caller(oldrun outside-ask: needed)
+oldrun read: sealed, caller(oldrun read: needed)
+oldrun start: sealed
+page: as nosuch
+page list: shows-a-run
+page set: sealed
+plan: gone
+policy: needs-no-intent, beside-an-old-run
+policy accept: gone, needs-no-intent, beside-an-old-run, sealed
+preset: gone
+progress: session-spared, not-heard, state-as-it-is, needs-no-intent, shows-a-run
+    progress --help: no-state-needed
+    progress --version: no session-spared, session-nothing, no-state-needed
+pulse: shows-a-run, caller(pulse: )
+pulse nosuch: caller(pulse: )
+pulse record: sealed, caller(pulse: )
+questions: gone
+record: gone
+record list:
+render: gone, shows-a-run
+repair: gone
+repo: beside-an-old-run
+repo add: needs-no-intent, beside-an-old-run, sealed
+repo list: needs-no-intent, beside-an-old-run
+repo sync: beside-an-old-run, sealed
+report: gone
+review: gone
+roles: gone
+rule: as nosuch
+    rule --level intent: work
+rule propose: caller(rule propose: serves-its-line)
+rules: gone
+run: gone
+scan: as nosuch
+space: as nosuch
+space nosuch: sealed
+    space edit accept: caller(space edit: needed in-a-line)
+space list:
+space show:
+status: session-spared, needs-no-intent, answers-for-no-intent, shows-a-run, caller(status: list)
+    status --json: no caller(status: list)
+    status --version: no session-spared, session-nothing, state-as-it-is, no-state-needed
+stuck: gone
+sync: as nosuch
+test-mode: gone
+uiux: gone
+unit: gone
+verdict: work, sealed
+verdict ask: work, sealed, caller(verdict ask: needed in-a-line)
+verdict give: takes-a-token, work, sealed, caller(verdict give: needed in-a-line)
+verify: as nosuch
+verify abandon: sealed
+verify record: takes-a-token, sealed, caller(verify record: needed)
+verify run: takes-a-token
+verify start: sealed, caller(verify start: needed)
+version: session-nothing, not-heard, state-as-it-is, no-state-needed, spool-stays
+    version --help:
+    version --version:
+view: gone, shows-a-run
+waiting: needs-no-intent, answers-for-no-intent, shows-a-run, caller(waiting: list)
+    waiting --json: no caller(waiting: list)
+watch: caller(watch: )
+word: work, sealed
+    word --gate g: whole-check-first

@@ -2,9 +2,9 @@
 //! line of it says so. The sync carries such a log in place of the older one, here and on every other machine.
 
 use super::join::{common, lines};
-use super::sync::log_at;
 use super::Factory;
 use crate::events;
+use crate::log::place::log_at;
 use crate::refusal::R;
 use serde_json::Value;
 use std::collections::BTreeSet;

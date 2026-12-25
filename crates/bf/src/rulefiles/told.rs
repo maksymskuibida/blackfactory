@@ -2,7 +2,7 @@
 //! changed on this machine, and where that number stood when the session last heard. It reads no log.
 
 use super::quick;
-use crate::around::{hooktable::safe_name, space_rules};
+use crate::around::hooktable::safe_name;
 use crate::hook::MakeCx;
 use crate::remote::own::space_of_rules;
 use crate::statecache::Cx;
@@ -66,9 +66,19 @@ pub fn notice_in(dir: &Path, session: &str, open: impl FnOnce() -> Option<Cx>) -
         .collect();
     let factory = format!("{}factory", q.prefix);
     if files.iter().any(|f| space_of_rules(&factory, f).is_some()) {
-        let mine = open().and_then(|mut cx| space_rules::space_of(&mut cx));
+        let mine = open().and_then(|mut cx| space_of(&mut cx));
         let mine = mine.as_deref();
         files.retain(|f| space_of_rules(&factory, f).is_none_or(|space| Some(space) == mine));
     }
     (!files.is_empty()).then(|| t("rulefiles.changed", &[("files", &files.join(", "))]))
+}
+
+/// The space whose rules hold for the intent in hand. A log that cannot be read says of no space that it is archived.
+pub fn space_of(cx: &mut Cx) -> Option<String> {
+    let p = cx.project();
+    let space = p.layout.has_intent().then(|| p.space().to_string())?;
+    let is_archived = cx
+        .registry()
+        .is_ok_and(|r| r.spaces.get(&space).is_some_and(|s| s.archived));
+    (!is_archived).then_some(space)
 }

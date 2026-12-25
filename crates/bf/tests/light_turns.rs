@@ -8,7 +8,8 @@ use bf::decisions::{
     holds_name, holds_space, judge, judge_words, names_space_loosely, switch_turn, Decide, Kind,
     Named, Thing,
 };
-use bf::events::{State, Turn};
+use bf::state::fold::State;
+use bf::state::fold::Turn;
 use bf::flow::decide::{decide, Act, Standing};
 use bf::flowcmd::events::word_recorded;
 use bf::flowcmd::gate;
@@ -600,7 +601,7 @@ fn the_hook_records_the_session_the_space_and_the_count() {
     assert_eq!(ev["text"], "hello there");
     assert_eq!(ev["session"], SESSION);
     assert_eq!(ev["space"], "default");
-    let ws = bf::events::workspace_count(&fx.project()).unwrap();
+    let ws = bf::state::workspace::workspace_count(&fx.project()).unwrap();
     assert_eq!(ev["count"].as_u64(), Some(ws), "{ev}");
     // No mark, and the notice's two fields are false, since the session is tied to an intent.
     assert!(ev.get("mark").is_none(), "{ev}");
@@ -617,12 +618,12 @@ fn the_hook_stores_the_count_of_the_workspace_log_and_not_that_of_the_intents_lo
     let fx = Fx::light_intent();
     let p = fx.project();
     for k in NEW_KINDS.iter().take(3) {
-        events::append_to(&p, &Place::Workspace, Event::new(k, json!({"n": 1}))).unwrap();
+        bf::context::record::append_to(&p, &Place::Workspace, Event::new(k, json!({"n": 1}))).unwrap();
     }
     for text in ["one", "two", "three", "four", "five"] {
         fx.human(text);
     }
-    let ws = events::workspace_count(&p).unwrap();
+    let ws = bf::state::workspace::workspace_count(&p).unwrap();
     assert!(ws >= 3, "{ws}");
     let ev = last_turn(&p);
     let stored = ev["count"].as_u64().unwrap();

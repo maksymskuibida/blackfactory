@@ -127,7 +127,9 @@ bf sync --check
 bf sync --waiting
   Push to the waiting branch of this machine.
 bf sync --solved COMMIT
-  Go on after a conflict that was settled in the files."""
+  Go on after a conflict that was settled in the files.
+bf sync --let-go NAME --quote "WORDS"
+  Go on although a receipt or a piece of evidence was changed or is gone, on the human's word."""
 
 "help.of.job" = """
 bf job list

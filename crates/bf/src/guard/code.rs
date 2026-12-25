@@ -2,11 +2,15 @@
 //! the call that writes or deletes, and the lines that code hands to a shell. A path in a variable, in a file
 //! object or in joined parts is not read, and code that holds one runs (P10).
 
-use super::{
-    absent, awk_written, check_bash, code_calls_human_turn, code_has_call, guard_call_denial,
-    human_turn_denial, in_state_or_base, interpreter_paths, light, state_denial, target_abs,
-    without_comment_lines, Decision, Reach,
+use super::absent;
+use super::code_text::{
+    awk_written, code_calls_human_turn, code_has_call, code_state_denial, interpreter_paths,
+    without_comment_lines,
 };
+use super::line;
+use super::places::in_state_or_base;
+use super::refusals::{No, Reach};
+use super::targets::target_abs;
 use crate::shell::Parsed;
 use crate::strings;
 use serde_json::Value;
@@ -20,7 +24,7 @@ pub(super) fn judge(
     prog: &str,
     args: &[String],
     (dir, here): (&Option<String>, &str),
-) -> Result<Vec<(String, String, Reach)>, Decision> {
+) -> Result<Vec<(String, String, Reach)>, No> {
     let mut code = args.join("\n");
     if let Some(h) = &p.input {
         code.push('\n');
@@ -31,11 +35,11 @@ pub(super) fn judge(
         code = code.replace('`', " ");
     }
     if code_calls_human_turn(&code) {
-        return Err(human_turn_denial());
+        return Err(No::PosesAsHuman);
     }
     let bare = without_comment_lines(&code);
     if code_has_call(&bare) && absent::engine_call_in_code(&bare, "guard") {
-        return Err(guard_call_denial());
+        return Err(No::RunsGuard);
     }
     if let Some(d) = absent::resume_code_denial(&code) {
         return Err(d);
@@ -44,17 +48,14 @@ pub(super) fn judge(
     let paths = interpreter_paths(p, args);
     let in_state = |t: &String| target_abs(t, dir).is_some_and(|a| in_state_or_base(table, &a));
     if paths.iter().any(in_state) {
-        return Err(state_denial());
+        return Err(No::StateFolder);
     }
-    if let Some(d) = light::code_state_denial(table, &code, &paths, dir) {
+    if let Some(d) = code_state_denial(table, &code, &paths, dir) {
         return Err(d);
     }
     let found = calls(&bare, Lang::of(prog));
-    for line in &found.lines {
-        let d = check_bash(table, here, line);
-        if !d.allow {
-            return Err(d);
-        }
+    for handed in &found.lines {
+        line::judged(table, here, handed)?;
     }
     let mut written = found.written;
     if matches!(prog, "awk" | "gawk" | "mawk") {

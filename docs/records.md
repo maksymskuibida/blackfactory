@@ -42,7 +42,7 @@ approve: decision
 | `<I>/from/` | Decisions and cleanup entries without a seal, from machines without the key | The engine |
 | `<I>/data/` | Page data of each gate (`gate-NAME.md`), the final page data, `ledger.json` | The engine |
 | `<I>/log/events.jsonl` | The intent's log | The engine |
-| `factory/policy.md` | The project's policy: the advisor's text | Claude |
+| `factory/policy.md` | The project's policy: the advisor's text | `bf init` its title, Claude the rest |
 | `factory/slowness.md` | The list of what costs time in the build, when there is one | Claude |
 | `factory/policy.toml` | Settings of the engine. A machine with the key reads the accepted text of it | `bf init`, the human |
 | `factory/spaces/<space>/rules.md` | The rules of one space, a rule file like the policy. The folder `rules/` beside it belongs to an earlier engine and holds no rule files | Claude, when the human asks |
@@ -137,6 +137,7 @@ The head of the log (its length and last hash) is kept in the state folder, outs
 | `duty.added` | the name, whom it is for, what proves it, whether it is firm, the command of a check, why, and who set it |
 | `duty.dropped` | the name, the whole duty as it was, why, and who took it off |
 | `duty.proved` | the name, the copy of the file with its SHA-256, who attached it, the session it was attached in or the job it is for, and the content of the checkouts at that moment |
+| `once.let_go` | a receipt or a piece of evidence that was changed or removed after it was written, and that the human let go: its name, its path, the hash of what it is now or `gone`, in `lost` git's id of the text that goes, in `last` the id of the text that the branch held of it last, what it held, who asked, and in `word` the human's message |
 | `job.handback` | the job, the lines on its duties as they were written, the firm duties with a reason in place of a proof, and who handed it back |
 | `absent.set`, `absent.stay`, `absent.release` | the session, and the human turn that set the absent flag through the hook, kept it on or ended it |
 | `absent.refused` | the session, the human turn and why the command of the flag set nothing |

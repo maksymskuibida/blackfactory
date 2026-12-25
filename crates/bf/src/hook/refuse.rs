@@ -10,8 +10,7 @@ use crate::around::hooktable::{self, Action, End, Entry, Line};
 use crate::around::limits;
 use crate::around::placed::{self, Placed};
 use crate::around::setters::{name, said_by};
-use crate::around::who::Who;
-use crate::events::hooklog;
+use crate::context::caller::who::Who;
 use crate::hook::shape::{self, Shape};
 use crate::refusal::{from_key, Fail};
 use crate::shell::{checked_command, commands, engine_calls};
@@ -64,7 +63,7 @@ fn at_place(place: &Place, payload: &Value, make_cx: &MakeCx, until: Instant) ->
     }
     // The lines of a call are those the guard reads, the tools of the policy's list included.
     let listed = json!({"command_tools": p.policy.guard.command_tools});
-    let mut run = crate::guard::caller::lines_of(payload, &listed);
+    let mut run = crate::context::caller::lines_of(payload, &listed);
     run.retain(|line| !line.trim().is_empty());
     let texts: Vec<String> = match run.is_empty() {
         true => vec![String::new()],
@@ -129,7 +128,7 @@ impl Asked {
 
 /// Ends an entry by itself. Whether this call ended it.
 fn ends(cx: &Cx, e: &Entry, why: &str) -> bool {
-    !hooklog::end(cx.project(), &[(e.id.clone(), why.to_string())]).is_empty()
+    !crate::context::hook_table::end(cx.project(), &[(e.id.clone(), why.to_string())]).is_empty()
 }
 
 /// What the caller reads: what is stopped, why, who set the rule and when, and how to ask for a change.

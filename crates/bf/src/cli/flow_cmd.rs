@@ -5,16 +5,17 @@
 use super::{checked, not_built, out, read_stdin, Args};
 use crate::around::checklist;
 use crate::cli::context_of;
+use crate::context::caller::asked::Called;
+use crate::context::caller::Lack;
 use crate::flow::decide::{decide, JudgeMode};
 use crate::flowcmd::decision::{self, NewDecision};
 use crate::flowcmd::events::{act_json, mode_name, mode_of};
 use crate::flowcmd::gather::{gather_any, records_line, Want};
 use crate::flowcmd::word::{self, WordIn};
 use crate::flowcmd::{change, gate, listing, mode, openlist, said, verdict};
-use crate::guard::caller::Lack;
 use crate::hook::MakeCx;
-use crate::reader::own;
 use crate::refusal::{from_key, R};
+use crate::standing::own;
 use crate::statecache::Cx;
 use crate::strings::t;
 use serde_json::{json, Value};
@@ -117,7 +118,7 @@ pub(crate) fn cmd_gate(args: &Args, make_cx: &MakeCx) -> R<()> {
             let files = (!files.is_empty()).then_some(files.as_slice());
             let kind = args.flag("kind").unwrap_or("");
             // An edit of the policy is noted first, so that the gate's page lists it.
-            super::views_cmd::note_policy_edit(&mut cx)?;
+            crate::around::view::note_policy_edit(&mut cx)?;
             crate::around::wake::list_what_is_left(&mut cx);
             let moved = super::oldrun::Move::into(&mut cx, name)?;
             let order = |pages: &[_]| moved.as_ref().map(|m| m.arrange(pages)).unwrap_or_default();
@@ -132,6 +133,7 @@ pub(crate) fn cmd_gate(args: &Args, make_cx: &MakeCx) -> R<()> {
                     "gate": o.name,
                     "round": o.round,
                     "promises": o.promises,
+                    "page": o.page,
                     "data_md": o.data_md.display().to_string(),
                     "data_json": o.data_json.display().to_string(),
                     "records": o.records.display().to_string(),
@@ -209,7 +211,7 @@ fn rule_project(args: &Args, make_cx: &MakeCx) -> R<Option<Cx>> {
     Ok((asks || crate::rulefiles::ask::is_mine(cx.project(), token)).then_some(cx))
 }
 
-fn rule_verdict(args: &Args, caller: &verdict::Called, cx: &mut Cx) -> R<()> {
+fn rule_verdict(args: &Args, caller: &Called, cx: &mut Cx) -> R<()> {
     use crate::rulefiles::ask;
     let each = |flag: &str| args.multi.get(flag).cloned().unwrap_or_default();
     if word_at(args, 1) == "ask" {
@@ -252,7 +254,7 @@ pub(crate) fn cmd_verdict(args: &Args, make_cx: &MakeCx) -> R<()> {
         .or_else(|_| crate::store::Project::discover_workspace(&super::start_dir(args)));
     let caller = here
         .map_err(|_| Lack::None)
-        .and_then(|p| crate::guard::caller::taken(&p, args));
+        .and_then(|p| crate::context::caller::taken(&p, args));
     if let Some(mut cx) = rule_project(args, make_cx)? {
         return rule_verdict(args, &caller, &mut cx);
     }
@@ -328,7 +330,7 @@ fn own_decision(args: &Args, p: &crate::store::Project, d: &NewDecision) -> R<St
 fn list_decisions(args: &Args, cx: &mut Cx) -> R<()> {
     let p = cx.project().clone();
     // An edit of the policy's text is an entry of this list. A list that cannot note it is still printed.
-    let _ = super::views_cmd::note_policy_change(cx);
+    let _ = crate::around::view::note_policy_change(cx);
     let mut g = gather_any(cx, Want::default())?;
     let mut st = decide(&g.input());
     own::join(cx, &mut g, &mut st)?;

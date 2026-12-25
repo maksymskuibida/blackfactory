@@ -128,6 +128,7 @@ mod tests {
             for i in list.iter_mut() {
                 i.line = 0;
                 i.above = Default::default();
+                i.beside = Default::default();
             }
             list.sort_by(|a, b| a.id.cmp(&b.id));
         }

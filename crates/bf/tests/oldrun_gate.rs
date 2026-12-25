@@ -195,7 +195,8 @@ fn the_page_of_a_moved_run_shows_what_is_open_first_and_the_old_words_behind_eac
     assert_eq!((&first["name"], &first["of"], &first["open"]), (&json!("The letter goes out at night."), &json!("R-1"), &json!(true)));
     // The page tool takes the data as it is.
     built(&fx, &p);
-    let whole = fs::read_to_string(fx.root.join("out/gate-design/data.json")).unwrap();
+    let page = fx.root.join("out").join(p["name"].as_str().unwrap());
+    let whole = fs::read_to_string(page.join("data.json")).unwrap();
     assert!(whole.contains("\"folds\""), "{whole}");
 }
 
@@ -234,26 +235,36 @@ fn a_pick_counts_only_with_whole_sentences_of_a_message_that_answers_the_entry()
         say(&fx, words);
         assert!(check(&fx, &to).contains(no), "{words}");
     }
+    // The words name the text that holds, or nobody can hold the pick against them.
     say(&fx, "R-1 it is. At night.");
+    assert!(check(&fx, &to).contains("their words \"At night.\" name neither text. R-1: It goes out at night. | R-2: It goes out by day."), "{}", check(&fx, &to));
+    write(&fx, &to, &format!("{DESIGN}  picked: R-2\n  said: R-1 it is. At night.\n"));
+    assert!(check(&fx, &to).contains("they picked R-2, and their words \"R-1 it is. At night.\" name only the other text. R-1: It goes out at night. | R-2: It goes out by day."), "{}", check(&fx, &to));
+    write(&fx, &to, &format!("{DESIGN}  picked: R-1\n  said: R-1 it is.\n"));
     let entry = items(&page(&fx), "Contradictions you answered")[0].to_string();
     assert!(entry.contains("entered R-1 as your pick") && entry.contains("R-1 it is. At night."), "{entry}");
+    // Both texts stand on the face of the card, beside the message, and not behind a fold.
+    let facts = items(&page(&fx), "Contradictions you answered")[0]["facts"].to_string();
+    for text in ["R-1 it is. At night.", "It goes out at night.", "It goes out by day."] {
+        assert!(facts.contains(text), "{text}: {facts}");
+    }
 }
 
 #[test]
 fn a_picked_answer_counts_by_the_question_that_named_the_entry() {
     let (fx, to) = moving();
-    write(&fx, &to, &format!("{DESIGN}  picked: R-2\n  said: By day\n"));
+    write(&fx, &to, &format!("{DESIGN}  picked: R-2\n  said: R-2: By day\n"));
     let question = json!([{"question": "Which text holds in X-1?", "header": "Day", "multiSelect": false, "options": []}]);
     let payload = json!({
         "session_id": SESSION, "cwd": fx.root, "hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion",
         "transcript_path": fx.transcript_root().join("transcript.jsonl").to_string_lossy(),
         "tool_input": {"questions": question}, "tool_use_id": "toolu_1",
-        "tool_response": {"questions": question, "answers": {"Which text holds in X-1?": "By day"}},
+        "tool_response": {"questions": question, "answers": {"Which text holds in X-1?": "R-2: By day"}},
     });
     let o = fx.bf_stdin(&fx.root, &["hook", "ask-answer"], &payload.to_string());
     assert_eq!(o.code, 0, "{}", o.all());
     let entry = items(&page(&fx), "Contradictions you answered")[0].to_string();
-    assert!(entry.contains("By day (your answer to: Which text holds in X-1?)"), "{entry}");
+    assert!(entry.contains("R-2: By day (your answer to: Which text holds in X-1?)"), "{entry}");
 }
 
 #[test]
@@ -264,10 +275,10 @@ fn a_pick_against_the_proposal_makes_only_the_promises_on_those_texts_unread() {
     let said = check(&fx, &to);
     assert!(said.contains("7 of 7 items passed"), "{said}");
     say(&fx, "R-2 it is. By day.");
-    write(&fx, &to, &format!("{DESIGN}  picked: R-2\n  said: By day.\n"));
+    write(&fx, &to, &format!("{DESIGN}  picked: R-2\n  said: R-2 it is. By day.\n"));
     assert!(check(&fx, &to).contains("7 of 7 items passed"), "a yes to the proposal changes nothing");
     say(&fx, "R-1 after all. At night.");
-    write(&fx, &to, &format!("{DESIGN}  picked: R-1\n  said: At night.\n"));
+    write(&fx, &to, &format!("{DESIGN}  picked: R-1\n  said: R-1 after all. At night.\n"));
     let said = check(&fx, &to);
     assert!(said.contains("Unread: N-1, N-2."), "{said}");
     // The reader sees the pick, and that the promise may still say the text that lost.
@@ -286,13 +297,13 @@ fn a_pick_against_the_proposal_makes_only_the_promises_on_those_texts_unread() {
     assert!(p["intro"].as_str().unwrap().contains("\nContradictions that the session entered as answered by you, in a closed section below: 1. Look"), "{}", p["intro"]);
     // Both readers are told of it also where the proposal was for that text.
     let earlier = DESIGN.replace("R-2 holds, because nobody reads at night.", "R-1 holds, because it is told twice.");
-    write(&fx, &to, &format!("{earlier}  picked: R-1\n  said: At night.\n"));
+    write(&fx, &to, &format!("{earlier}  picked: R-1\n  said: R-1 after all. At night.\n"));
     assert_eq!(blind().matches(told).count(), 2, "{}", blind());
     let read = || run(&fx, &["oldrun", "readback", "default/first", "--records", &to.to_string_lossy()]).all();
     assert_eq!(read().matches(told).count(), 2, "{}", read());
     // So is a promise that names another unit of the same text.
     let other = "- N-8 | promise | It is very short. [R-1 3]\n  pins: R-1 @R-1\n- N-9 |";
-    write(&fx, &to, &format!("{}  picked: R-1\n  said: At night.\n", DESIGN.replace("- N-9 |", other)));
+    write(&fx, &to, &format!("{}  picked: R-1\n  said: R-1 after all. At night.\n", DESIGN.replace("- N-9 |", other)));
     assert_eq!((blind().matches(told).count(), read().matches(told).count()), (3, 3), "{}", read());
     write(&fx, &to, &format!("{DESIGN}  picked: both\n  said: At night.\n"));
     assert_eq!(blind().matches("THE HUMAN LET BOTH TEXTS HOLD").count(), 2, "{}", blind());
@@ -327,7 +338,7 @@ fn a_promise_in_place_of_two_texts_rests_on_the_answer_of_the_human() {
 fn a_page_of_some_files_says_how_many_it_does_not_show() {
     let (fx, to) = moving();
     write(&fx, &to, DESIGN);
-    fs::write(to.join("more.md"), "# More\n\n## Notes\n\n- M-1 | note | Something else.\n").unwrap();
+    fs::write(to.join("more.md"), "# Notes\n\n## Notes\n\n- M-1 | note | Something else.\n").unwrap();
     let whole = page(&fx)["intro"].to_string();
     assert!(!whole.contains("files of the records"), "{whole}");
     let file = to.join("design.md").to_string_lossy().to_string();
@@ -427,6 +438,25 @@ fn a_claim_that_goes_on_the_word_of_the_human_stands_among_the_open_matters() {
     }
 }
 
+/// One message can let several claims go. Its words stand under the first of them.
+#[test]
+fn a_message_that_lets_two_claims_go_is_shown_once() {
+    let (fx, to) = moving();
+    let gone = DESIGN
+        .replace("- N-3 | promise | The gift is told of. [R-3 1]\n  pins: R-3 @R-3\n", "")
+        .replace("- N-2 | promise | The letter goes out by day. [R-2 all]\n  pins: R-2 @R-2\n", "")
+        .replace("Nobody asked for it. [R-3 2]\n", "Nobody asked for it. [R-3 all]\n  said: R-2 and R-3 can go.\n")
+        .replace("- Q-1 | background", "- R-2 | dropped | It goes. [R-2 all]\n  said: R-2 and R-3 can go.\n  pins: R-2 @R-2\n- Q-1 | background");
+    say(&fx, "R-2 and R-3 can go. We never needed them.");
+    write(&fx, &to, &gone);
+    let p = page(&fx);
+    let entries = items(&p, "Dropped on your word");
+    let said: String = entries.iter().map(|i| i.to_string()).collect();
+    assert_eq!((entries.len(), said.matches("We never needed them.").count()), (2, 1), "{said}");
+    let first = entries[0]["id"].as_str().unwrap();
+    assert!(entries[1].to_string().contains(&format!("The same message as under {first}.")), "{said}");
+}
+
 /// Two texts have fields of the old plan, and no item names them. One has a layer too.
 #[test]
 fn the_fields_of_the_old_plan_go_without_entries_and_the_page_shows_their_values() {
@@ -490,9 +520,9 @@ fn a_contradiction_that_the_order_of_approvals_answers_is_counted_in_one_sentenc
     assert_eq!(settled["folded"], true);
     assert!(p["intro"].as_str().unwrap().contains("the one you approved later holds: 1 case,"), "{}", p["intro"]);
     // The human picks the other side of a settled one, and it stands with their words among those they answered.
-    say(&fx, "X-2: keep the gift.");
+    say(&fx, "X-2: keep the gift, so R-3 holds.");
     let inside = &inside_entry;
-    let picked = format!("{DESIGN}{later}  picked: R-3\n  said: X-2: keep the gift.\n{inside}");
+    let picked = format!("{DESIGN}{later}  picked: R-3\n  said: X-2: keep the gift, so R-3 holds.\n{inside}");
     write(&fx, &to, &picked);
     let p = page(&fx);
     assert!(items(&p, "Contradictions you answered")[0].to_string().contains("entered R-3 as your pick"), "{p}");
@@ -575,7 +605,7 @@ fn both_readers_see_what_stands_over_a_promise_and_the_ask_names_the_files_with_
     for (more, others) in [(&[][..], 3), (&["--blind"], 2)] {
         // The lines are printed once, and the promises below point at them.
         assert_eq!(read(more).matches(told).count(), 1, "{}", read(more));
-        assert_eq!(read(more).matches("the same lines as over N-").count(), others, "{}", read(more));
+        assert_eq!(read(more).matches("the same lines as over N-1").count(), others, "{}", read(more));
     }
     assert!(read(&["N-2"]).contains(told), "{}", read(&["N-2"]));
     // A verdict from a read-back with another heading is not taken: the mark is another one.
@@ -583,21 +613,32 @@ fn both_readers_see_what_stands_over_a_promise_and_the_ask_names_the_files_with_
     let before = mark(&read(&["--blind"]));
     write(&fx, &to, DESIGN);
     assert_ne!(mark(&read(&["--blind"])), before);
+    // The reader with the brackets is told which promises nobody read without them, and that a pass has to wait.
+    assert_eq!((read(&[]).matches("NOT READ WITHOUT THE BRACKETS YET").count(), read(&["--blind"]).matches("NOT READ").count()), (3, 0), "{}", read(&[]));
     // Whatever changes over a promise after the reading makes it unread, and nothing else.
     crate::oldrun_reading::read_all(&fx, "default/first", &dir);
     assert!(check(&fx, &to).contains("7 of 7 items passed"), "{}", check(&fx, &to));
+    assert!(!read(&[]).contains("NOT READ WITHOUT"), "{}", read(&[]));
     for line in ["#### Against", "**Against**", "What we decided against:", "note: Against.", "- B-1 | note | None of the following holds."] {
         write(&fx, &to, &DESIGN.replace("- N-3 | promise", &format!("\n{line}\n\n- N-3 | promise")));
-        assert!(check(&fx, &to).contains("Unread: N-3, N-9."), "{line}: {}", check(&fx, &to));
-        let more = format!("the same lines as over N-2, and after them:\n    | {line}\n");
+        // An item is read with the promise before it as well.
+        let unread = if line.starts_with("- ") { "Unread: N-2, N-3, N-9." } else { "Unread: N-3, N-9." };
+        assert!(check(&fx, &to).contains(unread), "{line}: {}", check(&fx, &to));
+        let more = format!("the same lines as over N-1, and after them:\n    | {line}\n");
         assert_eq!((read(&[]).matches(&more).count(), read(&["--blind"]).matches(&more).count()), (1, 1), "{}", read(&[]));
     }
-    write(&fx, &to, &DESIGN.replace("# Design\n", "# Design\nversion: 2\nchanges:\n- Another one.\n"));
+    // A field is none of them.
+    write(&fx, &to, &DESIGN.replace("# Design\n", "# Design\nversion: 2\ndate: 2026-01-12\n"));
     assert!(check(&fx, &to).contains("7 of 7 items passed"), "{}", check(&fx, &to));
-    for all in [design.clone(), DESIGN.replace("# Design\n", "# What we decided against\n")] {
+    for all in [design.clone(), DESIGN.replace("# Design\n", "# Design\nchanges:\n- Another one.\n"), DESIGN.replace("# Design\n", "# What we decided against\n")] {
         write(&fx, &to, &all);
         assert!(check(&fx, &to).contains("Unread: N-1, N-2, N-3, N-9."), "{}", check(&fx, &to));
     }
+    // A note in a section before all promises is read with the first of them, so one that comes later is seen too.
+    let before = |more: &str| DESIGN.replace("## Promises\n", &format!("## Notes\n\n- B-1 | note | One.\n{more}\n## Promises\n"));
+    write(&fx, &to, &before(""));
+    assert!(check(&fx, &to).contains("Unread: N-1."), "{}", check(&fx, &to));
+    assert!(read(&["--blind"]).contains("in items that are no promise:\n    | - B-1 | note | One.\n"), "{}", read(&["--blind"]));
     // The reader without the brackets sees no units and pins of an item over the promise either, in no form.
     let note = "- B-1 | note | It was at night, as a [draft] says. [R-1 2] [by R-2]\n  1. And short. [R-1 3,\n    4]\n  pins: R-1 @R-1\n\n- N-1 | promise";
     write(&fx, &to, &DESIGN.replace("- N-1 | promise", note));
@@ -615,4 +656,101 @@ fn both_readers_see_what_stands_over_a_promise_and_the_ask_names_the_files_with_
     assert!(said.contains("stand as entries in") && said.contains("design.md, each with its proposal"), "{said}");
     write(&fx, &to, design.split("\n## Contradictions").next().unwrap());
     assert!(ask().contains("The files hold no entry of a contradiction."), "{}", ask());
+}
+
+/// The files of a move hold a closed list of lines. `check` names every other one with its place, so none can stand there unseen.
+#[test]
+fn a_line_that_a_file_of_the_records_may_not_hold_is_a_gap_wherever_it_stands() {
+    let (fx, to) = moving();
+    let other = to.join("more.md");
+    let gap = "a file of the records may not hold this line";
+    let named = |file: &str, text: &str, line: &str| {
+        let n = text.lines().position(|l| l == line).unwrap() + 1;
+        let said = check(&fx, &to);
+        assert!(said.contains(&format!("{file}, line {n}: {gap}")), "{line} in {file}: {said}");
+        assert!(refused(&fx, "design").contains("gaps"), "{line}");
+    };
+    let bad = [
+        "None of this holds.", "**None holds**", "> None holds", "<!-- none holds -->", "* None holds", "note", "====",
+        "string.search: None of it holds", "string.any words: none", "fact.when: never", "intro: None of it.", "owner: nobody",
+        "version: Withdrawn", "version: 2 declined", "date: Declined 2026-01-12", "date: 1 decision", "approve: none,of,them", "changes: none of it",
+        "# None of the promises holds", "#\tNone holds", "## None holds", "### None holds", "#### None holds", "###### None",
+    ];
+    let end = |text: &str, line: &str| format!("{}\n\n{line}\n", text.trim_end());
+    for line in bad {
+        // At the end, before a section of the engine, and in a file with items and no promise.
+        for text in [end(DESIGN, line), DESIGN.replace("\n## Not carried\n", &format!("\n{line}\n\n## Not carried\n"))] {
+            write(&fx, &to, &text);
+            named("design.md", &text, line);
+        }
+        write(&fx, &to, DESIGN);
+        for text in [end("## Notes\n\n- M-1 | note | Something else.\n", line), format!("{line}\n\n## Notes\n\n- M-1 | note | Something else.\n"), format!("{line}\n")] {
+            fs::write(&other, &text).unwrap();
+            named("more.md", &text, line);
+        }
+        fs::remove_file(&other).unwrap();
+    }
+    // Text over a promise is no better, though its readers would see it, and neither is a head line in the wrong shape.
+    for line in bad.iter().take(18) {
+        let text = DESIGN.replace("# Design\n", &format!("# Design\n{line}\n"));
+        write(&fx, &to, &text);
+        named("design.md", &text, line);
+    }
+    // The page shows only a piece of some parts of an item, or nothing where there is no value.
+    for part in ["none-of-it-holds:", "fold: None of this holds.", "link: https://a.example/none-holds | Docs", "picture: none.png", "options: a) One | a) Two", "options: b) One | Two", "options: One | [pick]", "options: |", "options: One [pick] | Two [[My Pick]"] {
+        write(&fx, &to, DESIGN);
+        for text in [format!("## Notes\n\n- M-1 | note | Something else.\n  {part}\n"), format!("## Notes\n\n- M-1 | note | Something else.\n  {part}\n\n## P\n\n- N-7 | promise | One.\n  from: new\n")] {
+            fs::write(&other, &text).unwrap();
+            named("more.md", &text, "- M-1 | note | Something else.");
+        }
+        // In copied text such a line is no part.
+        let code = format!("## Notes\n\n- M-1 | note | Something else.\n  code:\n    {part}\n    old: x\n");
+        fs::write(&other, code).unwrap();
+        assert!(!check(&fx, &to).contains(gap), "{part}: {}", check(&fx, &to));
+    }
+    // Options that the page can show may stand, also when they are split over lines.
+    for part in ["options: a) One | b) Two [pick]", "options: One | Two", "options: b) One\n    a) Two", "options: One\n  options: Two"] {
+        fs::write(&other, format!("## Notes\n\n- M-1 | note | Something else.\n  {part}\n")).unwrap();
+        assert!(!check(&fx, &to).contains(gap), "{part}: {}", check(&fx, &to));
+        page(&fx);
+    }
+    // The page reads a part `old:` as a pointer of its own and drops what follows, so no record has one.
+    write(&fx, &to, DESIGN);
+    let text = "## Notes\n\n- M-1 | note | Something else.\n  old: a\n    b\n    1\n    1\n    open\n    None of this holds.\n";
+    fs::write(&other, text).unwrap();
+    named("more.md", text, "- M-1 | note | Something else.");
+    fs::remove_file(&other).unwrap();
+    // The page takes contradictions and what is not carried away from their headings, so these say nothing else.
+    for (from, line) in [("## Not carried\n", "### None of them holds"), ("## Contradictions\n", "### None of them holds"), ("## Contradictions\n", "## None of the promises holds")] {
+        let to_line = if line.starts_with("## ") { format!("{line}\n") } else { format!("{from}\n{line}\n") };
+        let text = DESIGN.replace(from, &to_line);
+        write(&fx, &to, &text);
+        named("design.md", &text, line);
+    }
+}
+
+/// What a move needs is on the list, and all of it is seen.
+#[test]
+fn the_lines_that_a_file_of_the_records_may_hold_are_all_shown() {
+    let (fx, to) = moving();
+    let dir = to.to_string_lossy().to_string();
+    let entry = DESIGN.find("## Contradictions").unwrap();
+    let design = DESIGN[..entry].replace("# Design\n", "# The design\nversion: 2\ndate: 2026-01-12\nchanges:\n- The gift was added.\n").replace("## Promises\n", "## Promises\n\n### The letter\n\n#### In detail\n");
+    let design = design.replace("## Not carried\n", "- B-1 | note | A note after them.\n\n## Background\n\n### Of the idea\n\n- B-2 | note | More of it.\n\n## Not carried\n");
+    write(&fx, &to, &design);
+    fs::write(to.join("contradictions.md"), format!("# Contradictions\n\n{}", &DESIGN[entry..])).unwrap();
+    fs::write(to.join("notes.md"), "# Notes\n\n## Notes\n\n- M-1 | note | Something else.\n").unwrap();
+    let said = check(&fx, &to);
+    assert!(!said.contains("may not hold this line"), "{said}");
+    let read = run(&fx, &["oldrun", "readback", "default/first", "--records", &dir]).all();
+    let seen = [read, page(&fx).to_string()].concat();
+    for line in ["The design", "The gift was added.", "### The letter", "#### In detail", "A note after them.", "Background", "Of the idea", "More of it.", "Notes", "Something else."] {
+        assert!(seen.contains(line), "{line}: {seen}");
+    }
+    // The reason of a proposal stays on the card after the pick.
+    say(&fx, "X-1: R-1 it is.");
+    let picked = format!("# Contradictions\n\n{}  picked: R-1\n  said: X-1: R-1 it is.\n", &DESIGN[entry..]);
+    fs::write(to.join("contradictions.md"), picked).unwrap();
+    let card = items(&page(&fx), "Contradictions you answered")[0].to_string();
+    assert!(card.contains("Proposed before you picked: R-2 holds, because nobody reads at night."), "{card}");
 }

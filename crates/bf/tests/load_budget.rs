@@ -36,13 +36,13 @@ fn full_log() -> Fx {
         );
         rows.push(("decision.added".into(), entry));
     }
-    bf::events::append_many_at(&p, bf::events::Place::Intent, rows).unwrap();
+    bf::context::record::append_many_at(&p, bf::events::Place::Intent, rows).unwrap();
     fs::create_dir_all(p.records_dir()).unwrap();
     let promises: String = (1..=12)
         .map(|n| format!("- N-{n} | promise | Page {n} loads in a second.\n"))
         .collect();
     fs::write(p.records_dir().join("design.md"), format!("# Design\n\n## Requirements\n\n{promises}")).unwrap();
-    let asker = bf::guard::caller::Caller {
+    let asker = bf::context::caller::Caller {
         session: "asker".into(),
         agent: String::new(),
         agent_type: String::new(),
@@ -70,7 +70,7 @@ fn a_load_sees_an_append_of_the_same_process_and_of_another_process() {
     // Loaded again with nothing changed: the same log.
     assert_eq!(bf::events::load_log(&p).unwrap().events.len(), first.events.len());
     // Its own append.
-    bf::events::append(&p, "page.published", json!({"name": "plan", "url": "https://example.com/pages/plan"})).unwrap();
+    bf::context::record::append(&p, "page.published", json!({"name": "plan", "url": "https://example.com/pages/plan"})).unwrap();
     let second = bf::events::load_log(&p).unwrap();
     assert_eq!(second.events.len(), first.events.len() + 1);
     assert!(second.chain_ok && second.head_error.is_none(), "{:?}", second.chain_error);

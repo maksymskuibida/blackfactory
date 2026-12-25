@@ -2,7 +2,8 @@
 //! of the head part, kept and read back, extended by the tail, wherever the log is cut: the state cache keeps
 //! the head part and folds in what the log holds after it.
 
-use bf::events::{Fold, Words};
+use bf::events::Words;
+use bf::state::fold::Fold;
 use serde_json::{json, Value};
 
 fn words() -> Words {

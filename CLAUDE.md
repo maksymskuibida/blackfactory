@@ -24,7 +24,7 @@ Keep private notes out of the repository. Write as if the reader knows nothing a
 
 ```bash
 CARGO_BUILD_JOBS=4 cargo build --release   # binary: target/release/bf
-CARGO_BUILD_JOBS=4 cargo nextest run       # default suite, about 90 s: everything except timing and documentation tests
+CARGO_BUILD_JOBS=4 cargo nextest run       # default suite, about 4.5 min on 4 cores, and as much again for the first build: everything except timing and documentation tests
 CARGO_BUILD_JOBS=4 cargo test --doc        # documentation tests
 CARGO_BUILD_JOBS=4 cargo nextest run --profile extended   # timing tests too, only on a quiet machine
 cargo fmt --check && cargo clippy          # style

@@ -2,8 +2,8 @@
 //! read every log each time. The answer holds while no log of the workspace changed.
 
 use crate::around::setters::named;
-use crate::around::who::{under_another, Who};
 use crate::around::{hooktable, limits};
+use crate::context::caller::who::{under_another, Who};
 use crate::statecache::Cx;
 use crate::store::{layout, Project};
 use crate::util;

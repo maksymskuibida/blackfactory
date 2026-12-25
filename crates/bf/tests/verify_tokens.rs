@@ -4,7 +4,7 @@
 use crate::common;
 use bf::flowcmd::token;
 use bf::flowcmd::verdict;
-use bf::guard::caller::{self, Caller};
+use bf::context::caller::{self, Caller};
 use bf::refusal::Fail;
 use bf::statecache::Cx;
 use bf::verify::record::{record, Handed};
@@ -73,7 +73,7 @@ fn record_pass(fx: &Fx, token: &str) {
 fn judge_token(p: &bf::store::Project) -> String {
     let token = token::fresh().unwrap();
     let line = serde_json::json!({"asker": "main/", "items": [], "token_hash": token::hash(&token)});
-    bf::events::append(p, "verdict.asked", line).unwrap();
+    bf::context::record::append(p, "verdict.asked", line).unwrap();
     token
 }
 
@@ -155,10 +155,10 @@ fn a_token_of_one_kind_is_refused_for_another() {
         agents.join("judge.md"),
     )
     .unwrap();
-    let asked = verdict::ask(&mut Cx::new(&p), &Ok(bf::guard::caller::Caller { session: "main".into(), agent: "".into(), agent_type: "".into() })).unwrap();
+    let asked = verdict::ask(&mut Cx::new(&p), &Ok(bf::context::caller::Caller { session: "main".into(), agent: "".into(), agent_type: "".into() })).unwrap();
     assert_eq!(asked.items.len(), 1);
     let give = |token: &str| {
-        verdict::give(&mut Cx::new(&p), &Ok(bf::guard::caller::Caller { session: "main".into(), agent: "judge-1".into(), agent_type: "judge".into() }), token, "- N-1 | fix | Wording.")
+        verdict::give(&mut Cx::new(&p), &Ok(bf::context::caller::Caller { session: "main".into(), agent: "judge-1".into(), agent_type: "judge".into() }), token, "- N-1 | fix | Wording.")
     };
     let (_d, file) = results(&fx);
     let dirs = vec![fx.root.display().to_string()];
@@ -256,7 +256,7 @@ fn the_final_page_shows_what_is_on_the_cleanup_list_with_its_size() {
     let g = bf::flowcmd::gather::gather(&mut cx, None, bf::flowcmd::gather::Want { content: true })
         .unwrap();
     let standing = bf::flow::decide::decide(&g.input());
-    let (_, extra) = bf::verify::summary::final_parts(&mut cx, &g, &standing).unwrap();
+    let (_, extra) = bf::flowcmd::final_page::final_parts(&mut cx, &g, &standing).unwrap();
     let list = extra.iter().find(|s| s.name == "Cleanup list").unwrap();
     assert_eq!(list.entries.len(), 1);
     let line = &list.entries[0].sentence;
@@ -296,7 +296,7 @@ fn the_acts_of_an_archived_intent_are_over_and_the_old_file_of_tokens_goes() {
     let lines = bf::events::load_log(&p).unwrap().events.len();
     let archived = serde_json::json!({"space": p.space(), "intent": p.intent(), "intent_lines": lines});
     let line = bf::events::Event::new("intent.archived", archived);
-    bf::events::append_to(&p, &bf::events::Scope::Workspace, line).unwrap();
+    bf::context::record::append_to(&p, &bf::events::Scope::Workspace, line).unwrap();
     assert_eq!(tokens::n_of(&p, &s.token), None);
     let next = started(&p);
     assert_eq!(tokens::n_of(&p, &next.token), Some(2), "a start after it counts");
@@ -307,7 +307,7 @@ fn the_acts_of_an_archived_intent_are_over_and_the_old_file_of_tokens_goes() {
 fn tied_elsewhere(fx: &Fx) {
     let other = fx.project().with_intent("default", "other").unwrap();
     fs::create_dir_all(other.records_dir()).unwrap();
-    bf::events::append(&other, "scan.run", serde_json::json!({})).unwrap();
+    bf::context::record::append(&other, "scan.run", serde_json::json!({})).unwrap();
     bf::session::files::update(&other, "main", |f| {
         (f.space, f.intent) = (Some("default".into()), Some("other".into()));
         Ok(())

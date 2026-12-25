@@ -22,6 +22,83 @@
 "spacefiles.not_a_folder.do_this.1" = "Run `bf space show`; the next look puts the folder back."
 "spacefiles.not_a_folder.worked_when" = "The folders on the way are real folders."
 
+"spacefiles.folder_in_place.refused" = "write or remove the file `{path}`"
+"spacefiles.folder_in_place.because" = "a folder stands in its place, and nothing was written"
+"spacefiles.folder_in_place.do_this.1" = "Move the folder out of the folder of the space, or remove it when nobody needs it."
+"spacefiles.folder_in_place.do_this.2" = "Run the same command again."
+"spacefiles.folder_in_place.worked_when" = "The command says that the change was made."
+
+"spacefiles.would_be_lost.refused" = "write or remove the file `{path}`"
+"spacefiles.would_be_lost.because" = "what stands there now is not the accepted text and would be lost, and nothing was written"
+"spacefiles.would_be_lost.do_this.1" = "Run `bf space show`. It puts the accepted file back and keeps what it found, or says why it cannot. It says nothing of a file such as a picture that was changed and has the size of the accepted one."
+"spacefiles.would_be_lost.do_this.2" = "When the file still stands there, move it out of the folder of the space."
+"spacefiles.would_be_lost.do_this.3" = "Run the same command again."
+"spacefiles.would_be_lost.worked_when" = "The command says that the change was made."
+
+# A write that the look could not undo.
+"spacefiles.not_put_back.folder.refused" = "put back the file `{path}`"
+"spacefiles.not_put_back.folder.because" = "a folder stands in its place and cannot be removed ({error})"
+"spacefiles.not_put_back.folder.do_this.1" = "Look into the folder `{path}` and move what you need out of it."
+"spacefiles.not_put_back.folder.do_this.2" = "Remove the folder."
+"spacefiles.not_put_back.folder.do_this.3" = "Run `bf space show`. It puts the file back."
+"spacefiles.not_put_back.folder.worked_when" = "`{path}` is a file again and `bf space show` names it as put back."
+
+"spacefiles.not_put_back.no_text.refused" = "put back the file `{path}`"
+"spacefiles.not_put_back.no_text.because" = "the accepted text that the engine kept in `{kept}` is gone or was changed, so what stands at the place now was left as it is"
+"spacefiles.not_put_back.no_text.do_this.1" = "Get `{kept}` back from git, for example with `git restore`."
+"spacefiles.not_put_back.no_text.do_this.2" = "Run `bf space show`. It puts the file back."
+"spacefiles.not_put_back.no_text.worked_when" = "`bf space show` no longer says that it cannot put the file back."
+
+"spacefiles.not_put_back.way.refused" = "put back the file `{path}`"
+"spacefiles.not_put_back.way.because" = "a folder on the way to it is a link or not a folder, and could not be removed, so nothing behind it was touched"
+"spacefiles.not_put_back.way.do_this.1" = "Remove what stands on the way to `{path}` and is not a real folder."
+"spacefiles.not_put_back.way.do_this.2" = "Run `bf space show`. It puts the file back."
+"spacefiles.not_put_back.way.worked_when" = "`{path}` is a file again, in real folders."
+
+"spacefiles.not_put_back.not_walked.refused" = "look at the files in the folder `{path}`"
+"spacefiles.not_put_back.not_walked.because" = "it is {error}, so the engine does not know what lies there and left it as it is"
+"spacefiles.not_put_back.not_walked.do_this.1" = "Move the folder out of the folder of the space, or make it one that you may read and that lies less deep."
+"spacefiles.not_put_back.not_walked.do_this.2" = "Run `bf space show`. It looks again."
+"spacefiles.not_put_back.not_walked.worked_when" = "`bf space show` no longer names the folder."
+
+"spacefiles.not_put_back.unread.refused" = "undo the write found at `{path}`"
+"spacefiles.not_put_back.unread.because" = "the file cannot be read ({error}), so its text cannot be kept, and the file was left as it is"
+"spacefiles.not_put_back.unread.do_this.1" = "Make `{path}` a file that you may read, or move it out of the folder of the space."
+"spacefiles.not_put_back.unread.do_this.2" = "Run `bf space show`. It tries again."
+"spacefiles.not_put_back.unread.worked_when" = "`bf space show` no longer says that it cannot undo the write."
+
+"spacefiles.not_put_back.too_big.refused" = "undo the write found at `{path}`"
+"spacefiles.not_put_back.too_big.because" = "`{path}` is {size} bytes, more than the 1 MiB that the engine keeps of one text, so it was left as it is"
+"spacefiles.not_put_back.too_big.do_this.1" = "Move `{path}` out of the folder of the space, or remove it when nobody needs it."
+"spacefiles.not_put_back.too_big.do_this.2" = "Run `bf space show`. It puts back an accepted file that is missing."
+"spacefiles.not_put_back.too_big.do_this.3" = "To bring the text into the space, make the change in the copy that `bf space edit` gives."
+"spacefiles.not_put_back.too_big.worked_when" = "`bf space show` no longer says that it cannot undo the write."
+
+"spacefiles.not_put_back.full.refused" = "undo the write found at `{path}`"
+"spacefiles.not_put_back.full.because" = "the {size} bytes found there do not fit into the 100 MiB that the engine keeps for this space in `{kept}`, so they were left as they are, and no text kept before was removed"
+"spacefiles.not_put_back.full.do_this.1" = "Move the texts that you want to keep out of `{kept}` and remove the ones that nobody needs."
+"spacefiles.not_put_back.full.do_this.2" = "Run `bf space show`. It tries again."
+"spacefiles.not_put_back.full.worked_when" = "`bf space show` no longer says that it cannot undo the write."
+
+"spacefiles.not_put_back.odd_link.refused" = "undo the write found at `{path}`"
+"spacefiles.not_put_back.odd_link.because" = "`{path}` is a link whose target is not UTF-8 text, so the target cannot be kept whole, and the link was left as it is"
+"spacefiles.not_put_back.odd_link.do_this.1" = "Move the link `{path}` out of the folder of the space, or remove it when nobody needs it."
+"spacefiles.not_put_back.odd_link.do_this.2" = "Run `bf space show`. It puts back an accepted file that is missing."
+"spacefiles.not_put_back.odd_link.worked_when" = "`bf space show` no longer says that it cannot undo the write."
+
+"spacefiles.not_put_back.not_kept.refused" = "undo the write found at `{path}`"
+"spacefiles.not_put_back.not_kept.because" = "what was found there cannot be kept in the folder `{kept}` ({error}), so it was left as it is"
+"spacefiles.not_put_back.no_real_folder" = "it is a link or a file, and no real folder"
+"spacefiles.not_put_back.not_kept.do_this.1" = "Make sure that `{kept}` is a folder in which you may write and that the disk is not full."
+"spacefiles.not_put_back.not_kept.do_this.2" = "Run `bf space show`. It tries again."
+"spacefiles.not_put_back.not_kept.worked_when" = "`bf space show` no longer says that it cannot undo the write."
+
+"spacefiles.not_put_back.failed.refused" = "undo the write found at `{path}`"
+"spacefiles.not_put_back.failed.because" = "the disk did not take the change ({error})"
+"spacefiles.not_put_back.failed.do_this.1" = "Make sure that you may write in the folder that holds `{path}` and that the disk is not full."
+"spacefiles.not_put_back.failed.do_this.2" = "Run `bf space show`. It tries again."
+"spacefiles.not_put_back.failed.worked_when" = "`bf space show` no longer says that it cannot undo the write."
+
 # The marked block of a rule.
 "spacefiles.rules.broken_block.refused" = "change the block of the rule {id}"
 "spacefiles.rules.broken_block.because" = "its opening line has no closing line"

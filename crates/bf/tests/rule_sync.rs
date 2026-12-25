@@ -527,7 +527,7 @@ fn the_way_back_that_the_sync_names_keeps_an_edit_that_no_commit_has() {
     let no = n.r.fx.bf(&["sync"]);
     assert_eq!(no.code, 2, "{}", no.all());
     assert!(no.all().contains("edit that no commit has"), "{}", no.all());
-    let all = crate::sync_remote::printed(&no.all(), "cp ");
+    let all = crate::sync_remote::printed(&no.all(), "{ test -e ");
     assert_eq!(all.len(), 1, "{}", no.all());
     crate::sync_remote::run_printed(&n.r.fx.root, &all[0]);
     assert_eq!(n.r.read("CLAUDE.md"), CLAUDE);
@@ -540,7 +540,7 @@ fn the_way_back_that_the_sync_names_keeps_an_edit_that_no_commit_has() {
     git(&n.r.fx.root, &["commit", "-q", "-m", "A rule", "--", rule]);
     n.r.write(rule, "New, and more.\n");
     let no = n.r.fx.bf(&["sync"]);
-    let all = crate::sync_remote::printed(&no.all(), "cp ");
+    let all = crate::sync_remote::printed(&no.all(), "{ test -e ");
     assert_eq!(all.len(), 1, "{}", no.all());
     crate::sync_remote::run_printed(&n.r.fx.root, &all[0]);
     assert!(!n.r.path(rule).exists());

@@ -67,7 +67,7 @@ fn because(key: &str, values: &[(&str, &str)]) -> String {
 }
 
 /// The guard's pass for a call of the acceptance, as the hook files it, and no other.
-fn pass(fx: &Fx, sid: &str, age: u64) {
+pub fn pass(fx: &Fx, sid: &str, age: u64) {
     let p = fx.project();
     let key = p.read_key().unwrap();
     let passes = || {
@@ -442,7 +442,7 @@ fn space_edit_drop_removes_the_copy_and_ends_the_wait() {
         d[0]["change"],
         ws_events(&fx, "space.edit.listed")[0]["change"]
     );
-    let st = events::workspace::replay_workspace(&fx.project()).unwrap();
+    let st = bf::state::workspace::replay_workspace(&fx.project()).unwrap();
     assert!(!st.waiting.contains_key(SPACE));
     // With no copy there is nothing to drop and the exit code is 0.
     let o = bfs(&fx, A, &["space", "edit", "drop"]);
@@ -704,6 +704,30 @@ fn space_edit_rows_and_show_say_when_a_text_was_cut_or_removed_as_the_oldest() {
     fs::write(in_force(&fx, "documents/big.md"), &big).unwrap();
     fs::write(in_force(&fx, "documents/small.md"), "small text\n").unwrap();
     spacefiles::look(&fx.project());
+    // The text of 3 MiB cannot be kept whole: the file stays, and no row says that it was put back.
+    let big_file = in_force(&fx, "documents/big.md");
+    assert_eq!(fs::read_to_string(&big_file).unwrap(), big);
+    assert_eq!(ws_events(&fx, "space.edit.put_back").len(), 1);
+    let o = fx.bf(&["space", "show"]);
+    let told = "documents/big.md` is 3145728 bytes";
+    assert!(o.code == 0 && o.stdout.contains(told), "{}", o.all());
+    let d = fx.bf(&["doctor"]);
+    assert!(d.all().contains(told), "{}", d.all());
+    // An older engine kept the first 1 MiB and removed the file. Its row still prints.
+    fs::remove_file(&big_file).unwrap();
+    let hash = bf::util::sha256_hex(big.as_bytes());
+    let found = fx.state_dir().join("spaces").join(SPACE).join("found");
+    fs::write(found.join(&hash), &big[..1024 * 1024]).unwrap();
+    bf::context::record::append_to(
+        &fx.project(),
+        &events::Scope::Workspace,
+        events::Event::new(
+            "space.edit.put_back",
+            json!({"space": SPACE, "path": "documents/big.md", "word": "new", "found": "",
+                "accepted": "", "hash": hash, "size": big.len()}),
+        ),
+    )
+    .unwrap();
     let put = ws_events(&fx, "space.edit.put_back");
     assert_eq!(put.len(), 2);
     let seq_of = |path: &str| {
@@ -746,7 +770,6 @@ fn space_edit_rows_and_show_say_when_a_text_was_cut_or_removed_as_the_oldest() {
         .as_str()
         .unwrap()
         .to_string();
-    let found = fx.state_dir().join("spaces").join(SPACE).join("found");
     fs::remove_file(found.join(&hash)).unwrap();
     assert!(row_of(&fx, "documents/small.md").contains(&removed_line));
     assert!(!row_of(&fx, "documents/big.md").contains(&removed_line));
@@ -974,4 +997,83 @@ fn a_picked_yes_accepts_the_files_only_when_its_question_names_the_space() {
     pass(&fx, A, 0);
     let o = bfs(&fx, A, &accept);
     assert_eq!(o.code, 0, "{}", o.all());
+}
+
+/// A file that the look had to leave in its place is not written over and not removed by an accepted change either.
+#[test]
+fn space_edit_accept_takes_no_file_that_the_look_could_not_keep() {
+    let small = "By hand.\n".to_string();
+    let big = "x".repeat(2_400_000);
+    for (case, found, is_full) in [
+        ("changed", &big, false),
+        ("new", &big, false),
+        ("deleted", &big, false),
+        ("changed", &small, true),
+    ] {
+        let fx = Fx::new();
+        put_in_force(&fx, "documents/first.md", "First.\n");
+        if case != "new" {
+            put_in_force(&fx, "documents/z.md", "Accepted.\n");
+        }
+        ready(&fx);
+        let copy = copy_dir(&fx);
+        fs::write(copy.join("documents/first.md"), "Second.\n").unwrap();
+        match case {
+            "deleted" => fs::remove_file(copy.join("documents/z.md")).unwrap(),
+            _ => fs::write(copy.join("documents/z.md"), "Edited.\n").unwrap(),
+        }
+        if is_full {
+            let kept = fx.state_dir().join("spaces").join(SPACE).join("found");
+            fs::create_dir_all(&kept).unwrap();
+            let old = fs::File::create(kept.join("0ld")).unwrap();
+            old.set_len(spacefiles::edit::KEPT_SPACE_MAX).unwrap();
+        }
+        let file = in_force(&fx, "documents/z.md");
+        fs::write(&file, found).unwrap();
+        assert_eq!(bfs(&fx, A, &["space", "edit", "diff"]).code, 0);
+        let words = "Yes, approved: accept the change of the space default.";
+        hook(&fx, A, words);
+        let accept = || {
+            pass(&fx, A, 0);
+            bfs(&fx, A, &["space", "edit", "accept", "--quote", words])
+        };
+        let o = accept();
+        assert_eq!(o.code, 2, "{case} {is_full}: {}", o.all());
+        assert!(o.all().contains("documents/z.md"), "{}", o.all());
+        assert_eq!(&fs::read_to_string(&file).unwrap(), found, "{case} {is_full}");
+        // Nothing of the change is written, and the same words serve once the file is out of the way.
+        let first = in_force(&fx, "documents/first.md");
+        assert_eq!(fs::read_to_string(&first).unwrap(), "First.\n");
+        fs::rename(&file, fx.root.join("mine.md")).unwrap();
+        let o = accept();
+        assert_eq!(o.code, 0, "{case} {is_full}: {}", o.all());
+        assert_eq!(fs::read_to_string(&first).unwrap(), "Second.\n");
+        assert_eq!(file.exists(), case != "deleted");
+    }
+}
+
+#[test]
+fn a_new_space_takes_no_folder_that_holds_files() {
+    let words = "Make a new space called docs.";
+    for rel in ["rules/organisation.md", "policy.toml", "notes/own.txt"] {
+        let fx = Fx::new();
+        put_in_force(&fx, "rules/organisation.md", "Accepted.\n");
+        let folder = spacefiles::space_dir(&fx.project(), "docs");
+        let file = folder.join(rel);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "mine\n").unwrap();
+        hook(&fx, A, words);
+        let new = || bfs(&fx, A, &["space", "new", "docs", "--quote", words]);
+        let o = new();
+        assert_eq!(o.code, 2, "{rel}: {}", o.all());
+        assert!(o.all().contains(rel), "{rel}: {}", o.all());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "mine\n");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1, "{rel}");
+        // Empty folders are in nobody's way, and the words still count.
+        fs::remove_file(&file).unwrap();
+        let o = new();
+        assert_eq!(o.code, 0, "{rel}: {}", o.all());
+        let copied = fs::read_to_string(folder.join("rules/organisation.md")).unwrap();
+        assert_eq!(copied, "Accepted.\n");
+    }
 }

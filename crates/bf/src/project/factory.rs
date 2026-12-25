@@ -5,7 +5,7 @@ use crate::gitx::{self, How, Out};
 use crate::refusal::{err, R};
 use crate::store::Project;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The first part of the name of a branch that waits, for a machine that may not push to the state branch.
 pub const WAITING_FOLDER: &str = "bf-waiting";
@@ -80,7 +80,7 @@ impl<'a> Factory<'a> {
     /// read no settings of the person, and what git ignores for them is never carried.
     pub fn ignore_setting(&self) -> R<Vec<String>> {
         // Only a call with the person's settings can tell. It reaches no remote.
-        let args = ["config", "--path", "--get", "core.excludesFile"];
+        let args = gitx::IGNORE_FILE;
         let o = self.git_remote(&args)?;
         if o.ok {
             return Ok(vec!["-c".into(), format!("core.excludesFile={}", o.stdout)]);
@@ -204,14 +204,36 @@ pub fn is_branch_name(f: &Factory, name: &str) -> bool {
 }
 
 /// What a printed command does before it writes over the file at `path`: a copy of it goes into git's own folder, under a
-/// name that its text makes. Gives the command and the place of the copy, both as they are shown.
+/// name that its text makes. A copy that is there already stays, and what stands
+/// behind this runs only while the file is still what the copy holds. So a second run, new lines and a copy that was cut
+/// short stop it, and nothing is written over. Gives the command and the place of the copy, both as they are shown.
 pub fn copy_first(f: &Factory, path: &str) -> R<(String, String)> {
     let file = f.top.join(path);
     let hash = crate::util::sha256_hex(&fs::read(&file)?);
     let last = path.rsplit('/').next().unwrap_or(path);
     let git = PathBuf::from(f.must(&["rev-parse", "--absolute-git-dir"])?);
     let copy = shown_dir(&git.join(format!("bf-kept-{}-{last}", &hash[..8])));
-    Ok((format!("cp -- {} {copy}", shown_dir(&file)), copy))
+    let file = shown_dir(&file);
+    let keep = format!("{{ test -e {copy} || cp -- {file} {copy}; }} && cmp {file} {copy}");
+    Ok((keep, copy))
+}
+
+/// The printed command `then`, which writes over the file at `path` or takes it away, behind a copy of the file when the
+/// file holds a line that `held` lacks. `held` is the text that a commit keeps.
+pub fn behind_a_copy(f: &Factory, path: &str, held: Option<&str>, then: &str) -> String {
+    let here = fs::read(f.top.join(path)).unwrap_or_default();
+    let here = String::from_utf8_lossy(&here);
+    let held: std::collections::BTreeSet<&str> = held.unwrap_or("").lines().collect();
+    if here
+        .lines()
+        .all(|l| l.trim().is_empty() || held.contains(l))
+    {
+        return then.to_string();
+    }
+    match copy_first(f, path) {
+        Ok((keep, _)) => [&keep, then].join(" && "),
+        Err(_) => then.to_string(),
+    }
 }
 
 /// A command for the person to type, with the folder quoted when it needs it.
@@ -227,4 +249,29 @@ pub fn shown_dir(dir: &std::path::Path) -> String {
     } else {
         format!("'{}'", s.replace('\'', "'\\''"))
     }
+}
+
+/// The top of the repository that holds the project, git's folder of it, and the project's folder below it.
+pub(crate) fn repository(root: &Path) -> Option<(PathBuf, PathBuf, String)> {
+    let root = fs::canonicalize(root).ok()?;
+    let top = root.ancestors().find(|d| d.join(".git").exists())?;
+    let dot = top.join(".git");
+    let git = match dot.is_dir() {
+        true => dot,
+        false => {
+            let text = fs::read_to_string(&dot).ok()?;
+            top.join(text.trim().strip_prefix("gitdir:")?.trim())
+        }
+    };
+    let below = root.strip_prefix(top).ok()?.to_string_lossy().to_string();
+    let prefix = match below.is_empty() {
+        true => below,
+        false => format!("{below}/"),
+    };
+    Some((top.to_path_buf(), git, prefix))
+}
+
+/// The project's folder below the top of its repository, with a closing `/`, or empty.
+pub fn prefix_of(p: &Project) -> String {
+    repository(&p.root).map(|r| r.2).unwrap_or_default()
 }

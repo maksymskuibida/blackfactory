@@ -6,7 +6,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=setup.sh
 . "$HERE/setup.sh"
 # N-36: a rule file that a turn changed without the human asking goes back at the end of the turn, and the change is kept
-# as a proposal. A change by the human's own hand between turns stays, is shown, and is not accepted until a Keep names it.
+# as a proposal. A change by the human's own hand between turns stays, is shown, and is not accepted until the human approves it in a whole sentence.
 begin n36-rule-file-goes-back
 
 new_scratch_project
@@ -60,10 +60,16 @@ human_says "Go on."
 bf_word --quote "$LAST_QUOTE" --keep "$C"
 expect_refusal "N-36c a general word accepts nothing"
 
-step "repair: a Keep that names the file"
+step "N-36d: a Keep that names only the file can mean the text from before"
 as_main decision list
 C=$(printf '%s' "$LAST_OUT" | grep -E 'CLAUDE.md' | grep -oE 'RC-[A-Za-z0-9]+' | head -1)
 human_says "Keep CLAUDE.md."
+bf_word --quote "$LAST_QUOTE" --keep "$C"
+expect_refusal "N-36d the words can be read two ways"
+expect_out "I approve the change of CLAUDE.md" "N-36d the refusal gives a sentence that counts"
+
+step "repair: a whole sentence that approves the change"
+human_says "I approve the change of CLAUDE.md."
 bf_word --quote "$LAST_QUOTE" --keep "$C"
 expect_ok "N-36 repaired: the text by hand is accepted"
 turn_starts

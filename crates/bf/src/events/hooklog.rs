@@ -5,8 +5,8 @@
 //! An older engine kept the table in a file of the state folder alone. The first command that writes to the
 //! workspace log of such a machine writes the lines for it, once (`due`).
 
-use super::{append_many_at, load_whole, Log, Place, HOOK_ADDED, HOOK_REMOVED, STATE_CARRIED};
-use crate::around::hooktable::{self, Action, AddError, Entry, New, QuickCopy, Read, Table};
+use super::{load_whole, Log, Place, HOOK_ADDED, HOOK_REMOVED, STATE_CARRIED};
+use crate::around::hooktable::{self, Action, Entry, QuickCopy, Read, Table};
 use crate::refusal::R;
 use crate::store::{layout, Project};
 use crate::strings::t;
@@ -21,13 +21,13 @@ pub const NOTHING_TO_CARRY: &str = "carried";
 /// The mark of a machine whose state folder was rebuilt from the log. It has no old table to carry over.
 pub const REBUILT: &str = "rebuilt.json";
 /// The field of the mark that says that the state folder still held the table of an older engine.
-pub(super) const OLD_TABLE: &str = "old_table";
+pub(crate) const OLD_TABLE: &str = "old_table";
 /// The mark of a machine that wrote the lines for its own old table. A table that did not read still lies there.
 const CARRIED: &str = "hooks.carried";
 /// What is left to tell the human of a table that could not be carried over.
 const UNREAD: &str = "hooks.unread.json";
 
-fn number(id: &str) -> u64 {
+pub(crate) fn number(id: &str) -> u64 {
     id.strip_prefix("H-")
         .and_then(|n| n.parse().ok())
         .unwrap_or(0)
@@ -73,7 +73,7 @@ pub fn is_rebuilt(p: &Project) -> bool {
 }
 
 /// Whether this machine still has to write the lines for its old state folder.
-fn owes_the_carry(p: &Project, events: &[Value]) -> bool {
+pub(crate) fn owes_the_carry(p: &Project, events: &[Value]) -> bool {
     let state = p.state_dir();
     // The line of another lasting machine speaks of its own table, and not of one that lies here.
     let old_file = hooktable::path(&state).exists();
@@ -82,7 +82,7 @@ fn owes_the_carry(p: &Project, events: &[Value]) -> bool {
 
 /// The lines that go into the workspace log before anything else is written to it.
 #[derive(Default)]
-pub(super) struct Due {
+pub(crate) struct Due {
     pub items: Vec<(String, Value)>,
     /// The old table that could not be read: its path and why.
     unread: Option<(String, String)>,
@@ -90,7 +90,7 @@ pub(super) struct Due {
 }
 
 /// What is due, given the log as it was read under its lock and the lines about to be written.
-pub(super) fn due(p: &Project, log: &Log, next: &[(String, Value)]) -> Due {
+pub(crate) fn due(p: &Project, log: &Log, next: &[(String, Value)]) -> Due {
     let state = p.state_dir();
     let mut out = Due::default();
     let copy = hooktable::read_copy(&state).unwrap_or_default();
@@ -117,7 +117,10 @@ pub(super) fn due(p: &Project, log: &Log, next: &[(String, Value)]) -> Due {
             }
         }
         out.items
-            .extend(super::rulefile::first_texts(p, &log.events));
+            .extend(crate::state::rulefiles::in_force::first_texts(
+                p,
+                &log.events,
+            ));
         let mut line = json!({"hooks": hooks});
         if let Some((_, why)) = &out.unread {
             line["unread"] = json!(why);
@@ -135,15 +138,15 @@ pub(super) fn due(p: &Project, log: &Log, next: &[(String, Value)]) -> Due {
 }
 
 /// An entry of an old table on its way into the log.
-struct Old {
+pub(crate) struct Old {
     /// The id it had, by which this machine marked it as ended.
-    was: String,
-    entry: Entry,
+    pub(crate) was: String,
+    pub(crate) entry: Entry,
 }
 
 /// The entries of an old table that never had a line, with their ids. An id that a line gave to another entry
 /// meanwhile, on another machine, is followed by the next free one.
-fn beside(events: &[Value], old: Table) -> Vec<Old> {
+pub(crate) fn beside(events: &[Value], old: Table) -> Vec<Old> {
     let lines = events.iter().filter(|e| e["kind"] == HOOK_ADDED);
     let had: Vec<Entry> = lines
         .filter_map(|e| hooktable::entry_of(&e["entry"]))
@@ -180,11 +183,11 @@ fn line(kind: &str, entry: &Entry, extra: Map<String, Value>) -> (String, Value)
     (kind.to_string(), data)
 }
 
-fn added(entry: &Entry, extra: Map<String, Value>) -> (String, Value) {
+pub(crate) fn added(entry: &Entry, extra: Map<String, Value>) -> (String, Value) {
     line(HOOK_ADDED, entry, extra)
 }
 
-fn removed(entry: &Entry, why: &str, extra: Map<String, Value>) -> (String, Value) {
+pub(crate) fn removed(entry: &Entry, why: &str, extra: Map<String, Value>) -> (String, Value) {
     let (kind, mut data) = line(HOOK_REMOVED, entry, extra);
     data["why"] = json!(why);
     (kind, data)
@@ -192,7 +195,7 @@ fn removed(entry: &Entry, why: &str, extra: Map<String, Value>) -> (String, Valu
 
 /// Bring the quick copy to what the log says, after lines were written to it or taken in. The lock of the
 /// workspace log is held.
-pub(super) fn follow(p: &Project, events: &[Value], new: &[Value], due: &Due) -> R<()> {
+pub(crate) fn follow(p: &Project, events: &[Value], new: &[Value], due: &Due) -> R<()> {
     if let Some((path, why)) = &due.unread {
         let text = json!({"path": path, "why": why}).to_string();
         util::atomic_write(&p.state_dir().join(UNREAD), text.as_bytes())?;
@@ -212,7 +215,7 @@ pub(super) fn follow(p: &Project, events: &[Value], new: &[Value], due: &Due) ->
     if due.carries {
         for (space, intent) in layout::intents_of(&p.root) {
             if let Ok(q) = p.clone().with_intent(&space, &intent) {
-                crate::run::forget_old_tokens(&q);
+                crate::project::runs::forget_old_tokens(&q);
             }
         }
     }
@@ -221,7 +224,7 @@ pub(super) fn follow(p: &Project, events: &[Value], new: &[Value], due: &Due) ->
 
 /// Write the quick copy from the lines of the log. An entry that ended here and has no line for it yet stays
 /// marked. On a machine whose old table waits to be carried over, its entries stay in the copy.
-pub(super) fn write_copy(p: &Project, events: &[Value]) -> R<()> {
+pub(crate) fn write_copy(p: &Project, events: &[Value]) -> R<()> {
     copy_of(p, events, owes_the_carry(p, events))
 }
 
@@ -255,35 +258,13 @@ fn copy_of(p: &Project, events: &[Value], waits: bool) -> R<()> {
     Ok(())
 }
 
-/// The table to change, from a log that verifies. The lock of the workspace log is held.
-fn table_to_change(p: &Project) -> R<Table> {
-    let log = load_whole(p, Place::Workspace)?;
-    super::refuse_damaged(Place::Workspace, &log)?;
-    let mut table = table_of(&log.events);
-    if owes_the_carry(p, &log.events) {
-        // The carry-over goes into the same append and gives the old entries the same ids.
-        if let Read::Table(old) = hooktable::read(&p.state_dir()) {
-            let next = table.next.max(old.next);
-            let old = beside(&log.events, old).into_iter();
-            table.entries.extend(old.map(|o| o.entry));
-            let highest = table.entries.iter().map(|e| number(&e.id)).max();
-            table.next = next.max(highest.unwrap_or(0) + 1);
-        }
-    }
-    let ended = hooktable::read_copy(&p.state_dir())
-        .unwrap_or_default()
-        .ended;
-    table.entries.retain(|e| !ended.contains_key(&e.id));
-    Ok(table)
-}
-
 /// The entries that must not go on when a log that does not verify is sealed anew: a project that was cloned from
 /// elsewhere brings no command that runs. Gives each in words, and the lines that end them.
 ///
 /// - One that runs something, a command or an action of the engine, goes on only when `key` sealed its line and this
 ///   machine's quick copy held it before. The log alone cannot say that a line which ended it was cut off.
 /// - One that this engine cannot read may run something, so it ends too.
-pub(super) fn unproven(
+pub(crate) fn unproven(
     events: &[Value],
     key: &str,
     copy: Option<&QuickCopy>,
@@ -322,129 +303,6 @@ pub(super) fn unproven(
         lines.push((HOOK_REMOVED.to_string(), line));
     }
     (said, lines)
-}
-
-fn hold(p: &Project) -> R<crate::lock::EngineLock> {
-    crate::lock::raw::workspace(p, &t("around.hooks.cmd.lock", &[]))
-}
-
-/// Add an entry: the line first, then the quick copy. `extra` goes into the line beside the entry. Gives the id,
-/// or why the entry is not one.
-pub fn add(p: &Project, new: New, extra: Map<String, Value>) -> R<Result<String, AddError>> {
-    let _lock = hold(p)?;
-    let mut table = table_to_change(p)?;
-    let id = match hooktable::add(&mut table, new) {
-        Ok(id) => id,
-        Err(why) => return Ok(Err(why)),
-    };
-    if let Some(entry) = table.entries.last() {
-        append_many_at(p, Place::Workspace, vec![added(entry, extra)])?;
-    }
-    said_in_the_copy(p, &id, true)?;
-    Ok(Ok(id))
-}
-
-/// The table as `bf hooks list` shows it. A quick copy that does not say what the log says is written again.
-pub fn current(p: &Project) -> Read {
-    let log = load_whole(p, Place::Workspace).ok();
-    let sound = log.filter(|l| l.chain_ok && l.head_error.is_none());
-    let owes = |l: &Log| owes_the_carry(p, &l.events);
-    if let Some(l) = sound.filter(|l| !l.events.is_empty() && !owes(l)) {
-        let there = hooktable::copy_path(&p.state_dir()).exists();
-        let table = table_of(&l.events);
-        let said = there || !table.entries.is_empty();
-        if said && hooktable::read_copy(&p.state_dir()).map(|c| c.table) != Some(table) {
-            // Read again under the lock: an entry may have been taken out since.
-            if let Ok(_lock) = hold(p) {
-                let now = load_whole(p, Place::Workspace).ok();
-                if let Some(now) = now.filter(|l| l.chain_ok && l.head_error.is_none()) {
-                    let _ = write_copy(p, &now.events);
-                }
-            }
-        }
-    }
-    match hooktable::read(&p.state_dir()) {
-        Read::Table(mut table) => {
-            table.entries = hooktable::entries(&p.state_dir());
-            Read::Table(table)
-        }
-        other => other,
-    }
-}
-
-/// The entry with this id, or none.
-pub fn find(p: &Project, id: &str) -> R<Option<Entry>> {
-    let _lock = hold(p)?;
-    let entries = table_to_change(p)?.entries;
-    Ok(entries.into_iter().find(|e| e.id == id))
-}
-
-/// The line of an entry is written. A quick copy that does not say so yet is a "no" that says which is which.
-fn said_in_the_copy(p: &Project, id: &str, there: bool) -> R<()> {
-    let state = p.state_dir();
-    if hooktable::entries(&state).iter().any(|e| e.id == id) == there {
-        return Ok(());
-    }
-    let copy = hooktable::copy_path(&state).display().to_string();
-    Err(crate::refusal::from_key(
-        "rebuild.hooks.copy",
-        &[("id", id), ("copy", &copy)],
-    ))
-}
-
-/// Take an entry out, with why. Gives whether it was there.
-pub fn remove(p: &Project, id: &str, why: &str, extra: Map<String, Value>) -> R<bool> {
-    let _lock = hold(p)?;
-    let Some(entry) = find(p, id)? else {
-        return Ok(false);
-    };
-    append_many_at(p, Place::Workspace, vec![removed(&entry, why, extra)])?;
-    said_in_the_copy(p, id, false)?;
-    Ok(true)
-}
-
-/// End entries by themselves, from a hook: `(id, why)`. Gives the ids that this call ended, so that two hooks at
-/// once never both fire an entry. The mark in the quick copy ends the entry at once. The line is written now when
-/// the log's lock is free soon, and by the next command that writes to the workspace log when it is not.
-pub fn end(p: &Project, ids: &[(String, String)]) -> Vec<String> {
-    if ids.is_empty() {
-        return Vec::new();
-    }
-    let _cap = crate::lock::cap_wait(500);
-    let state = p.state_dir();
-    let taken = {
-        let Ok(_lock) = crate::lock::raw::hook_table(p, &t("around.hooks.cmd.lock", &[])) else {
-            return Vec::new();
-        };
-        let Read::Table(table) = hooktable::read(&state) else {
-            return Vec::new();
-        };
-        let mut copy = QuickCopy {
-            table,
-            ended: hooktable::read_copy(&state).unwrap_or_default().ended,
-        };
-        let is_there = |id: &str| copy.table.entries.iter().any(|e| e.id == id);
-        let taken: Vec<(String, String)> = ids
-            .iter()
-            .filter(|(id, _)| is_there(id) && !copy.ended.contains_key(id))
-            .cloned()
-            .collect();
-        copy.ended.extend(taken.iter().cloned());
-        if taken.is_empty() || hooktable::write_copy(&state, &copy).is_err() {
-            return Vec::new();
-        }
-        taken
-    };
-    let _ = append_many_at(p, Place::Workspace, Vec::new());
-    taken.into_iter().map(|(id, _)| id).collect()
-}
-
-/// Write what is due to the workspace log now, when it has any line.
-pub fn settle(p: &Project) -> R<()> {
-    if p.workspace_log_path().is_file() && !crate::reader::is_reader(p) {
-        append_many_at(p, Place::Workspace, Vec::new())?;
-    }
-    Ok(())
 }
 
 /// Whether the old table of another machine may still be missing here: this state folder was rebuilt from a log

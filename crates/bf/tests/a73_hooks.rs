@@ -113,7 +113,7 @@ fn old_log(fx: &Fx) {
 fn an_older_log_replays_to_the_same_states() {
     let fx = Fx::new().light();
     old_log(&fx);
-    let st = bf::events::replay(&fx.project()).unwrap();
+    let st = bf::state::fold::replay(&fx.project()).unwrap();
     assert!(st.chain_ok, "{:?}", st.chain_error);
     assert!(st.ignored.is_empty(), "{:?}", st.ignored);
     // What the run did is read from its log by the reader of old runs, with the same outcome as ever.

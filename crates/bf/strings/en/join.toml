@@ -69,14 +69,15 @@
 "join.refuse.solved_held.refused" = "The remote's commits were not brought in, and nothing was pushed."
 "join.refuse.solved_held.because" = "{files} holds a text here that nobody accepted, so it does not take the place of the remote's text."
 "join.refuse.solved_held.theirs" = "Or put the remote's text into the file: `{command}<file>` shows it."
-"join.refuse.solved_held.gone" = "Or take the file away, as the remote did: `rm -- {file}`."
+"join.refuse.solved_held.keep" = "No commit has the text that is here, so keep a copy of it before you write over it: `{keep}`. If `cmp` prints a line, the copy is not what the file holds: run the `bf` command again and take the step it prints then."
+"join.refuse.solved_held.gone" = "Or take the file away, as the remote did. No commit has the text that is here, so this keeps a copy of it first: `{keep} && rm -- {file}`. If `cmp` prints a line, the two files differ and it changed nothing: run the `bf` command again and take the step it prints then."
 "join.refuse.solved_held.again" = "Run `bf sync --solved {tip}` again after that."
 "join.refuse.solved_held.worked_when" = "`bf sync` ends with the commit it is at."
 
 "join.refuse.taken_waits.refused" = "The waiting branch was not taken in."
-"join.refuse.taken_waits.because" = "the human took {path} on the machine that sent the branch, and the state branch has lines of that log which were not there then. The next `bf sync` on that machine says how to bring them together. If that machine is gone, `{diff}` shows how the branch differs from the files here, and `{restore}` keeps a file of it. The lines of its log cannot be kept. Show the human the difference: when they say so, `{delete}` deletes the branch."
+"join.refuse.taken_waits.because" = "the human took {path} on the machine that sent the branch, and the state branch has lines of that log which were not there then. The next `bf sync` on that machine says how to bring them together. If that machine is gone, `{diff}` shows how the branch differs from the files here, and `{restore}` brings a file of it here. That writes over the file here, so copy the file that is here to a place outside the repository first. The lines of its log cannot be kept. Show the human the difference: when they say so, `{delete}` deletes the branch."
 "join.refuse.taken_waits.do_this.1" = "Run `bf sync` on the machine that sent the branch, and follow what it says."
-"join.refuse.taken_waits.do_this.2" = "If that machine is gone, show the human `{diff}`, keep what they want with `{restore}`, and delete the branch with `{delete}` when they say so."
+"join.refuse.taken_waits.do_this.2" = "If that machine is gone, show the human `{diff}`, bring what they want here with `{restore}`, but first copy the file that is here to a place outside the repository, and delete the branch with `{delete}` when they say so."
 "join.refuse.taken_waits.worked_when" = "The next `bf sync` names the branch no more."
 
 "join.refuse.kind.refused" = "Nothing was pushed."

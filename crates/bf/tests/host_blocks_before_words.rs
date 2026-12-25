@@ -277,18 +277,18 @@ fn a_log_with_a_turn_recorded_with_blocks_in_front_still_verifies_and_folds_as_b
         ("s3", format!("{TWO}hello")),
     ];
     for (session, text) in &old {
-        bf::events::append(&p, "human.turn", json!({"text": text, "session": session})).unwrap();
+        bf::context::record::append(&p, "human.turn", json!({"text": text, "session": session})).unwrap();
     }
-    let st = bf::events::replay(&p).unwrap();
+    let st = bf::state::fold::replay(&p).unwrap();
     let seq = |text: &str| st.turns.iter().rfind(|t| t.text == text).unwrap().seq;
     // A release and a set written for those turns are ignored, as they were.
-    bf::events::append(
+    bf::context::record::append(
         &p,
         "absent.release",
         json!({"session": "s1", "by": "message", "turn": seq(&old[0].1)}),
     )
     .unwrap();
-    bf::events::append(
+    bf::context::record::append(
         &p,
         "absent.set",
         json!({"session": "s2", "turn": seq(&old[1].1)}),

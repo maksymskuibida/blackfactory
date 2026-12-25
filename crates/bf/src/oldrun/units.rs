@@ -63,10 +63,10 @@ pub struct Unit {
     /// stands in, and the line that leads in to it. `- ring` says the opposite without its `It must never:`.
     pub under: Vec<String>,
     pub text: String,
-    /// The title of the record that the unit names, when it is nothing but the id of one ([`titled`]). It is an aid for
+    /// The titles of the records that the unit names, when it is nothing but their ids ([`titled`]). It is an aid for
     /// who reads the unit and no part of the approved text, so no pin and no mark depends on it.
     #[serde(skip)]
-    pub names: Option<String>,
+    pub names: Vec<(String, String)>,
     /// The number at its start is none of its own: it counts the entries of a list in the record.
     #[serde(skip)]
     pub numbered: bool,
@@ -83,29 +83,43 @@ impl Unit {
     /// The same for a list that a reader or a writer works from: with the title behind a unit that is only an id.
     pub fn told(&self) -> String {
         let words = self.words();
-        match &self.names {
-            Some(title) => t("oldrun.unit.names", &[("text", &words), ("title", title)]),
-            None => words,
+        let quoted = |(id, title): &(String, String)| match self.names.len() {
+            1 => t("oldrun.unit.title", &[("title", title)]),
+            _ => t("oldrun.unit.title_of", &[("id", id), ("title", title)]),
+        };
+        let titles: Vec<String> = self.names.iter().map(quoted).collect();
+        match titles.is_empty() {
+            true => words,
+            false => {
+                let titles = titles.join(", ");
+                t(
+                    "oldrun.unit.names",
+                    &[("text", &words), ("titles", &titles)],
+                )
+            }
         }
     }
 
-    /// The word that may be an id, when all before it are only marks and names of fields.
-    fn lone_word(&self) -> Option<&str> {
-        let mut words = self.text.split_whitespace().rev();
-        let last = words.next()?;
-        words.all(is_label).then_some(last)
+    /// The words that may be ids, without the marks at their ends: all that stands after the marks and names of fields.
+    fn lone_words(&self) -> Vec<&str> {
+        let words = self.text.split_whitespace().skip_while(|w| is_label(w));
+        words.map(|w| w.trim_end_matches(MARKS)).collect()
     }
 }
 
-/// The units of an approved text, each that is nothing but the id of another record with the title of that record.
+/// What can stand behind an id that is a unit by itself or one of several.
+const MARKS: [char; 5] = [',', ';', '.', ':', '!'];
+
+/// The units of an approved text, each that is nothing but ids of other records with the titles of those records.
 /// An id alone says nothing to who reads it.
 pub fn titled(old: &Approved, facts: &Facts) -> Vec<Unit> {
     let mut all = units(old);
     for unit in &mut all {
-        let named = unit.lone_word();
-        let named = named.and_then(|id| facts.approved.iter().find(|a| a.id == id));
-        let title = named.map(|a| a.title.trim().to_string());
-        unit.names = title.filter(|title| !title.is_empty());
+        let of = |id: &str| facts.approved.iter().find(|a| a.id == id);
+        let named: Option<Vec<&Approved>> = unit.lone_words().into_iter().map(of).collect();
+        let named = named.into_iter().flatten();
+        let named = named.map(|a| (a.id.clone(), a.title.trim().to_string()));
+        unit.names = named.filter(|(_, title)| !title.is_empty()).collect();
     }
     all
 }
@@ -128,7 +142,7 @@ pub fn units(old: &Approved) -> Vec<Unit> {
             field: field.to_string(),
             under,
             text,
-            names: None,
+            names: Vec::new(),
             numbered,
         })
     };
@@ -567,7 +581,7 @@ mod tests {
     #[test]
     fn a_unit_that_is_only_an_id_is_told_with_the_title_behind_it() {
         let first = old(
-            json!({"title": "T", "links": ["R-2", "X-9", "R-3"], "protects": "R-2", "text": "As said in R-2"}),
+            json!({"title": "T", "links": ["R-2", "X-9", "R-3"], "protects": "R-2.", "covers": "R-2, R-4", "mixed": "R-2 and R-4", "text": "As said in R-2"}),
         );
         let other = |id: &str, title: &str| Approved {
             id: id.into(),
@@ -575,23 +589,52 @@ mod tests {
             ..Approved::default()
         };
         let facts = Facts {
-            approved: vec![first.clone(), other("R-2", "The gift"), other("R-3", " ")],
+            approved: vec![
+                first.clone(),
+                other("R-2", "The gift"),
+                other("R-3", " "),
+                other("R-4", "The card"),
+            ],
             ..Facts::default()
         };
         let all = titled(&first, &facts);
         let told: Vec<String> = all.iter().map(Unit::told).collect();
         let expected = [
             "T",
+            "R-2, R-4 (R-2: \"The gift\", R-4: \"The card\")",
             "1. R-2 (\"The gift\")",
             "2. X-9",
             "3. R-3",
-            "R-2 (\"The gift\")",
+            "R-2 and R-4",
+            "R-2. (\"The gift\")",
             "As said in R-2",
         ];
         assert_eq!(told, expected);
         // The title is no part of the approved text: the pin and what a program reads stay as they are.
         assert_eq!(pin(&all), pin(&units(&first)));
         assert_eq!(json!(all), json!(units(&first)));
+    }
+
+    /// A line of an approved text that looks like a head line of a page is a unit like any other.
+    #[test]
+    fn a_line_with_the_key_of_a_head_line_is_a_unit() {
+        let text = "# Letters\napprove: Nobody approves a letter twice.\nchanges: None after noon.\ndate: The day of the visit.\n\n## One\ndate: Never a Sunday.\n";
+        for record in [json!(text), json!({"text": text})] {
+            let all = shown(&old(record));
+            let all: Vec<&str> = all.iter().map(|(_, _, words)| words.as_str()).collect();
+            let all = all.join(" / ");
+            for line in [
+                "approve: Nobody approves a letter twice.",
+                "changes: None after noon.",
+                "date: The day of the visit.",
+                "date: Never a Sunday.",
+            ] {
+                assert!(all.contains(line), "{line}: {all}");
+            }
+        }
+        // As fields of a record too.
+        let record = json!({"title": "T", "approve": "Nobody twice.", "date": "The day of the visit.", "changes": ["None after noon."]});
+        assert_eq!(shown(&old(record)).len(), 4);
     }
 
     #[test]

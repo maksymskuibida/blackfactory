@@ -39,7 +39,7 @@ fn intent_scope(n: &str) -> Scope {
 }
 
 fn say(p: &Project, n: &str, what: u64) {
-    events::append_to(
+    bf::context::record::append_to(
         p,
         &intent_scope(n),
         Event::new("cost.recorded", json!({"n": what})),
@@ -112,7 +112,7 @@ fn intent_logs_a_log_copied_into_another_intent_is_refused_with_its_place_named(
     fs::remove_file(ps[1].head_path()).unwrap();
     let l = events::load_log(&ps[1]).unwrap();
     assert!(l.head_error.is_some());
-    assert!(events::require_chain(&ps[1]).is_err());
+    assert!(bf::state::fold::require_chain(&ps[1]).is_err());
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn intent_logs_an_unnamed_line_verifies_only_in_the_flat_place() {
     let flat = Project::discover(&ps[0].root).unwrap();
     let mut flat = flat;
     flat.state_base = ps[0].state_base.clone();
-    events::append(&flat, "note.x", json!({})).unwrap();
+    bf::context::record::append(&flat, "note.x", json!({})).unwrap();
     let l = events::load_log(&flat).unwrap();
     assert!(l.chain_ok && l.head_error.is_none(), "{:?}", l.chain_error);
     // The same unnamed log put in an intent's place is refused.
@@ -170,7 +170,7 @@ fn intent_logs_caller_data_with_a_name_key_never_breaks_the_flat_log() {
     let (_fx, ps) = with_intents(&["alpha"]);
     let mut flat = Project::discover(&ps[0].root).unwrap();
     flat.state_base = ps[0].state_base.clone();
-    events::append(&flat, "note.x", json!({"_in": "default/alpha"})).unwrap();
+    bf::context::record::append(&flat, "note.x", json!({"_in": "default/alpha"})).unwrap();
     let l = events::load_log(&flat).unwrap();
     assert!(l.chain_ok && l.head_error.is_none(), "{:?}", l.chain_error);
     assert!(l.events.iter().all(|e| e.get("_in").is_none()));
@@ -193,20 +193,20 @@ fn intent_logs_a_shared_hold_is_not_handed_back_as_an_exclusive_one() {
 fn intent_logs_the_workspace_log_is_its_own_chain_with_its_own_head() {
     let (_fx, ps) = with_intents(&["alpha"]);
     // `bf init` writes the one line the log begins with.
-    assert_eq!(events::workspace_count(&ps[0]).unwrap(), 1);
-    events::append_to(
+    assert_eq!(bf::state::workspace::workspace_count(&ps[0]).unwrap(), 1);
+    bf::context::record::append_to(
         &ps[0],
         &Scope::Workspace,
         Event::new("space.created", json!({"space": "docs"})),
     )
     .unwrap();
-    events::append_to(
+    bf::context::record::append_to(
         &ps[0],
         &Scope::Workspace,
         Event::new("intent.created", json!({"space": "docs", "intent": "one"})),
     )
     .unwrap();
-    assert_eq!(events::workspace_count(&ps[0]).unwrap(), 3);
+    assert_eq!(bf::state::workspace::workspace_count(&ps[0]).unwrap(), 3);
     let w = events::load_workspace_log(&ps[0]).unwrap();
     assert!(w.chain_ok && w.head_error.is_none());
     assert!(w.events.iter().all(|e| e["_in"] == "workspace"));
@@ -223,7 +223,7 @@ fn intent_logs_the_workspace_log_is_its_own_chain_with_its_own_head() {
 fn intent_logs_a_workspace_log_that_is_shorter_than_its_head_is_refused() {
     let (_fx, ps) = with_intents(&["alpha"]);
     for i in 0..3 {
-        events::append_to(
+        bf::context::record::append_to(
             &ps[0],
             &Scope::Workspace,
             Event::new("space.created", json!({"space": format!("s{i}")})),
@@ -241,14 +241,14 @@ fn intent_logs_a_workspace_log_that_is_shorter_than_its_head_is_refused() {
 fn intent_logs_the_workspace_log_replays_the_state_of_the_spaces() {
     let (_fx, ps) = with_intents(&["alpha"]);
     let w = |k: &str, d: serde_json::Value| {
-        events::append_to(&ps[0], &Scope::Workspace, Event::new(k, d)).unwrap();
+        bf::context::record::append_to(&ps[0], &Scope::Workspace, Event::new(k, d)).unwrap();
     };
     w("space.created", json!({"space": "docs"}));
     w(
         "space.edit.listed",
         json!({"space": "docs", "change": "c1", "paths": ["a.md"]}),
     );
-    let st = events::replay_workspace(&ps[0]).unwrap();
+    let st = bf::state::workspace::replay_workspace(&ps[0]).unwrap();
     assert_eq!(st.waiting["docs"].paths, vec!["a.md".to_string()]);
     w(
         "space.edit.accepted",
@@ -259,7 +259,7 @@ fn intent_logs_the_workspace_log_replays_the_state_of_the_spaces() {
         json!({"space": "docs", "path": "b.md"}),
     );
     w("space.archived", json!({"space": "docs"}));
-    let st = events::replay_workspace(&ps[0]).unwrap();
+    let st = bf::state::workspace::replay_workspace(&ps[0]).unwrap();
     assert!(st.waiting.is_empty());
     assert_eq!(st.accepted["docs"]["a.md"], "h1");
     assert_eq!(st.put_back, vec![("docs".to_string(), "b.md".to_string())]);
@@ -284,7 +284,7 @@ fn intent_logs_the_old_project_log_still_verifies_in_place() {
 fn intent_logs_the_log_of_all_verifies_every_intent_and_the_workspace() {
     let (fx, ps) = with_intents(&["alpha", "beta"]);
     say(&ps[0], "alpha", 1);
-    events::append_to(
+    bf::context::record::append_to(
         &ps[0],
         &Scope::Workspace,
         Event::new("space.created", json!({"space": "docs"})),

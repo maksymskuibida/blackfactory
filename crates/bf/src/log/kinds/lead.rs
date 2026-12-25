@@ -19,6 +19,11 @@ pub const DUTY_PROVED: &str = "duty.proved";
 pub const HANDED_BACK: &str = "job.handback";
 /// A check that ran on a remote machine, as Claude recorded it. The intent's log.
 pub const REMOTE_CHECK: &str = "check.remote";
+/// The human let a file go that is written once, though it was changed or removed. The intent's log. `name`: the name
+/// they used. `path`: from the top of the factory's project. `state`: what it is now, as `log::once::state_of` gives it.
+/// `was`: what it held, in words. `by`, and `word`: who asked, and the human's message.
+/// Numbers: `word.turn`, the message in the log that `word.log` names.
+pub const LET_GO: &str = "once.let_go";
 
 // The sealed lines of the state folder, of a joined log and of the rule files. All but `log.joined` go to the workspace
 // log.
@@ -62,7 +67,8 @@ pub const RULEFILE_ACCEPTED: &str = "rulefile.accepted";
 /// No numbers; the `id` is counted by the engine.
 pub const RULEFILE_PROPOSED: &str = "rulefile.proposed";
 /// The judge is asked about changes of rule files. `who`: who asked. `pairs`: for each file `path`, `old_sha256`,
-/// `new_sha256` and, for a proposal, its `proposal` id. `quote`. `token_hash`: the hash of the one-use token.
+/// `new_sha256`, for a proposal its `proposal` id, and `by_hand` (true) for a change that was on the list as one made by
+/// hand. `quote`. `token_hash`: the hash of the one-use token.
 /// `message_log`: the log that holds the quoted message (`space/intent`, or `workspace`).
 /// `message_at`: when the message was recorded.
 /// Numbers: `message`, the quoted message in the log that `message_log` names.

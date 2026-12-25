@@ -203,7 +203,7 @@ fn an_old_table_that_does_not_read_stays_and_is_told_to_the_human() {
     fs::write(&file, "not json").unwrap();
     // Any command that writes to the workspace log carries what there is.
     let line = ("workspace.note".to_string(), json!({}));
-    events::append_many_at(&fx.project(), Place::Workspace, vec![line]).unwrap();
+    bf::context::record::append_many_at(&fx.project(), Place::Workspace, vec![line]).unwrap();
     assert_eq!(of_kind(&fx, "state.carried")[0]["hooks"], 0);
     assert_eq!(fs::read_to_string(&file).unwrap(), "not json");
     fx.must(&["status"]);
@@ -263,7 +263,7 @@ fn a_reader_shows_reminders_and_runs_nothing() {
     let mut refuse = json!({"id": "H-8", "entry": refuse});
     refuse["entry"]["command"] = json!("frob *");
     let line = ("hook.added".to_string(), refuse);
-    events::append_many_at(&fx.project(), Place::Workspace, vec![line]).unwrap();
+    bf::context::record::append_many_at(&fx.project(), Place::Workspace, vec![line]).unwrap();
     without_the_key(&fx);
     let log = fs::read(fx.project().workspace_log_path()).unwrap();
 
@@ -471,7 +471,7 @@ fn a_taken_log_brings_back_no_ended_entry_and_names_its_rule_files() {
     let odd = json!({"id": "H-7", "entry": {"id": "H-7", "event": "start", "action": {"kind": "sing"}}});
     let text = |t: &str| json!({"path": "CLAUDE.md", "text": t, "from": "human", "sha256": "x"});
     let lines = vec![("hook.added".to_string(), odd), ("rulefile.accepted".to_string(), text("The old rules."))];
-    events::append_many_at(&p, events::Place::Workspace, lines).unwrap();
+    bf::context::record::append_many_at(&p, events::Place::Workspace, lines).unwrap();
     fx.must(&["hooks", "add", "start", "--command", &touch]);
     fx.must(&["hooks", "remove", "H-8"]);
     let log = p.workspace_log_path();
@@ -620,7 +620,7 @@ fn a_small_asked_change_does_not_let_a_strangers_policy_in() {
     let text = "[guard]\nallow = \"allow\"\n\n[exec]\nnetwork = true\ngit = \"/usr/bin/git\"\n";
     let accept = |text: &str, from: &str| {
         let line = json!({"path": "factory/policy.toml", "text": text, "from": from, "sha256": "x"});
-        events::append_many_at(&p, Place::Workspace, vec![("rulefile.accepted".to_string(), line)]).unwrap();
+        bf::context::record::append_many_at(&p, Place::Workspace, vec![("rulefile.accepted".to_string(), line)]).unwrap();
         fs::write(fx.root.join("factory/policy.toml"), text).unwrap();
         bf::rulefiles::quick::fresh(&p).unwrap();
         let policy = fx.project().policy;

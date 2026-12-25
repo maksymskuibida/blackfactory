@@ -54,14 +54,14 @@ fn a_reader_holds_no_lock_of_the_log_while_it_checks_it() {
     // Each reader on a thread of its own, so none is answered from a log remembered by another.
     let readers: Vec<(&str, Read)> = vec![
         ("load", Box::new(|q| drop(bf::events::load_log(q).unwrap()))),
-        ("replay", Box::new(|q| drop(bf::events::replay(q).unwrap()))),
+        ("replay", Box::new(|q| drop(bf::state::fold::replay(q).unwrap()))),
         (
             "workspace",
             Box::new(|q| drop(bf::events::load_workspace_log(q).unwrap())),
         ),
         (
             "summary",
-            Box::new(|q| drop(bf::summary::read_stored(q, q.space(), q.intent()))),
+            Box::new(|q| drop(bf::standing::summary::read_stored(q, q.space(), q.intent()))),
         ),
         ("guard", Box::new(|q| q.write_guard().unwrap())),
     ];

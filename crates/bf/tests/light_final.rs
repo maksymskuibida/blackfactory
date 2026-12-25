@@ -3,7 +3,7 @@
 
 use crate::common;
 use bf::flowcmd::gate;
-use bf::guard::caller::Caller;
+use bf::context::caller::Caller;
 use bf::statecache::Cx;
 use bf::store::Project;
 use bf::verify::record::{record, Handed};
@@ -24,7 +24,7 @@ fn who(session: &str) -> Caller {
 }
 
 /// An intent with an approved design and an important decision that no page has shown.
-fn designed() -> Fx {
+pub fn designed() -> Fx {
     let fx = Fx::light_intent();
     let p = fx.project();
     fs::create_dir_all(p.records_dir()).unwrap();
@@ -44,7 +44,7 @@ fn designed() -> Fx {
 }
 
 /// Verify what stands in `dirs` (the main checkout when there is none) with a passing result.
-fn verify(fx: &Fx, p: &Project, dirs: &[String]) {
+pub fn verify(fx: &Fx, p: &Project, dirs: &[String]) {
     let s = start(&mut Cx::new(p), &who("asker"), dirs).unwrap();
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("results.md");
@@ -60,7 +60,7 @@ fn verify(fx: &Fx, p: &Project, dirs: &[String]) {
 }
 
 /// Open the final gate on what stands in `dirs` and record the link of its page.
-fn open_final(p: &Project, dirs: &[String]) {
+pub fn open_final(p: &Project, dirs: &[String]) {
     gate::open_at(&mut Cx::new(p), "done", "final", None, dirs).unwrap();
     bf::run::page_set(p, "gate-done", "https://example.com/pages/done").unwrap();
 }

@@ -39,9 +39,11 @@ fn nothing_is_appended_to_a_log_that_is_shorter_than_its_head() {
     // Through the context a command holds, and through the plain append the hooks use.
     let cx = append(&mut Cx::new(&fx.project()), vec![("decision.added".into(), line.clone())]);
     assert!(cx.is_err());
-    let direct = bf::events::append(&fx.project(), "decision.added", line);
+    let direct = bf::context::record::append(&fx.project(), "decision.added", line);
     let why = direct.expect_err("the append was taken").to_string();
-    assert!(why.contains("git rebase --abort"), "{why}");
+    // The copy comes before the step that writes over the file.
+    let copy = why.find("keep a copy of the file outside the repository first").expect(&why);
+    assert!(copy < why.find("git rebase --abort").expect(&why), "{why}");
     assert_eq!(text(&fx), before);
 }
 

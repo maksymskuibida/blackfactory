@@ -17,11 +17,12 @@
 //!
 //! Both sides quote whole sentences or whole lines of the approved text, because a piece of a sentence can say the opposite of
 //! it: a quote is one or more whole units ([`super::units`]). `picked` and `said` come with the human's answer. `picked` is one of the two ids, `both` when they see no
-//! contradiction, or `neither`. The words of `said` stand in a message of the human that answers the entry. `neither`
+//! contradiction, or `neither`. The words of `said` stand in a message of the human that answers the entry, and those of a pick of one
+//! side name that side. `neither`
 //! leaves a hole, so a promise with `from: X-1` and the same `said` fills it. Without a pick, their yes to the gate takes the
 //! proposal. Whether every contradiction was found is for a reader.
 
-use super::check::{from_ids, p_section_is_not_carried, MACHINERY};
+use super::check::{from_ids, mentions, p_section_is_not_carried, MACHINERY};
 use super::facts::Facts;
 use super::sentences::{collapsed, is_label};
 use super::units::{in_fields, titled, units, Unit, TITLE};
@@ -92,13 +93,19 @@ fn since(a: &super::facts::Approved, now: &[Unit]) -> Vec<(String, String)> {
             (x.at.as_str(), units(&of_then))
         })
         .collect();
-    let first = |u: &Unit, words: &dyn Fn(&Unit) -> String| {
-        let of_now = words(u);
-        let holds = |units: &[Unit]| units.iter().any(|u| words(u) == of_now);
-        let held = earlier.iter().rev().take_while(|(_, units)| holds(units));
+    // The words of each earlier text are made once, and not again for every unit of now.
+    let said = |words: fn(&Unit) -> String| -> Vec<(&str, BTreeSet<String>)> {
+        let all = earlier.iter().rev();
+        all.map(|(at, units)| (*at, units.iter().map(words).collect()))
+            .collect()
+    };
+    let whole = |u: &Unit| collapsed(&u.words());
+    let (by_bare, by_whole) = (said(bare), said(whole));
+    let first = |held: &[(&str, BTreeSet<String>)], words: String| {
+        let held = held.iter().take_while(|(_, said)| said.contains(&words));
         held.last().map_or(a.at.clone(), |(at, _)| at.to_string())
     };
-    let both = |u: &Unit| (first(u, &bare), first(u, &|u| collapsed(&u.words())));
+    let both = |u: &Unit| (first(&by_bare, bare(u)), first(&by_whole, whole(u)));
     now.iter().map(both).collect()
 }
 
@@ -651,13 +658,80 @@ fn wrong_in(c: &Contradiction, texts: &Texts) -> Vec<String> {
                 ];
                 out.push(t("oldrun.pair.bad_pick", &of));
             }
-            if c.message.is_none() {
-                out.push(t("oldrun.pair.not_theirs", &[("said", &c.said)]));
+            match c.message.is_none() {
+                true => out.push(t("oldrun.pair.not_theirs", &[("said", &c.said)])),
+                false => out.extend(wrong_words(c, texts)),
             }
         }
         _ => out.push(t("oldrun.pair.half_pick", &[])),
     }
     out
+}
+
+/// What is wrong with the pick of one side when the words given for it do not name that side. Whether words that name both point to
+/// the picked one is for a reader.
+fn wrong_words(c: &Contradiction, texts: &Texts) -> Option<String> {
+    let [first, second] = c.names();
+    let named = named(c, texts);
+    let (is_named, is_other_named) = match c.picked.as_str() {
+        x if x == first => (named[0], named[1]),
+        x if x == second => (named[1], named[0]),
+        _ => return None,
+    };
+    let key = match is_other_named {
+        true => "oldrun.pair.other_named",
+        false => "oldrun.pair.none_named",
+    };
+    let of = [
+        ("picked", c.picked.as_str()),
+        ("said", &c.said),
+        ("one", first),
+        ("words", &told(texts, &c.one)),
+        ("other", second),
+        ("others", &told(texts, &c.other)),
+    ];
+    (!is_named).then(|| t(key, &of))
+}
+
+/// Which of the two sides the words given for a pick name: by the id of the text, by its place in the entry, or by the quoted words
+/// themselves. The id of one text that holds both sides names neither.
+fn named(c: &Contradiction, texts: &Texts) -> [bool; 2] {
+    let said = plain(&c.said);
+    let quotes = c.sides().map(|side| {
+        let units = quoted(texts, side);
+        let old = texts.get(&side.id).into_iter().flat_map(|old| &old.units);
+        let units = old.filter(|u| units.contains(&u.n)).map(bare);
+        let all = units.chain([side.words.clone()]).map(|words| plain(&words));
+        // One word, such as a heading, can stand in any answer.
+        let all = all.filter(|words| words.split_whitespace().count() > 1);
+        all.collect::<Vec<_>>()
+    });
+    let places = [
+        "oldrun.pair.ways_to_say_first",
+        "oldrun.pair.ways_to_say_second",
+    ];
+    [0, 1].map(|at| {
+        let id = c.sides()[at].id.to_uppercase();
+        let by_id = !c.is_in_one_text() && mentions(&c.said.to_uppercase(), &id);
+        let ways = t(places[at], &[]);
+        let by_place = ways.split(" | ").any(|way| said.contains(&plain(way)));
+        // Words that are a part of what the other side says are not said of this one.
+        let by_words = |words: &String| {
+            let longer = quotes[1 - at].iter();
+            let longer = longer.filter(|x| x.len() > words.len() && x.contains(words.as_str()));
+            let rest = longer.fold(said.clone(), |rest, x| rest.replace(x.as_str(), " | "));
+            rest.contains(words.as_str())
+        };
+        by_id || by_place || quotes[at].iter().any(by_words)
+    })
+}
+
+/// Words without their case and punctuation, each between two spaces, so that a whole word is found and no piece of one.
+fn plain(words: &str) -> String {
+    let words = words.to_lowercase();
+    let words = words.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+    format!(" {} ", words.join(" "))
 }
 
 /// Since when the human's approved text holds what this side quotes: its oldest and its youngest unit.
@@ -825,8 +899,8 @@ mod tests {
         let against = Against {
             texts: &texts,
             said: &|words, ids| {
-                let all = "X-1: the day before.";
-                (all.contains(words) && ids == ["X-1", "R-3", "D-8"]).then(|| all.to_string())
+                let is_theirs = words != "at noon" && ids == ["X-1", "R-3", "D-8"];
+                is_theirs.then(|| format!("X-1: {words}"))
             },
         };
         look(&against, &[(&parse("d.md", text).unwrap(), is_record)])
@@ -842,7 +916,7 @@ mod tests {
     }
 
     fn pick(p: &str) -> String {
-        entry(&format!("  picked: {p}\n  said: the day before.\n"))
+        entry(&format!("  picked: {p}\n  said: {p}: the day before.\n"))
     }
 
     #[test]
@@ -853,7 +927,7 @@ mod tests {
         let found = found_in(&pick("D-8"), true);
         assert_eq!(
             found.entries[0].message.as_deref(),
-            Some("X-1: the day before.")
+            Some("X-1: D-8: the day before.")
         );
     }
 
@@ -904,10 +978,109 @@ mod tests {
     #[test]
     fn a_pick_of_neither_is_filled_by_a_promise_in_the_words_of_the_human() {
         assert!(faults(&pick("neither")).contains("no promise of the records fills it"));
-        let new = "\n## New\n\n- N-1 | promise | It goes out two days before.\n  from: X-1\n  said: the day before.\n";
+        let new = "\n## New\n\n- N-1 | promise | It goes out two days before.\n  from: X-1\n  said: neither: the day before.\n";
         assert_eq!(faults(&[pick("neither").as_str(), new].concat()), "");
-        let other = new.replace("said: the day", "said: a day");
+        let other = new.replace("said: neither: the day", "said: a day");
         assert_ne!(faults(&[pick("neither").as_str(), &other].concat()), "");
+    }
+
+    #[test]
+    fn a_pick_of_one_text_needs_words_that_name_it() {
+        let check = |picked: &str, said: &str| {
+            let end = format!("  picked: {picked}\n  said: {said}\n");
+            faults(&entry(&end))
+        };
+        for (picked, said) in [
+            ("D-8", "D-8."),
+            ("D-8", "I take d-8, not R-3."),
+            ("D-8", "It goes out the day before"),
+            ("D-8", "The second one."),
+            ("R-3", "The first text holds."),
+            ("R-3", "\"it goes out on the day of the visit\" is right."),
+            ("both", "Either is fine."),
+        ] {
+            assert_eq!(check(picked, said), "", "{picked}: {said}");
+        }
+        let texts = format!("R-3: {ONE} | D-8: {OTHER}");
+        for (picked, said) in [
+            ("D-8", "R-3."),
+            ("D-8", "The first text holds."),
+            ("R-3", "It goes out the day before."),
+        ] {
+            let said = check(picked, said);
+            let says = format!("they picked {picked}, and their words");
+            assert!(said.contains(&says) && said.contains(&texts), "{said}");
+            assert!(said.contains("name only the other text"), "{said}");
+        }
+        // A piece of the text, the id of another one, and a yes name neither.
+        for said in ["the day before.", "D-80.", "Yes.", "X-1: as you like."] {
+            let said = check("D-8", said);
+            assert!(
+                said.contains("name neither text") && said.contains(&texts),
+                "{said}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pick_inside_one_text_is_named_by_its_place_or_its_words_and_never_by_the_id() {
+        let (two, texts) = ("We can't do it at night.", texts());
+        let c = |picked: &str, said: &str| {
+            let side = |words: &str| Side {
+                id: "R-3".into(),
+                date: "2026-01-12".into(),
+                words: words.into(),
+            };
+            Contradiction {
+                one: side(ONE),
+                other: side(two),
+                picked: picked.into(),
+                said: said.into(),
+                ..Contradiction::default()
+            }
+        };
+        for (picked, said) in [
+            (super::ONE, "The first text."),
+            (super::OTHER, "The second text, in R-3."),
+            (super::OTHER, "We can't do it at night."),
+        ] {
+            assert_eq!(wrong_words(&c(picked, said), &texts), None, "{said}");
+        }
+        let said = |picked: &str, said: &str| wrong_words(&c(picked, said), &texts).unwrap();
+        assert!(said(super::ONE, "R-3 holds.").contains("name neither text"));
+        assert!(said(super::ONE, "The second text.").contains("name only the other text"));
+    }
+
+    /// Words of one side that are a part of what the other one says are not said of it.
+    #[test]
+    fn the_longer_words_of_the_other_text_do_not_name_the_shorter() {
+        let old = |words: &str| Old {
+            units: vec![Unit {
+                n: 1,
+                text: words.into(),
+                ..Unit::default()
+            }],
+            ..Old::default()
+        };
+        let texts: Texts = [("R-1", "It goes out"), ("R-2", "It goes out by day.")]
+            .map(|(id, words)| (id.to_string(), old(words)))
+            .into();
+        let c = |said: &str| Contradiction {
+            one: Side {
+                id: "R-1".into(),
+                words: "It goes out".into(),
+                ..Side::default()
+            },
+            other: Side {
+                id: "R-2".into(),
+                words: "It goes out by day.".into(),
+                ..Side::default()
+            },
+            said: said.into(),
+            ..Contradiction::default()
+        };
+        assert_eq!(named(&c("It goes out by day."), &texts), [false, true]);
+        assert_eq!(named(&c("It goes out."), &texts), [true, false]);
     }
 
     /// Whoever reads an entry sees from its dates that "the later one" is the later one, and the check gives the lines to write.

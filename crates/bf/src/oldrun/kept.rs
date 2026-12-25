@@ -27,7 +27,7 @@ use super::sentences::is_label;
 use super::units::{lines_of, Unit, TITLE};
 use crate::flow::page::Item;
 use crate::strings::t;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The fields whose words state something by themselves. The title is one too.
 const PLAIN: &[&str] = &[
@@ -140,28 +140,34 @@ pub fn lines(item: &Item, texts: &Texts) -> Vec<Line> {
     let mut titled: BTreeSet<&str> = BTreeSet::new();
     for (n, line) in lines_of(item).into_iter().enumerate() {
         let mut named: Vec<Named> = Vec::new();
+        let mut seen: BTreeSet<(&str, usize)> = BTreeSet::new();
         for of in &line.named {
             let Some((id, old)) = texts.get_key_value(&of.id) else {
                 continue;
             };
             let numbers = of.numbers(&old.units).unwrap_or_default();
             let units = old.units.iter().filter(|u| numbers.contains(&u.n));
-            for unit in units {
-                if !named.iter().any(|(of, _, u)| of == id && u.n == unit.n) {
-                    named.push((id, old, unit));
-                }
-            }
+            named.extend(units.map(|u| (id.as_str(), old, u)));
         }
+        named.retain(|(id, _, u)| seen.insert((id, u.n)));
         // The texts stand in the order of the brackets, and the units of each in their own order.
-        let order: Vec<&str> = named.iter().map(|(id, ..)| *id).collect();
-        named.sort_by_key(|(id, _, u)| (order.iter().position(|x| x == id), u.n));
+        let mut order: BTreeMap<&str, usize> = BTreeMap::new();
+        for (at, (id, ..)) in named.iter().enumerate() {
+            order.entry(id).or_insert(at);
+        }
+        named.sort_by_key(|(id, _, u)| (order[id], u.n));
         let titles = named.iter().filter(|(_, _, u)| u.field == TITLE);
         titled.extend(titles.map(|(id, ..)| *id));
         let of = |(id, _, u): &Named| (id.to_string(), u.n);
         let units: BTreeSet<(String, usize)> = named.iter().map(of).collect();
+        // The texts that have a title which no line up to here names.
+        let mut untitled: BTreeSet<&str> = order.keys().copied().collect();
+        untitled.retain(|id| {
+            let has_title = || texts[*id].units.iter().any(|u| u.field == TITLE);
+            !titled.contains(id) && has_title()
+        });
         let left_by = |(id, old, u): &Named| {
-            let has_title = old.units.iter().any(|u| u.field == TITLE);
-            let is_untitled = has_title && !titled.contains(id);
+            let is_untitled = untitled.contains(id);
             let is_threat = old.kind.eq_ignore_ascii_case(THREAT);
             // The sentence before each unit is on this line or on the one above.
             let is_away = leans_on(old, u).is_some_and(|before| {
@@ -197,9 +203,13 @@ pub fn lines(item: &Item, texts: &Texts) -> Vec<Line> {
 /// The kind of a record whose words say what must not happen.
 const THREAT: &str = "threat";
 
+/// The unit before this one, when it is of the same field. The numbers of the units count up, so it is found without a walk
+/// through a long text.
 fn before<'a>(old: &'a Old, unit: &Unit) -> Option<&'a Unit> {
-    let mut all = old.units.iter();
-    all.find(|u| u.n + 1 == unit.n && u.field == unit.field && u.field != TITLE)
+    let n = unit.n.checked_sub(1)?;
+    let at = old.units.binary_search_by_key(&n, |u| u.n).ok()?;
+    let last = &old.units[at];
+    (last.field == unit.field && last.field != TITLE).then_some(last)
 }
 
 /// The unit that has to stand beside this one: the one before it in the field. A line that leads in to this one is on its own line

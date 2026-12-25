@@ -5,6 +5,7 @@ pub mod answers;
 pub mod blind;
 pub mod by_hand;
 pub mod check;
+pub mod closed;
 pub mod coverage;
 pub mod detect;
 pub mod facts;
@@ -16,7 +17,7 @@ pub mod narrow;
 pub mod on_main;
 pub mod outside_git;
 pub mod pairs;
-pub mod places;
+pub use crate::standing::old_places as places;
 pub mod plan_fields;
 pub mod questions;
 pub mod readback;
@@ -27,22 +28,10 @@ pub mod state;
 pub mod units;
 
 pub use crate::project::runs::{is_old, words_place};
+pub use crate::standing::old_runs::{old_runs, unhandled};
 
 use crate::events::{load_whole, Place};
 use crate::store::Project;
-use std::path::Path;
-
-/// Every run of the project that was started on the old flow, as `space/intent`, with its log.
-pub fn old_runs(root: &Path) -> Vec<(String, std::path::PathBuf)> {
-    crate::store::layout::intents_of(root)
-        .into_iter()
-        .filter_map(|(space, intent)| {
-            let log = detect::log_file(root, &space, &intent)?;
-            (crate::hook::shape::of_log(&log) == crate::hook::shape::Shape::Old)
-                .then(|| (format!("{space}/{intent}"), log))
-        })
-        .collect()
-}
 
 /// The intent that the old run `run` moves to or moved to, by the workspace log, which every machine has, and else by what
 /// this machine kept.
@@ -84,20 +73,4 @@ pub fn moving_here(p: &Project) -> Vec<String> {
     };
     let runs = runs.into_iter().map(|(run, _)| run);
     runs.filter(is_here).collect()
-}
-
-/// The old runs that still wait: neither marked moved nor set aside, not closed by the old engine, and holding
-/// something to move.
-pub fn unhandled(root: &Path, state_dir: &Path) -> Vec<String> {
-    old_runs(root)
-        .into_iter()
-        .filter(|(run, log)| {
-            !matches!(
-                state::entry(state_dir, run),
-                Some(state::Entry::Done { .. } | state::Entry::Aside { .. })
-            ) && detect::last_other_kind(log).as_deref() != Some("run.stop")
-                && !detect::never_used(log, state_dir, run)
-        })
-        .map(|(run, _)| run)
-        .collect()
 }

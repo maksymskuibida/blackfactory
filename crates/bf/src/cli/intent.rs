@@ -8,11 +8,11 @@ use crate::hook::MakeCx;
 use crate::intents::{self, Registry, Said, State};
 use crate::refusal::{from_key, R};
 use crate::session::Ctx;
+use crate::standing::summary::{self, IntentRow};
 use crate::statecache::Cx;
 use crate::store::layout::DEFAULT_SPACE;
 use crate::store::Project;
 use crate::strings::{self, t};
-use crate::summary::{self, IntentRow};
 use serde_json::{json, Value};
 
 pub(crate) fn cmd_intent(args: &Args, make_cx: &MakeCx) -> R<()> {
@@ -73,7 +73,7 @@ fn cmd_new(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
     let kept = if make_current {
         None
     } else {
-        crate::session::current::workspace_current_cx(cx)?
+        crate::session::workspace_current_cx(cx)?
     };
     let c = intents::create(cx, ctx, &space, &name, &quote_of(args), make_current)?;
     let moved = ctx.session_id.is_some();
@@ -172,7 +172,7 @@ fn cmd_list(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
     let all_spaces = args.has("all-spaces");
     // The workspace's current intent, the one a command with no session id acts on. It is asked before the list: a
     // renewal looks at every summary the context holds.
-    let ws_current = crate::session::current::workspace_current_cx(cx)?;
+    let ws_current = crate::session::workspace_current_cx(cx)?;
     let rows = summary::list(cx)?;
     let here = (!ctx.no_space).then(|| ctx.space.clone());
     let is_current = |r: &IntentRow| {
@@ -404,7 +404,7 @@ fn use_no_id(args: &Args, cx: &mut Cx, ctx: &Ctx, space: &str, name: &str) -> R<
     // The words are judged where a message with no session id lies now: the current intent's log, or
     // the workspace log when none is current, whatever a flag of this call names.
     let mut at = ctx.clone();
-    let current = crate::session::current::workspace_current_cx(cx)?;
+    let current = crate::session::workspace_current_cx(cx)?;
     match &current {
         Some((s, i)) => {
             at.space = s.clone();
@@ -416,10 +416,10 @@ fn use_no_id(args: &Args, cx: &mut Cx, ctx: &Ctx, space: &str, name: &str) -> R<
     {
         let mut held =
             crate::lock::guards::workspace(cx, &t("lock.step.write_workspace_log", &[]))?;
-        crate::session::current::set_cx(
+        crate::context::ties::set_cx(
             held.cx(),
             Some((space, name)),
-            crate::session::current::Source::Words(&said, name),
+            crate::context::ties::Source::Words(&said, name),
         )?;
         said.release();
     }

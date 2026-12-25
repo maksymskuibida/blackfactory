@@ -13,6 +13,7 @@ mod commands;
 mod feeds;
 mod find;
 mod limits;
+pub mod path_patterns;
 pub(crate) mod patterns;
 mod quotes;
 mod scan;

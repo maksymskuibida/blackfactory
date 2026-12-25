@@ -1,12 +1,17 @@
 //! `bf sync` and `bf sync --check`: the factory's own files to the remote and back.
 
 use super::{out, Args};
-use crate::refusal::R;
+use crate::around::setters::{Act, Asker, Off, Word};
+use crate::context::record::append_many_at;
+use crate::events::Place;
+use crate::log::kinds::lead::LET_GO;
+use crate::log::once as written;
+use crate::refusal::{from_key, Fail, R};
 use crate::remote::compare::{self, Behind};
-use crate::remote::notice;
 use crate::remote::own::Kind;
-use crate::remote::shown_dir;
 use crate::remote::sync::{self, Ask, Report};
+use crate::remote::told::{news_of, rules_of};
+use crate::remote::{notice, once};
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
@@ -19,11 +24,19 @@ pub(crate) fn cmd_sync(args: &Args, cx: &mut Cx) -> R<()> {
         return check(args, cx.project());
     }
     let json_out = args.has("json");
+    if let Some(name) = args.flag("let-go") {
+        let said = let_go(args, cx, name)?;
+        match json_out {
+            true => eprintln!("{said}"),
+            false => println!("{said}"),
+        }
+    }
     let ask = Ask {
         waiting: args.has("waiting"),
         solved: args.flag("solved").map(str::to_string),
     };
     let mut others = Vec::new();
+    let _settled = crate::gitx::settled();
     let report = sync::run_to(cx, ask, &mut |subjects| {
         // Said before the push, so the person sees it even when the push then fails.
         if !json_out {
@@ -36,6 +49,57 @@ pub(crate) fn cmd_sync(args: &Args, cx: &mut Cx) -> R<()> {
     })?;
     out(args, &value_of(&report, &others), || text_of(&report));
     Ok(())
+}
+
+/// `bf sync --let-go NAME --quote W`: the human lets a receipt or a piece of evidence go as it is now, though it is not
+/// what it was. The line that says so goes to the log of the intent it belongs to.
+fn let_go(args: &Args, cx: &mut Cx, name: &str) -> R<String> {
+    let p = cx.project().clone();
+    if crate::reader::is_reader(&p) {
+        return Err(crate::reader::no_write(&p));
+    }
+    let asker = Asker::of(&p, args);
+    let values = [("name", name)];
+    let all = once::changed(&p)?;
+    let found = all.iter().find(|c| c.name.eq_ignore_ascii_case(name));
+    let Some(one) = found else {
+        return Err(from_key("sync.let_go.unknown", &values));
+    };
+    let act = Act::LetGo(Off {
+        rule: name,
+        since: "",
+        is_duty: false,
+    });
+    let quote = Some(args.flag("quote").unwrap_or(""));
+    let word = asker.may_set(cx, quote, &act);
+    let word = word.map_err(|no| words_no(no, name))?;
+    let is_later = |w: &Word| one.was_told_before(&p, &w.log, w.turn);
+    if !word.word.as_ref().is_some_and(is_later) {
+        return Err(from_key("sync.let_go.early", &values));
+    }
+    let mut line = written::line(&one.name, &one.rel, &one.state, &one.lost, &one.was);
+    if let Some(last) = written::last_in_git(&one.of, &one.rel) {
+        line["last"] = last.into();
+    }
+    for (field, value) in word.fields() {
+        line[field] = value;
+    }
+    append_many_at(&one.of, Place::Intent, vec![(LET_GO.to_string(), line)])?;
+    Ok(t(
+        "sync.let_go.done",
+        &[("name", &one.name), ("was", &one.was)],
+    ))
+}
+
+/// The words are read as those that take a rule off are. A "no" about that says here what is to be let go.
+fn words_no(no: Fail, name: &str) -> Fail {
+    let of_a_rule = t("around.setters.refuse.newer.refused", &[]);
+    match no {
+        Fail::Refused(no) if no.refused.contains(name) || no.refused == of_a_rule => {
+            from_key("sync.let_go.words", &[("name", name), ("why", &no.because)])
+        }
+        other => other,
+    }
 }
 
 fn counts(of: &BTreeMap<Kind, usize>) -> String {
@@ -102,80 +166,6 @@ fn value_of(r: &Report, also_pushed: &[String]) -> Value {
     })
 }
 
-/// What a join changed, and what became of the waiting branches: the lines a sync at the end of a turn says too.
-pub(crate) fn news_of(r: &Report) -> Vec<String> {
-    let mut lines = Vec::new();
-    if let Some(now) = &r.beside {
-        let of = [("now", now.as_str()), ("branch", &r.branch)];
-        lines.push(t("sync.beside", &of));
-        if !r.stays.is_empty() {
-            let files = r.stays.join(", ");
-            let of = [of[0], of[1], ("files", &files)];
-            lines.push(t("sync.stays", &of));
-        }
-    }
-    if !r.unfinished.is_empty() {
-        lines.push(t("join.unfinished", &[("logs", &r.unfinished.join(", "))]));
-    }
-    for j in &r.joined {
-        let log = j.log.as_str();
-        let key = match j.lines {
-            1 => "join.lines.one",
-            _ => "join.lines",
-        };
-        lines.push(t(key, &[("log", log), ("n", &j.lines.to_string())]));
-        for (old, new) in &j.ids {
-            lines.push(t("join.id", &[("log", log), ("old", old), ("new", new)]));
-        }
-        for n in &j.verifications {
-            lines.push(t(
-                "join.verification",
-                &[("log", log), ("n", &n.to_string())],
-            ));
-        }
-        if let Some(gate) = &j.gate {
-            lines.push(t("join.gate", &[("log", log), ("gate", gate)]));
-        }
-        if !j.sessions.is_empty() {
-            lines.push(t(
-                "join.sessions",
-                &[("log", log), ("sessions", &j.sessions.join(", "))],
-            ));
-        }
-    }
-    for (branch, kept) in &r.taken {
-        lines.push(match kept {
-            None => t("join.taken", &[("branch", branch)]),
-            Some(why) => t("join.taken_kept", &[("branch", branch), ("why", why)]),
-        });
-    }
-    for (branch, why) in &r.skipped {
-        lines.push(t("join.skipped", &[("branch", branch), ("why", why)]));
-    }
-    for branch in &r.known {
-        lines.push(t("join.known", &[("branch", branch)]));
-    }
-    if !r.solved.is_empty() {
-        lines.push(t("join.solved", &[("files", &r.solved.join(", "))]));
-    }
-    if let Some(w) = &r.waits {
-        if let Some(why) = &w.why {
-            lines.push(t("join.waits.why", &[("remote", &r.remote), ("why", why)]));
-        }
-        lines.push(t("join.waits", &[("branch", &w.branch)]));
-        if !w.replaced.is_empty() {
-            let files = w.replaced.join(", ");
-            let of = [
-                ("files", files.as_str()),
-                ("commit", &w.was),
-                ("state", &r.branch),
-            ];
-            lines.push(t("join.waits.replaced", &of));
-        }
-    }
-    lines
-}
-
 fn text_of(r: &Report) -> String {
     let to = r.waits.as_ref().map_or(&r.branch, |w| &w.branch);
     let went_to = format!("{}/{to}", r.remote);
@@ -218,33 +208,6 @@ fn text_of(r: &Report) -> String {
         &[("commit", &r.commit), ("branch", &r.branch)],
     ));
     lines.join("\n")
-}
-
-/// What became of the rule files.
-pub(crate) fn rules_of(r: &Report) -> Vec<String> {
-    let mut lines = Vec::new();
-    if !r.rules_came.is_empty() {
-        lines.push(t("sync.rules_came", &[("files", &r.rules_came.join(", "))]));
-    }
-    for path in &r.rules_held {
-        let shown = shown_dir(path.as_ref());
-        lines.push(t(
-            "rulefiles.sync.held",
-            &[("path", path), ("shown", &shown)],
-        ));
-    }
-    if let Some(path) = &r.rules_part {
-        lines.push(t("rulefiles.sync.part", &[("path", path)]));
-    }
-    if !r.rules_back.is_empty() {
-        let files = r.rules_back.join(", ");
-        lines.push(t("rulefiles.sync.back", &[("files", &files)]));
-    }
-    if !r.rules_closed.is_empty() {
-        let files = r.rules_closed.join(", ");
-        lines.push(t("rulefiles.sync.closed", &[("files", &files)]));
-    }
-    lines
 }
 
 fn check(args: &Args, p: &Project) -> R<()> {

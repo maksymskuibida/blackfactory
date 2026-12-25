@@ -2,14 +2,15 @@
 //! holds here. It writes nothing and opens no connection. What this machine cannot know, it says so.
 
 use crate::around::waiting::{self, Wait};
-use crate::around::who::Who;
 use crate::around::{watch, way};
+use crate::context::caller::who::Who;
 use crate::evidence::Receipt;
 use crate::flow::decide::Standing;
 use crate::flowcmd::events as flow;
 use crate::jobs;
-use crate::reader::{self, own};
+use crate::reader;
 use crate::refusal::{Fail, R};
+use crate::standing::own;
 use crate::statecache::Cx;
 use crate::store::{layout, Project, Repo};
 use crate::strings::t;
@@ -504,8 +505,8 @@ fn words_of(f: Fail) -> String {
 
 /// What waits for the human, as `bf waiting` says it.
 fn waits_for_human(cx: &mut Cx, log: &[Value], out: &mut Pulse) {
-    let ledger = crate::cli::ledger_cmd::peek_ledger(cx.project());
-    let standing = crate::cli::views_cmd::facts(cx).and_then(|mut g| own::standing(cx, &mut g));
+    let ledger = crate::standing::ledger::peek_ledger(cx.project());
+    let standing = crate::around::view::facts(cx).and_then(|mut g| own::standing(cx, &mut g));
     let st = match standing {
         Ok(st) => st,
         Err(f) => {

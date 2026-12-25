@@ -6,7 +6,7 @@ use crate::around::actions::{self, Ran};
 use crate::around::hooktable::{self, Action, Call, End};
 use crate::around::pulse::{self, Afar, Pulse, Slow};
 use crate::around::wake::{self, Last};
-use crate::around::who::{under_another, Who};
+use crate::context::caller::who::{under_another, Who};
 use crate::events::hooklog;
 use crate::gitx::{self, How};
 use crate::refusal::{Fail, R};
@@ -413,7 +413,7 @@ fn rules(cx: &mut Cx, who: &Who) -> Ruled {
         intent: &intent,
         ..Call::default()
     };
-    for e in crate::hook::around::chosen(cx, &entries, &call) {
+    for e in super::chosen::chosen(cx, &entries, &call) {
         let mut spoke = true;
         match &e.action {
             Action::Reminder { text } => out.reminders.push(reader::mark(&p, text)),
@@ -463,7 +463,7 @@ fn end_spoken(p: &Project, ids: &[String]) {
             .for_each(|id| hooklog::fired_on_reader(&p.root, id));
     } else {
         let why = |id: &String| (id.clone(), t("rebuild.hooks.why.once", &[]));
-        hooklog::end(p, &ids.iter().map(why).collect::<Vec<_>>());
+        crate::context::hook_table::end(p, &ids.iter().map(why).collect::<Vec<_>>());
     }
 }
 

@@ -2,6 +2,7 @@
 
 use crate::store::layout::Layout;
 use crate::store::shape;
+use crate::store::Project;
 use std::path::{Path, PathBuf};
 
 /// The log of a run named by its space and intent, as the store lays it out (the flat first intent keeps
@@ -28,4 +29,10 @@ pub fn words_place(
         Some((space, Some(intent))) if is_old(root, &space, &intent) => Some((space, None)),
         other => other,
     }
+}
+
+/// Take the file away in which an engine of before kept the text of the tokens of the intent in hand. The lines
+/// of the log hold their hashes.
+pub(crate) fn forget_old_tokens(p: &Project) {
+    let _ = std::fs::remove_file(p.tokens_path());
 }

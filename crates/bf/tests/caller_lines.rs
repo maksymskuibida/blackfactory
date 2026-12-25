@@ -210,3 +210,32 @@ fn a_reading_that_hides_its_file_takes_no_pass_left_behind() {
     guard(&fx, OTHER, &READ.replace("/root/v.md", "/root/w.md"));
     assert!(!said(&fx, READ).contains("know who runs it"));
 }
+
+/// The pass of a call that names no intent lies with the intent its session is tied to, whichever is in hand: the command of
+/// that session looks there.
+#[test]
+fn the_pass_lies_with_the_intent_that_the_session_is_tied_to() {
+    let fx = Fx::light_intent();
+    fx.human("I want beta.");
+    fx.must(&["intent", "new", "beta", "--quote", "I want beta."]);
+    let p = fx.project();
+    for (session, intent) in [("s-1", "first"), ("s-2", "beta")] {
+        let file = bf::session::files::SessionFile {
+            space: Some("default".to_string()),
+            intent: Some(intent.to_string()),
+            ..Default::default()
+        };
+        bf::session::files::write(&p, session, &file).unwrap();
+    }
+    p.write_guard().unwrap();
+    let passes_of = |intent: &str| {
+        let of = p.clone().with_intent("default", intent).unwrap();
+        let dir = of.layout.intent_state(&of.state_dir());
+        let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        files.filter(|f| f.file_name().to_string_lossy().starts_with("caller-pass-")).count()
+    };
+    guard(&fx, LEAD, RECORD);
+    assert_eq!((passes_of("first"), passes_of("beta")), (1, 0));
+    guard(&fx, OTHER, RECORD);
+    assert_eq!((passes_of("first"), passes_of("beta")), (1, 1));
+}

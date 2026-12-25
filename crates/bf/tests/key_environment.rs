@@ -25,7 +25,7 @@ fn cloud() -> Cloud {
     let fx = Fx::light_intent();
     let p = fx.project();
     let line = ("workspace.note".to_string(), json!({"text": "a line"}));
-    bf::events::append_many_at(&p, bf::events::Place::Workspace, vec![line]).unwrap();
+    bf::context::record::append_many_at(&p, bf::events::Place::Workspace, vec![line]).unwrap();
     without_key_file(fx)
 }
 
@@ -586,7 +586,7 @@ fn one_function_gives_the_key() {
         assert!(!takes_all_of_key(runs), "{rel} takes in everything of the key");
             assert!(!runs.contains(way), "{rel} has {way}");
         }
-        assert!(!runs.contains("key::file(") || rel == "store.rs" || rel == "guard.rs", "{rel} asks for the key file");
+        assert!(!runs.contains("key::file(") || rel == "store.rs" || rel == "context/caller/table.rs", "{rel} asks for the key file");
         for l in runs.lines().filter(|l| l.contains("key_path()")) {
             assert!(l.contains("pub fn key_path"), "{rel}: {l}");
         }

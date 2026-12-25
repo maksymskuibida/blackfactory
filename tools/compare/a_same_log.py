@@ -76,7 +76,8 @@ def main():
                 "BF_TEST_NOW": str(NOW), "BF_TEST_CLOCK": str(folder / "clock"), "BF_KILL_TRACE": str(folder / "steps"),
                 "TZ": "UTC", "LANG": "C.UTF-8", "TMPDIR": str(folder / "tmp"),
                 "LD_PRELOAD": os.environ["LD_PRELOAD"], "BASH_ENV": str(c.work / "bash-env"),
-                "LV_REPO": str(REPO), "LV_HARNESS": str(REPO / "harness/claude")}
+                "LV_REPO": str(REPO), "LV_HARNESS": str(REPO / "harness/claude"),
+                **engine.asks_once()}
 
     def place(script, engine):
         """An empty folder for the script, with this engine as the program `bf`."""
@@ -122,7 +123,7 @@ def main():
         out = {}
         for project, state in projects(folder):
             e = dict(env(engine, folder), BF_STATE_HOME=str(folder / state), BF_SESSION=SESSION)
-            intents = [["--intent", "%s/%s" % (p.parent.parent.name, p.name)]
+            intents = [["--space", p.parent.parent.name, "--intent", p.name]
                        for p in sorted((folder / project).glob("factory/spaces/*/intents/*")) if p.is_dir()]
             for args in READS:
                 for more in intents or [[]]:

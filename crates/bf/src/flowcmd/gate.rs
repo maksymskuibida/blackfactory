@@ -15,7 +15,9 @@ use super::gather::{
 use super::listing::shown_of;
 use super::moved::{proposed_rules, texts_of, Arrange, Moved};
 use super::openlist::lists;
-use super::pagedata::{group_of, render, render_json, set_apart, slug, Entry, GateData};
+use super::pagedata::{
+    built_name, group_of, render, render_json, set_apart, slug, Entry, GateData,
+};
 use super::reasons::refusal;
 use super::said::{self, Said};
 use super::snapshot::{also, also_json, take};
@@ -23,7 +25,7 @@ use crate::flow::decide::{answer, decide, Answer, GateKind, Outdated, Try};
 use crate::flow::page::Page;
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
-use crate::store::Project;
+use crate::store::{layout, Project};
 use crate::strings::t;
 use crate::util;
 use crate::verify::content::places_of;
@@ -42,6 +44,8 @@ pub struct OpenedGate {
     pub kind: GateKind,
     pub round: u64,
     pub promises: usize,
+    /// The name to build the page under, which no other run has.
+    pub page: String,
     /// The page data as text of the record format, and in the JSON form the page template takes.
     pub data_md: PathBuf,
     pub data_json: PathBuf,
@@ -118,7 +122,7 @@ pub fn open_with(
     let mut standing = decide(&input);
     // The lines without a seal join the list after the function ran.
     let mut g = g;
-    crate::reader::own::join(cx, &mut g, &mut standing)?;
+    crate::standing::own::join(cx, &mut g, &mut standing)?;
     let mut lists = lists(&g, &standing);
     let (mut records, mut pages) = match files {
         Some(f) => {
@@ -132,7 +136,11 @@ pub fn open_with(
     let others = also_json(&also(&pages));
     let round = g.log.opened.iter().filter(|o| o.gate == name).count() as u64 + 1;
     let (mut caution, mut extra) = if is_final {
-        crate::verify::summary::final_parts(cx, &g, &standing)?
+        let (caution, mut parts) = super::final_page::final_parts(cx, &g, &standing)?;
+        let places = places_of(cx.project(), dirs)?;
+        let since = super::since::section(&g, &cx.log_lines()?, &places)?;
+        parts.splice(0..0, since);
+        (caution, parts)
     } else {
         (String::new(), Vec::new())
     };
@@ -158,9 +166,11 @@ pub fn open_with(
     }
     set_apart(&mut used, "note", &mut lists.notes);
     let promises: BTreeSet<String> = snapshot.iter().map(|s| s.id.clone()).collect();
+    let (page, caution) = own_page(cx.project(), name, round, caution);
     let data = GateData {
         caution: &caution,
         name,
+        page: &page,
         kind,
         round,
         records: &records,
@@ -172,15 +182,7 @@ pub fn open_with(
         labels: &moved.labels,
         texts: &moved.texts,
     };
-    let md = render(&data);
-    let dir = data_dir(cx.project());
-    fs::create_dir_all(&dir)?;
-    place_pictures(&mut pages, &cx.project().records_dir(), &dir);
-    let json_form = serde_json::to_string_pretty(&render_json(&data, &pages))?;
-    let data_md = dir.join(format!("{}.md", page_name(name)));
-    let data_json = dir.join(format!("{}.json", page_name(name)));
-    util::atomic_write(&data_md, md.as_bytes())?;
-    util::atomic_write(&data_json, json_form.as_bytes())?;
+    let (data_md, data_json, json_form) = write_data(cx.project(), &data, &mut pages)?;
     let mut payload = gate_opened(
         name,
         gate_kind,
@@ -212,15 +214,60 @@ pub fn open_with(
         kind: gate_kind,
         round,
         promises: snapshot.len(),
+        page,
         data_md,
         data_json,
         records: cx.project().records_dir(),
     })
 }
 
+/// The name of the page of this gate, and the caution with the line about the rounds that stand in another page.
+fn own_page(p: &Project, gate: &str, round: u64, caution: String) -> (String, String) {
+    let page = built_name(p.space(), p.intent(), gate);
+    match earlier_rounds(p, gate, &page).filter(|_| round > 1) {
+        Some(line) => (page, [caution, line].join("\n").trim().to_string()),
+        None => (page, caution),
+    }
+}
+
+/// Write the page data in both forms: the two files, and the text of the second.
+fn write_data(p: &Project, data: &GateData, pages: &mut [Page]) -> R<(PathBuf, PathBuf, String)> {
+    let md = render(data);
+    let dir = data_dir(p);
+    fs::create_dir_all(&dir)?;
+    place_pictures(pages, &p.records_dir(), &dir);
+    let json_form = serde_json::to_string_pretty(&render_json(data, pages))?;
+    let data_md = dir.join(format!("{}.md", page_name(data.name)));
+    let data_json = data_path(p, data.name);
+    util::atomic_write(&data_md, md.as_bytes())?;
+    util::atomic_write(&data_json, json_form.as_bytes())?;
+    Ok((data_md, data_json, json_form))
+}
+
+/// The line for a page that does not go on from the one of the rounds before: an engine of before built that under the name of
+/// the gate alone, as the data of the last round says. The line stays until the page is built under its own name.
+fn earlier_rounds(p: &Project, gate: &str, page: &str) -> Option<String> {
+    let old = page_name(gate);
+    let line = t("flowcmd.page.earlier", &[("page", &old)]);
+    let last = fs::read_to_string(data_path(p, gate)).ok()?;
+    let last: serde_json::Value = serde_json::from_str(&last).ok()?;
+    let has_line = || {
+        last["intro"]
+            .as_str()
+            .is_some_and(|s| s.lines().any(|l| l == line))
+    };
+    let is_built = || {
+        layout::built_pages(&p.root)
+            .join(page)
+            .join("history.json")
+            .is_file()
+    };
+    (last["name"] == old.as_str() || (has_line() && !is_built())).then_some(line)
+}
+
 /// The entry of the open list that names the lines the engine left out, when there are any.
 fn skipped_lines(p: &Project) -> Option<Entry> {
-    let left_out = crate::reader::own::read(p).left_out();
+    let left_out = crate::standing::own::read(p).left_out();
     (!left_out.is_empty()).then(|| Entry {
         id: "lines-skipped".into(),
         kind: "note".into(),
@@ -340,6 +387,7 @@ pub fn opened_text(o: &OpenedGate) -> String {
             "flowcmd.gate.opened.next",
             &[
                 ("name", &o.name),
+                ("page", &o.page),
                 ("path", &crate::remote::shown_dir(&o.data_json)),
             ],
         ),

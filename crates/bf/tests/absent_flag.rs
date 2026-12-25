@@ -158,9 +158,9 @@ fn a_nested_sessions_word_does_not_release() {
 /// Appends a hand-written `absent.release` for the turn that has this text; the replay decides.
 fn append_release(fx: &Fx, session: &str, text: &str) {
     let p = fx.project();
-    let st = bf::events::replay(&p).unwrap();
+    let st = bf::state::fold::replay(&p).unwrap();
     let turn = st.turns.iter().rfind(|t| t.text == text).unwrap().seq;
-    bf::events::append(
+    bf::context::record::append(
         &p,
         "absent.release",
         json!({"session": session, "by": "message", "turn": turn}),
@@ -261,7 +261,7 @@ fn a_hand_written_set_for_another_or_a_nested_session_is_ignored() {
     say(&fx, "nested", CMD);
     say(&fx, "main", "hello");
     let p = fx.project();
-    let st = bf::events::replay(&p).unwrap();
+    let st = bf::state::fold::replay(&p).unwrap();
     let nested_turn = st.turns.iter().find(|t| t.text == CMD).unwrap().seq;
     let main_turn = st.turns.iter().find(|t| t.text == "hello").unwrap().seq;
     for (s, t) in [
@@ -269,7 +269,7 @@ fn a_hand_written_set_for_another_or_a_nested_session_is_ignored() {
         ("main", nested_turn),
         ("main", main_turn),
     ] {
-        bf::events::append(&p, "absent.set", json!({"session": s, "turn": t})).unwrap();
+        bf::context::record::append(&p, "absent.set", json!({"session": s, "turn": t})).unwrap();
     }
     assert!(!on(&fx));
 }

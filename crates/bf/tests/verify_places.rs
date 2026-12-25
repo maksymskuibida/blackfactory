@@ -3,7 +3,7 @@
 
 use crate::common;
 use bf::flowcmd::gate;
-use bf::guard::caller::Caller;
+use bf::context::caller::Caller;
 use bf::refusal::Fail;
 use bf::statecache::Cx;
 use bf::store::Project;
@@ -223,7 +223,7 @@ fn a_relative_folder_is_read_from_where_the_command_runs() {
     ]);
     assert!(o.stderr.contains("Leave `--dir` out"), "{}", o.stderr);
     let sd = fx.state_dir();
-    bf::guard::caller::write_pass_in(
+    bf::context::caller::write_pass_in(
         &fx.project().read_key().unwrap(),
         &sd,
         &format!("verify record {}", s.token),

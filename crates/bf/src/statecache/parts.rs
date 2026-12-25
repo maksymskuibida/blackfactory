@@ -29,8 +29,13 @@ pub const LIMIT: u64 = 64 * 1024 * 1024;
 /// The name of the one part: the folded state of the intent's log.
 const PART: &str = "state";
 
+/// The folder of the intent's cache parts, in the intent's state folder, never under `factory/`.
+pub fn cache_dir(p: &Project) -> PathBuf {
+    p.intent_state_file("cache")
+}
+
 fn path_of(p: &Project) -> PathBuf {
-    super::cache_dir(p).join(format!("{PART}.json"))
+    cache_dir(p).join(format!("{PART}.json"))
 }
 
 /// What a reader expects of a part: the identity of the intent it asks for.

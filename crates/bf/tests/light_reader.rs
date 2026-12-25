@@ -13,7 +13,7 @@ const NO_KEY: &str = "does not hold the project's key";
 fn with_workspace_log() -> Fx {
     let fx = Fx::light_intent();
     let line = ("workspace.note".to_string(), serde_json::json!({"text": "a line"}));
-    bf::events::append_many_at(&fx.project(), bf::events::Place::Workspace, vec![line]).unwrap();
+    bf::context::record::append_many_at(&fx.project(), bf::events::Place::Workspace, vec![line]).unwrap();
     fx
 }
 
@@ -625,7 +625,7 @@ fn a_receipt_of_a_reader_proves_nothing_on_the_key_machine() {
         .find(|f| f.file_name().unwrap().to_string_lossy().starts_with("from-"))
         .expect("the receipt was brought");
     let id = file.file_stem().unwrap().to_string_lossy().to_string();
-    let who = |s: &str| bf::guard::caller::Caller {
+    let who = |s: &str| bf::context::caller::Caller {
         session: s.into(),
         agent: String::new(),
         agent_type: String::new(),

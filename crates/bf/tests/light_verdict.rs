@@ -8,7 +8,7 @@ use bf::flow::decide::{decide, Note, Standing};
 use bf::flowcmd::verdict;
 use bf::flowcmd::word::{self, WordIn};
 use bf::flowcmd::{change, gate, gather, openlist};
-use bf::guard::caller::{Caller, Lack};
+use bf::context::caller::{Caller, Lack};
 use bf::refusal::Fail;
 use bf::statecache::Cx;
 use common::*;
@@ -527,7 +527,7 @@ fn the_judge_the_harness_installs_gives_its_verdict_through_the_guard() {
 fn tied_elsewhere(fx: &Fx) {
     let other = fx.project().with_intent("default", "other").unwrap();
     fs::create_dir_all(other.records_dir()).unwrap();
-    bf::events::append(&other, "scan.run", serde_json::json!({})).unwrap();
+    bf::context::record::append(&other, "scan.run", serde_json::json!({})).unwrap();
     bf::session::files::update(&other, "main", |f| {
         (f.space, f.intent) = (Some("default".into()), Some("other".into()));
         Ok(())

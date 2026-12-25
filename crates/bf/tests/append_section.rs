@@ -22,7 +22,7 @@ fn cached(p: &Project) -> CachedHead {
 }
 
 fn note(p: &Project, n: u64) {
-    events::append(p, "human.turn.rejected", json!({"n": n})).unwrap();
+    bf::context::record::append(p, "human.turn.rejected", json!({"n": n})).unwrap();
 }
 
 fn done(a: Appended) -> Vec<Value> {
@@ -51,7 +51,7 @@ fn the_section_parses_only_the_tail_after_the_cached_head() {
     let before = get_at(Kind::LogFirstLineBytes, Place::Intent);
     let whole = get_at(Kind::LogWholeReads, Place::Intent);
     let out = done(
-        events::append_items_at(
+        bf::context::record::append_items_at(
             &p,
             Place::Intent,
             vec![Item::new("human.turn.rejected", json!({"n": 6}))],
@@ -110,7 +110,7 @@ fn rotate(p: &Project, place: Place) {
 fn a_head_older_than_a_rotation_writes_nothing() {
     let (_fx, p) = setup();
     let line = |n: u64| ("human.turn.rejected".to_string(), json!({"n": n}));
-    events::append_many_at(&p, Place::Workspace, vec![line(1)]).unwrap();
+    bf::context::record::append_many_at(&p, Place::Workspace, vec![line(1)]).unwrap();
     for at in [Place::Workspace, Place::Intent] {
         let log = events::load_whole(&p, at).unwrap();
         let stale = CachedHead {
@@ -124,7 +124,7 @@ fn a_head_older_than_a_rotation_writes_nothing() {
         let open = fs::read(at.log_path(&p)).unwrap();
         let head = events::read_head_at(&p, at).unwrap().count;
         let (kind, data) = line(9);
-        let r = events::append_items_at(&p, at, vec![Item::new(&kind, data)], &stale);
+        let r = bf::context::record::append_items_at(&p, at, vec![Item::new(&kind, data)], &stale);
         match at {
             Place::Workspace => assert!(matches!(r, Ok(Appended::NotExtending)), "{r:?}"),
             Place::Intent => assert!(r.is_err(), "{r:?}"),
@@ -148,7 +148,7 @@ fn quiet_turn(data: Value) -> Item {
 
 fn one(p: &Project, item: Item) -> Vec<Value> {
     let head = cached(p);
-    done(events::append_items_at(p, Place::Intent, vec![item], &head).unwrap())
+    done(bf::context::record::append_items_at(p, Place::Intent, vec![item], &head).unwrap())
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn input_seq_moves_for_the_right_kinds_only() {
     // Several in one append: the last that may change the table.
     let head = cached(&p);
     let out = done(
-        events::append_items_at(
+        bf::context::record::append_items_at(
             &p,
             Place::Intent,
             vec![
@@ -192,7 +192,7 @@ fn the_quiet_mark_is_refused_on_any_other_kind() {
     let (_fx, p) = setup();
     let head = cached(&p);
     let before = fs::read(p.log_path()).unwrap();
-    let r = events::append_items_at(
+    let r = bf::context::record::append_items_at(
         &p,
         Place::Intent,
         vec![Item {
@@ -342,7 +342,7 @@ fn the_warm_section_records_the_whole_read_it_does_for_a_judged_item() {
     // On a thread of its own, so no copy of the log is remembered and the section must parse it.
     std::thread::scope(|s| {
         s.spawn(|| {
-            let _ = events::append_items_at(
+            let _ = bf::context::record::append_items_at(
                 &p,
                 Place::Intent,
                 vec![Item::new("word.recorded", json!({"turn": 1}))],
@@ -362,7 +362,7 @@ fn every_log_hold_is_recorded() {
     let (_fx, p) = setup();
     let seen = holds().len();
     events::load_log(&p).unwrap();
-    events::replay_workspace(&p).unwrap();
+    bf::state::workspace::replay_workspace(&p).unwrap();
     let h = holds();
     assert!(h.len() >= seen + 2, "the shared holds of the readers are recorded: {h:?}");
 }
@@ -382,7 +382,7 @@ fn the_append_section_is_a_hold_that_parses_only_the_tail() {
 
 fn one_from(p: &Project, head: &CachedHead) {
     done(
-        events::append_items_at(
+        bf::context::record::append_items_at(
             p,
             Place::Intent,
             vec![Item::new("human.turn.rejected", json!({"n": 6}))],
@@ -410,7 +410,7 @@ fn a_failed_guard_renewal_is_not_a_failed_append() {
     let _ = fs::remove_file(p.guard_path());
     fs::create_dir_all(p.guard_path()).unwrap();
     let head = cached(&p);
-    let out = events::append_items_at(
+    let out = bf::context::record::append_items_at(
         &p,
         Place::Intent,
         vec![Item::new("run.note", json!({"note": "n"}))],
@@ -422,8 +422,8 @@ fn a_failed_guard_renewal_is_not_a_failed_append() {
     let log = events::load_whole(&p, Place::Intent).unwrap();
     assert_eq!(log.events.len() as u64, head.count + 1, "written once");
     // The renewal is left due and reported at the end of the command.
-    assert!(events::after_command().is_err());
-    assert!(events::after_command().is_ok(), "reported once");
+    assert!(bf::context::record::after_command().is_err());
+    assert!(bf::context::record::after_command().is_ok(), "reported once");
     fs::remove_dir_all(p.guard_path()).unwrap();
 }
 
@@ -433,8 +433,8 @@ fn the_command_ends_with_the_after_append_work() {
     let at = src.find("fn run_command(").expect("run_command");
     let body = &src[at..at + 600];
     assert!(
-        body.contains("events::after_command()"),
-        "`cli::run_command` ends the command with `events::after_command()`"
+        body.contains(".and(crate::context::record::after_command())"),
+        "`cli::run_command` ends the command with `context::record::after_command()`"
     );
 }
 
@@ -464,7 +464,7 @@ fn an_append_through_the_context_heals_a_head_one_event_behind_the_log() {
     let mut next = Cx::new(&p);
     let read = next.state().unwrap().clone();
     assert_eq!(get_at(Kind::LogWholeReads, Place::Intent), whole, "warm");
-    let fresh = events::replay(&p).unwrap();
+    let fresh = bf::state::fold::replay(&p).unwrap();
     assert!(read.chain_ok && read.head_error.is_none());
     assert_eq!(format!("{read:?}"), format!("{fresh:?}"));
 }
@@ -491,4 +491,48 @@ fn a_head_several_events_behind_the_log_is_healed_by_the_section() {
         events::read_head_at(&p, Place::Intent).unwrap().count,
         log.events.len() as u64
     );
+}
+
+/// The section writes lines, and what stands beside them is known by the door alone. A second caller would write lines
+/// that leave a waiting message behind or a quick copy out of date.
+#[test]
+fn the_section_that_writes_lines_has_one_caller() {
+    let mut dirs = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let mut named = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if std::fs::read_to_string(&path).is_ok_and(|text| text.contains("append_lines")) {
+                named.push(path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().display().to_string());
+            }
+        }
+    }
+    named.sort();
+    assert_eq!(named, ["src/context/record.rs", "src/log/append.rs"]);
+}
+
+/// A command writes the messages that wait before it does anything. One that comes in after that is still waiting when the
+/// command writes its own line from the head it holds: it is asked for once more under the lock, and it goes first.
+#[test]
+fn a_message_that_came_in_meanwhile_goes_before_the_line_of_the_command() {
+    let (_fx, p) = setup();
+    let mut cx = Cx::new(&p);
+    let before = cx.state().unwrap().turns.len();
+    let line = |n: u64| vec![Item::new("human.turn.rejected", json!({"n": n}))];
+    // With nothing waiting, only the lines after the held head are read.
+    let whole = get_at(Kind::LogWholeReads, Place::Intent);
+    cx.append(line(4)).unwrap();
+    assert_eq!(get_at(Kind::LogWholeReads, Place::Intent), whole);
+
+    let said = json!({"text": "And one more thing.", "session": "s-1"});
+    bf::turn_spool::put(&p, "human.turn", said, false).unwrap();
+    let own = cx.append(line(5)).unwrap();
+    assert_eq!((own.len(), &own[0]["n"]), (1, &json!(5)), "the command gets its own line back");
+    let log = events::load_whole(&p, Place::Intent).unwrap();
+    let last: Vec<&str> = log.events.iter().rev().take(2).map(|e| e["kind"].as_str().unwrap()).collect();
+    assert_eq!(last, ["human.turn.rejected", "human.turn"], "the message stands before the line");
+    assert!(log.chain_ok && log.head_error.is_none());
+    assert_eq!(cx.state().unwrap().turns.len(), before + 1, "and the command sees it");
 }

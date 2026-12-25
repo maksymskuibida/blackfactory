@@ -335,7 +335,7 @@ fn a_text_that_the_engine_put_back_is_still_named() {
     let accepted = json!({"space": "main", "rule": "P-9", "how": "x", "hashes": {"rules/project.md": hash},
         "sizes": {"rules/project.md": text.len()}});
     let place = bf::events::Place::Workspace;
-    bf::events::append_many_at(&p, place, vec![("rule.accepted".into(), accepted)]).unwrap();
+    bf::context::record::append_many_at(&p, place, vec![("rule.accepted".into(), accepted)]).unwrap();
     r.write(&file, &format!("{text}\nNever deploy at night.\n"));
     names(&r, &["\"Never deploy at night.\""]);
     r.fx.must(&["doctor"]);
@@ -727,7 +727,7 @@ fn a_line_without_a_layer_or_with_words_in_its_place_says_that_it_is_not_known()
         }
         let p = r.fx.project();
         let place = bf::events::Place::Workspace;
-        bf::events::append_many_at(&p, place, vec![("rulefile.proposed".into(), line)]).unwrap();
+        bf::context::record::append_many_at(&p, place, vec![("rulefile.proposed".into(), line)]).unwrap();
         let id = format!("RP-{}", n + 1);
         let what = r.row(&id).unwrap()["what"].as_str().unwrap().to_string();
         assert!(what.contains(not_known) && !what.to_lowercase().contains("never"), "{what}");
@@ -747,7 +747,7 @@ fn a_carried_rule_goes_to_the_new_intents_space_on_every_machine_and_after_the_m
     let line = |kind: &str, to: Option<&str>| {
         let data = json!({"run": RUN, "to": to});
         let place = bf::events::Place::Workspace;
-        bf::events::append_many_at(&r.fx.project(), place, vec![(kind.into(), data)]).unwrap();
+        bf::context::record::append_many_at(&r.fx.project(), place, vec![(kind.into(), data)]).unwrap();
     };
     let mut side = PROPOSE;
     side[5] = "side";
@@ -824,7 +824,7 @@ fn a_text_that_the_engine_put_back_makes_no_rule_wider() {
     let written = json!({"space": "main", "rule": "P-9", "how": "x", "sizes": {"rules/build.md": text.len()},
         "hashes": {"rules/build.md": bf::util::sha256_hex(text.as_bytes())}});
     let place = bf::events::Place::Workspace;
-    bf::events::append_many_at(&r.fx.project(), place, vec![("rule.accepted".into(), written)]).unwrap();
+    bf::context::record::append_many_at(&r.fx.project(), place, vec![("rule.accepted".into(), written)]).unwrap();
     let hand = "Never paint at night.";
     r.write(&format!("{OLD_RULES}/team.md"), &format!("{}\n", RULE.replace('\n', " ")));
     r.write(&format!("{OLD_RULES}/plan.md"), &format!("{hand}\n"));
@@ -885,6 +885,9 @@ fn plain_words_that_name_a_carried_rule_close_it_and_it_stays_out() {
         let before = r.read("CLAUDE.md");
         let o = r.word(&words.replace("ID", &id), &[flag, &id]);
         assert_eq!(o.code, 0, "{words}: {}", o.all());
+        // It says what became of the rule, and a no that was asked for is no reason for a caution.
+        assert!(o.stdout.contains(&format!("Closed without effect, so it does not come into force: {id}.")), "{}", o.stdout);
+        assert!(!o.stdout.contains("Kept") && !o.stdout.contains("can mean no"), "{}", o.stdout);
         assert!(!r.fx.must(&["decision", "list"]).stdout.contains(&id), "{words}");
         passes_in_the_intent(&r, "P-1 was declined after the move");
         assert_eq!(r.accepted("CLAUDE.md"), Some(before), "{words}");
@@ -972,6 +975,7 @@ fn a_list_that_was_seen_closes_a_carried_rule_only_on_words_that_say_just_that()
     assert_eq!(r.word(&words, &["--seen"]).code, 2);
     let o = r.word(&words, &["--seen", "--decline", &id]);
     assert_eq!(o.code, 0, "{}", o.all());
+    assert!(!o.stdout.contains("can mean no"), "{}", o.stdout);
     assert!(!r.fx.must(&["decision", "list"]).stdout.contains(&id));
     for words in ["I saw the list.", "Fine, I saw the list.", "Yes, I have seen the whole list now.", "I looked at the list, thanks."] {
         let (r, id) = waiting();
@@ -1073,6 +1077,15 @@ fn a_list_that_was_seen_leaves_a_proposed_rule_that_the_words_do_not_answer() {
         assert!(o.code == 0 && o.stdout.contains(&format!("Still open: {id}.")), "{words}: {}", o.all());
         assert!(!o.stdout.contains("No list and no page"), "{}", o.all());
         assert!(r.row(&id).is_some() && r.row("RF-").is_none(), "{words}");
+    }
+    // Words on the rule itself settle neither, and the refusal names what takes them, not a record of the rule alone.
+    for (words, way) in [("Keep ID.", "bf verdict ask --proposal"), ("I do not want ID.", "--decline")] {
+        let (r, id) = waiting();
+        assert!(r.row("RF-").is_some());
+        let o = r.word(&words.replace("ID", &id), &["--seen"]);
+        assert!(o.code == 2 && o.all().contains(way), "{words}: {}", o.all());
+        assert!(!o.all().contains(&format!("Record {id} alone")), "{words}: {}", o.all());
+        assert!(r.row(&id).is_some() && r.row("RF-").is_some(), "{words}");
     }
 }
 

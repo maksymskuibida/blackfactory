@@ -78,7 +78,7 @@ fn an_older_proposal_shows_as_one_for_the_factory() {
             "meant_for": "workspace", "why": WHY, "rule": rule});
         let place = bf::events::Place::Workspace;
         let line = vec![("rulefile.proposed".to_string(), line)];
-        bf::events::append_many_at(&r.fx.project(), place, line).unwrap();
+        bf::context::record::append_many_at(&r.fx.project(), place, line).unwrap();
         let said = words_of(&r.row("RP-").unwrap());
         assert!(said.contains("for the whole factory"), "{said}");
         assert!(!said.contains(level) && said.contains(&rule), "{said}");

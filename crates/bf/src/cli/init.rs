@@ -58,6 +58,10 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
     } else {
         crate::store::layout::init_folders(&dir)
     };
+    // Read before anything is made, so that a "no" to it leaves nothing behind.
+    let gi = dir.join(".gitignore");
+    let ignored = crate::store::bytes_of(&gi)?.unwrap_or_default();
+    let ignored = String::from_utf8_lossy(&ignored).into_owned();
     for d in folders {
         fs::create_dir_all(d)?;
     }
@@ -90,16 +94,7 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
                 crate::strings::t("cli.init.workspace_file", &[]),
             )?;
         }
-        // The PATH and the git program that checks and git calls will use are captured from this shell.
-        let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
-        let git = find_in_path("git", &path).unwrap_or_else(|| "/usr/bin/git".into());
-        // A policy that is already there (a cloned project) is kept; the human accepts it below.
-        if !crate::store::layout::policy_file(&dir).exists() {
-            fs::write(
-                crate::store::layout::policy_file(&dir),
-                default_policy_text(&path, &git),
-            )?;
-        }
+        write_policy(&dir)?;
     } else {
         // A project from before the state folder gets its id.
         let cfg_path = crate::store::layout::config_file(&dir);
@@ -111,15 +106,8 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
             fs::write(&cfg_path, format!("{cfg}project_id = \"{project_id}\"\n"))?;
         }
     }
-    let gi = dir.join(".gitignore");
-    let cur = fs::read_to_string(&gi).unwrap_or_default();
-    if !cur.lines().any(|l| l.trim() == ".bf/" || l.trim() == ".bf") {
-        let mut n = cur.clone();
-        if !n.is_empty() && !n.ends_with('\n') {
-            n.push('\n');
-        }
-        n.push_str(".bf/\n");
-        fs::write(&gi, n)?;
+    if !ignored.lines().any(|l| [".bf/", ".bf"].contains(&l.trim())) {
+        crate::store::add_lines(&gi, &[".bf/".to_string()])?;
     }
     if empty {
         return finish_empty(args, &dir, from_elsewhere);
@@ -130,7 +118,7 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
         note_programs(&p, from_elsewhere)?;
         let key_made = p.ensure_state()?;
         if new_key && key_made {
-            events::rebuild::not_after_a_new_key(&p)?;
+            crate::upkeep::rebuild::not_after_a_new_key(&p)?;
         }
         // What the policy may set is known only now, and the guard's table is made from it.
         p.reload_policy()?;
@@ -143,11 +131,11 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
     note_programs(&p, from_elsewhere)?;
     let key_made = p.ensure_state()?;
     if new_key && key_made {
-        events::rebuild::not_after_a_new_key(&p)?;
+        crate::upkeep::rebuild::not_after_a_new_key(&p)?;
     }
     // What the policy may set is known only now, and the guard's table is made from it.
     p.reload_policy()?;
-    events::ensure_head(&p)?;
+    ensure_head(&p)?;
     // The first policy of a project on this machine is accepted by `bf init`; a later change on disk is
     // accepted on the human's words, as for every rule file.
     // The main branch as it stands now is where the engine starts counting.
@@ -156,6 +144,26 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
     // A workspace whose code repositories live inside it keeps them out of its own git repository.
     let _ = p.ensure_excludes()?;
     said(args, &p, existed, new_key && key_made);
+    Ok(())
+}
+
+/// Write the settings and the policy of a new project. A file that is there already stays as it is.
+fn write_policy(dir: &Path) -> R<()> {
+    // The PATH and the git program that checks and git calls will use are captured from this shell.
+    let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
+    let git = find_in_path("git", &path).unwrap_or_else(|| "/usr/bin/git".into());
+    // A policy that is already there (a cloned project) is kept; the human accepts it below.
+    if !crate::store::layout::policy_file(dir).exists() {
+        fs::write(
+            crate::store::layout::policy_file(dir),
+            default_policy_text(&path, &git),
+        )?;
+    }
+    // With its title there, a lead that adds the section on the way of building changes no rule.
+    let advice = crate::store::layout::advice_file(dir);
+    if fs::symlink_metadata(&advice).is_err() {
+        fs::write(advice, crate::strings::t("cli.init.advice_file", &[]))?;
+    }
     Ok(())
 }
 
@@ -175,7 +183,7 @@ fn finish_empty(args: &Args, dir: &Path, from_elsewhere: bool) -> R<()> {
     note_programs(&p, from_elsewhere)?;
     p.ensure_state()?;
     p.reload_policy()?;
-    events::append_many_at(
+    crate::context::record::append_many_at(
         &p,
         events::Place::Workspace,
         vec![(
@@ -243,4 +251,24 @@ fn find_in_path(name: &str, path: &str) -> Option<String> {
         .map(|d| Path::new(d).join(name))
         .find(|c| c.is_file())
         .map(|c| c.to_string_lossy().to_string())
+}
+
+/// Upgrade path for `bf init` on an existing project: write the head if the state folder has none yet
+/// and the log verifies under the current key.
+fn ensure_head(p: &Project) -> R<()> {
+    if crate::events::read_head(p).is_some() {
+        return Ok(());
+    }
+    let log = crate::statecache::loaded::log_whole(p)?;
+    if log.chain_ok {
+        crate::events::write_head(
+            p,
+            &crate::events::Head {
+                count: log.events.len() as u64,
+                last_hash: log.last_hash,
+                ..Default::default()
+            },
+        )?;
+    }
+    Ok(())
 }

@@ -4,6 +4,7 @@
 use super::brief::{self, Line, State};
 use super::checkout;
 use super::content;
+use crate::context::caller::Caller;
 use crate::flow::decide::{answer, decide, Answer, ChangeKind, Content, Ev, Note, Standing, Try};
 use crate::flow::fingerprint::{promise_set_hash, Promise};
 use crate::flowcmd::events::{verify_started, VERIFY_STARTED};
@@ -12,7 +13,6 @@ use crate::flowcmd::openlist::kept_text;
 use crate::flowcmd::reasons::refusal;
 use crate::flowcmd::snapshot::take;
 use crate::flowcmd::token;
-use crate::guard::caller::Caller;
 use crate::refusal::R;
 use crate::statecache::Cx;
 use crate::strings::t;
@@ -85,7 +85,7 @@ pub fn start(cx: &mut Cx, caller: &Caller, dirs: &[String]) -> R<Started> {
     payload["judge_mode"] = serde_json::json!(format!("{:?}", standing.mode).to_lowercase());
     payload["gaps"] = serde_json::json!(lacks);
     let n = append_numbered(cx, payload)?;
-    crate::run::forget_old_tokens(&p);
+    crate::project::runs::forget_old_tokens(&p);
     checkout::sweep(&p, None);
     let intent = p.layout.intent.clone().unwrap_or_default();
     let brief = brief::text(&brief::Brief {

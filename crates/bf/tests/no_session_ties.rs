@@ -320,11 +320,11 @@ fn the_conductor_list_goes_through_its_own_leaf_lock_with_a_wait_limit_and_a_hol
     assert!(l.held && l.engine_command);
     assert_eq!(l.holder.as_ref().unwrap().intent, "alpha");
     let _cap = bf::lock::cap_wait(200);
-    let e = bf::session::files::mark_conductor(&pa, "sess-m").unwrap_err();
+    let e = bf::session::marks::mark_conductor(&pa, "sess-m").unwrap_err();
     assert!(format!("{e:?}").contains("mark the conductor"), "{e:?}");
     assert!(files::read(&pa, "sess-m").unwrap().is_none_or(|f| !f.conductor));
     // Let go, the same call marks the session.
     drop(held);
-    bf::session::files::mark_conductor(&pa, "sess-m").unwrap();
+    bf::session::marks::mark_conductor(&pa, "sess-m").unwrap();
     assert!(bf::session::files::marked_ids(&pa).iter().any(|i| i == "sess-m"));
 }

@@ -5,7 +5,7 @@
 use super::super::{out, start_dir, Args};
 use crate::cli::context_of;
 use crate::hook::MakeCx;
-use crate::refusal::R;
+use crate::refusal::{Refusal, R};
 use crate::spacefiles::{self, layers};
 use crate::store::Project;
 use crate::strings::t;
@@ -78,7 +78,8 @@ pub(crate) fn cmd_show(args: &Args, make_cx: &MakeCx) -> R<()> {
         "templates_not_used": unused.iter().map(|(p, _)| p).collect::<Vec<_>>(),
         "documents": docs.iter().map(|d| json!({"path": d.path, "bytes": d.size, "read": d.not_read.is_none()})).collect::<Vec<_>>(),
         "change_waits": waits,
-        "put_back": look,
+        "put_back": look.rows,
+        "not_put_back": look.stuck.iter().map(Refusal::to_json).collect::<Vec<_>>(),
     });
     out(args, &v, || {
         let none = t("spacefiles.show.none", &[]);
@@ -135,7 +136,8 @@ pub(crate) fn cmd_show(args: &Args, make_cx: &MakeCx) -> R<()> {
             lines.push(t("spacefiles.show.waits", &[]));
             lines.push(format!("  {}", t("cli.spaces.change_waits", &[])));
         }
-        lines.extend(look.iter().cloned());
+        lines.extend(look.stuck.iter().map(Refusal::text));
+        lines.extend(look.rows.iter().cloned());
         lines.join("\n")
     });
     Ok(())

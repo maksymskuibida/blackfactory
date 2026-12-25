@@ -2,6 +2,7 @@
 //! engine ships. The check changes nothing; updating the harness is the installer's work. The shipped set
 //! is handed in as data, so the build can embed it and a test can make its own.
 
+use crate::base::shipped::data;
 use serde_json::Value;
 use std::path::Path;
 
@@ -134,7 +135,7 @@ pub fn runs_a_bf_hook(claude_dir: &Path) -> bool {
 
 /// Whether an installed agent file differs from the shipped one only in what the human sets.
 fn only_set_by_the_human(shipped: &Shipped, rel: &str, have: &[u8]) -> bool {
-    use crate::judge::without_settings;
+    use crate::context::caller::judge::without_settings;
     let have = String::from_utf8_lossy(have);
     let of_role = shipped.agents.iter().find(|(p, _)| p == rel);
     of_role.is_some_and(|(_, text)| without_settings(text) == without_settings(&have))
@@ -215,6 +216,42 @@ pub fn check(shipped: &Shipped, claude_dir: &Path) -> Report {
     r.status_line_kept = wanted && !have_status.is_empty();
     r.status_line_missing = wanted && have_status.is_empty();
     r
+}
+
+/// The set this binary ships, as the build listed it.
+pub(crate) fn shipped() -> Shipped {
+    let fragment: serde_json::Value = serde_json::from_str(data::FRAGMENT).unwrap_or_default();
+    let (hooks, allow, status_line) = wants_from_fragment(&fragment);
+    Shipped {
+        files: data::FILES
+            .iter()
+            .map(|(p, h)| (p.to_string(), h.to_string()))
+            .collect(),
+        agents: data::AGENTS
+            .iter()
+            .map(|(p, text)| (p.to_string(), text.to_string()))
+            .collect(),
+        hooks,
+        allow,
+        deny: denies(&fragment),
+        status_line,
+        retired: data::RETIRED
+            .iter()
+            .map(|(p, hs)| (p.to_string(), hs.iter().map(|h| h.to_string()).collect()))
+            .collect(),
+    }
+}
+
+/// Whether the harness under `root` is behind what this engine ships. A harness is installed there when the
+/// installer left its list, when the settings run a hook of `bf`, or when a file of an older harness is there.
+/// Any other folder has no harness to be behind.
+pub(crate) fn out_of_date(root: &std::path::Path) -> bool {
+    let dir = root.join(".claude");
+    let report = check(&shipped(), &dir);
+    let installed = dir.join(".bf-harness").is_file()
+        || runs_a_bf_hook(&dir)
+        || !report.retired_present.is_empty();
+    installed && !report.current()
 }
 
 #[cfg(test)]

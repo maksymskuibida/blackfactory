@@ -2,6 +2,7 @@
 //! checklist that asks for rules worth keeping while a final gate waits.
 
 use crate::common;
+use crate::rule_files::rules;
 use crate::verify_final::{approve, records, verified};
 use common::*;
 use serde_json::Value;
@@ -205,4 +206,72 @@ fn a_session_under_another_and_an_agent_set_no_rule_of_the_intent() {
     assert_eq!(o.code, 0, "{}", o.all());
     let o = fx.in_harness("", &args);
     assert_eq!(o.code, 0, "{}", o.all());
+}
+
+/// RP-1 with these words, proposed at this level.
+fn proposed(level: &str) -> Fx {
+    let fx = Fx::light_intent();
+    fx.commit_all("rules");
+    fx.human("Good morning.");
+    fx.must(&["rule", "propose", "--level", level, "--text", TURNED_DOWN, "--why", "It pays."]);
+    fx.shows(&["decision", "list"]);
+    fx
+}
+
+const TURNED_DOWN: &str = "Merge nothing on a Friday.";
+
+/// What the command answers at this level for a rule that has a proposal, and that nothing came into force by it.
+fn again(fx: &Fx, level: &str, words: &str) -> (i32, String, Value) {
+    let args = ["rule", "propose", "--level", level, "--text", words, "--why", "It pays."];
+    let said = fx.bf(&args);
+    let answer = fx.bf(&[&args[..], &["--json"]].concat()).json();
+    assert!(rows(fx).is_empty(), "{level}: {}", said.all());
+    assert!(!fx.project().records_dir().join("rules.md").exists(), "{level}");
+    (said.code, said.stdout, answer)
+}
+
+#[test]
+fn a_rule_that_the_human_turned_down_or_has_to_answer_is_set_for_no_intent() {
+    for above in ["space", "factory"] {
+        for answers in [&[][..], &["I do not want RP-1."], &["I do not want RP-1.", "No, not that rule."]] {
+            let fx = proposed(above);
+            for (n, words) in answers.iter().enumerate() {
+                let o = word(&fx, words, &["--decline", "RP-1"]);
+                assert_eq!(o.code == 0, n == 0, "{words}: {}", o.all());
+            }
+            let is_closed = !answers.is_empty();
+            let at_intent = again(&fx, "intent", TURNED_DOWN);
+            assert_eq!((&at_intent.2["id"], &at_intent.2["closed"]), (&"RP-1".into(), &is_closed.into()));
+            // It is what the level of the proposal says, in the same words.
+            assert_eq!(at_intent, again(&fx, above, TURNED_DOWN), "{above} {answers:?}");
+            let broken = again(&fx, "intent", "- Merge nothing\n  on a Friday.");
+            assert_eq!(broken, at_intent, "{above} {answers:?}");
+        }
+    }
+    // Another rule is set as before.
+    let fx = proposed("space");
+    fx.must(&["rule", "propose", "--level", "intent", "--text", "Merge nothing on a Sunday.", "--why", "It pays."]);
+    assert_eq!(rows(&fx).len(), 1);
+}
+
+/// A file that a turn took away waits as a proposal of no text. It is no answer to a rule.
+#[test]
+fn a_rule_file_that_was_taken_away_holds_up_no_rule_of_an_intent() {
+    for path in ["factory/policy.toml", "CLAUDE.md"] {
+        for is_closed in [false, true] {
+            let r = rules();
+            r.starts();
+            std::fs::remove_file(r.path(path)).unwrap();
+            r.ends();
+            assert!(r.row("RP-1").is_some(), "{path}: {:?}", r.list());
+            if is_closed {
+                r.shows_the_list();
+                let o = r.word("I do not want RP-1.", &["--decline", "RP-1"]);
+                assert_eq!(o.code, 0, "{}", o.all());
+            }
+            let args = ["rule", "propose", "--level", "intent", "--text", TURNED_DOWN, "--why", "It pays."];
+            let o = r.fx.must(&args);
+            assert_eq!(rows(&r.fx).len(), 1, "{path} {is_closed}: {}", o.all());
+        }
+    }
 }

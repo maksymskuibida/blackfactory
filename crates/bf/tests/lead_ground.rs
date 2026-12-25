@@ -3,8 +3,8 @@
 
 use crate::common;
 use bf::around::hooktable;
-use bf::around::who::{under_another, Who};
-use bf::events::{self, Event, Scope, LEAD_KINDS};
+use bf::context::caller::who::{under_another, Who};
+use bf::events::{Event, Scope, LEAD_KINDS};
 use bf::statecache::Cx;
 use common::*;
 use serde_json::{json, Value};
@@ -327,7 +327,7 @@ fn two_intents() -> TwoIntents {
     let p = two.project("default", "beta");
     for name in ["alpha", "beta"] {
         let made = Event::new("intent.created", json!({"space": "default", "intent": name}));
-        events::append_to(&p, &Scope::Workspace, made).unwrap();
+        bf::context::record::append_to(&p, &Scope::Workspace, made).unwrap();
     }
     p.write_guard().unwrap();
     two
@@ -506,11 +506,11 @@ fn a_worker_stays_under_another_when_its_intent_is_archived() {
     let two = two_intents();
     let (alpha, beta) = (two.project("default", "alpha"), two.project("default", "beta"));
     let brief = json!({"session": "worker", "text": BRIEF, "reason": "x"});
-    events::append(&alpha, "human.turn.rejected", brief).unwrap();
+    bf::context::record::append(&alpha, "human.turn.rejected", brief).unwrap();
     let under = || under_another(&mut Cx::uncached(&beta), &Who::session(Some("worker")));
     assert!(under());
     let gone = Event::new("intent.archived", json!({"space": "default", "intent": "alpha"}));
-    events::append_to(&beta, &Scope::Workspace, gone).unwrap();
+    bf::context::record::append_to(&beta, &Scope::Workspace, gone).unwrap();
     let mut cx = Cx::uncached(&beta);
     let known = cx.registry().unwrap();
     assert!(known.intent("default", "alpha").unwrap().archived);
@@ -521,7 +521,7 @@ fn a_worker_stays_under_another_when_its_intent_is_archived() {
 fn the_log_takes_the_lines_of_the_leads_tools_and_decides_nothing_by_them() {
     let fx = Fx::light_intent();
     let p = fx.project();
-    let before = serde_json::to_value(events::replay(&p).unwrap()).unwrap();
+    let before = serde_json::to_value(bf::state::fold::replay(&p).unwrap()).unwrap();
     let checklist = fx.must(&["next", "--json"]).json()["checklist"].clone();
     let intent = Scope::Intent {
         space: p.space().to_string(),
@@ -532,9 +532,9 @@ fn the_log_takes_the_lines_of_the_leads_tools_and_decides_nothing_by_them() {
             .iter()
             .map(|k| Event::new(k, json!({"id": "x", "why": "a reason"})))
             .collect();
-        events::append_many_to(&p, scope, lines).unwrap();
+        bf::context::record::append_many_to(&p, scope, lines).unwrap();
     }
-    let mut after = serde_json::to_value(events::replay(&p).unwrap()).unwrap();
+    let mut after = serde_json::to_value(bf::state::fold::replay(&p).unwrap()).unwrap();
     assert_eq!(after["chain_ok"], true, "{after}");
     let count = before["event_count"].as_u64().unwrap() + LEAD_KINDS.len() as u64;
     assert_eq!(after["event_count"], count);
@@ -672,7 +672,7 @@ fn a_command_of_the_leads_tools_learns_its_caller_from_the_guard_once() {
     let take = |words: &str| {
         let words: Vec<String> = words.split(' ').map(String::from).collect();
         let args = bf::cli::Args::parse(&words);
-        let who = bf::guard::caller::take(&fx.project(), &args).ok()?;
+        let who = bf::context::caller::take(&fx.project(), &args).ok()?;
         Some(who.who())
     };
     // Two workers attach their records for one duty at the same moment.
@@ -737,7 +737,7 @@ impl Calls<'_> {
     fn take(&self, words: &[&str]) -> Option<String> {
         let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
         let args = bf::cli::Args::parse(&words);
-        let who = bf::guard::caller::take(&self.fx.project(), &args).ok()?;
+        let who = bf::context::caller::take(&self.fx.project(), &args).ok()?;
         Some(who.who())
     }
 }
@@ -774,7 +774,7 @@ fn each_call_of_a_line_has_the_folder_of_its_own_intent() {
     let take = |intent: &str, words: &[&str]| {
         let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
         let p = two.project("default", intent);
-        bf::guard::caller::take(&p, &bf::cli::Args::parse(&words)).is_ok()
+        bf::context::caller::take(&p, &bf::cli::Args::parse(&words)).is_ok()
     };
     assert!(!take("beta", &["duty", "drop", "a"]), "alpha's");
     assert!(take("alpha", &["duty", "drop", "a"]));

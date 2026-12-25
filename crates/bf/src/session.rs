@@ -9,12 +9,14 @@
 //! to nothing and acts in no intent. The flags change no session (D-51).
 
 pub mod current;
-pub use current::workspace_current;
+pub use which::{of_root, workspace_current, workspace_current_cx};
 pub mod files;
 pub mod id;
+pub mod marks;
 pub mod notice;
 pub mod proc;
 pub mod state;
+mod which;
 
 pub use crate::base::context::{Ctx, Named, SessionSource};
 pub use crate::base::home;
@@ -44,7 +46,7 @@ fn resolve_with(
 ) -> R<Ctx> {
     let base = root.map(|r| Layout::new(r.to_path_buf()));
     let current = if with_current && intent.is_none() {
-        root.and_then(current::of_root)
+        root.and_then(of_root)
     } else {
         None
     };
@@ -164,7 +166,7 @@ pub fn settle(p: &crate::store::Project, c: &Ctx) -> R<()> {
         return Ok(());
     }
     if c.no_space && files::read(p, id)?.is_none() {
-        files::settle_new(p, id)?;
+        marks::settle_new(p, id)?;
     }
     Ok(())
 }
@@ -188,7 +190,7 @@ pub fn note_event_kinds(p: &crate::store::Project, kinds: &[String]) {
             && !k.starts_with("hook.")
     });
     if works {
-        let _ = files::mark_conductor(p, id);
+        let _ = marks::mark_conductor(p, id);
     }
 }
 

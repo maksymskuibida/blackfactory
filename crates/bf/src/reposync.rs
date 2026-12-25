@@ -7,12 +7,12 @@
 //! nothing else asks for it. The space's policy says whether the engine does it by itself
 //! (`[repo] sync = "auto"`) or takes the human's word once (`"ask"`).
 
-use crate::around::worktrees;
-use crate::events::workspace::{self};
 use crate::events::{self, Event, Scope};
 use crate::lock::guards;
+use crate::project::worktrees;
 use crate::refusal::{from_key, R};
 use crate::remote::shown_name;
+use crate::state::workspace::{self};
 use crate::statecache::Cx;
 use crate::store::Repo;
 use crate::strings::t;
@@ -104,13 +104,14 @@ fn sync_one(
     let Some(remote) = gitx::remote_of(&r.path) else {
         return stopped(cx, r, point, "", &local, fail_no_remote(r));
     };
-    if let Err(stop) = main_checkout(r) {
+    let folders = Folders::of(r);
+    if let Err(stop) = main_checkout(r, &folders) {
         return stopped(cx, r, point, &remote, &local, stop);
     }
     // The human's word, once, when the policy asks for it: taken under the repository's lock, before
     // the remote is reached.
     take_word(cx, ctx, r, quote)?;
-    match bring_in(r, &remote, &local) {
+    match bring_in(r, &folders, &remote, &local) {
         Ok(ended) => recorded(cx, r, point, &remote, ended),
         Err(stop) => stopped(cx, r, point, &remote, &local, stop),
     }
@@ -130,17 +131,32 @@ fn fail_no_remote(r: &Repo) -> Stop {
     }
 }
 
+/// What git says of the folders of a repository. No fetch and no commit changes it, so one sync asks once.
+struct Folders {
+    git: Option<String>,
+    common: Option<String>,
+    top: Option<String>,
+}
+
+impl Folders {
+    fn of(r: &Repo) -> Folders {
+        let say = |what: &str| gitx::must(&r.path, &["rev-parse", what]).ok();
+        Folders {
+            git: say("--git-dir"),
+            common: say("--git-common-dir"),
+            top: say("--show-toplevel"),
+        }
+    }
+}
+
 /// The folders that have the main branch checked out: the repository's own, or a linked worktree of it. The files
 /// there have to move with the branch. A worktree whose folder is gone for good has no files.
-fn main_checkouts(r: &Repo) -> R<Vec<PathBuf>> {
-    let folder = |what: &str| {
-        let said = gitx::must(&r.path, &["rev-parse", what]).ok()?;
-        std::fs::canonicalize(r.path.join(said)).ok()
-    };
+fn main_checkouts(r: &Repo, folders: &Folders) -> R<Vec<PathBuf>> {
+    let folder = |said: &Option<String>| std::fs::canonicalize(r.path.join(said.as_ref()?)).ok();
     // git names the main worktree first, and not always by the folder it is in. The repository's own folder is asked
     // for its branch itself, so its entry is left out here.
-    let is_main = folder("--git-dir") == folder("--git-common-dir");
-    let top = folder("--show-toplevel");
+    let is_main = folder(&folders.git) == folder(&folders.common);
+    let top = folder(&folders.top);
     let list = gitx::must(&r.path, &["worktree", "list", "--porcelain"])?;
     let others = worktrees::parse_porcelain(&list)
         .into_iter()
@@ -159,8 +175,8 @@ fn main_checkouts(r: &Repo) -> R<Vec<PathBuf>> {
 /// Where the main branch is checked out, when one place at most has it and nothing stands in the way there. Changes
 /// that are not committed do: a fast-forward would have to write into the files those changes sit in. Where the main
 /// branch is checked out nowhere, its name is moved without touching a tree.
-fn main_checkout(r: &Repo) -> Result<Option<PathBuf>, Stop> {
-    let mut all = main_checkouts(r).map_err(|fail| Stop {
+fn main_checkout(r: &Repo, folders: &Folders) -> Result<Option<PathBuf>, Stop> {
+    let mut all = main_checkouts(r, folders).map_err(|fail| Stop {
         why: "fast_forward",
         fail,
     })?;
@@ -232,7 +248,7 @@ fn take_word(cx: &mut Cx, ctx: &crate::session::Ctx, r: &Repo, quote: &str) -> R
     let _held = guards::workspace(cx, &t("lock.step.write_workspace_log", &[]))?;
     let mut fields = intents::said_fields(&said);
     fields["space"] = json!(space);
-    events::append_to(
+    crate::context::record::append_to(
         p,
         &Scope::Workspace,
         Event::new("repo.sync.allowed", fields),
@@ -242,7 +258,7 @@ fn take_word(cx: &mut Cx, ctx: &crate::session::Ctx, r: &Repo, quote: &str) -> R
 }
 
 /// Fetch the remote's main branch and move the local one to it when that is a straight line forward.
-fn bring_in(r: &Repo, remote: &str, local: &str) -> Result<Ended, Stop> {
+fn bring_in(r: &Repo, folders: &Folders, remote: &str, local: &str) -> Result<Ended, Stop> {
     let b = &r.branch;
     let spec = format!("+refs/heads/{b}:refs/remotes/{remote}/{b}");
     let fetched = gitx::run_net(&r.path, &["fetch", "--quiet", remote, &spec], &[]);
@@ -269,7 +285,7 @@ fn bring_in(r: &Repo, remote: &str, local: &str) -> Result<Ended, Stop> {
     }
     let came = count(r, &format!("{local}..{remote_tip}"));
     // Asked again: the fetch took its time.
-    let moved = match main_checkout(r)? {
+    let moved = match main_checkout(r, folders)? {
         // A file that git ignores there and that the remote brings is not written over either.
         Some(at) => gitx::run(
             &at,
@@ -435,6 +451,6 @@ fn append(cx: &mut Cx, kind: &str, mut data: Value) -> R<()> {
     data["space"] = json!(p.space());
     data["intent"] = json!(p.intent());
     let _held = guards::workspace(cx, &t("lock.step.write_workspace_log", &[]))?;
-    events::append_to(p, &Scope::Workspace, Event::new(kind, data))?;
+    crate::context::record::append_to(p, &Scope::Workspace, Event::new(kind, data))?;
     Ok(())
 }

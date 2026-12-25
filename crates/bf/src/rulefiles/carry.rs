@@ -9,11 +9,11 @@ use super::watch::{
     advice_path, below_top, canon, is_raw, link_text, render, stands_for_other, Watch, LIMIT,
 };
 use crate::around::way;
-use crate::events::rulefile::closed_texts;
 use crate::events::{load_whole, Place};
 use crate::gitx::{self, How};
 use crate::refusal::{refuse_owned, R};
 use crate::remote::{copy_first, shown_dir, Factory};
+use crate::state::rulefiles::in_force::closed_texts;
 use crate::store::Project;
 use crate::strings::t;
 use std::collections::BTreeMap;

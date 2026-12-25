@@ -210,7 +210,7 @@ fn a_human_turn_from_a_worktree_is_recorded_in_the_main_checkout_and_quoted_ther
     let o = fx.bf_in(&wt, &["word", "--absent", "--quote", "I am away from now on."]);
     assert_eq!(o.code, 0, "{}", o.all());
     // The flag stands in the main checkout.
-    let st = bf::events::replay(&fx.project()).unwrap();
+    let st = bf::state::fold::replay(&fx.project()).unwrap();
     assert!(st.absent.on, "the flag is not set in the main checkout");
     assert!(st.turns.iter().any(|t| t.used), "the turn is not used");
     copy_untouched(&wt);

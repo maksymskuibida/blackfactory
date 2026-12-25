@@ -32,29 +32,36 @@ pub(super) const TURN: &[(&str, In)] = &[("turn", In::Named("log"))];
 pub(super) const WORD: &[(&str, In)] = &[("word.turn", In::Named("word.log"))];
 pub(super) const MESSAGE: &[(&str, In)] = &[("message", In::Named("log"))];
 
-pub(super) const fn row(kind: &'static str, lines: &'static [(&'static str, In)]) -> Row {
+/// A row without its kind, which the table fills in.
+pub(super) const fn row(lines: &'static [(&'static str, In)]) -> Row {
     Row {
-        kind,
+        kind: "",
         lines,
         counted: None,
         names: &[],
     }
 }
 
-pub(super) const fn naming(kind: &'static str, names: &'static [&'static str]) -> Row {
+pub(super) const fn naming(names: &'static [&'static str]) -> Row {
+    Row { names, ..row(NONE) }
+}
+
+pub(super) const fn counting(letter: &'static str, field: &'static str) -> Row {
     Row {
-        kind,
-        lines: NONE,
-        counted: None,
-        names,
+        counted: Some((letter, field)),
+        ..row(NONE)
     }
 }
 
-pub(super) const fn counting(kind: &'static str, letter: &'static str, field: &'static str) -> Row {
-    Row {
-        kind,
-        lines: NONE,
-        counted: Some((letter, field)),
-        names: &[],
+impl Row {
+    pub(super) const fn names(self, names: &'static [&'static str]) -> Row {
+        Row { names, ..self }
+    }
+
+    pub(super) const fn counted(self, letter: &'static str, field: &'static str) -> Row {
+        Row {
+            counted: Some((letter, field)),
+            ..self
+        }
     }
 }

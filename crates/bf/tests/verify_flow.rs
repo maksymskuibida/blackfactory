@@ -3,7 +3,7 @@
 //! failing verification is recorded.
 
 use crate::common;
-use bf::guard::caller::Caller;
+use bf::context::caller::Caller;
 use bf::refusal::Fail;
 use bf::statecache::Cx;
 use bf::verify::record::{record, Handed, Recorded};

@@ -276,6 +276,81 @@ if [ "$seam" != "false" ]; then
 fi
 harness_version="$ver"
 
+# In a project folder .claude/ is part of what a verification saw, so an install can leave a final gate that waits
+# for its yes, or a verification under way, standing on files that are no more. That is said before anything is
+# written, and again at the end, with the two ways that work after the install. A workspace's .claude/ is in no code
+# repository, and files that git ignores are in no content. An archived intent is passed over.
+# The logs say which gate is the final one and which verification is open. The engine says whether the gate still
+# waits; when it cannot say, the gate is taken to wait.
+open_work() {
+  python3 - "$project" "$bin" <<'PYW'
+import sys, json, os, glob, subprocess
+project, engine = sys.argv[1], sys.argv[2]
+def ask(*args):
+    o = subprocess.run([engine] + list(args), cwd=project, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+    return json.loads(o.stdout)
+try:
+    rows = ask("intent", "list", "--all", "--all-spaces", "--json")["intents"]
+    archived = {(r["space"], r["name"]) for r in rows if r["archived"]}
+except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+    archived = set()
+runs = [("default", "first", os.path.join(project, "factory/log/events.jsonl"))]
+for path in sorted(glob.glob(os.path.join(glob.escape(project), "factory/spaces/*/intents/*/log/events.jsonl"))):
+    parts = path.split(os.sep)
+    runs.append((parts[-5], parts[-3], path))
+for space, intent, path in runs:
+    if (space, intent) in archived:
+        continue
+    gate, started, closed = None, None, set()
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                    kind = e.get("kind")
+                except (ValueError, AttributeError):
+                    continue
+                if kind == "gate.opened" and e.get("gate_kind") == "final":
+                    gate = e.get("gate")
+                elif kind == "verify.started":
+                    started = e.get("n")
+                elif kind in ("verify.recorded", "verify.abandoned"):
+                    closed.add(e.get("n"))
+    except OSError:
+        continue
+    if started is not None and started not in closed:
+        print("verify", "V-%s" % started, intent)
+    if gate is None:
+        continue
+    try:
+        gates = ask("status", "--json", "--space", space, "--intent", intent)["gates"]
+        row = next(g for g in gates if g["name"] == gate)
+        waits = not (row.get("approved") or row.get("moved") or "outdated" in row)
+    except (OSError, ValueError, KeyError, TypeError, StopIteration, subprocess.SubprocessError):
+        waits = True
+    if waits:
+        print("gate", gate, intent)
+PYW
+}
+# git answers for several paths as soon as it ignores one of them, so each is asked for alone.
+ignored() { git -C "$project" check-ignore -q "$1" 2>/dev/null; }
+open_found=""
+if [ "$mode" = "project" ] && ! { ignored .claude/settings.json && ignored .claude/skills/factory/SKILL.md; }; then
+  open_found="$(open_work || true)"
+fi
+warn_open() {
+  local what name intent
+  while read -r what name intent; do
+    case "$what" in
+      gate) sayerr install.warning.open_gate name="$name" intent="$intent" ;;
+      verify) sayerr install.warning.open_verification name="$name" intent="$intent" ;;
+    esac
+  done <<EOF_OPEN
+$open_found
+EOF_OPEN
+}
+warn_open
+
 changed=0
 not_installed=0
 command_names=""
@@ -849,6 +924,8 @@ with open(out, "w") as f:
 chmod 644 "$list_tmp"
 install_file "$list_tmp" "$project/.claude/.bf-harness"
 ignored="$(printf '%s.claude/.bf-harness\n' "$written" | git -C "$project" check-ignore --stdin 2>/dev/null | LC_ALL=C sort -u | wc -l | tr -d ' ' || true)"
+# The old copies, of this run and of earlier ones, that `git add .claude` would take into a commit.
+copies="$(git -C "$project" ls-files -z --others --exclude-standard -- .claude 2>/dev/null | tr '\0' '\n' | grep -cE '\.bak(\.[0-9]+)?$' || true)"
 
 echo
 if [ "$not_installed" -gt 0 ]; then
@@ -856,6 +933,9 @@ if [ "$not_installed" -gt 0 ]; then
 fi
 if [ "$ignored" -gt 0 ]; then
   sayerr install.warning.ignored count="$ignored"
+fi
+if [ "${copies:-0}" -gt 0 ]; then
+  sayerr install.warning.copies count="$copies"
 fi
 if [ -n "$command_names" ]; then
   say install.commands names="$command_names"
@@ -883,6 +963,7 @@ if [ "$mode" = "workspace" ]; then
 else
   say install.next.project
 fi
+warn_open
 if [ "$not_installed" -gt 0 ]; then
   exit 1
 fi

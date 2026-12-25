@@ -13,19 +13,10 @@ fn read(rel: &str) -> String {
     fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
-/// The words of the table that run in the shipped engine: a word with at least one row whose class is not
-/// `Old`.
+/// The words of the table that run in the shipped engine: a word with at least one row that is not gone.
 fn served_words() -> BTreeSet<String> {
-    let source = read("crates/bf/src/cli/table.rs");
-    let start = source.find("const TABLE").expect("the table of commands");
-    let table = &source[start..];
-    let table = &table[..table.find("\n];").expect("the end of the table")];
-    table
-        .split("row(")
-        .skip(1)
-        .filter(|row| !row.contains("Class::Old"))
-        .filter_map(|row| row.split('"').nth(1).map(str::to_string))
-        .collect()
+    let served = bf::base::commands::ROWS.iter().filter(|r| !r.is_gone && !r.word.is_empty());
+    served.map(|r| r.word.to_string()).collect()
 }
 
 /// The words the headings of the document name, as `bf <word>`.

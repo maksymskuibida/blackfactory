@@ -450,7 +450,7 @@ fn a_named_session_and_the_humans_word_set_and_drop_a_duty() {
     let base = ["duty", "add", "tests", "--for", "everyone", "--proof", "check", "--why", "x"];
     let named = |kind: &str| {
         let line = bf::events::Event::new(kind, json!({"session": WORKER, "by": LEAD}));
-        bf::events::append_to(&fx.project(), &bf::events::Scope::Workspace, line).unwrap();
+        bf::context::record::append_to(&fx.project(), &bf::events::Scope::Workspace, line).unwrap();
     };
     named(bf::events::SETTER_ADDED);
     ok(run(&fx, session(WORKER), &base));
@@ -961,7 +961,7 @@ fn an_archived_intent_turns_nobody_back() {
     let event = json!({"space": "default", "intent": "alpha"});
     let line = bf::events::Event::new("intent.archived", event);
     let p = two.project("default", "alpha");
-    bf::events::append_to(&p, &bf::events::Scope::Workspace, line).unwrap();
+    bf::context::record::append_to(&p, &bf::events::Scope::Workspace, line).unwrap();
     two.bf_env(&["status", "--intent", "alpha"], &[]);
     assert_eq!(fs::read_dir(&kept).unwrap().count(), 0);
 }

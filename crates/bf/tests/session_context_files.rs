@@ -388,7 +388,7 @@ fn switch(
     to: &files::Place,
     words: Option<files::Words>,
 ) -> bf::refusal::R<files::SessionFile> {
-    files::switch_with(p, id, to, words, None)
+    bf::context::ties::switch_with(p, id, to, words, None)
 }
 
 /// The events of the intent's log in hand: the session's events go to the intent's own log (U-9).
@@ -422,11 +422,11 @@ fn a_new_session_is_given_a_file_tied_to_nothing_with_no_event() {
     let fx = Fx::new();
     let p = fx.project();
     let before = intent_count(&p);
-    let f = files::settle_new(&p, "sess-1").unwrap();
+    let f = bf::session::marks::settle_new(&p, "sess-1").unwrap();
     assert_eq!((f.space.clone(), f.intent.clone()), (None, None));
     assert_eq!(intent_count(&p), before, "no tie, no event");
     // A second call changes nothing and writes nothing.
-    assert_eq!(files::settle_new(&p, "sess-1").unwrap(), f);
+    assert_eq!(bf::session::marks::settle_new(&p, "sess-1").unwrap(), f);
     assert_eq!(intent_count(&p), before);
     // The file on disk holds no mark: the field is gone from what the engine writes.
     let text = fs::read_to_string(files::path(&p, "sess-1").unwrap()).unwrap();
@@ -562,7 +562,7 @@ fn the_conductor_mark_is_kept_for_good_and_a_file_removal_never_shortens_the_lis
     let p = fx.project();
     tied(&p, "sess-c", "default", Some("first"));
     assert!(!files::read(&p, "sess-c").unwrap().unwrap().conductor);
-    files::mark_conductor(&p, "sess-c").unwrap();
+    bf::session::marks::mark_conductor(&p, "sess-c").unwrap();
     assert!(files::read(&p, "sess-c").unwrap().unwrap().conductor);
     assert_eq!(files::marked_ids(&p), vec!["sess-c".to_string()]);
     // A switch clears nothing.
@@ -580,7 +580,7 @@ fn the_conductor_mark_is_kept_for_good_and_a_file_removal_never_shortens_the_lis
     fs::remove_file(files::path(&p, "sess-c").unwrap()).unwrap();
     assert_eq!(files::marked_ids(&p), vec!["sess-c".to_string()]);
     // A new file of that id carries the mark again.
-    let f = files::settle_new(&p, "sess-c").unwrap();
+    let f = bf::session::marks::settle_new(&p, "sess-c").unwrap();
     assert!(f.conductor);
 }
 
@@ -647,7 +647,7 @@ fn a_command_that_writes_work_to_a_log_gains_the_conductor_mark_and_keeps_it() {
 fn old_files_are_removed_at_a_tie_and_nothing_is_printed() {
     let fx = Fx::new();
     let p = fx.project();
-    files::settle_new(&p, "sess-old").unwrap();
+    bf::session::marks::settle_new(&p, "sess-old").unwrap();
     let path = files::path(&p, "sess-old").unwrap();
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(31 * 24 * 3600);
     fs::File::options()
@@ -656,7 +656,7 @@ fn old_files_are_removed_at_a_tie_and_nothing_is_printed() {
         .unwrap()
         .set_modified(old)
         .unwrap();
-    files::settle_new(&p, "sess-new").unwrap();
+    bf::session::marks::settle_new(&p, "sess-new").unwrap();
     assert!(!path.exists());
     assert!(files::path(&p, "sess-new").unwrap().exists());
 }

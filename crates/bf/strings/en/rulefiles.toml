@@ -37,7 +37,7 @@
 "rulefiles.keep_no_yes.do_this.2" = "When they want the text from before back, put it into the file."
 "rulefiles.keep_no_yes.worked_when" = "`bf word` records a message that says keep or yes."
 "rulefiles.keep_unclear.refused" = "accept the change of {path} on these words"
-"rulefiles.keep_unclear.because" = "no judge reads a Keep, and these words can mean the text from before, as `Keep {path}` can"
+"rulefiles.keep_unclear.because" = "no judge reads a Keep, and these words can mean the text from before"
 "rulefiles.keep_unclear.do_this.1" = "Ask the human for one plain sentence and nothing beside it: `Keep {id}` or `I approve the change of {say}`.\n     {keeps}"
 "rulefiles.keep_unclear.do_this.2" = "In a question box the answers to pick are such whole sentences. The engine does not read a bare Yes."
 "rulefiles.keep_unclear.do_this.3" = "When they want the text from before back, put it into the file."
@@ -50,7 +50,8 @@
 
 "rulefiles.entry.proposal" = "A change of {path} waits as a proposal. Saying that the list was seen closes it and leaves the accepted text in force."
 "rulefiles.entry.unsealed" = "A change of {path} waits as a proposal, made by {who} on a machine without the key, not sealed. Saying that the list was seen closes it and leaves the accepted text in force."
-"rulefiles.entry.outside" = "{path} was changed outside a turn and is not accepted: the engine and the sync go on with the accepted text. Only Keep {id} accepts the change."
+"rulefiles.entry.outside" = "{path} was changed outside a turn and is not accepted: the engine and the sync go on with the accepted text. Only `Keep {id}` or `I approve the change of {say}` accepts it."
+"rulefiles.entry.outside_named" = "{path} was changed outside a turn and is not accepted: the engine and the sync go on with the accepted text. Only `Keep {id}`, `Keep {path}` or `I approve the change of {say}` accepts it."
 "rulefiles.entry.first" = "These rule files were taken as accepted as they stand: {files}. From now on a change of them needs your words."
 "rulefiles.entry.taken" = "You took the log as it stood. With it these rule files came into force with a text that this machine had not accepted: {files}. Read them."
 # What the answer leaves in the file, under each entry and question about it: "keep", and for a proposal a plain no.
@@ -192,9 +193,9 @@
 "rulefiles.push.commit" = "Or commit the accepted text, which the file holds: `git -C {dir} commit -m \"Accepted rules\" -- {path}`."
 "rulefiles.push.restore" = "Or put the accepted text back: `git -C {dir} restore --source={tip} -- {path} && git -C {dir} commit -m \"Accepted rules\" -- {path}`."
 "rulefiles.push.remove" = "Or take the file away again: `git -C {dir} rm -- {path} && git -C {dir} commit -m \"Accepted rules\" -- {path}`."
-"rulefiles.push.restore_kept" = "Or put the accepted text back. The file holds an edit that no commit has, so this keeps a copy of it in {copy} first: `{keep} && git -C {dir} restore --source={tip} -- {path} && git -C {dir} commit -m \"Accepted rules\" -- {path}`. Tell the human where the copy is."
-"rulefiles.push.remove_kept" = "Or take the file away again. It holds an edit that no commit has, so this keeps a copy of it in {copy} first: `{keep} && git -C {dir} rm -f -- {path} && git -C {dir} commit -m \"Accepted rules\" -- {path}`. Tell the human where the copy is."
-"rulefiles.push.edit_kept" = "Or write the accepted text of {path} back into the file. It holds an edit that no commit has, so keep a copy of it in {copy} first: `{keep}`. Tell the human where the copy is. Leave a section on the way of building as it is, and commit the file. The newest line `rulefile.accepted` of the workspace log holds the accepted text."
+"rulefiles.push.restore_kept" = "Or put the accepted text back. The file holds an edit that no commit has, so this keeps a copy of it in {copy} first: `{keep} && git -C {dir} restore --source={tip} -- {path} && git -C {dir} commit -m \"Accepted rules\" -- {path}`. Tell the human where the copy is. If `cmp` prints a line, the two files differ and it changed nothing: run the `bf` command again and take the step it prints then."
+"rulefiles.push.remove_kept" = "Or take the file away again. It holds an edit that no commit has, so this keeps a copy of it in {copy} first: `{keep} && git -C {dir} rm -f -- {path} && git -C {dir} commit -m \"Accepted rules\" -- {path}`. Tell the human where the copy is. If `cmp` prints a line, the two files differ and it changed nothing: run the `bf` command again and take the step it prints then."
+"rulefiles.push.edit_kept" = "Or write the accepted text of {path} back into the file. It holds an edit that no commit has, so keep a copy of it in {copy} first: `{keep}`. If `cmp` prints a line, the copy is not what the file holds: run the `bf` command again and take the step it prints then. Tell the human where the copy is. Leave a section on the way of building as it is, and commit the file. The newest line `rulefile.accepted` of the workspace log holds the accepted text."
 "rulefiles.push.edit" = "Or write the accepted text of {path} back into the file, leave a section on the way of building as it is, and commit the file. The newest line `rulefile.accepted` of the workspace log holds it."
 "rulefiles.push.worked_when" = "`bf sync` pushes."
 

@@ -274,21 +274,10 @@ fn a_worker_in_a_session_of_its_own_names_the_intent() {
 fn a_workspace_log_with_every_old_kind_reads_with_no_error() {
     let fx = Fx::light_intent();
     let p = fx.project();
-    let source = include_str!("../src/events/workspace.rs");
-    let mut kinds: Vec<String> = source
-        .split('"')
-        .skip(1)
-        .step_by(2)
-        .filter(|k| {
-            k.contains('.')
-                && !k.ends_with('.')
-                && k.chars().all(|c| c.is_ascii_lowercase() || c == '.' || c == '_')
-        })
-        .map(str::to_string)
-        .collect();
-    kinds.sort();
-    kinds.dedup();
-    assert!(kinds.len() > 15, "{kinds:?}");
+    // Every kind of the table, with one that only an engine from before the table wrote.
+    let table = bf::log::kinds::TABLE.iter().map(|r| r.kind);
+    let mut kinds: Vec<String> = table.chain(["intent.moved"]).map(str::to_string).collect();
+    assert!(kinds.len() > 60, "{kinds:?}");
     for made_up in ["checkpoint.closed", "policy.accept", "amend.open", "a.kind.nobody_knows"] {
         kinds.push(made_up.to_string());
     }
@@ -296,7 +285,7 @@ fn a_workspace_log_with_every_old_kind_reads_with_no_error() {
         let data = json!({"space": "old", "intent": "gone", "turn": 1, "quote": "yes", "text": "t",
             "repo": "app", "id": "RU-1", "session": "s"});
         // A kind the append itself refuses with these fields was never in a log that way.
-        let _ = bf::events::append_many_at(&p, bf::events::Place::Workspace, vec![(k.clone(), data)]);
+        let _ = bf::context::record::append_many_at(&p, bf::events::Place::Workspace, vec![(k.clone(), data)]);
     }
     let written = fs::read_to_string(p.workspace_log_path()).unwrap();
     assert!(written.contains("a.kind.nobody_knows"), "{written}");
@@ -305,7 +294,7 @@ fn a_workspace_log_with_every_old_kind_reads_with_no_error() {
         let o = fx.bf(args);
         assert_eq!(o.code, 0, "{args:?}: {}", o.all());
     }
-    let state = bf::events::replay_workspace(&p).unwrap();
+    let state = bf::state::workspace::replay_workspace(&p).unwrap();
     assert!(state.chain_ok);
 }
 

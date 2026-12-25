@@ -100,6 +100,139 @@ fn the_template_builds_the_page_with_an_engine_id_a_picture_and_a_record_that_sh
     assert_eq!(flagged, ["N-1"]);
 }
 
+/// Every file below a folder with its bytes.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir).unwrap() {
+        let path = e.unwrap().path();
+        match path.is_dir() {
+            true => out.extend(tree(&path)),
+            false => out.push((path.clone(), fs::read(&path).unwrap())),
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Run a command as `bf gate open` prints it, with the page tool of this repository.
+fn build(fx: &Fx, command: &str) {
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page/build.py");
+    let tool = format!("'{}'", tool.display());
+    let command = command.replace(".claude/skills/factory/page/build.py", &tool);
+    let o = Command::new("sh").args(["-c", &command]).current_dir(&fx.root).output().unwrap();
+    assert!(o.status.success(), "{command}: {}", String::from_utf8_lossy(&o.stderr));
+}
+
+/// Two runs of one project open a gate of the same name, each twice and by turns. Each has a page of its own with its own
+/// versions, and the pages that were built before under the name of the gate alone stay as they are.
+#[test]
+fn two_runs_with_a_gate_of_one_name_share_no_page() {
+    let fx = Fx::light_intent();
+    let first = fx.project().intent().to_string();
+    assert_eq!(fx.human("Please make an intent named second.").code, 0);
+    ok(&fx, &["intent", "new", "second", "--quote", "make an intent named second"]);
+    let runs = [first.as_str(), "second"];
+    let record = |run: &str, text: &str| {
+        let dir = fx.project().with_intent("default", run).unwrap().records_dir();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("design.md"), format!("# D\n\n## D\n- N-1 | promise | {text}\n")).unwrap();
+    };
+    let opened = |run: &str, round: u64| {
+        record(run, &format!("What {run} says in round {round}."));
+        if round > 1 {
+            assert_eq!(fx.human(&format!("Yes, change N-1 of {run}.")).code, 0);
+        }
+        ok(&fx, &["gate", "open", "plan", "--kind", "design", "--intent", run])
+    };
+    let command = |said: &str| {
+        let mut words = said.split('`').filter(|w| w.starts_with("python3 "));
+        words.next().unwrap_or_else(|| panic!("no command: {said}")).to_string()
+    };
+    let folder = |said: &str| {
+        let mut words = said.split('`').filter(|w| w.ends_with("/index.html"));
+        fx.root.join(words.next().unwrap()).parent().unwrap().to_path_buf()
+    };
+
+    // What an engine of before built for the first run, twice.
+    let pages = fx.root.join(".bf/pages");
+    let data = fx.root.join("before.json");
+    for version in [1, 2] {
+        let page = json!({"title": "Gate plan", "version": version, "name": "gate-plan", "sections": [{"name": "D",
+            "groups": [{"id": "", "name": "", "items": [{"id": "N-1", "kind": "promise", "text": format!("Round {version}.")}]}]}]});
+        fs::write(&data, page.to_string()).unwrap();
+        build(&fx, "python3 .claude/skills/factory/page/build.py before.json --name gate-plan --out .bf/pages");
+    }
+    let before = tree(&pages.join("gate-plan"));
+    assert!(before.iter().any(|(path, _)| path.ends_with("history.json")));
+
+    let mut folders = Vec::new();
+    for round in [1, 2] {
+        for run in runs {
+            let said = opened(run, round);
+            let kept: Vec<_> = tree(&pages).into_iter().filter(|(at, _)| !at.starts_with(folder(&said))).collect();
+            build(&fx, &command(&said));
+            for (at, bytes) in kept {
+                assert_eq!(fs::read(&at).unwrap(), bytes, "{run} {round} wrote {}", at.display());
+            }
+            let page = fs::read_to_string(folder(&said).join("index.html")).unwrap();
+            assert!(page.contains(&format!("What {run} says in round {round}.")));
+            let history = fs::read_to_string(folder(&said).join("history.json")).unwrap();
+            let history: Value = serde_json::from_str(&history).unwrap();
+            let versions: Vec<u64> = history["versions"].as_array().unwrap().iter().map(|v| v["version"].as_u64().unwrap()).collect();
+            assert_eq!(versions, (1..=round).collect::<Vec<u64>>(), "{run}");
+            folders.push(folder(&said));
+        }
+    }
+    assert_eq!(folders[0], folders[2], "one page for all rounds of a run");
+    assert_eq!(folders[1], folders[3]);
+    assert_ne!(folders[0], folders[1]);
+    assert_eq!(tree(&pages.join("gate-plan")), before);
+}
+
+/// The page of a run that was built under the name of the gate alone does not go on under the new name. The first page that is
+/// built there names the old one in one line, and no later page does.
+#[test]
+fn the_first_page_under_the_new_name_names_the_old_page() {
+    let fx = Fx::light_intent();
+    write(&fx, "design.md", "# D\n\n## D\n- N-1 | promise | It loads fast.\n");
+    let open_it = |gate: &str| {
+        let v: Value =
+            serde_json::from_str(&ok(&fx, &["gate", "open", gate, "--kind", "design", "--json"])).unwrap();
+        let path = PathBuf::from(v["data_json"].as_str().unwrap());
+        let data: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let command = format!(
+            "python3 .claude/skills/factory/page/build.py '{}' --name {} --out .bf/pages",
+            path.display(),
+            v["page"].as_str().unwrap()
+        );
+        (path, data, command)
+    };
+    let named = |data: &Value| {
+        let intro = data["intro"].as_str().unwrap();
+        intro.lines().filter(|l| l.contains("old page `gate-plan`")).count()
+    };
+    // As an engine of before left it: the data names the page by the gate alone.
+    let (path, mut data, _) = open_it("plan");
+    assert_eq!(named(&data), 0, "a gate that is new has no old page");
+    data["name"] = json!("gate-plan");
+    fs::write(&path, data.to_string()).unwrap();
+    build(&fx, &format!("python3 .claude/skills/factory/page/build.py '{}' --out .bf/pages", path.display()));
+
+    // Opened twice before a page is built: the one that is built has the line all the same.
+    assert_eq!(named(&open_it("plan").1), 1);
+    let (path, data, command) = open_it("plan");
+    assert_eq!(named(&data), 1, "{data}");
+    let text = fs::read_to_string(path.with_extension("md")).unwrap();
+    assert_eq!(text.matches("old page `gate-plan`").count(), 1, "{text}");
+    build(&fx, &command);
+    let page = fx.root.join(".bf/pages").join(data["name"].as_str().unwrap()).join("data.json");
+    let page: Value = serde_json::from_str(&fs::read_to_string(page).unwrap()).unwrap();
+    assert_eq!(named(&page), 1);
+
+    assert_eq!(named(&open_it("plan").1), 0, "the page before it has the line");
+    assert_eq!(named(&open_it("other").1), 0);
+}
+
 #[test]
 fn a_page_with_some_records_still_decides_on_all_of_them() {
     let fx = Fx::light_intent();

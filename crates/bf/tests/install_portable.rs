@@ -293,6 +293,42 @@ fn a_second_update_writes_over_no_earlier_copy() {
 }
 
 #[test]
+fn old_copies_that_a_commit_would_take_are_named_until_git_ignores_them() {
+    let machine = tempfile::tempdir().unwrap();
+    let project = machine.path().join("project");
+    let claude = project.join(".claude");
+    let warns = |count: usize| {
+        let said = String::from_utf8(install_output(machine.path(), None).stderr).unwrap();
+        let named = format!("git does not ignore the old copies in .claude/ ({count} with a name in .bak)");
+        assert_eq!(said.contains(&named), count > 0, "{count}: {said}");
+        assert_eq!(said.contains("the old copies"), count > 0, "{count}: {said}");
+        said
+    };
+    let git = |args: &[&str]| {
+        let o = Command::new("git").args(args).current_dir(&project).output().unwrap();
+        assert!(o.status.success(), "git {args:?}");
+        String::from_utf8(o.stdout).unwrap()
+    };
+    warns(0);
+    for text in ["the first edit\n", "the second edit\n"] {
+        fs::write(claude.join("agents/judge.md"), text).unwrap();
+        fs::write(claude.join("settings.json"), "{}").unwrap();
+        install(machine.path(), None);
+    }
+    // Two copies of each file: `.bak` and `.bak.1`. A run that changes nothing still says that they are there.
+    let said = warns(4);
+    let rule = said.split("add this line to .gitignore: ").nth(1).unwrap();
+    // The line it offers holds back every copy and nothing else.
+    fs::write(project.join(".gitignore"), rule.lines().next().unwrap()).unwrap();
+    warns(0);
+    git(&["add", "."]);
+    let staged = git(&["diff", "--cached", "--name-only"]);
+    assert!(!staged.contains(".bak"), "{staged}");
+    let copies = files(&claude).keys().filter(|f| f.contains(".bak")).count();
+    assert_eq!((copies, staged.lines().count()), (4, files(&claude).len() - 4 + 1), "{staged}");
+}
+
+#[test]
 fn a_hook_of_your_own_keeps_its_matcher_when_the_installer_changes_its_own() {
     let machine = tempfile::tempdir().unwrap();
     let claude = machine.path().join("project/.claude");

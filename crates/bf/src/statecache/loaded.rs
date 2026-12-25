@@ -10,35 +10,17 @@
 //! `renew` brings every filled cell forward from the two heads, and an append made through the context
 //! folds its own events in.
 
-/// A test build's hook between a summary's read and the stamps taken after it.
-#[cfg(feature = "test_seam")]
-pub mod seam {
-    use std::cell::RefCell;
-
-    type Hook = Box<dyn Fn()>;
-    thread_local! {
-        static AFTER_SUMMARY_READ: RefCell<Option<Hook>> = const { RefCell::new(None) };
-    }
-
-    pub(super) fn after_summary_read() {
-        AFTER_SUMMARY_READ.with(|h| {
-            if let Some(f) = h.borrow().as_ref() {
-                f();
-            }
-        });
-    }
-}
-
 use super::key::{self, Origin};
 use super::parts::{self, Identity};
-use crate::events::{
-    self, Appended, CachedHead, Fold, Item, Place, State, Tail, Words, WorkspaceState,
-};
+use crate::events::{self, Appended, CachedHead, Item, Place, Tail, Words};
 use crate::evidence::{self, Receipt};
-use crate::intents::Registry;
 use crate::refusal::{from_key, R};
+use crate::state::fold::Fold;
+use crate::state::fold::State;
+use crate::state::registry::Registry;
+use crate::state::summary::Summary;
+use crate::state::workspace::WorkspaceState;
 use crate::store::Project;
-use crate::summary::{self, Summary};
 use crate::util;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -86,10 +68,12 @@ pub struct Cx {
 /// taken before the read and again after it (F-881): a write by another process between the two leaves the
 /// content newer than the key, so such a summary is `settled: false` and the next renewal reads it again;
 /// the read's own write (a summary built and stored) is settled, its key taken after the store.
-struct HeldSummary {
-    summary: Summary,
-    stamp: Option<(u64, i64, i64, u64)>,
-    settled: bool,
+pub(crate) struct HeldSummary {
+    pub(crate) summary: Summary,
+    pub(crate) stamp: Option<(u64, i64, i64, u64)>,
+    pub(crate) settled: bool,
+    /// Says whether what it was read from is as it was. It is given with the summary, by the code that read it.
+    pub(crate) still: fn(&Project, &str, &str, &HeldSummary) -> bool,
 }
 
 fn words_of(p: &Project) -> Words {
@@ -176,7 +160,7 @@ impl Cx {
             // cell behind its head, which the next renewal sees.
             let head = head_pair(&self.p, Place::Workspace);
             let len = length_of(&self.p, Place::Workspace);
-            let (st, _) = events::workspace::replay_workspace_at(&self.p)?;
+            let (st, _) = crate::state::workspace::replay_workspace_at(&self.p)?;
             self.ws = Some(WsCell { st, head, len });
         }
         Ok(())
@@ -299,14 +283,14 @@ impl Cx {
         if self.derived.is_none() {
             if let (Some(cell), Some(ws)) = (&self.st, &self.ws) {
                 let mut st = cell.fold.state();
-                events::derive_human_with(&self.p, &mut st, &ws.st);
+                crate::state::fold::derive_human_with(&self.p, &mut st, &ws.st);
                 self.derived = Some(st);
             }
         }
         Ok(())
     }
 
-    /// The folded state of the intent's log, as `events::replay` gives it: the fold, and
+    /// The folded state of the intent's log, as `state::fold::replay` gives it: the fold, and
     /// `human_elsewhere` from the workspace state.
     pub fn state(&mut self) -> R<&State> {
         self.ensure_derived()?;
@@ -353,7 +337,7 @@ impl Cx {
         }
     }
 
-    /// The state of the log as it stands now, as `events::replay` gives it: from a read of the whole log, never from a
+    /// The state of the log as it stands now, as `state::fold::replay` gives it: from a read of the whole log, never from a
     /// part of the cache, so a line edited in place shows. One read serves every later ask, with the lines written since.
     /// A log that does not check is read as it stands, and its state says what is wrong with it.
     pub fn state_now(&mut self) -> R<&State> {
@@ -383,7 +367,7 @@ impl Cx {
             let mut st = self.st.as_ref().map(|c| c.fold.state()).unwrap_or_default();
             if self.ensure_ws().is_ok() {
                 if let Some(ws) = &self.ws {
-                    events::derive_human_with(&self.p, &mut st, &ws.st);
+                    crate::state::fold::derive_human_with(&self.p, &mut st, &ws.st);
                 }
             }
             self.derived = Some(st);
@@ -400,7 +384,7 @@ impl Cx {
         self.st = None;
         self.derived = None;
         let st = self.state_now()?;
-        events::require_sound(st)?;
+        crate::state::fold::require_sound(st)?;
         // A log with closed parts, or that names files beside it, is more than this read saw: the next ask reads it.
         let is_all = self.st.as_ref().is_some_and(|c| c.head.is_some())
             && !self.log()?.events.iter().any(events::sidecar::names_a_file);
@@ -476,30 +460,16 @@ impl Cx {
             .ok_or_else(|| refused("events.tail.unsound"))
     }
 
-    /// The sealed summary of another intent, read at most once by this context.
-    pub fn summary(&self, space: &str, name: &str) -> R<Summary> {
+    /// The summary of another intent that this context holds.
+    pub(crate) fn held_summary(&self, space: &str, name: &str) -> Option<Summary> {
         let key = (space.to_string(), name.to_string());
-        if let Some(h) = self.summaries.borrow().get(&key) {
-            return Ok(h.summary.clone());
-        }
-        // The key is taken before the read and again after it. When the two differ and the read did not
-        // write the file itself, another process wrote it in between and the content may be newer than the
-        // key: the held summary is not settled and the next renewal reads it again. A read that stored its
-        // own summary changed the key itself; the key after it is the one to keep.
-        let before = summary::file_stamp(&self.p, space, name);
-        let (s, stored) = summary::read_stored(&self.p, space, name)?;
-        #[cfg(feature = "test_seam")]
-        seam::after_summary_read();
-        let after = summary::file_stamp(&self.p, space, name);
-        self.summaries.borrow_mut().insert(
-            key,
-            HeldSummary {
-                summary: s.clone(),
-                stamp: after,
-                settled: stored || before == after,
-            },
-        );
-        Ok(s)
+        self.summaries.borrow().get(&key).map(|h| h.summary.clone())
+    }
+
+    /// Hold a summary that was read for this context (`standing::summary::of`).
+    pub(crate) fn hold_summary(&self, space: &str, name: &str, held: HeldSummary) {
+        let key = (space.to_string(), name.to_string());
+        self.summaries.borrow_mut().insert(key, held);
     }
 
     // ---- renewal ----
@@ -549,11 +519,9 @@ impl Cx {
         // the heads above, so each held summary is checked by one stat of its file, the head of its log and the files it
         // rests on.
         let p = &self.p;
-        self.summaries.borrow_mut().retain(|(space, name), h| {
-            h.settled
-                && summary::file_stamp(p, space, name) == h.stamp
-                && summary::holds(p, space, name, &h.summary)
-        });
+        self.summaries
+            .borrow_mut()
+            .retain(|(space, name), h| h.settled && (h.still)(p, space, name, h));
         Ok(())
     }
 
@@ -575,21 +543,6 @@ impl Cx {
 
     // ---- writes through the context ----
 
-    /// Append events to the intent's log through the context: the short section of C-48 from the head the
-    /// context holds, with the events folded in. When the section answers `NotExtending` the context takes
-    /// the log whole once, outside the lock, and calls the section again, refusing on a second miss.
-    pub fn append(&mut self, items: Vec<Item>) -> R<Vec<Value>> {
-        let owed = std::cell::Cell::new(false);
-        let done = self.append_through_impl(items, |p, items, head| {
-            events::append_items_owing(p, Place::Intent, items, head, &owed)
-        });
-        // The events are durable by now, so a table that cannot be renewed is left due for the end of the command.
-        if owed.get() && crate::guardtable::write(self).is_err() {
-            events::leave_guard_due(&self.p);
-        }
-        done
-    }
-
     /// `append` with the section given, for the test build alone.
     #[cfg(feature = "test_seam")]
     pub fn append_through(
@@ -600,9 +553,9 @@ impl Cx {
         self.append_through_impl(items, section)
     }
 
-    /// `append` with the short section given: the one place a test makes the section miss twice in a row,
+    /// `append` (`context::record`) with the short section given: the one place a test makes the section miss twice in a row,
     /// which a real log does only when another process rotates it twice meanwhile.
-    fn append_through_impl(
+    pub(crate) fn append_through_impl(
         &mut self,
         items: Vec<Item>,
         mut section: impl FnMut(&Project, Vec<Item>, &CachedHead) -> R<Appended>,
@@ -612,7 +565,7 @@ impl Cx {
             let head = self.st.as_ref().and_then(|c| c.head.clone());
             let Some(head) = head else {
                 // The log does not check: the whole check says why, and nothing is written after it.
-                events::require_chain(&self.p)?;
+                crate::state::fold::require_chain(&self.p)?;
                 return Err(refused("events.tail.unsound"));
             };
             match section(&self.p, items.clone(), &head)? {
@@ -676,11 +629,11 @@ impl Cx {
 
 /// The folded state of another intent's log, for the summary built from it (`summary::read` builds the
 /// summary of an intent the command is not placed at, so no ask of the command's context can give it).
-pub fn replay_of_intent(q: &Project) -> crate::refusal::R<crate::events::State> {
-    crate::events::replay(q)
+pub fn replay_of_intent(q: &Project) -> crate::refusal::R<crate::state::fold::State> {
+    crate::state::fold::replay(q)
 }
 
-/// The intent's log read whole and checked, for `events::ensure_head`, which opens a project before any
+/// The intent's log read whole and checked, for `bf init`, which opens a project before any
 /// context exists.
 pub fn log_whole(p: &Project) -> crate::refusal::R<crate::events::Log> {
     crate::events::load_log(p)

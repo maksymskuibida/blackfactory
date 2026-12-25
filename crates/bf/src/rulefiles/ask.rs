@@ -7,25 +7,28 @@ use super::list::{newly_named, settings_changed};
 use super::plain_answer::{plain_yes, reading, About, Reading};
 use super::propose::{other_form, own_proposals, put_in, state, Change};
 use super::quick::{self, Ask, Message, Pair, Quick};
-use super::rule::{is_archived, text_now, Step};
+use super::rule::{is_archived, step_of, text_now, Step};
+use super::seen::Seen;
 use super::stands::has_piece;
 use super::turn::watch_of;
 use super::watch::{is_raw, shown, Watch};
 use super::{accepted_line, sha_of};
+use crate::context::caller::asked::{asker_of, judge_of, not_judge, who, Called};
+use crate::context::caller::origin::{Recorded, Transcripts};
+use crate::context::record::append_many_at;
 use crate::decisions::names::Known;
-use crate::events::rulefile::knew;
 use crate::events::{
-    append_many_at, load_whole, Place, RULEFILE_ACCEPTED, RULEFILE_ASKED, RULEFILE_JUDGED,
-    RULEFILE_PROPOSED, TOKEN_HASH,
+    load_whole, Place, RULEFILE_ACCEPTED, RULEFILE_ASKED, RULEFILE_JUDGED, RULEFILE_PROPOSED,
+    TOKEN_HASH,
 };
+use crate::facts::reasons::{give_refusal, reason_of, with_new_ask};
 use crate::flow::decide::Reason;
 use crate::flowcmd::renamed::Renamed;
 use crate::flowcmd::token;
-use crate::flowcmd::verdict::{
-    asker_of, give_refusal, judge_of, not_judge, reason_of, who, with_new_ask, Called,
-};
+use crate::log::kinds::flow::{GATE_OPENED, LIST_SHOWN};
 use crate::refusal::{from_key, R};
 use crate::remote::own::space_of_rules;
+use crate::state::rulefiles::in_force::knew;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::{raw, t};
@@ -40,6 +43,17 @@ pub struct Item {
     pub proposal: Option<String>,
     pub was: Option<String>,
     pub now: Option<String>,
+}
+
+impl Item {
+    fn change(&self) -> Change {
+        Change {
+            path: self.path.clone(),
+            old: self.was.clone(),
+            new: self.now.clone(),
+            back: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,7 +76,6 @@ struct Said {
     /// The question of a picked answer. The judge reads it with the answer, but it is not the human's words.
     question: String,
     session: String,
-    prompt: String,
     /// The line itself.
     line: Value,
 }
@@ -81,7 +94,6 @@ fn messages(log: &str, events: &[Value]) -> Vec<Said> {
             text: of(e, "text"),
             question: crate::gates::question_of(e),
             session: of(e, "session"),
-            prompt: of(e, "prompt_id"),
             line: e.clone(),
         })
         .collect()
@@ -112,13 +124,22 @@ fn find_quote(
         return Err(from_key("rulefiles.ask.no_words", &[]));
     }
     let all = all_messages(cx, workspace)?;
-    let fits = |m: &&Said| {
-        m.text.contains(q)
-            && m.session == session
-            && !crate::gates::recorded_text_is_host(&m.text)
-            && crate::gates::not_typed(&p, &m.session, &m.prompt, &m.text).is_none()
+    let holds = |m: &&Said| {
+        let has = m.text.contains(q) && m.session == session;
+        has && !crate::gates::recorded_text_is_host(&m.text)
     };
-    let newest = all.iter().filter(fits).reduce(|a, b| {
+    let asked: Vec<&Said> = all.iter().filter(holds).collect();
+    let transcripts =
+        Transcripts::of(&p).expecting(asked.iter().map(|m| Recorded::of_line(&m.line)));
+    let mut mark = None;
+    let mut fits: Vec<&Said> = Vec::new();
+    for m in asked {
+        match transcripts.not_typed(Recorded::of_line(&m.line)) {
+            Some(found) => mark = Some(found),
+            None => fits.push(m),
+        }
+    }
+    let newest = fits.into_iter().reduce(|a, b| {
         if before(&a.message, &b.message, &all) {
             b
         } else {
@@ -126,7 +147,10 @@ fn find_quote(
         }
     });
     let said = newest.cloned();
-    let said = said.ok_or_else(|| from_key("rulefiles.ask.no_quote", &[]))?;
+    let said = said.ok_or_else(|| match mark {
+        Some(mark) => from_key("decisions.turn.not_typed", &[("mark", &mark)]),
+        None => from_key("rulefiles.ask.no_quote", &[]),
+    })?;
     Ok((said, all))
 }
 
@@ -169,12 +193,54 @@ fn refuse_turned_down(
         let mut own = all.iter().filter(|m| m.message == *said);
         let no_itself = own.any(|m| reading(&m.text, id, about) == Some(Reading::Declines));
         let names = |text: &str| reading(text, id, about).is_some();
-        let agrees = |text: &str| plain_yes(text, id, about);
+        let agrees = |m: &Said| plain_yes(&m.text, id, about);
         if no_itself || newer_against(said, all, &names, &agrees).is_some() {
             return Err(from_key("rulefiles.ask.turned_down", &[("id", id)]));
         }
     }
     Ok(())
+}
+
+/// The mark of a pair of an ask whose change was on the list as one made by hand.
+const BY_HAND: &str = "by_hand";
+
+/// Refuse a change by hand that newer words on its file speak against, with the check of `bf word --keep`. It is for a change
+/// that was on the list by the time the judge was asked: another session can put an edit of this turn there later, and no
+/// Keep was asked for then. It answers the same after the human took the change out of the file.
+fn refuse_newer_on_file(cx: &mut Cx, said: &Message, change: &Change, all: &[Said]) -> R<()> {
+    let naming = Naming::with(cx.project(), Some(change));
+    let here = Here::of(cx)?;
+    naming.refuse_newer(said, all, &super::list::outside_id(change), &here)
+}
+
+/// The changes by hand that stand in their files now, and where the lines of the intent showed each.
+struct Here {
+    standing: BTreeSet<String>,
+    seen: Seen,
+    log: String,
+}
+
+impl Here {
+    fn of(cx: &mut Cx) -> R<Here> {
+        let p = cx.project().clone();
+        let lines = match p.layout.has_intent() {
+            true => cx.log_lines()?,
+            false => Vec::new(),
+        };
+        Ok(Here {
+            standing: super::list::standing(&p),
+            seen: Seen::of(&lines),
+            log: Place::Intent.show(&p),
+        })
+    }
+
+    /// Whether the change stands in its file, and the human had seen it when they typed this message.
+    fn was_known(&self, m: &Said, id: &str) -> bool {
+        self.standing.contains(id)
+            && m.question.is_empty()
+            && m.message.log == self.log
+            && self.seen.before(id, m.message.seq, &[])
+    }
 }
 
 /// The newest message of the human after `from` that names a thing, when one of those stands against what was said before: it
@@ -183,7 +249,7 @@ fn newer_against<'a>(
     from: &Message,
     all: &'a [Said],
     names: &dyn Fn(&str) -> bool,
-    agrees: &dyn Fn(&str) -> bool,
+    agrees: &dyn Fn(&Said) -> bool,
 ) -> Option<&'a Said> {
     let about = |m: &&Said| {
         !crate::gates::recorded_text_is_host(&m.text)
@@ -191,7 +257,7 @@ fn newer_against<'a>(
             && before(from, &m.message, all)
     };
     let newer: Vec<&Said> = all.iter().filter(about).collect();
-    let is_against = |m: &&Said| !names(&m.text) || !agrees(&m.text);
+    let is_against = |m: &&Said| !names(&m.text) || !agrees(m);
     if !newer.iter().any(is_against) {
         return None;
     }
@@ -210,8 +276,12 @@ struct Naming {
 
 impl Naming {
     fn of(p: &Project) -> Naming {
+        Naming::with(p, None)
+    }
+
+    fn with(p: &Project, change: Option<&Change>) -> Naming {
         Naming {
-            files: super::list::FileNames::of(p),
+            files: super::list::FileNames::with(p, change),
             proposed: super::list::proposed(p),
         }
     }
@@ -228,6 +298,34 @@ impl Naming {
     fn names(&self, text: &str, id: &str) -> bool {
         let by_file = !self.proposed.contains_key(id) && !self.files.held(text, id).is_empty();
         by_file || self.read(text, id).is_some()
+    }
+
+    /// Refuse words on this entry when a newer message names it and says something else. "Keep CLAUDE.md." says the same
+    /// as a yes to the change while that stands in the file.
+    fn refuse_newer(&self, said: &Message, all: &[Said], id: &str, here: &Here) -> R<()> {
+        let agrees = |m: &Said| match self.proposed.get(id) {
+            None => {
+                self.files.keep_edit(&m.text, id)
+                    || (here.was_known(m, id) && self.files.keep_file(&m.text, id))
+            }
+            Some(About::Overtaken) => true,
+            Some(_) => self.read(&m.text, id) == Some(Reading::Declines),
+        };
+        let names = |text: &str| self.names(text, id);
+        let Some(newer) = newer_against(said, all, &names, &agrees) else {
+            return Ok(());
+        };
+        let words = match newer.question.is_empty() {
+            true => newer.text.trim().to_string(),
+            false => t(
+                "rules.answer.picked",
+                &[("question", &newer.question), ("text", &newer.text)],
+            ),
+        };
+        Err(from_key(
+            "rules.answer.newer",
+            &[("id", id), ("message", &words)],
+        ))
     }
 }
 
@@ -248,32 +346,14 @@ pub fn refuse_older(cx: &mut Cx, said: &Message, ids: &[String]) -> R<()> {
         return Ok(());
     }
     let all = others(cx, said)?;
-    for id in ids {
-        let agrees = |text: &str| match naming.proposed.get(id) {
-            None => naming.files.keep_edit(text, id),
-            Some(About::Overtaken) => true,
-            Some(_) => naming.read(text, id) == Some(Reading::Declines),
-        };
-        let names = |text: &str| naming.names(text, id);
-        if let Some(newer) = newer_against(said, &all, &names, &agrees) {
-            let words = match newer.question.is_empty() {
-                true => newer.text.trim().to_string(),
-                false => t(
-                    "rules.answer.picked",
-                    &[("question", &newer.question), ("text", &newer.text)],
-                ),
-            };
-            return Err(from_key(
-                "rules.answer.newer",
-                &[("id", id), ("message", &words)],
-            ));
-        }
-    }
-    Ok(())
+    let here = Here::of(cx)?;
+    ids.into_iter()
+        .try_for_each(|id| naming.refuse_newer(said, &all, id, &here))
 }
 
 /// The rules, of these with the line that showed each, that any message of the human since then names. The list as seen
-/// closes none of them, whatever the message says. Only the id is a name here: people speak of `CLAUDE.md` for other reasons too.
+/// closes none of them, whatever the message says. The name of a file counts only in a message newer than `said`: people
+/// speak of `CLAUDE.md` for other reasons too, and what they say of the list later is newer than that.
 pub fn named_since(
     cx: &mut Cx,
     said: &Message,
@@ -287,10 +367,10 @@ pub fn named_since(
     }
     let all = others(cx, said)?;
     let is_named = |(id, from): &&&(String, Message)| {
-        newer_against(from, &all, &|text| naming.read(text, id).is_some(), &|_| {
-            false
-        })
-        .is_some()
+        let by_id = |text: &str| naming.read(text, id).is_some();
+        let by_file = |text: &str| naming.names(text, id);
+        newer_against(from, &all, &by_id, &|_| false).is_some()
+            || newer_against(said, &all, &by_file, &|_| false).is_some()
     };
     let named = shown.iter().filter(is_named);
     Ok(named.map(|(id, _)| id.clone()).collect())
@@ -352,7 +432,7 @@ fn proposal(
         .find(|e| e["kind"] == RULEFILE_PROPOSED && e["id"] == id);
     if let Some(e) = sealed {
         let path = of(e, "path")?;
-        let new = text_now(q, &path, &Step::of(e), of(e, "new"));
+        let new = text_now(q, &path, &step_of(e), of(e, "new"));
         return Some((path, new));
     }
     own_proposals(p).into_iter().find(|w| w.id == id).map(|w| {
@@ -430,6 +510,63 @@ fn waiting_for(q: &Quick, items: &[Item]) -> Vec<String> {
         .collect()
 }
 
+/// Whether a list or the page of a gate showed the entry of this id, by the lines of the intent.
+fn was_shown(lines: &[Value], id: &str) -> bool {
+    let mut shown = lines.iter().flat_map(|l| match l["kind"].as_str() {
+        Some(LIST_SHOWN) => l["unsealed"].as_array().into_iter().flatten(),
+        Some(GATE_OPENED) => l["shown"].as_array().into_iter().flatten(),
+        _ => None.into_iter().flatten(),
+    });
+    shown.any(|x| x == id)
+}
+
+/// The paths of these files whose change stands on the list as made by hand, as it is asked about. A proposal can bring the
+/// very text of such a change. Then it is one when the words name the change by its id or its file, or answer a question
+/// that does, and also after the human took the change out of the file again.
+fn by_hand_on_list(
+    cx: &mut Cx,
+    w: &Watch,
+    q: &Quick,
+    items: &[Item],
+    said: &Said,
+) -> R<BTreeSet<String>> {
+    let p = cx.project().clone();
+    let on_list = super::turn::outside(&p, w, q);
+    let mut out = BTreeSet::new();
+    for i in items {
+        let change = i.change();
+        let same = |c: &Change| (&c.path, &c.old, &c.new) == (&i.path, &i.was, &i.now);
+        let stands = on_list.iter().any(same);
+        let is_one = match i.proposal {
+            None => stands,
+            Some(_) => {
+                let id = super::list::outside_id(&change);
+                let naming = Naming::with(&p, Some(&change));
+                (naming.names(&said.text, &id) || naming.names(&said.question, &id))
+                    && (stands || (p.layout.has_intent() && was_shown(&cx.log_lines()?, &id)))
+            }
+        };
+        if is_one {
+            out.insert(i.path.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// The whole message for the judge, with the quoted words marked and the question that a picked answer answers.
+fn marked_message(said: &Said, quote: &str, mark: &str) -> String {
+    let marked = format!(">>>{mark} {quote} {mark}<<<");
+    // The same words may stand in the message more than once, and nobody knows which of them were meant.
+    let marked = said.text.replace(quote, &marked);
+    match said.question.is_empty() {
+        true => marked,
+        false => raw("rulefiles.ask.answer")
+            .unwrap_or("")
+            .replace("{question}", &said.question)
+            .replace("{text}", &marked),
+    }
+}
+
 /// `bf verdict ask --rule <path> --proposal <id> --quote <words>`: record who asked about which texts on which words,
 /// and give the judge's token.
 pub fn ask(
@@ -485,12 +622,7 @@ pub fn ask(
         if is_raw(item.was.as_deref()) || is_raw(item.now.as_deref()) {
             return Err(from_key("rulefiles.ask.unwatched", &[("path", &item.path)]));
         }
-        let change = Change {
-            path: item.path.clone(),
-            old: item.was.clone(),
-            new: item.now.clone(),
-            back: None,
-        };
+        let change = item.change();
         if other_form(&w, &change) {
             return Err(from_key("rulefiles.ask.link", &[("path", &item.path)]));
         }
@@ -509,21 +641,20 @@ pub fn ask(
     }
     let (said, all) = find_quote(cx, &events, &asker.session, quote)?;
     refuse_renamed(cx, &events, &said, &items)?;
+    let by_hand = by_hand_on_list(cx, &w, &q, &items, &said)?;
     for item in &items {
         let rests = q.files.get(&item.path).and_then(|h| h.rests_on.as_ref());
         if rests.is_some_and(|last| before(&said.message, last, &all)) {
             return Err(from_key("rulefiles.ask.old_words", &[("path", &item.path)]));
         }
         let (old, new) = (sha_of(item.was.as_deref()), sha_of(item.now.as_deref()));
-        let change = Change {
-            path: item.path.clone(),
-            old: item.was.clone(),
-            new: item.now.clone(),
-            back: None,
-        };
+        let change = item.change();
         // The human answered this very text already. Older words do not turn that answer around.
         let change = [(change, item.proposal.clone())];
         refuse_turned_down(&p, &q, &said.message, &change, &all)?;
+        if by_hand.contains(&item.path) {
+            refuse_newer_on_file(cx, &said.message, &change[0].0, &all)?;
+        }
         let judged = q.not_asked.iter().rev().find(|n| {
             n.path == item.path && n.old_sha == old && n.new_sha == new && n.message == said.message
         });
@@ -540,7 +671,11 @@ pub fn ask(
         .iter()
         .map(|i| {
             let (old, new) = (sha_of(i.was.as_deref()), sha_of(i.now.as_deref()));
-            pair_json(&i.path, &old, &new, i.proposal.as_deref())
+            let mut pair = pair_json(&i.path, &old, &new, i.proposal.as_deref());
+            if by_hand.contains(&i.path) {
+                pair[BY_HAND] = json!(true);
+            }
+            pair
         })
         .collect();
     let line = json!({
@@ -559,16 +694,7 @@ pub fn ask(
     )?;
     quick::fresh(&p)?;
     let mark = util::random_hex(4)?;
-    let marked = format!(">>>{mark} {} {mark}<<<", quote.trim());
-    // The same words may stand in the message more than once, and nobody knows which of them were meant.
-    let marked = said.text.replace(quote.trim(), &marked);
-    let message = match said.question.is_empty() {
-        true => marked,
-        false => raw("rulefiles.ask.answer")
-            .unwrap_or("")
-            .replace("{question}", &said.question)
-            .replace("{text}", &marked),
-    };
+    let message = marked_message(&said, quote.trim(), &mark);
     Ok(Asked {
         token,
         mark,
@@ -708,6 +834,16 @@ pub fn give(cx: &mut Cx, caller: &Called, token: &str, text: &str) -> R<Given> {
         };
         let changes: Vec<_> = judged.accept.iter().map(of).collect();
         refuse_turned_down(&p, &q, &ask.message, &changes, &all)?;
+        let line = events
+            .iter()
+            .find(|e| e["kind"] == RULEFILE_ASKED && e["seq"].as_u64() == Some(ask.seq));
+        let pairs = line.and_then(|e| e["pairs"].as_array());
+        for pair in pairs.into_iter().flatten().filter(|x| x[BY_HAND] == true) {
+            let of = |c: &&Change| pair["path"] == c.path.as_str();
+            if let Some(change) = judged.accept.iter().find(of) {
+                refuse_newer_on_file(cx, &ask.message, change, &all)?;
+            }
+        }
         Ok(judged)
     });
     let judged = match judged {
@@ -776,7 +912,7 @@ struct Judged {
 
 fn judge(p: &Project, q: &Quick, ask: &Ask, caller: &Called, text: &str) -> R<Judged> {
     let judge = judge_of(caller)?;
-    if let Some(why) = crate::judge::role_file_problem(p) {
+    if let Some(why) = crate::context::caller::judge::role_file_problem(p) {
         return Err(not_judge(why));
     }
     let by = who(&judge.session, &judge.agent);

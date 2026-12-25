@@ -145,6 +145,7 @@ pub fn on_no_branch(p: &Project) -> R<bool> {
 /// Compare, or `None` when there is nothing to compare with: no repository, no remote, or no branch to
 /// take.
 pub fn compare(p: &Project) -> R<Option<Behind>> {
+    let _settled = crate::gitx::settled_for_one_look();
     let Some(f) = Factory::open(p)? else {
         return Ok(None);
     };
@@ -238,6 +239,7 @@ pub fn compare(p: &Project) -> R<Option<Behind>> {
 /// Whether a sync has anything to send: the remote lacks something of this machine, and its waiting branch does not
 /// hold it either.
 pub fn to_send(p: &Project) -> R<bool> {
+    let _settled = crate::gitx::settled();
     let Some(b) = compare(p)? else {
         // Nothing to compare with: the sync says what is missing.
         return Ok(true);

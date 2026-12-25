@@ -470,6 +470,10 @@ pub fn workspace_git(root: &Path) -> PathBuf {
 pub fn work_root(root: &Path) -> PathBuf {
     root.join(DOT_BF).join("work")
 }
+/// The one folder that the pages of every gate are built into, as `bf gate open` prints it.
+pub fn built_pages(root: &Path) -> PathBuf {
+    root.join(DOT_BF).join("pages")
+}
 /// A file of the workspace's private folder, such as a lock: `<root>/.bf/<name>`.
 pub fn workspace_bf_file(root: &Path, name: &str) -> PathBuf {
     root.join(DOT_BF).join(name)

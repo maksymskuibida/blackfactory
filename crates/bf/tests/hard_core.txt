@@ -103,9 +103,9 @@ attacks::t13_gate_approve_with_no_human_turn_is_refused -> ported -> light_forge
 attacks::t13_only_a_typed_message_counts -> ported -> light_forged::only_a_typed_message_counts
 attacks::t13_the_human_turn_hook_never_blocks_a_prompt -> ported -> attacks::t13_the_human_turn_hook_never_blocks_a_prompt
 attacks::t13_the_guard_denies_agents_the_command_that_records_a_turn -> ported -> attacks::t13_the_guard_denies_agents_the_command_that_records_a_turn
-attacks::t9_a_simulated_approval_outside_a_granted_run_satisfies_nothing -> retired -> feature removed (test mode); the forged simulated word is ported as src/events.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run and old_flow_answer::an_approval_with_the_simulated_flag_counts_for_nothing
-attacks::t9_a_run_with_simulated_approvals_cannot_land_on_main -> retired -> feature removed (test mode); the forged simulated word is ported as src/events.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run and old_flow_answer::an_approval_with_the_simulated_flag_counts_for_nothing
-attacks::t9_a_real_run_with_human_approval_can_merge_onto_main -> retired -> feature removed (test mode); the forged simulated word is ported as src/events.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run and old_flow_answer::an_approval_with_the_simulated_flag_counts_for_nothing
+attacks::t9_a_simulated_approval_outside_a_granted_run_satisfies_nothing -> retired -> feature removed (test mode); the forged simulated word is ported as src/state/fold.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run and old_flow_answer::an_approval_with_the_simulated_flag_counts_for_nothing
+attacks::t9_a_run_with_simulated_approvals_cannot_land_on_main -> retired -> feature removed (test mode); the forged simulated word is ported as src/state/fold.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run and old_flow_answer::an_approval_with_the_simulated_flag_counts_for_nothing
+attacks::t9_a_real_run_with_human_approval_can_merge_onto_main -> retired -> feature removed (test mode); the forged simulated word is ported as src/state/fold.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run and old_flow_answer::an_approval_with_the_simulated_flag_counts_for_nothing
 decisions_turns::name_is_held_in_the_examples_of_d52 -> ported -> light_turns::a_name_is_held_as_a_whole_word_and_never_inside_another_name
 decisions_turns::a_spaces_name_counts_with_the_word_space_beside_it -> ported -> light_turns::a_spaces_name_counts_with_the_word_space_beside_it
 decisions_turns::another_space_is_named_looser_but_default_still_needs_the_word -> ported -> light_turns::another_space_is_named_looser_but_default_still_needs_the_word
@@ -138,9 +138,9 @@ decisions_turns::a_decision_runs_through_the_real_untied_path_notice_message_tie
 used_turn_recheck::a_second_decision_on_a_turn_an_earlier_decision_used_is_refused_at_the_append -> ported -> light_forged::a_second_word_on_a_used_message_is_refused_at_the_append
 used_turn_recheck::an_abort_citing_a_used_turn_is_refused_at_the_append -> retired -> feature removed (review rounds)
 used_turn_recheck::a_review_done_that_is_no_abort_cites_no_turn_and_is_taken -> retired -> feature removed (review rounds)
-src/events.rs::real_approval_needs_a_later_unused_turn -> ported -> src/events.rs::a_word_counts_only_from_a_later_unused_turn_that_holds_the_quote
-src/events.rs::a_turn_approves_only_once -> ported -> src/events.rs::a_turn_makes_one_word_and_no_second
-src/events.rs::simulated_approval_outside_test_run_counts_for_nothing -> ported -> src/events.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run
+src/events.rs::real_approval_needs_a_later_unused_turn -> ported -> src/state/fold.rs::a_word_counts_only_from_a_later_unused_turn_that_holds_the_quote
+src/events.rs::a_turn_approves_only_once -> ported -> src/state/fold.rs::a_turn_makes_one_word_and_no_second
+src/events.rs::simulated_approval_outside_test_run_counts_for_nothing -> ported -> src/state/fold.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run
 src/events.rs::grant_marks_run_as_test_mode -> retired -> feature removed (test mode)
 ck_human_finding::a_forged_filing_that_names_an_existing_finding_is_ignored_by_the_replay -> ported -> light_forged::a_forged_word_that_repeats_a_real_one_is_ignored_by_the_replay
 k3_round2::q9_forged_answers_do_not_release_accept_or_lift -> ported -> light_forged::forged_answers_approve_keep_redo_and_loosen_nothing
@@ -252,7 +252,7 @@ guard_absent::a_command_tool_that_calls_the_hook_commands_or_the_harness_is_refu
 hook_session_intent::beside_a_flat_first_intent_idle_writes_the_journal_of_the_sessions_intent -> ported -> hook_session_intent::beside_a_flat_first_intent_idle_writes_the_journal_of_the_sessions_intent
 hook_session_intent::a_tied_intent_that_cannot_be_opened_gets_no_answer_and_no_line_for_first -> ported -> hook_session_intent::a_tied_intent_that_cannot_be_opened_gets_no_answer_and_no_line_for_first
 state_cache_same_output::on_the_fixture_of_r111_the_outputs_are_those_of_the_raw_loaders -> ported -> state_cache_same_output::on_a_log_that_fills_every_field_the_outputs_are_those_of_the_raw_loaders
-src/guard.rs::a_call_in_command_position_is_judged_as_before -> ported -> src/guard.rs::a_call_in_command_position_is_judged_as_before
+src/guard.rs::a_call_in_command_position_is_judged_as_before -> ported -> src/guard/mod.rs::a_call_in_command_position_is_judged_as_before
 guard_design::the_engine_calls_are_read_through_every_rustup_form -> ported -> guard_core::the_engine_calls_are_read_through_every_rustup_form
 compile_cache_server::the_denial_of_the_cache_folder_also_denies_a_connect_to_a_unix_socket_in_it -> retired -> rule dropped by the design (a rule made for unit copies)
 compile_cache_server::with_the_network_on_a_check_cannot_connect_to_a_socket_in_the_denied_cache_folder -> retired -> rule dropped by the design (a rule made for unit copies)
@@ -805,21 +805,21 @@ state_cache_place::state_cache_place_every_part_lies_in_the_state_folder_and_in_
 state_cache_same_output::on_the_tiny_fixture_the_outputs_are_those_of_the_raw_loaders -> ported -> state_cache_same_output::on_a_log_that_fills_every_field_the_outputs_are_those_of_the_raw_loaders
 state_cache_same_output::with_a_fix_waiting_for_an_audit_and_turns_of_the_workspace_the_outputs_are_those_of_the_raw_loaders -> retired -> feature removed (units and their working copies)
 state_cache_same_output::the_turns_of_the_workspace_place_are_those_of_turns_of -> ported -> state_cache_same_output::a_message_of_the_human_in_another_log_is_seen_with_and_without_the_cache
-src/guard.rs::a_folder_above_a_protected_place_covers_it -> kept -> the places of the engine
-src/guard.rs::mktemp_is_judged_by_the_new_file_not_by_the_folder_it_is_made_in -> kept -> the places of the engine
-src/guard.rs::the_words_of_mktemp_are_read_as_gnu_and_bsd_read_them -> kept -> the places of the engine
+src/guard.rs::a_folder_above_a_protected_place_covers_it -> ported -> src/guard/mod.rs::a_folder_above_a_protected_place_covers_it
+src/guard.rs::mktemp_is_judged_by_the_new_file_not_by_the_folder_it_is_made_in -> ported -> src/guard/mod.rs::mktemp_is_judged_by_the_new_file_not_by_the_folder_it_is_made_in
+src/guard.rs::the_words_of_mktemp_are_read_as_gnu_and_bsd_read_them -> ported -> src/guard/mod.rs::the_words_of_mktemp_are_read_as_gnu_and_bsd_read_them
 src/guard.rs::the_git_folder_of_a_nested_or_a_sibling_repository_is_closed_to_the_shell -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
-src/guard.rs::the_word_bf_as_data_is_not_a_call_of_the_engine -> kept -> the places of the engine
-src/guard.rs::writes_to_records_are_denied -> ported -> src/guard.rs::writes_to_the_engines_own_places_are_denied (on the log; records and the policy are the session's own to edit)
+src/guard.rs::the_word_bf_as_data_is_not_a_call_of_the_engine -> ported -> src/guard/mod.rs::the_word_bf_as_data_is_not_a_call_of_the_engine
+src/guard.rs::writes_to_records_are_denied -> ported -> src/guard/mod.rs::writes_to_the_engines_own_places_are_denied (on the log; records and the policy are the session's own to edit)
 src/guard.rs::dotdot_cannot_escape_a_scope -> retired -> feature removed (units and their working copies)
 src/guard.rs::unit_scope -> retired -> feature removed (units and their working copies)
 src/guard.rs::commands -> ported -> guard_core::the_guard_reads_bf_calls_literally_and_keeps_agents_out_of_the_transcripts (without the git steps, which pass, and the commands of units and checkpoints)
-src/guard.rs::shell_writes_to_protected_paths -> kept -> the places of the engine
+src/guard.rs::shell_writes_to_protected_paths -> ported -> src/guard/mod.rs::shell_writes_to_protected_paths
 src/guard.rs::drafts_and_the_idea_brief_are_writable -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
-src/guard.rs::hook_output_shape -> kept -> the places of the engine
-src/guard.rs::bad_payload_is_denied_not_allowed -> kept -> the places of the engine
-src/guard.rs::a_line_that_takes_more_steps_than_the_budget_is_refused_with_its_own_reason -> kept -> the places of the engine
-src/guard.rs::a_panic_in_the_worker_is_a_refusal -> kept -> the places of the engine
+src/guard.rs::hook_output_shape -> ported -> src/guard/mod.rs::hook_output_shape
+src/guard.rs::bad_payload_is_denied_not_allowed -> ported -> src/guard/mod.rs::bad_payload_is_denied_not_allowed
+src/guard.rs::a_line_that_takes_more_steps_than_the_budget_is_refused_with_its_own_reason -> ported -> src/guard/mod.rs::a_line_that_takes_more_steps_than_the_budget_is_refused_with_its_own_reason
+src/guard.rs::a_panic_in_the_worker_is_a_refusal -> ported -> src/guard/mod.rs::a_panic_in_the_worker_is_a_refusal
 src/guard.rs::a_word_naming_the_engines_folder_through_a_group_too_big_to_list_is_refused -> ported -> guard_writers::guard_intents_a_group_too_big_to_list_that_could_spell_the_engines_folder_is_refused
 src/events.rs::a_close_waits_for_the_write_under_way_and_no_write_starts_after_it -> retired -> feature removed (a process that ends no longer closes its log to writes)
 src/events.rs::timing_a_write_after_the_close_waits_its_limit_before_it_is_refused -> retired -> feature removed (a process that ends no longer closes its log to writes)

@@ -82,7 +82,7 @@ impl Rules {
     }
     pub fn accepted(&self, path: &str) -> Option<String> {
         let p = self.fx.project();
-        let a = bf::events::rulefile::accepted_text(&p, path).unwrap();
+        let a = bf::state::rulefiles::in_force::accepted_text(&p, path).unwrap();
         a.unwrap_or_else(|| panic!("no accepted line for {path}"))
             .text
     }
@@ -816,7 +816,11 @@ fn a_file_deleted_by_hand_goes_only_on_words_about_the_deletion() {
         r.ends();
         fs::remove_file(r.path("CLAUDE.md")).unwrap();
         r.starts();
-        let id = r.row("RC-").unwrap()["id"].as_str().unwrap().to_string();
+        let row = r.row("RC-").unwrap();
+        let id = row["id"].as_str().unwrap().to_string();
+        // The list names both sentences that the engine takes.
+        let both = format!("Only `Keep {id}` or `I approve the change of CLAUDE.md` accepts it.");
+        assert!(row["what"].as_str().unwrap().contains(&both), "{row}");
         r.shows_the_list();
         let words = words.replace("ID", &id);
         let o = r.word(&words, &["--keep", &id]);
@@ -837,14 +841,25 @@ fn a_file_with_an_odd_name_is_kept_by_the_sentences_that_the_refusal_shows() {
             r.starts();
             let path = format!(".claude/rules/{file}");
             r.by_hand(&path, "By hand.\n");
-            let id = r.row("RC-").unwrap()["id"].as_str().unwrap().to_string();
+            let row = r.row("RC-").unwrap();
+            let id = row["id"].as_str().unwrap().to_string();
             r.shows_the_list();
-            let o = r.word(&format!("Keep {path}."), &["--keep", &id]);
+            // The bare "Keep FILE." keeps a file whose name is read as one word, so there other words show the refusal.
+            let unclear = if by_file { format!("Yes to {path}.") } else { format!("Keep {path}.") };
+            let o = r.word(&unclear, &["--keep", &id]);
             let say = if by_file { &path } else { &id };
+            assert!(row["what"].as_str().unwrap().contains(&format!("`I approve the change of {say}`")), "{file}: {row}");
             let both = [format!("Keep {id}"), format!("I approve the change of {say}")];
             assert!(o.code == 2 && both.iter().all(|s| o.all().contains(&format!("`{s}`"))), "{file}: {}", o.all());
             let o = r.word(&both[shown], &["--keep", &id]);
             assert_eq!(o.code, 0, "{file}: {}", o.all());
+            if by_file {
+                r.by_hand(&path, "By hand again.\n");
+                let id = r.row("RC-").unwrap()["id"].as_str().unwrap().to_string();
+                r.shows_the_list();
+                let o = r.word(&format!("Keep {path}."), &["--keep", &id]);
+                assert_eq!(o.code, 0, "{file}: {}", o.all());
+            }
         }
     }
 }
@@ -1437,7 +1452,7 @@ fn a_keep_of_a_rule_file_needs_a_plain_yes() {
         ("\"I approve the change of CLAUDE.md\"", ""),
         ("The plan is approved. Keep ID.", ""),
         ("I saw the list. Keep ID.", ""),
-        ("Keep CLAUDE.md.", "can mean the text from before"),
+        ("Keep CLAUDE.md.", ""),
         ("\"Keep CLAUDE.md\"", "can mean the text from before"),
         ("Yes to ID.", "can mean the text from before"),
         ("Yes to CLAUDE.md.", "can mean the text from before"),
@@ -1479,5 +1494,70 @@ fn a_keep_of_a_rule_file_needs_a_plain_yes() {
         assert_eq!(o.code, code, "{words}: {}", o.all());
         assert!(o.all().contains(says), "{words}: {}", o.all());
         assert_eq!(r.accepted("CLAUDE.md").as_deref(), Some(text), "{words}");
+    }
+}
+
+/// The first design page of a project right after `bf init`, whose lead wrote the way of building into the policy.
+fn first_design_page(r: &Rules) -> String {
+    r.starts();
+    let policy = fs::read_to_string(r.path("factory/policy.md")).unwrap_or("# Policy\n".to_string());
+    r.write("factory/policy.md", &format!("{policy}\n{WAY}"));
+    r.ends();
+    assert_eq!(r.read("factory/policy.md"), format!("# Policy\n\n{WAY}"));
+    let records = r.fx.project().records_dir();
+    fs::create_dir_all(&records).unwrap();
+    fs::write(records.join("a.md"), "# A\n\n- N-1 | promise | It works.\n").unwrap();
+    let opened = r.fx.must(&["gate", "open", "plan", "--kind", "design", "--json"]).json();
+    fs::read_to_string(opened["data_json"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn the_first_design_page_of_a_new_project_asks_nothing_about_a_title() {
+    let r = Rules { fx: Fx::new_real().light() };
+    assert_eq!(r.read("factory/policy.md"), "# Policy\n");
+    // The title alone puts nothing on the list. The section that the lead adds does, as an edit.
+    r.fx.must(&["next"]);
+    assert!(r.row("P-").is_none(), "{:?}", r.list());
+    let page = first_design_page(&r);
+    assert!(page.contains("N-1"), "{page}");
+    assert!(!page.contains("RP-") && !page.contains("# Policy"), "{page}");
+    assert!(page.contains("\"P-1\""), "{page}");
+    assert!(r.lines("rulefile.proposed").is_empty());
+    assert_eq!(r.accepted("factory/policy.md").as_deref(), Some("# Policy\n"));
+}
+
+/// The section that one intent added is gone in the next one. The title that is left is an edit then, also for an intent
+/// that never saw the section.
+#[test]
+fn a_title_that_is_left_of_a_longer_text_shows_in_the_next_intent() {
+    let r = Rules { fx: Fx::new_real().light() };
+    r.starts();
+    r.write("factory/policy.md", &format!("# Policy\n\n{WAY}"));
+    r.fx.must(&["next"]);
+    assert!(r.row("P-").is_some());
+    let quote = "Please make a second intent.";
+    r.fx.human(quote);
+    r.fx.must(&["intent", "new", "second", "--quote", quote]);
+    r.write("factory/policy.md", "# Policy\n");
+    let second = ["--intent", "second"];
+    r.fx.must(&[&["next"][..], &second].concat());
+    let o = r.fx.must(&[&["decision", "list", "--json"][..], &second].concat()).json();
+    let ids: Vec<&str> = o["open"].as_array().unwrap().iter().filter_map(|e| e["id"].as_str()).collect();
+    assert!(ids.contains(&"P-1"), "{o}");
+}
+
+#[test]
+fn init_overwrites_no_policy_text() {
+    let fx = Fx::new_real();
+    let there = fx.root.parent().unwrap().join("cloned");
+    fs::create_dir_all(there.join("factory")).unwrap();
+    let file = there.join("factory/policy.md");
+    fs::write(&file, "Ask before a release.\n").unwrap();
+    git(&there, &["init", "-q", "-b", "main"]);
+    // A new project whose policy is there already, and the same project once more.
+    for _ in 0..2 {
+        let o = fx.bf_in(&there, &["init", "--name", "cloned"]);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "Ask before a release.\n");
     }
 }

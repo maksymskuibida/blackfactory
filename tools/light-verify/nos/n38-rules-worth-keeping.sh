@@ -6,7 +6,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=setup.sh
 . "$HERE/setup.sh"
 # N-38: a rule worth keeping is proposed at a named level and changes nothing. It comes into force only when the human
-# asks for it and the judge finds that the words do. A plain no, the list as seen and a yes to a gate close it without effect.
+# asks for it and the judge finds that the words do. A plain no and the list as seen close it without effect, and a yes to a gate leaves it open.
 begin n38-rules-worth-keeping
 
 new_scratch_project
@@ -67,6 +67,8 @@ human_says "Approved, build it."
 bf_gate_approve design-1 "$LAST_QUOTE"
 expect_ok "the gate is approved"
 expect_eq "$(in_force 'how to call it')" 0 "N-38c a yes to a gate puts nothing in force"
+as_main decision list
+expect_out "$B" "N-38c a yes to a gate leaves the proposal on the list"
 as_main verdict ask --proposal "$C" --quote "Words that nobody said."
 expect_refusal "N-38c a judge asked with words that the human never typed"
 
@@ -105,7 +107,11 @@ expect_no_out 'rules worth keeping: look' "no final gate waits, so the line is n
 bf_gate_open final-1 final
 expect_ok "the final gate opens"
 expect_out 'rules worth keeping' "the opening asks for rules worth keeping"
-expect_eq "$(grep -c 'It was corrected twice' "$(dirname "$RECORDS")/data/gate-final-1.json")" 1 "the page of the gate has the reason of the proposal that waits"
+PAGE="$(dirname "$RECORDS")/data/gate-final-1.json"
+for rule in 'Every script says how to call it' 'Money is counted in cents' 'A test never sleeps'; do
+  expect_eq "$(grep 'It was corrected twice' "$PAGE" | grep -c "$rule")" 1 "the page of the gate has the reason of the proposal that waits: $rule"
+done
+expect_eq "$(grep -c 'It was corrected twice' "$PAGE")" 3 "and of no other"
 as_main next
 expect_out 'rules worth keeping: look.*: [1-9]' "the checklist asks too, with a number"
 bf_page_set final-1

@@ -475,7 +475,7 @@ fn a_turn_holds_notice_and_after_notice_and_no_mark() {
         "no turn holds a mark: {ws:?}"
     );
     // The replay reads the two fields.
-    let st = events::replay_log(&events::load_workspace_log(&fx.project()).unwrap());
+    let st = bf::state::fold::replay_log(&events::load_workspace_log(&fx.project()).unwrap());
     let seen: Vec<(bool, bool)> = st
         .turns
         .iter()
@@ -513,8 +513,8 @@ fn a_turn_holds_the_conductor_mark_of_its_session_file() {
     let fx = Fx::new().light();
     let p = fx.project();
     // Tied to nothing, and tied to an intent, each with the conductor mark in its file; a third without.
-    files::settle_new(&p, A).unwrap();
-    files::mark_conductor(&p, A).unwrap();
+    bf::session::marks::settle_new(&p, A).unwrap();
+    bf::session::marks::mark_conductor(&p, A).unwrap();
     files::write(
         &p,
         B,
@@ -525,8 +525,8 @@ fn a_turn_holds_the_conductor_mark_of_its_session_file() {
         },
     )
     .unwrap();
-    files::mark_conductor(&p, B).unwrap();
-    files::settle_new(&p, "sess-plain").unwrap();
+    bf::session::marks::mark_conductor(&p, B).unwrap();
+    bf::session::marks::settle_new(&p, "sess-plain").unwrap();
     hook(&fx, Some(A), "From the conductor tied to nothing.");
     hook(&fx, Some(B), "From the conductor tied to an intent.");
     hook(&fx, Some("sess-plain"), "From a session with no mark.");
@@ -661,14 +661,14 @@ fn a_log_with_a_marked_turn_replays_as_before() {
     let p = fx.project();
     // A log a build of the unclosed checkpoint K-11 wrote: a turn with `mark = true`, none of the
     // notice's fields.
-    events::append(
+    bf::context::record::append(
         &p,
         "human.turn",
         json!({"text": "Old marked words.", "session": A, "cwd": fx.root.to_string_lossy(), "transcript": "absent",
             "space": "default", "intent": "first", "count": 0, "mark": true, "conductor": false}),
     )
     .unwrap();
-    let st = events::replay(&p).unwrap();
+    let st = bf::state::fold::replay(&p).unwrap();
     let old = st
         .turns
         .iter()
@@ -691,7 +691,7 @@ fn a_log_with_a_marked_turn_replays_as_before() {
     )
     .unwrap();
     hook(&fx, Some(A), "A new message.");
-    let st = events::replay(&fx.project()).unwrap();
+    let st = bf::state::fold::replay(&fx.project()).unwrap();
     let new = st
         .turns
         .iter()

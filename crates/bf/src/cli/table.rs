@@ -1,28 +1,16 @@
-//! The one table of the engine's commands: which words the engine has, which are new, and which belong to the
-//! old flow, which no longer runs.
-//!
-//! A command word, with an optional sub-word, is in one of three classes:
-//!
-//! - `Kept`: the match in `cli::dispatch` serves the word.
-//! - `New`: the handler in the table serves it.
-//! - `Old`: the word belongs to the old flow. The engine answers it with one sentence, from `old_answer` and
-//!   nowhere else.
+//! The handler of every command word the engine serves. What the engine needs to know of a command before it runs is
+//! in the one table of the commands, `base/commands.rs`: a word is in both, and a word of the old flow in that one
+//! alone. The engine answers such a word with one sentence, from `old_answer` and nowhere else.
 
-use super::Args;
+use super::{
+    absent, audit, cleanup_cmd, cloud, doctor, duty_cmd, flow_cmd, group, guard, handback_cmd,
+    harness_cmd, head, hook, hooks_cmd, human_turn, init, intent, job_cmd, ledger_cmd, log, oldrun,
+    page, pulse_cmd, repo, rule_cmd, space, sync_cmd, verify, views_cmd, watch_cmd, Args,
+};
+use crate::base::commands;
 use crate::hook::MakeCx;
 use crate::refusal::R;
 use crate::statecache::Cx;
-
-/// How a command word is served.
-#[derive(Clone, Copy)]
-pub(crate) enum Class {
-    /// Runs as it is, through the match of `cli::dispatch`.
-    Kept,
-    /// A word of the new flow only.
-    New(Handler),
-    /// A word of the old flow.
-    Old,
-}
 
 /// How a handler is called. The dispatch opens the project and makes the command's context for the two
 /// forms that take one.
@@ -36,226 +24,106 @@ pub(crate) enum Handler {
     OpensWarm(fn(&Args, &MakeCx) -> R<()>),
     /// Takes the command's context.
     Context(fn(&Args, &mut Cx) -> R<()>),
+    /// Works on the workspace, whatever intent is in hand.
+    Workspace(fn(&Args, &mut Cx) -> R<()>),
+    /// Answers a hook of the harness, with both ways to make a context.
+    Hook(fn(&Args, &MakeCx, &MakeCx) -> R<()>),
     /// The status line's command: takes the context, and says nothing when no project opens.
     Line(fn(&Args, &mut Cx) -> R<()>),
 }
 
-/// One row: the word, the sub-words it holds (an empty list is every sub-word, `""` is no sub-word at all),
-/// and the class. The first row that fits is the one that counts, so a narrow row stands before its word's
-/// general row.
+/// One row: the word, the sub-words it holds as in the table of the commands, and the handler. The first row that
+/// fits is the one that counts.
 struct Row {
     word: &'static str,
     subs: &'static [&'static str],
-    class: Class,
+    handler: Handler,
 }
 
-const fn row(word: &'static str, subs: &'static [&'static str], class: Class) -> Row {
-    Row { word, subs, class }
+const fn row(word: &'static str, subs: &'static [&'static str], handler: Handler) -> Row {
+    Row {
+        word,
+        subs,
+        handler,
+    }
 }
+
+use Handler::*;
 
 const TABLE: &[Row] = &[
-    // The new flow's own words.
-    row(
-        "word",
-        &[],
-        Class::New(Handler::OpensWarm(super::flow_cmd::cmd_word)),
-    ),
-    row(
-        "verdict",
-        &[],
-        Class::New(Handler::OpensWarm(super::flow_cmd::cmd_verdict)),
-    ),
-    row(
-        "decision",
-        &[],
-        Class::New(Handler::OpensWarm(super::flow_cmd::cmd_decision)),
-    ),
-    row(
-        "change",
-        &[],
-        Class::New(Handler::OpensWarm(super::flow_cmd::cmd_change)),
-    ),
-    row(
-        "verify",
-        &[],
-        Class::New(Handler::Context(super::verify::cmd_verify)),
-    ),
-    row(
-        "cleanup",
-        &[],
-        Class::New(Handler::Opens(super::cleanup_cmd::cmd_cleanup)),
-    ),
-    row(
-        "hooks",
-        &[],
-        Class::New(Handler::Opens(super::hooks_cmd::cmd_hooks)),
-    ),
-    // Served by the match of `cli::dispatch`, which makes its context.
-    row("sync", &[], Class::Kept),
-    row(
-        "duty",
-        &[],
-        Class::New(Handler::Context(super::duty_cmd::cmd_duty)),
-    ),
-    row(
-        "job",
-        &["handback"],
-        Class::New(Handler::Context(super::handback_cmd::cmd_handback)),
-    ),
-    row(
-        "job",
-        &[],
-        Class::New(Handler::Opens(super::job_cmd::cmd_job)),
-    ),
-    row(
-        "pulse",
-        &[],
-        Class::New(Handler::Context(super::pulse_cmd::cmd_pulse)),
-    ),
-    row(
-        "watch",
-        &[],
-        Class::New(Handler::Context(super::watch_cmd::cmd_watch)),
-    ),
-    row(
-        "rule",
-        &[],
-        Class::New(Handler::Opens(super::rule_cmd::cmd_rule)),
-    ),
-    row(
-        "judge",
-        &[],
-        Class::New(Handler::OpensWarm(super::flow_cmd::cmd_judge)),
-    ),
-    row(
-        "harness",
-        &[],
-        Class::New(Handler::Args(super::harness_cmd::cmd_harness)),
-    ),
-    row(
-        "oldrun",
-        &[],
-        Class::New(Handler::Opens(super::oldrun::cmd_oldrun)),
-    ),
-    row(
-        "cloud",
-        &[],
-        Class::New(Handler::Args(super::cloud::cmd_cloud)),
-    ),
-    // Words that mean something new.
-    row(
-        "gate",
-        &["open", "approve", "list", "show"],
-        Class::New(Handler::OpensWarm(super::flow_cmd::cmd_gate)),
-    ),
-    row("gate", &[], Class::Old),
-    row(
-        "ledger",
-        &[""],
-        Class::New(Handler::Context(super::ledger_cmd::cmd_ledger)),
-    ),
-    row("ledger", &[], Class::Old),
-    row("roles", &[], Class::Old),
-    row("policy", &["accept"], Class::Old),
-    row(
-        "policy",
-        &[],
-        Class::New(Handler::Context(super::views_cmd::cmd_policy)),
-    ),
-    row(
-        "progress",
-        &[],
-        Class::New(Handler::Line(super::views_cmd::cmd_progress)),
-    ),
-    row(
-        "next",
-        &[],
-        Class::New(Handler::Context(super::views_cmd::cmd_next)),
-    ),
-    row(
-        "waiting",
-        &[],
-        Class::New(Handler::Context(super::views_cmd::cmd_waiting)),
-    ),
-    row(
-        "status",
-        &[],
-        Class::New(Handler::Context(super::views_cmd::cmd_status)),
-    ),
-    // Words of the old flow.
-    row("unit", &[], Class::Old),
-    row("checkpoint", &[], Class::Old),
-    row("amend", &[], Class::Old),
-    row("plan", &[], Class::Old),
-    row("review", &[], Class::Old),
-    row("brief", &[], Class::Old),
-    row("report", &[], Class::Old),
-    row("run", &[], Class::Old),
-    row("checks", &[], Class::Old),
-    row("legal", &[], Class::Old),
-    row("preset", &[], Class::Old),
-    row("uiux", &[], Class::Old),
-    row("mockup", &[], Class::Old),
-    row("map", &[], Class::Old),
-    row("stuck", &[], Class::Old),
-    row("repair", &[], Class::Old),
-    row("hand-in", &[], Class::Old),
-    row("cost", &[], Class::Old),
-    row("evidence", &[], Class::Old),
-    row("knowledge", &[], Class::Old),
-    row("rules", &[], Class::Old),
-    row("ask", &[], Class::Old),
-    row("answer", &[], Class::Old),
-    row("questions", &[], Class::Old),
-    // The panel reads the list of records; the records of the one flow are text files, so it is empty.
-    row(
-        "record",
-        &["list"],
-        Class::New(Handler::Args(super::views_cmd::cmd_record_list)),
-    ),
-    row("record", &[], Class::Old),
-    row("id", &[], Class::Old),
-    row("clean", &[], Class::Old),
-    row("test-mode", &[], Class::Old),
-    row("view", &[], Class::Old),
-    row("render", &[], Class::Old),
-    // Every other word runs as it is.
+    row("", &[], Args(cmd_help)),
+    row("help", &[], Args(cmd_help)),
+    row("version", &[], Args(cmd_version)),
+    row("word", &[], OpensWarm(flow_cmd::cmd_word)),
+    row("verdict", &[], OpensWarm(flow_cmd::cmd_verdict)),
+    row("decision", &[], OpensWarm(flow_cmd::cmd_decision)),
+    row("change", &[], OpensWarm(flow_cmd::cmd_change)),
+    row("judge", &[], OpensWarm(flow_cmd::cmd_judge)),
+    row("gate", &[], OpensWarm(flow_cmd::cmd_gate)),
+    row("verify", &[], Context(verify::cmd_verify)),
+    row("cleanup", &[], Opens(cleanup_cmd::cmd_cleanup)),
+    row("hooks", &[], Opens(hooks_cmd::cmd_hooks)),
+    row("duty", &[], Context(duty_cmd::cmd_duty)),
+    row("job", &["handback"], Context(handback_cmd::cmd_handback)),
+    row("job", &[], Opens(job_cmd::cmd_job)),
+    row("pulse", &[], Context(pulse_cmd::cmd_pulse)),
+    row("watch", &[], Context(watch_cmd::cmd_watch)),
+    row("rule", &[], Opens(rule_cmd::cmd_rule)),
+    row("harness", &[], Args(harness_cmd::cmd_harness)),
+    row("oldrun", &[], Opens(oldrun::cmd_oldrun)),
+    row("cloud", &[], Args(cloud::cmd_cloud)),
+    row("ledger", &[], Context(ledger_cmd::cmd_ledger)),
+    row("policy", &[], Context(views_cmd::cmd_policy)),
+    row("progress", &[], Line(views_cmd::cmd_progress)),
+    row("next", &[], Context(views_cmd::cmd_next)),
+    row("waiting", &[], Context(views_cmd::cmd_waiting)),
+    row("status", &[], Context(views_cmd::cmd_status)),
+    row("record", &[], Args(views_cmd::cmd_record_list)),
+    row("guard", &[], Opens(guard::cmd_guard)),
+    row("human-turn", &[], Opens(human_turn::cmd_human_turn)),
+    row("hook", &[], Hook(hook::cmd_hook)),
+    row("init", &[], Args(init::cmd_init)),
+    row("sync", &[], Workspace(sync_cmd::cmd_sync)),
+    row("scan", &[], Opens(group::cmd_scan)),
+    row("log", &[], Opens(log::cmd_log)),
+    row("repo", &[], Opens(repo::cmd_repo)),
+    row("page", &[], Opens(page::cmd_page)),
+    row("head", &[], Opens(head::cmd_head)),
+    row("absent", &[], Opens(absent::cmd_absent)),
+    row("doctor", &[], Opens(doctor::cmd_doctor)),
+    row("intent", &[], Opens(intent::cmd_intent)),
+    row("space", &[], Opens(space::cmd_space)),
+    row("audit", &[], Opens(audit::cmd_audit)),
 ];
 
-/// The class of the command the arguments name. A word that no row names is `Kept`: the match in
-/// `cli::dispatch` serves it, or says that there is no such command.
-pub(crate) fn class_of(args: &Args) -> Class {
-    let word = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
-    TABLE
-        .iter()
-        .find(|r| r.word == word && (r.subs.is_empty() || r.subs.contains(&sub)))
-        .map(|r| r.class)
-        .unwrap_or(Class::Kept)
+fn cmd_help(args: &Args) -> R<()> {
+    println!("{}", super::help::help_for(args));
+    Ok(())
+}
+
+fn cmd_version(args: &Args) -> R<()> {
+    super::print_version(args);
+    Ok(())
 }
 
 /// The one sentence the engine answers to a word of the old flow, or `None` when the word is served. This is
 /// the only place that says it.
 pub(crate) fn old_answer(args: &Args) -> Option<String> {
-    if !matches!(class_of(args), Class::Old) {
+    if !commands::row_for(args).is_gone {
         return None;
     }
-    let word = args
-        .pos
-        .iter()
-        .take(2)
-        .map(|x| x.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let words = commands::words(args);
+    let word = words[..words.len().min(2)].join(" ");
     Some(crate::strings::t("flow.old_command", &[("command", &word)]))
 }
 
-/// The handler the table gives the command, when the table serves it.
+/// The handler of the command, when the engine has the word.
 pub(crate) fn handler(args: &Args) -> Option<Handler> {
-    match class_of(args) {
-        Class::New(h) => Some(h),
-        _ => None,
+    if commands::row_for(args).is_gone {
+        return None;
     }
+    let words = commands::words(args);
+    commands::first_fit(TABLE, |r| (r.word, r.subs), &words).map(|r| r.handler)
 }
 
 /// The usage text for the engine in hand.
@@ -271,29 +139,60 @@ mod tests {
         Args::parse(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>())
     }
 
-    #[test]
-    fn a_narrow_row_stands_before_the_general_row_of_its_word() {
-        assert!(matches!(class_of(&args(&["gate", "open"])), Class::New(_)));
-        assert!(matches!(class_of(&args(&["gate", "status"])), Class::Old));
-        assert!(matches!(class_of(&args(&["ledger"])), Class::New(_)));
-        assert!(matches!(class_of(&args(&["ledger", "check"])), Class::Old));
-        assert!(matches!(class_of(&args(&["roles", "token"])), Class::Old));
-        assert!(matches!(class_of(&args(&["policy"])), Class::New(_)));
-        assert!(matches!(class_of(&args(&["policy", "accept"])), Class::Old));
+    fn is_gone(words: &[&str]) -> bool {
+        commands::row_of(words).is_gone
     }
 
     #[test]
-    fn a_word_that_no_row_names_is_kept() {
-        for w in [
-            "init",
-            "hook",
-            "guard",
-            "human-turn",
-            "doctor",
-            "log",
-            "intent",
-        ] {
-            assert!(matches!(class_of(&args(&[w])), Class::Kept), "{w}");
+    fn a_narrow_row_stands_before_the_general_row_of_its_word() {
+        assert!(!is_gone(&["gate", "open"]));
+        assert!(is_gone(&["gate", "status"]));
+        assert!(!is_gone(&["ledger"]));
+        assert!(is_gone(&["ledger", "check"]));
+        assert!(is_gone(&["roles", "token"]));
+        assert!(!is_gone(&["policy"]));
+        assert!(is_gone(&["policy", "accept"]));
+    }
+
+    /// The sub-words of a row, and for the general row of a word one that no other row holds.
+    fn subs_of(row: &commands::Row) -> &[&'static str] {
+        match row.subs {
+            [] => &["any other"],
+            subs => subs,
+        }
+    }
+
+    #[test]
+    fn every_served_row_has_a_handler_and_every_handler_a_served_row() {
+        for row in commands::ROWS {
+            let subs = subs_of(row);
+            for sub in subs {
+                let has = handler(&args(&[row.word, sub])).is_some();
+                assert_eq!(has, !row.is_gone, "{} {sub}", row.word);
+            }
+        }
+        for of in TABLE {
+            let mut rows = commands::ROWS.iter().filter(|r| !r.is_gone);
+            let subs = of.subs;
+            let served = rows.any(|r| r.word == of.word && subs.iter().all(|s| r.subs.contains(s)));
+            assert!(served, "{} {subs:?}", of.word);
+        }
+        assert!(handler(&args(&["nosuch"])).is_none());
+    }
+
+    /// A row that stands behind a more general one of its word, or that says a sub-word again, is never reached.
+    #[test]
+    fn every_row_is_reached() {
+        for (i, row) in commands::ROWS.iter().enumerate() {
+            let subs = subs_of(row);
+            for sub in subs {
+                let first = commands::row_of(&[row.word, sub]);
+                assert!(
+                    std::ptr::eq(first, &commands::ROWS[i]),
+                    "{} {sub}",
+                    row.word
+                );
+            }
         }
     }
 
@@ -326,7 +225,7 @@ mod tests {
         for key in crate::strings::keys() {
             for call in calls(crate::strings::raw(key).unwrap_or("")) {
                 seen += 1;
-                if matches!(class_of(&Args::parse(&call)), Class::Old) {
+                if commands::row_for(&Args::parse(&call)).is_gone {
                     found.push(format!("{key}: bf {}", call.join(" ")));
                 }
             }

@@ -10,7 +10,7 @@ use serde_json::json;
 use std::fs;
 
 fn say(p: &Project, n: u64) {
-    events::append(p, "cost.recorded", json!({"n": n})).unwrap();
+    bf::context::record::append(p, "cost.recorded", json!({"n": n})).unwrap();
 }
 
 /// The cached head of the log as it is now.
@@ -355,7 +355,7 @@ fn the_tail_read_never_touches_the_bytes_before_the_cached_length() {
 #[test]
 fn bf_log_verify_checks_the_workspace_log_and_the_closed_parts() {
     let (fx, p) = setup();
-    events::append_to(
+    bf::context::record::append_to(
         &p,
         &events::Scope::Workspace,
         events::Event::new("space.created", json!({"space": "docs"})),
@@ -486,7 +486,7 @@ fn the_list_of_whole_check_steps_names_every_signed_step() {
         "bf gate approve",
         "bf log rotate",
     ] {
-        assert!(events::WHOLE_CHECK_STEPS.contains(&step), "{step}");
+        assert!(events::whole_check_steps().iter().any(|s| s == step), "{step}");
     }
 }
 

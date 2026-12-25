@@ -192,13 +192,14 @@ fn wait_for(file: &fs::File, shared: bool, what: &str, ms: u64) -> R<()> {
             Ok(()) => {
                 // Whoever was waited for may have changed the repository meanwhile.
                 if waited {
-                    crate::gitx::forget();
+                    crate::gitx::forget_after_a_wait();
                 }
                 return Ok(());
             }
             Err(fs::TryLockError::WouldBlock) => {
                 waited = true;
                 if start.elapsed().as_millis() as u64 >= ms {
+                    crate::gitx::forget_after_a_wait();
                     return Err(waited_out(what));
                 }
                 std::thread::sleep(std::time::Duration::from_millis(25));

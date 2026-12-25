@@ -5,6 +5,7 @@
 //! the key has one place to come in.
 
 use super::{layout, shape, Project};
+use crate::base::commands::{is_sealed, Holds, ROWS};
 use crate::key::Found;
 use crate::refusal::{from_key, Fail};
 use crate::strings::t;
@@ -149,47 +150,17 @@ pub fn is_due(p: &Project) -> bool {
     is_due_at(&p.state_dir(), &p.root)
 }
 
-/// The acts that need a seal: a command and its second words, or every form of the command where none is named.
-/// `sealed_act` adds the three commands whose second words do not decide it.
-const SEALED: &[(&str, &[&str])] = &[
-    ("word", &[]),
-    ("verdict", &[]),
-    ("change", &[]),
-    ("decision", &["redone"]),
-    ("verify", &["start", "record", "abandon"]),
-    ("gate", &["open", "approve"]),
-    ("hooks", &["add", "remove", "setter"]),
-    ("duty", &["add", "drop"]),
-    ("pulse", &["record"]),
-    ("absent", &["on", "off"]),
-    ("head", &["accept"]),
-    ("policy", &["accept"]),
-    (
-        "oldrun",
-        &[
-            "start",
-            "done",
-            "aside",
-            "ask",
-            "read",
-            "clear",
-            "outside-ask",
-        ],
-    ),
-    ("page", &["set"]),
-    ("log", &["rotate"]),
-    ("repo", &["add", "sync"]),
-];
-
 /// One command line for each act that needs a seal, with each act of the human's word apart. An act on a cleanup
 /// entry is not here: whether it needs a seal depends on the entry.
 pub fn sealed_examples() -> Vec<Vec<&'static str>> {
     let mut all: Vec<Vec<&'static str>> = Vec::new();
-    for (word, subs) in SEALED {
-        match subs {
-            [] if *word == "word" => {}
-            [] => all.push(vec![word]),
-            _ => all.extend(subs.iter().map(|s| vec![*word, *s])),
+    // The acts of the human's word are told apart by their flags, and those on an intent and a space are any but a few.
+    let named_below = ["word", "intent", "space"];
+    let sealed = ROWS.iter().filter(|r| r.seal == Holds::Yes);
+    for row in sealed.filter(|r| !named_below.contains(&r.word)) {
+        match row.subs {
+            [] => all.push(vec![row.word]),
+            subs => all.extend(subs.iter().map(|s| vec![row.word, *s])),
         }
     }
     all.push(vec!["judge", "mode", "strict"]);
@@ -216,16 +187,7 @@ pub fn sealed_examples() -> Vec<Vec<&'static str>> {
 /// the reader's own file. A command that slips through here and writes the log is still refused by the log,
 /// which needs the key.
 pub fn sealed_act(words: &[&str]) -> Option<String> {
-    let word = words.first().copied().unwrap_or("");
-    let sub = words.get(1).copied().unwrap_or("");
-    let sealed = match word {
-        "judge" => words.len() > 2,
-        "intent" | "space" => !["", "list", "show"].contains(&sub),
-        _ => SEALED
-            .iter()
-            .any(|(w, subs)| *w == word && (subs.is_empty() || subs.contains(&sub))),
-    };
-    sealed.then(|| words.iter().take(2).copied().collect::<Vec<_>>().join(" "))
+    is_sealed(words).then(|| words.iter().take(2).copied().collect::<Vec<_>>().join(" "))
 }
 
 /// The words for this reader, by why it has no key: none, a wrong one, one that no line here confirms, a key file

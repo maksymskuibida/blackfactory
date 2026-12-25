@@ -4,9 +4,9 @@
 use crate::around::checklist::{self, Line};
 use crate::around::hooktable::{Action, Entry};
 use crate::around::setters::{open_logs, said_by};
-use crate::around::who::{under_another, Who};
+use crate::context::caller::who::{under_another, Who};
 use crate::events::{
-    hooklog, DUTY_ADDED, DUTY_DROPPED, HOOK_ADDED, HOOK_REMOVED, SETTER_ADDED, SETTER_DROPPED,
+    DUTY_ADDED, DUTY_DROPPED, HOOK_ADDED, HOOK_REMOVED, SETTER_ADDED, SETTER_DROPPED,
 };
 use crate::statecache::Cx;
 use crate::store::Project;
@@ -51,7 +51,7 @@ pub fn sentence(why: &str) -> String {
 pub(crate) fn history(cx: &mut Cx) -> Vec<Value> {
     if crate::reader::holds_key(cx.project()) {
         // A line that cannot be written now is written by the next command.
-        let _ = hooklog::settle(cx.project());
+        let _ = crate::context::hook_table::settle(cx.project());
     }
     let mut lines = cx.workspace_lines().unwrap_or_default();
     lines.extend(cx.log_lines().unwrap_or_default());

@@ -1,5 +1,6 @@
 //! The project on disk: where records live, config, policy, and the guard table.
 
+pub mod accepted;
 pub mod copies;
 pub mod head;
 pub mod layout;
@@ -78,6 +79,38 @@ pub fn git_dir_of(top: &Path) -> Option<PathBuf> {
     } else {
         None
     }
+}
+
+/// The bytes of a file of the human that the engine is to add to, or None when there is none. Any other reason is a "no":
+/// what cannot be read must not be written over.
+pub fn bytes_of(file: &Path) -> R<Option<Vec<u8>>> {
+    match fs::read(file) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(crate::refusal::from_key(
+            "layout.unread_file",
+            &[("file", &file.to_string_lossy()), ("error", &e.to_string())],
+        )),
+    }
+}
+
+/// Adds lines at the end of a file and leaves every byte that it holds.
+pub fn add_lines(file: &Path, lines: &[String]) -> R<()> {
+    use std::io::Write;
+    let have = bytes_of(file)?.unwrap_or_default();
+    let mut new = String::new();
+    if have.last().is_some_and(|b| *b != b'\n') {
+        new.push('\n');
+    }
+    for line in lines {
+        new.push_str(&format!("{line}\n"));
+    }
+    let mut to = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)?;
+    to.write_all(new.as_bytes())?;
+    Ok(())
 }
 
 impl Project {
@@ -391,7 +424,8 @@ impl Project {
         let Some(file) = self.exclude_file() else {
             return vec![];
         };
-        let have = fs::read_to_string(&file).unwrap_or_default();
+        let have = fs::read(&file).unwrap_or_default();
+        let have = String::from_utf8_lossy(&have);
         lines
             .into_iter()
             .filter(|l| !have.lines().any(|h| h.trim() == l))
@@ -411,14 +445,7 @@ impl Project {
         if let Some(d) = file.parent() {
             fs::create_dir_all(d)?;
         }
-        let mut text = fs::read_to_string(&file).unwrap_or_default();
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        for l in &missing {
-            text.push_str(&format!("{l}\n"));
-        }
-        fs::write(&file, text)?;
+        add_lines(&file, &missing)?;
         Ok(missing)
     }
 

@@ -16,6 +16,7 @@
 //! - an item of kind `machinery` has the parts `of:` (an old kind) and `count:` (a number).
 
 use super::by_hand::ByHand;
+use super::closed;
 use super::coverage::{self, has_source, is_machinery, Coverage, Fault, WayOut};
 use super::facts::{Facts, Unread};
 use super::keeping::{
@@ -105,6 +106,12 @@ pub enum Gap {
         file: String,
         line: usize,
         heading: String,
+    },
+    /// A line of the records that is none of those they may hold.
+    Loose {
+        file: String,
+        line: usize,
+        text: String,
     },
     /// A human finding that only the judge accepted and no item keeps.
     FindingJudged { id: String },
@@ -345,6 +352,10 @@ fn gap_line(g: &Gap) -> String {
                 ("heading", heading),
             ],
         ),
+        Gap::Loose { file, line, text } => strings::t(
+            "oldrun.check.gap.loose",
+            &[("file", file), ("line", &line.to_string()), ("text", text)],
+        ),
         Gap::Unit(fault) => fault.words(),
         Gap::Rule { id, how } => strings::t("oldrun.check.gap.rule", &[("id", id), ("how", how)]),
         Gap::RuleNowhere { id, text, .. } if text.trim().is_empty() => {
@@ -532,6 +543,7 @@ pub fn run(facts: &Facts, files: &[File], rules: &Standing, human: Said) -> Repo
     let all: Vec<&page::Item> = items().collect();
     report.gaps.extend(open_gaps(facts, &all));
     report.gaps.extend(notes(&pages, &of_records));
+    report.gaps.extend(unseen(&pages, &of_records));
     report
 }
 
@@ -549,6 +561,20 @@ fn parsed(files: &[File], gaps: &mut Vec<Gap>) -> (Vec<Page>, Vec<bool>) {
         }
     }
     (pages, of_records)
+}
+
+/// The lines of the records that they may not hold ([`closed`]).
+fn unseen(pages: &[Page], of_records: &[bool]) -> Vec<Gap> {
+    let shown = pages.iter().zip(of_records).filter(|(_, shown)| **shown);
+    let of_page = |p: &Page| {
+        let gap = |(line, text)| Gap::Loose {
+            file: p.file.clone(),
+            line,
+            text,
+        };
+        closed::others(p).into_iter().map(gap).collect::<Vec<_>>()
+    };
+    shown.flat_map(|(p, _)| of_page(p)).collect()
 }
 
 /// The notes under the headings of the files that a gate shows.
@@ -1024,7 +1050,7 @@ mod tests {
     }
 
     #[test]
-    fn a_note_of_the_records_is_a_gap_and_other_prose_is_not() {
+    fn a_note_of_the_records_is_a_gap_and_so_is_other_prose() {
         let f = facts();
         let of = |text: &str| check(&f, text).gaps;
         let note = |line: usize, heading: &str| Gap::Note {
@@ -1032,14 +1058,31 @@ mod tests {
             line,
             heading: heading.into(),
         };
+        let loose = |line: usize, text: &str| Gap::Loose {
+            file: "design.md".into(),
+            line,
+            text: text.into(),
+        };
         let more =
             "\n## More\n\nnote: All of it holds by day only.\n\n### Group\n\nnote: And here too.\n";
         let at = GOOD.lines().count() + 2;
         assert_eq!(
             of(&[GOOD, more].concat()),
-            [note(at, "More"), note(at + 4, "Group")]
+            [
+                note(at, "More"),
+                note(at + 4, "Group"),
+                loose(at, "## More"),
+                loose(at + 4, "### Group")
+            ]
         );
-        assert!(of(&[GOOD, "\n## More\n\nWords that no page shows.\n"].concat()).is_empty());
+        let prose = of(&[GOOD, "\n## More\n\nWords that no page shows.\n"].concat());
+        assert_eq!(
+            prose,
+            [
+                loose(at, "## More"),
+                loose(at + 2, "Words that no page shows.")
+            ]
+        );
     }
 
     #[test]
@@ -1160,7 +1203,14 @@ mod tests {
         let text = GOOD.replace("- A-1 | promise |", "- A-1 | note |");
         let r = check(&facts(), &text);
         assert_eq!(r.carried, 0);
-        assert_eq!(r.gaps.len(), 4, "each claim is named, and nothing keeps it");
+        let claims = r.gaps.iter().filter(|g| !matches!(g, Gap::Loose { .. }));
+        assert_eq!(
+            claims.count(),
+            4,
+            "each claim is named, and nothing keeps it"
+        );
+        // The title stands over no promise then.
+        assert_eq!(r.gaps.len(), 5, "{:?}", r.gaps);
         // A kind that the head line `approve:` names is a promise too.
         let text = text.replace("# Design\n", "# Design\n\napprove: note\n");
         assert!(check(&facts(), &text).ok());

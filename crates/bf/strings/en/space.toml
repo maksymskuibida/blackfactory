@@ -16,6 +16,12 @@
 "cli.spaces.name_taken.do_this.1" = "Choose another name; `bf space list --all` shows the spaces."
 "cli.spaces.name_taken.worked_when" = "The command creates the space."
 
+"cli.spaces.folder_used.refused" = "create the space {name}"
+"cli.spaces.folder_used.because" = "its folder `{folder}` is not empty, for example `{file}`, and a new space would write over files there"
+"cli.spaces.folder_used.do_this.1" = "Move what you want to keep out of `{folder}` and remove the rest, or choose another name."
+"cli.spaces.folder_used.do_this.2" = "Run the same command again."
+"cli.spaces.folder_used.worked_when" = "The command creates the space."
+
 "cli.spaces.unknown.refused" = "act on the space {name}"
 "cli.spaces.unknown.because" = "no space of that name exists"
 "cli.spaces.unknown.do_this.1" = "Run `bf space list --all` to see the spaces."

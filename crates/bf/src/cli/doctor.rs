@@ -83,7 +83,7 @@ pub(crate) fn cmd_doctor(args: &Args, make_cx: &MakeCx) -> R<()> {
         }
         v["checkout"] = checkout;
         // Named, never a problem: it does not change `ok`.
-        let notes = crate::policy::space::notes_cx(&mut cx);
+        let notes = crate::context::policy_notes::notes_cx(&mut cx);
         if !notes.is_empty() {
             v["policy_notes"] = crate::policy::space::notes_json(&notes);
         }
@@ -133,7 +133,7 @@ pub(crate) fn cmd_doctor(args: &Args, make_cx: &MakeCx) -> R<()> {
             lines.join("\n")
         });
         if v["ok"] != true {
-            crate::events::told::after_a_command(&p, true);
+            crate::upkeep::told::after_a_command(&p, true);
             std::process::exit(2);
         }
     }

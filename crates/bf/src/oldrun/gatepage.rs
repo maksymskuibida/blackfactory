@@ -406,10 +406,12 @@ fn rename_ours(page: &mut Page) {
 }
 
 /// The parts of the entries here that are facts on the page, each with the key of its label.
-const LABELS: [(&str, &str); 4] = [
+const LABELS: [(&str, &str); 6] = [
     (FOUND, "oldrun.gate.fact.found"),
     (ADDED, "oldrun.gate.fact.added"),
     ("message", "oldrun.gate.fact.message"),
+    (FIRST, "oldrun.gate.fact.first"),
+    (SECOND, "oldrun.gate.fact.second"),
     ("said", "oldrun.gate.fact.said"),
 ];
 
@@ -460,6 +462,10 @@ const FOUND: &str = "found";
 /// The part with the lines of a promise that rest on nothing approved.
 const ADDED: &str = "added";
 
+/// The parts with the two texts of a contradiction that the human answered. They stand open beside their words.
+const FIRST: &str = "first-text";
+const SECOND: &str = "second-text";
+
 /// The part that stands behind a fold of its own on the page, named by its first line.
 const FOLD: &str = "fold";
 
@@ -507,15 +513,24 @@ fn contradiction(c: &Contradiction, texts: &Texts) -> Entry {
         (false, true) => picked("oldrun.gate.picked"),
         (false, false) => picked("oldrun.gate.unconfirmed"),
     };
-    let quotes = [
-        ("oldrun.gate.first", &c.one),
-        ("oldrun.gate.second", &c.other),
+    let (first, second) = (side(&c.one), side(&c.other));
+    let more = [
+        t("oldrun.gate.first", &[("text", &first)]),
+        t("oldrun.gate.second", &[("text", &second)]),
     ];
-    let quotes = quotes.map(|(key, s)| t(key, &[("text", &side(s))]));
+    // The human compares a pick with their words, so both texts of it stand on the face of the card.
+    let texts_of_it = match c.picked.is_empty() {
+        true => vec![("more", more.join("\n"))],
+        false => {
+            // It decides nothing any more, and it stands in the records all the same, so the page still shows it.
+            let proposed = [("proposal", &*by_name(&c.proposal))];
+            let proposed = t("oldrun.gate.proposed", &proposed);
+            vec![(FIRST, first), (SECOND, second), ("more", proposed)]
+        }
+    };
     let parts = [
         ("state", state.unwrap_or_default()),
         ("message", c.message.clone().unwrap_or_default()),
-        ("more", quotes.join("\n")),
     ];
     // Once the human picked, the proposal and its reason are over.
     let key = match (c.is_in_one_text(), c.picked.is_empty(), c.message.is_some()) {
@@ -539,8 +554,9 @@ fn contradiction(c: &Contradiction, texts: &Texts) -> Entry {
         kind: pairs::CONTRADICTION.into(),
         sentence: t(key, &of),
         parts: parts
-            .map(|(name, text)| (name.to_string(), text))
             .into_iter()
+            .chain(texts_of_it)
+            .map(|(name, text)| (name.to_string(), text))
             .chain(places)
             .collect(),
     }
@@ -578,14 +594,21 @@ fn ways_out(given: &Given) -> Vec<Entry> {
         let name = t("oldrun.gate.ways_out.text", &named);
         let shown = old.map(|old| old.shown_with(Some(&way.units)));
         let fold = pointer(&name, &way.id, &way.units, &shown.unwrap_or_default());
+        // One message can settle many entries, and its words are printed under the first.
+        let row = |at: usize| [&*given.ways_out[at].id, &*(at + 1).to_string()].join("-");
+        let mut before = given.ways_out[..at].iter();
+        let message = match before.position(|w| w.message == way.message) {
+            Some(first) => {
+                let first = row_id("goes", &row(first));
+                t("oldrun.gate.ways_out.same", &[("id", &first)])
+            }
+            None => way.message.clone(),
+        };
         Entry {
-            id: row_id("goes", &[&*way.id, &*(at + 1).to_string()].join("-")),
+            id: row_id("goes", &row(at)),
             kind: "goes".into(),
             sentence: t(key, &of),
-            parts: vec![
-                ("message".into(), way.message.clone()),
-                (OLD.to_string(), fold),
-            ],
+            parts: vec![("message".into(), message), (OLD.to_string(), fold)],
         }
     };
     given.ways_out.iter().enumerate().map(one).collect()
@@ -941,6 +964,16 @@ mod tests {
         let x = &x.unwrap().entries[0];
         assert!(part(x, "state").starts_with("The session entered R-1 as your pick"));
         assert_eq!(part(x, "message"), "For X-1: At night.");
+        // Both texts stand beside the message, and not behind a fold.
+        assert_eq!(
+            part(x, FIRST),
+            "R-1 (Hours), approved on 2026-02-03: At night."
+        );
+        assert!(part(x, SECOND).ends_with(": By day."));
+        assert_eq!(
+            part(x, "more"),
+            "Proposed before you picked: R-2 holds, because it is shorter."
+        );
         let m = moved(&picked, None);
         let x = &m.first[0].entries[0];
         assert!(part(x, "state").contains("finds no message of yours"));

@@ -37,7 +37,7 @@ fn grow(fx: &Fx) {
     for n in 0..2 {
         let line = json!({"space": format!("s{n}")});
         let lines = vec![("space.archived".to_string(), line)];
-        events::append_many_at(&fx.project(), Place::Workspace, lines).unwrap();
+        bf::context::record::append_many_at(&fx.project(), Place::Workspace, lines).unwrap();
     }
 }
 
@@ -70,11 +70,11 @@ fn damage(file: PathBuf) -> Damaged {
 /// Damage the workspace log, after the state was kept.
 fn damage_workspace(fx: &Fx) -> Damaged {
     let p = fx.project();
-    assert!(events::replay_workspace(&p).unwrap().chain_ok);
+    assert!(bf::state::workspace::replay_workspace(&p).unwrap().chain_ok);
     assert!(fx.state_dir().join("workspace.replay").is_file(), "no state is kept");
     let d = damage(p.workspace_log_path());
     // The kept state still answers for the old lines. Only a look at every line sees the change.
-    assert!(events::replay_workspace(&p).unwrap().chain_ok);
+    assert!(bf::state::workspace::replay_workspace(&p).unwrap().chain_ok);
     assert!(!events::load_whole(&p, Place::Workspace).unwrap().chain_ok);
     d
 }
@@ -224,13 +224,13 @@ fn a_repository_is_brought_in_only_on_a_whole_workspace_log() {
 /// The guard's pass for a call of the acceptance, as the hook files it.
 fn pass(fx: &Fx) -> PathBuf {
     let p = fx.project();
-    let by = bf::guard::caller::Caller {
+    let by = bf::context::caller::Caller {
         session: S.into(),
         agent: String::new(),
         agent_type: String::new(),
     };
     let dir = p.state_dir();
-    bf::guard::caller::write_pass_in(&p.read_key().unwrap(), &dir, "space edit ", &by).unwrap();
+    bf::context::caller::write_pass_in(&p.read_key().unwrap(), &dir, "space edit ", &by).unwrap();
     let mut files = fs::read_dir(dir).unwrap().flatten().map(|e| e.path());
     files.find(|f| f.file_name().unwrap().to_string_lossy().starts_with("caller-pass-")).unwrap()
 }
@@ -429,7 +429,7 @@ fn a_command_writes_nothing_behind_a_broken_line_of_an_intents_log() {
     let d = damage(p.log_path());
     let log = fs::read(&d.file).unwrap();
     for kind in ["page.published", "message.used", "session.switched"] {
-        let why = events::append(&p, kind, json!({"name": "x", "url": "u"}));
+        let why = bf::context::record::append(&p, kind, json!({"name": "x", "url": "u"}));
         let why = why.unwrap_err().to_string();
         assert!(why.contains("line 1"), "{kind}: {why}");
         names_the_ways_on(&why);
@@ -457,7 +457,7 @@ fn a_short_workspace_log_and_a_broken_one_without_a_kept_state_name_the_ways_on_
     let short = whole.split_inclusive('\n').next().unwrap();
     fs::write(&log, short).unwrap();
     let line = vec![("space.archived".to_string(), json!({"space": "s9"}))];
-    let why = events::append_many_at(&fx.project(), Place::Workspace, line).unwrap_err().to_string();
+    let why = bf::context::record::append_many_at(&fx.project(), Place::Workspace, line).unwrap_err().to_string();
     names_the_ways_on(&why);
     assert_eq!(fs::read_to_string(&log).unwrap(), short);
 }
@@ -514,7 +514,7 @@ fn a_new_line_that_was_changed_gives_the_same_text() {
     let fx = Fx::light_intent();
     grow(&fx);
     let p = fx.project();
-    assert!(events::replay_workspace(&p).unwrap().chain_ok);
+    assert!(bf::state::workspace::replay_workspace(&p).unwrap().chain_ok);
     let from = events::CachedHead {
         count: 0,
         len: 0,

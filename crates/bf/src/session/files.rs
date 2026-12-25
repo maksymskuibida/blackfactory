@@ -6,14 +6,12 @@
 //! the number of the message it used, and this module only writes what that gives.
 
 use super::id::valid_id;
-use crate::events::{self, Event, Scope};
 use crate::refusal::{from_key, R};
-use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings;
 use crate::util;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
 
@@ -131,7 +129,7 @@ pub fn update<T>(p: &Project, id: &str, body: impl FnOnce(&mut SessionFile) -> R
 
 /// Hold the lock of the session files while `body` runs. It is a leaf lock of the state folder: it waits
 /// as long as every other lock, is refused the same way, writes its holder and is listed by `bf doctor`.
-fn locked<T>(p: &Project, body: impl FnOnce() -> R<T>) -> R<T> {
+pub(crate) fn locked<T>(p: &Project, body: impl FnOnce() -> R<T>) -> R<T> {
     let _held = crate::lock::state_leaf(
         p,
         "sessions.lock",
@@ -140,181 +138,9 @@ fn locked<T>(p: &Project, body: impl FnOnce() -> R<T>) -> R<T> {
     body()
 }
 
-fn scope_of(place: &Option<Place>) -> Scope {
-    match place {
-        Some(Place {
-            space,
-            intent: Some(i),
-        }) => Scope::Intent {
-            space: space.clone(),
-            intent: i.clone(),
-        },
-        _ => Scope::Workspace,
-    }
-}
-
-fn place_json(place: &Option<Place>) -> Value {
-    match place {
-        Some(pl) => json!({"space": pl.space, "intent": pl.intent}),
-        None => Value::Null,
-    }
-}
-
-/// Write `session.switched` to the log the session leaves and to the one it enters (once when they
-/// are the same), each with the log and the number of the message used.
-fn write_switched(
-    cx: &mut Cx,
-    id: &str,
-    from: &Option<Place>,
-    to: &Option<Place>,
-    words: &Option<Words>,
-    key: Option<(&str, &str, &str)>,
-) -> R<()> {
-    let p = &cx.project().clone();
-    let data = json!({
-        "session": id,
-        "from": place_json(from),
-        "to": place_json(to),
-        "log": words.as_ref().map(|w| w.log.clone()),
-        "message": words.as_ref().map(|w| w.number),
-    });
-    // The log a session with no intent leaves is the workspace log, where its messages lay (D-52).
-    // An old run takes no line, and neither does a log that does not verify: what would go to one of them goes to the
-    // workspace log. A session has to reach an intent whose log is damaged, or its human could never take that log.
-    let kept = |s: Scope| -> R<Scope> {
-        let Scope::Intent { space, intent } = &s else {
-            return Ok(s);
-        };
-        let q = p.clone().with_intent(space, intent)?;
-        let takes_a_line = !crate::oldrun::is_old(&p.root, space, intent)
-            && events::require_writable(&q, events::Place::Intent).is_ok();
-        Ok(if takes_a_line { s } else { Scope::Workspace })
-    };
-    let (a, b) = (kept(scope_of(to))?, kept(scope_of(from))?);
-    if [&a, &b].contains(&&Scope::Workspace) {
-        events::require_writable(p, events::Place::Workspace)?;
-    }
-    // The message is marked used in its own log first, then the decision is written (D-52).
-    if let Some(w) = words {
-        // One mark for one message: a creation that moves the session already marked it (D-52).
-        let thing = to
-            .as_ref()
-            .map(|t| match &t.intent {
-                Some(i) => format!("intent:{}/{i}", t.space),
-                None => format!("space:{}", t.space),
-            })
-            .unwrap_or_default();
-        let (d, th, h) = key.unwrap_or(("switch", thing.as_str(), ""));
-        crate::intents::mark_used_cx(cx, &w.log, w.number, d, th, h)?;
-    }
-    events::append_to(p, &a, Event::new("session.switched", data.clone()))?;
-    if a != b {
-        events::append_to(p, &b, Event::new("session.switched", data))?;
-    }
-    Ok(())
-}
-
-/// A session with no file is given its file, with no space and no intent: it is tied to nothing, and
-/// the file is there so that the bytes of its transcripts read for the cost are known (C-9). It ties
-/// nothing and writes no event and no mark. Old files are removed under the lock.
-pub fn settle_new(p: &Project, id: &str) -> R<SessionFile> {
-    let f = settle_new_locked(p, id)?;
-    renew_table(p);
-    Ok(f)
-}
-
-/// The guard table holds each session's space, intent and conductor mark (D-53), so a tie, a move and a
-/// mark renew it, after the session files' own lock is let go and under the workspace lock the renewal
-/// takes. The move of a decision renews it while the decision's own hold (the workspace lock, then the lock
-/// of the session's log) is still held: the workspace lock is taken again as the same hold, so the order
-/// is kept; the conductor mark is set after the log's lock is let go. A table that still cannot be renewed keeps the old rows until the next
-/// command that changes state renews it: a session's old row stands until then, for a switch as well.
-fn renew_table(p: &Project) {
-    let _ = p.write_guard();
-}
-
-fn settle_new_locked(p: &Project, id: &str) -> R<SessionFile> {
-    locked(p, || {
-        if let Some(f) = read(p, id)? {
-            return Ok(f);
-        }
-        let f = SessionFile {
-            conductor: in_marked_list(p, id),
-            first_seen: util::now_secs(),
-            ..SessionFile::default()
-        };
-        write(p, id, &f)?;
-        remove_old(p);
-        Ok(read(p, id)?.unwrap_or(f))
-    })
-}
-
-/// The same, with the kind of decision and the thing the message's mark holds when a decision of the
-/// registry already took the message (a creation that moves the session).
-pub fn switch_with(
-    p: &Project,
-    id: &str,
-    to: &Place,
-    words: Option<Words>,
-    key: Option<(&str, &str, &str)>,
-) -> R<SessionFile> {
-    switch_with_cx(&mut Cx::uncached(p), id, to, words, key)
-}
-
-/// The same for a command that has its context.
-pub fn switch_with_cx(
-    cx: &mut Cx,
-    id: &str,
-    to: &Place,
-    words: Option<Words>,
-    key: Option<(&str, &str, &str)>,
-) -> R<SessionFile> {
-    let f = switch_locked(cx, id, to, words, key)?;
-    let _ = crate::guardtable::write(cx);
-    Ok(f)
-}
-
-fn switch_locked(
-    cx: &mut Cx,
-    id: &str,
-    to: &Place,
-    words: Option<Words>,
-    key: Option<(&str, &str, &str)>,
-) -> R<SessionFile> {
-    let p = &cx.project().clone();
-    locked(p, || {
-        let cur = read(p, id)?.unwrap_or_default();
-        let from = cur.place();
-        let Some(words) = words else {
-            let goes = format!("{} {}", to.space, to.intent.clone().unwrap_or_default());
-            let goes = goes.trim();
-            return Err(match from.as_ref().filter(|f| f.intent.is_some()) {
-                Some(f) => {
-                    let on = format!("{} {}", f.space, f.intent.clone().unwrap_or_default());
-                    from_key("cli.refusal.move_no_words", &[("on", &on), ("to", goes)])
-                }
-                None => from_key(
-                    "cli.refusal.tie_no_words",
-                    &[
-                        ("to", goes),
-                        ("name", to.intent.as_deref().unwrap_or(&to.space)),
-                    ],
-                ),
-            });
-        };
-        let mut f = cur;
-        f.space = Some(to.space.clone());
-        f.intent = to.intent.clone();
-        write_switched(cx, id, &from, &Some(to.clone()), &Some(words), key)?;
-        write(p, id, &f)?;
-        remove_old(p);
-        Ok(read(p, id)?.unwrap_or(f))
-    })
-}
-
 // ---- the conductor mark ----------------------------------------------------------------------------
 
-fn marked_path(p: &Project) -> PathBuf {
+pub(crate) fn marked_path(p: &Project) -> PathBuf {
     p.state_dir().join("marked.json")
 }
 
@@ -337,37 +163,8 @@ fn marked_ids_in(state_dir: &std::path::Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn in_marked_list(p: &Project, id: &str) -> bool {
+pub(crate) fn in_marked_list(p: &Project, id: &str) -> bool {
     marked_ids(p).iter().any(|x| x == id)
-}
-
-/// Set the conductor mark: the id goes into the list in the state folder, which is the leaf lock of
-/// this module (so it may be taken from inside the log's lock), and into the session's file. It is
-/// never cleared, and a read of the file takes the list into account, so a file written at the same
-/// moment by another command cannot lose it.
-pub fn mark_conductor(p: &Project, id: &str) -> R<()> {
-    let lock = crate::lock::raw::state_leaf(
-        p,
-        "marked.lock",
-        &strings::t("sweep_core.session_files.mark_conductor.1", &[]),
-    )?;
-    let mut ids = marked_ids(p);
-    if ids.iter().any(|x| x == id) {
-        return Ok(());
-    }
-    ids.push(id.to_string());
-    ids.sort();
-    util::atomic_write(
-        &marked_path(p),
-        serde_json::to_string_pretty(&json!({"ids": ids}))?.as_bytes(),
-    )?;
-    if let Some(mut f) = read(p, id)? {
-        f.conductor = true;
-        write(p, id, &f)?;
-    }
-    drop(lock);
-    renew_table(p);
-    Ok(())
 }
 
 /// Remove the files older than 30 days. It prints nothing and never shortens the marked list.

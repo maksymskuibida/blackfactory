@@ -1,4 +1,4 @@
-"""What the six comparisons share: the two engines, the scratch folder, reading a tree, and the report.
+"""What the comparisons share: the two engines, the scratch folder, reading a tree, and the report.
 
 An engine is a folder with the programs `bf` and `compare_probe`, both of a test build, and `bf-release`, as it is
 shipped (`build.sh` makes all three). Both
@@ -26,12 +26,14 @@ NOW = 1767225600  # the first second of 2026, the clock of every run
 HEX = re.compile(r"(?<![0-9A-Za-z])[0-9a-f]{7,64}(?![0-9A-Za-z])")
 # A file that is written and then renamed has the number of its process, and so has a message that waited.
 PID = re.compile(r"(?:\.taken|bf-index-|\.output-)\d+|\.tmp-\d+-(?=[a-z])|\.tmp\d+-\d+|(?<=[-.a-z])P{2,8}(?![A-Za-z])|(?<!\d)\d{15,20}-\d+-(?=[0-9a-f])")
-SPAN = re.compile(r"((?:seconds|load)\"?\s*[=:]\s*)[0-9][0-9.e-]*")  # how long a check ran, how busy the machine was
+# How long a check ran, as data and in a sentence, and how busy the machine was.
+SPAN = re.compile(r"((?:seconds|load)\"?\s*[=:]\s*|failed \d+, (?=[0-9.]+ s in all))[0-9][0-9.e-]*")
 # The number of a process, and how long a log is, as a quick copy keeps it: such a number in the log makes it a byte
 # longer or shorter.
 LENGTH = re.compile(r'("pid":|"len":|"stamp":\[|"about":\{"lines":\[|"log":")\d+')
-# A time of the disk in parts of a second. A seal can be all digits too, so only what begins like a time of today.
-STAMP = re.compile(r"(?<![0-9A-Za-z])1[6-9]\d{13,18}(?![0-9A-Za-z])")
+# A time of the disk in parts of a second. A seal can be all digits too, so only what begins like a time of today. The folder
+# of a sync has a random name, which can be all digits too.
+STAMP = re.compile(r"(?<![0-9A-Za-z])(?<!bf-sync-)1[6-9]\d{13,18}(?![0-9A-Za-z])")
 TIME = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d)?(\.\d+)?(Z| ?[+-]\d\d:?\d\d)?")
 
 
@@ -230,9 +232,14 @@ class Engine:
         if "test" not in said:
             sys.exit("%s is no test build, so it cannot be told the time. Do: use tools/compare/build.sh." % self.bf)
 
+    def asks_once(self):
+        """With `--asks-once`, where killpoint.c notes what it ignores of this engine."""
+        base = os.environ.get("BF_KILL_ASKS_ONCE")
+        return {"BF_KILL_ASKS_ONCE": base + "-" + self.name} if base else {}
+
     def run(self, args, cwd, env, stdin="", timeout=120):
         """Runs `bf` and gives (exit code, output, errors)."""
-        p = subprocess.run([self.bf, *args], cwd=cwd, env=env, input=stdin, capture_output=True, text=True,
+        p = subprocess.run([self.bf, *args], cwd=cwd, env={**env, **self.asks_once()}, input=stdin, capture_output=True, text=True,
                            errors="backslashreplace", timeout=timeout)
         return p.returncode, p.stdout, p.stderr
 
@@ -246,6 +253,8 @@ class Comparison:
         parser.add_argument("new", help="folder with the new engine")
         parser.add_argument("--work", help="folder to work in; it is kept (default: a new one that is removed)")
         parser.add_argument("--seed", type=int, default=1, help="where the random choices start (default 1)")
+        parser.add_argument("--asks-once", action="store_true", help="ignore a repeat of a question to git whose answer nothing "
+                            "changes, in both engines, and print how many (killpoint.c has the closed list)")
         for name, kind, default, text in options or []:
             parser.add_argument(name, type=kind, default=default, help="%s (default %s)" % (text, default))
         self.args = parser.parse_args()
@@ -253,6 +262,11 @@ class Comparison:
         self.keeps = bool(self.args.work)
         self.work = Path(self.args.work or tempfile.mkdtemp(prefix="bf-compare-")).resolve()
         self.work.mkdir(parents=True, exist_ok=True)
+        os.environ.pop("BF_KILL_ASKS_ONCE", None)
+        if self.args.asks_once:
+            os.environ["BF_KILL_ASKS_ONCE"] = str(self.work / "ignored")  # `Engine.asks_once` hands it on
+            for engine in (self.old, self.new):
+                Path(engine.asks_once()["BF_KILL_ASKS_ONCE"]).write_text("")
         self.started = time.time()
         self.found = 0
         self.counts = {}
@@ -302,6 +316,11 @@ class Comparison:
             if self.counts.get(what, 0) < least:
                 self.differs("the comparison itself", ["only %d %s, at least %d are needed" % (
                     self.counts.get(what, 0), what, least)])
+        if self.args.asks_once:
+            old, new = (Path(e.asks_once()["BF_KILL_ASKS_ONCE"]).read_text().splitlines() for e in (self.old, self.new))
+            print("--asks-once ignored %d steps of old and %d of new:" % (len(old), len(new)))
+            for kind in sorted({*old, *new}):
+                print("  %6d of old %6d of new  git %s" % (old.count(kind), new.count(kind), kind))
         if not self.keeps:
             shutil.rmtree(self.work, ignore_errors=True)
         done = ", ".join("%d %s" % (n, what) for what, n in sorted(self.counts.items()))

@@ -48,9 +48,9 @@ fn end_passes(dir: &std::path::Path, event: &str, payload: &Value) {
         return;
     };
     match event {
-        "post-tool" => crate::guard::caller::call_ended(&state, payload),
-        "session-end" => crate::guard::caller::session_ended(&state, payload),
-        _ => crate::guard::caller::turn_ended(&state, &root, payload),
+        "post-tool" => crate::context::caller::call_ended(&state, payload),
+        "session-end" => crate::context::caller::session_ended(&state, payload),
+        _ => crate::context::caller::turn_ended(&state, &root, payload),
     }
 }
 
@@ -104,8 +104,8 @@ fn answer(
     let mut failed = None;
     let rebuilt = match event {
         "start" => {
-            crate::events::told::speaks_to(session);
-            let done = crate::events::rebuild::run_in_a_hook(&p);
+            crate::upkeep::told::speaks_to(session);
+            let done = crate::upkeep::rebuild::run_in_a_hook(&p);
             let done = done.unwrap_or_else(|_| {
                 failed = Some(crate::reader::banner(&p));
                 None
@@ -124,7 +124,7 @@ fn answer(
     // It runs the harness of the checkout it stands in, which in a linked worktree is not the main one's.
     let behind = (event == "start")
         .then(|| crate::store::layout::own_checkout(&dir, &p.root))
-        .filter(|folder| crate::cli::harness_cmd::out_of_date(folder));
+        .filter(|folder| crate::around::harness::out_of_date(folder));
     let told = |v: Option<Value>| {
         let harness = behind.as_ref().map(|folder| {
             let folder = crate::remote::shown_dir(folder);
@@ -201,7 +201,7 @@ fn turn_start(
         return said;
     };
     let changed = crate::rulefiles::turn::start(&p, session, by_host, make_cx);
-    let who = crate::around::who::Who::session(Some(session));
+    let who = crate::context::caller::who::Who::session(Some(session));
     let gone = wake::at_a_prompt(&mut make_cx(&p), &who);
     let lines = changed.into_iter();
     let lines = lines.chain(turn_end::waiting(&p, session)).chain(gone);
@@ -272,9 +272,9 @@ fn picked(dir: &std::path::Path, session: &str, payload: &Value, make_cx: &MakeC
         .and_then(|d| crate::session::files::read_in(&d, session).ok().flatten());
     // Asked before the session's tie is used, which the rebuild may bring in the middle of this hook.
     let waits =
-        Project::discover_workspace(dir).is_ok_and(|p| crate::events::rebuild::is_awaited(&p));
+        Project::discover_workspace(dir).is_ok_and(|p| crate::upkeep::rebuild::is_awaited(&p));
     let none = || Err(crate::refusal::from_key("events.old_run", &[]));
-    let place = crate::cli::human_turn::place_of_turn(dir, session, file.as_ref(), none);
+    let place = crate::context::open::place_of_turn(dir, session, file.as_ref(), none);
     let (p, _) = place.ok()?;
     if crate::reader::is_reader(&p) && !waits {
         return None;
@@ -286,7 +286,7 @@ fn picked(dir: &std::path::Path, session: &str, payload: &Value, make_cx: &MakeC
         Ok(true) => {
             let _cap = crate::lock::cap_wait(PICKED_CATCH_UP_MS);
             let budget = crate::turn_spool::Budget::of_ms(PICKED_CATCH_UP_MS);
-            let (say, _) = crate::turn_spool::catch_up(&mut cx, budget);
+            let (say, _) = crate::upkeep::catch_up::catch_up(&mut cx, budget);
             Some(say)
         }
         Ok(false) if p.policy.human.transcript_match == "strict" => {

@@ -986,7 +986,7 @@ fn the_humans_word_is_found_after_the_session_moved_to_another_intent() {
     for intent in ["alpha", "beta"] {
         let line = json!({"space": "default", "intent": intent});
         let line = bf::events::Event::new("intent.created", line);
-        bf::events::append_to(&p, &bf::events::Scope::Workspace, line).unwrap();
+        bf::context::record::append_to(&p, &bf::events::Scope::Workspace, line).unwrap();
     }
     tie("lead", "alpha");
     let payload = json!({"session_id": "lead", "cwd": w.root, "prompt": "Nobody writes below src/parser today.",

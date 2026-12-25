@@ -5,7 +5,7 @@ use bf::events::{self};
 
 #[test]
 fn every_whole_check_step_but_the_two_that_read_the_log_themselves_is_gated() {
-    for step in events::WHOLE_CHECK_STEPS {
+    for step in &events::whole_check_steps() {
         let words: Vec<String> = step.split(' ').skip(1).map(String::from).collect();
         let args = bf::cli::Args::parse(&words);
         let own = *step == "bf log --verify" || *step == "bf log rotate";

@@ -1114,7 +1114,7 @@ impl Fx {
         assert_eq!(o.code, 0, "{}", o.all());
         let p = self.project();
         let line = serde_json::json!({"project": p.config.project});
-        bf::events::append(&p, "project.init", line).unwrap();
+        bf::context::record::append(&p, "project.init", line).unwrap();
     }
 
     pub fn bf_in(&self, dir: &Path, args: &[&str]) -> Out {

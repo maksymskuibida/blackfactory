@@ -7,8 +7,8 @@
 use crate::absent;
 pub use crate::adapter::knows;
 use crate::adapter::{HookEvent, DATA};
-use crate::events;
 use crate::refusal::R;
+pub use crate::state::reached::{unreached, unreached_list};
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
@@ -35,25 +35,6 @@ pub fn ended() -> bool {
 
 fn journal_path(p: &Project) -> std::path::PathBuf {
     p.intent_state_file("waits.journal")
-}
-
-/// The events of the adapter that the harness has never called for this project.
-pub fn unreached(p: &Project) -> Vec<&'static HookEvent> {
-    let events: Vec<&'static str> = DATA.hook_events.iter().map(|e| e.event).collect();
-    let never = crate::around::hooktable::unreached(&p.state_dir(), &events);
-    DATA.hook_events
-        .iter()
-        .filter(|e| never.contains(&e.event))
-        .collect()
-}
-
-/// The events never reached, as the words of a message: the engine's name and the harness's.
-pub fn unreached_list(p: &Project) -> String {
-    unreached(p)
-        .iter()
-        .map(|e| format!("{} ({})", e.event, e.harness))
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 /// The last lines of the journal of notices that a session waits for input.
@@ -234,7 +215,7 @@ fn replies(response: &Value, question: &str) -> Vec<String> {
 fn ask_answer(
     cx: &mut Cx,
     ev: &HookEvent,
-    st: &events::State,
+    st: &crate::state::fold::State,
     payload: &Value,
     session: &str,
 ) -> Result<Option<Value>, crate::refusal::Fail> {
@@ -265,7 +246,7 @@ fn ask_answer(
         return Ok(None);
     }
     if got[0] == yes {
-        events::append(
+        crate::context::record::append(
             cx.project(),
             "absent.release",
             json!({"session": session, "by": "ask"}),
@@ -281,7 +262,7 @@ fn ask_answer(
         ))
     } else if got[0] == stay {
         let stay = json!({"session": session, "by": "ask"});
-        events::append(cx.project(), "absent.stay", stay)?;
+        crate::context::record::append(cx.project(), "absent.stay", stay)?;
         crate::guardtable::write(cx)?;
         Ok(answer(
             ev,

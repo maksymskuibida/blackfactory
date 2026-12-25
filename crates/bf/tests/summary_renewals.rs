@@ -1,7 +1,7 @@
 //! A summary that a read built is kept by the renewals after it.
 
 use crate::common;
-use bf::events::{self, Place};
+use bf::events::Place;
 use bf::loadstats::{get, Kind};
 use bf::statecache::Cx;
 use bf::store::Project;
@@ -12,7 +12,7 @@ fn cost(p: &Project, n: usize) {
     let items = (0..n)
         .map(|i| ("cost.recorded".to_string(), json!({"n": i})))
         .collect();
-    events::append_many_at(p, Place::Intent, items).unwrap();
+    bf::context::record::append_many_at(p, Place::Intent, items).unwrap();
 }
 
 // ---- summaries that were not trusted, and renewals ----
@@ -30,10 +30,10 @@ fn a_summary_built_and_stored_by_the_read_is_kept_by_the_renewals_that_follow() 
     let mut cx = Cx::new(&mine);
     let _ = cx.state().unwrap();
     let reads = get(Kind::SummaryReads);
-    let first = cx.summary("default", "beta").unwrap();
+    let first = bf::standing::summary::of(&cx, "default", "beta").unwrap();
     cx.renew().unwrap();
     cx.renew().unwrap();
-    let again = cx.summary("default", "beta").unwrap();
+    let again = bf::standing::summary::of(&cx, "default", "beta").unwrap();
     assert_eq!(
         get(Kind::SummaryReads) - reads,
         1,
@@ -43,7 +43,7 @@ fn a_summary_built_and_stored_by_the_read_is_kept_by_the_renewals_that_follow() 
     // A write meanwhile is still seen.
     cost(&other, 1);
     cx.renew().unwrap();
-    let after = cx.summary("default", "beta").unwrap();
+    let after = bf::standing::summary::of(&cx, "default", "beta").unwrap();
     assert_eq!(get(Kind::SummaryReads) - reads, 2);
     assert_eq!(after.head_count, first.head_count + 1);
 }
@@ -60,14 +60,14 @@ fn a_flat_first_intents_summary_is_read_again_after_a_renewal_when_only_it_wrote
     let mine = flat.clone().with_intent(&space, "beta").unwrap();
     let mut cx = Cx::new(&mine);
     let reads = get(Kind::SummaryReads);
-    let before = cx.summary(&space, &first).unwrap();
+    let before = bf::standing::summary::of(&cx, &space, &first).unwrap();
     cx.renew().unwrap();
     cx.renew().unwrap();
-    cx.summary(&space, &first).unwrap();
+    bf::standing::summary::of(&cx, &space, &first).unwrap();
     assert_eq!(get(Kind::SummaryReads) - reads, 1, "nothing written, kept");
     // Only the flat intent writes: its log moves, and this context's heads do not.
     cost(&flat, 1);
     cx.renew().unwrap();
-    let after = cx.summary(&space, &first).unwrap();
+    let after = bf::standing::summary::of(&cx, &space, &first).unwrap();
     assert_eq!(after.head_count, before.head_count + 1);
 }

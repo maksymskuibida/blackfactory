@@ -438,7 +438,7 @@ fn a_line_that_only_looks_like_the_humans_word_counts_for_nothing() {
         except: vec![],
     }];
     let forge = |payload: Value| {
-        bf::events::append(&p, "word.recorded", payload).unwrap();
+        bf::context::record::append(&p, "word.recorded", payload).unwrap();
         assert!(!standing(&fx).design_approved);
     };
     // A message from before the page was linked, whatever position the line names.
@@ -457,7 +457,7 @@ fn a_line_that_only_looks_like_the_humans_word_counts_for_nothing() {
     let turn = lines(&fx, "word.recorded").last().unwrap()["turn"].as_u64().unwrap();
     let away = [Act::SetAbsent { on: true }];
     let again = word_recorded(turn, "I approve the plan", 0, &away);
-    assert!(bf::events::append(&p, "word.recorded", again).is_err());
+    assert!(bf::context::record::append(&p, "word.recorded", again).is_err());
     let st = standing(&fx);
     assert!(st.design_approved && !st.absent);
 }
@@ -534,7 +534,7 @@ fn one_prompt_that_arrives_twice_is_one_message() {
         again.as_object_mut().unwrap().remove(key);
     }
     open_and_link(&fx, "later");
-    bf::events::append(&fx.project(), "human.turn", again).unwrap();
+    bf::context::record::append(&fx.project(), "human.turn", again).unwrap();
     no(&fx, &["gate", "approve", "later", "--quote", "I approve it"]);
 }
 
@@ -749,7 +749,7 @@ fn both_forms_of_an_approval_take_the_whole_check() {
     let p = fx.project();
     for text in ["one", "two"] {
         let line = ("workspace.note".to_string(), json!({"text": text}));
-        bf::events::append_many_at(&p, bf::events::Place::Workspace, vec![line]).unwrap();
+        bf::context::record::append_many_at(&p, bf::events::Place::Workspace, vec![line]).unwrap();
     }
     open_and_link(&fx, "plan");
     say(&fx, "Yes, I approve the plan.");
@@ -1084,6 +1084,77 @@ fn a_message_the_harness_marks_as_sent_by_a_session_is_not_taken_as_the_humans_w
     ok(&fx, &["intent", "new", "gamma", "--do-not-make-current", "--quote", words]);
     send("p-9", text, json!({"promptSource": "typed", "turnOrigin": "human"}));
     ok(&fx, &approve);
+    // Nor does the message of a session move another one to an intent.
+    let words = "Work on the intent gamma now.";
+    let tie = |fx: &Fx| fx.bf_env(&fx.root, &["intent", "use", "gamma", "--quote", words], "", &[("BF_SESSION", session)]);
+    send("u-1", words, json!({"turnOrigin": "peer"}));
+    let said = tie(&fx);
+    assert!(said.code != 0 && said.all().contains("not typed by the human"), "{}", said.all());
+    send("u-2", words, json!({"turnOrigin": "human"}));
+    let said = tie(&fx);
+    assert_eq!(said.code, 0, "{}", said.all());
+}
+
+/// The harness can give the messages of the human and of a session one id, and a message that waited has none in its row.
+#[test]
+fn the_words_of_a_session_approve_nothing_beside_those_of_the_human_and_theirs_still_do() {
+    let session = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
+    let row = |text: &str, turn: &str| json!({"type": "user", "promptId": "p-1", "turnOrigin": turn, "message": {"content": text}});
+    let waited = |text: &str, kind: &str| {
+        json!({"type": "attachment", "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": kind}}})
+    };
+    let (yes, news) = ("Yes, I approve the plan.", "The tests pass now.");
+    for (rows, is_theirs) in [
+        (vec![row(yes, "human"), row(news, "peer")], true),
+        (vec![row(yes, "peer"), row(news, "human")], false),
+        (vec![row(yes, "peer"), row(&format!("Is this so: {yes}"), "human")], false),
+        (vec![waited(yes, "human")], true),
+        (vec![waited(yes, "peer")], false),
+        (vec![row(yes, "human"), waited(yes, "peer")], true),
+    ] {
+        let fx = Fx::light_intent();
+        write(&fx, DESIGN);
+        open_and_link(&fx, "plan");
+        let folder = fx.transcript_root().join("-some-project");
+        fs::create_dir_all(&folder).unwrap();
+        let prompt = json!({"session_id": session, "prompt_id": "p-1", "prompt": yes, "cwd": fx.root.to_string_lossy(),
+            "hook_event_name": "UserPromptSubmit"});
+        fx.bf_stdin(&fx.root, &["human-turn"], &prompt.to_string());
+        let text: String = rows.iter().map(|r| format!("{r}\n")).collect();
+        fs::write(folder.join(format!("{session}.jsonl")), &text).unwrap();
+        let approve = ["gate", "approve", "plan", "--quote", "I approve the plan"];
+        match is_theirs {
+            true => drop(ok(&fx, &approve)),
+            false => assert!(no(&fx, &approve).contains("not typed by the human"), "{text}"),
+        }
+    }
+}
+
+/// An older message of a session that waited has the same words as the human's, whose row has no mark. The refusal says the
+/// way out, and that way leads out.
+#[test]
+fn an_answer_in_other_words_passes_where_a_session_sent_the_same_ones() {
+    let session = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
+    let fx = Fx::light_intent();
+    write(&fx, DESIGN);
+    open_and_link(&fx, "plan");
+    let folder = fx.transcript_root().join("-some-project");
+    fs::create_dir_all(&folder).unwrap();
+    let mut rows = vec![json!({"type": "attachment", "attachment": {"type": "queued_command", "origin": {"kind": "peer"},
+        "prompt": "I approve."}})];
+    let mut say = |pid: &str, text: &str| {
+        let prompt = json!({"session_id": session, "prompt_id": pid, "prompt": text, "cwd": fx.root.to_string_lossy(),
+            "hook_event_name": "UserPromptSubmit"});
+        fx.bf_stdin(&fx.root, &["human-turn"], &prompt.to_string());
+        rows.push(json!({"type": "user", "promptId": pid, "message": {"content": text}}));
+        let text: String = rows.iter().map(|r| format!("{r}\n")).collect();
+        fs::write(folder.join(format!("{session}.jsonl")), text).unwrap();
+    };
+    say("p-1", "I approve.");
+    let said = no(&fx, &["gate", "approve", "plan", "--quote", "I approve"]);
+    assert!(said.contains("not typed by the human") && said.contains("answer in other words"), "{said}");
+    say("p-2", "I approve the plan.");
+    ok(&fx, &["gate", "approve", "plan", "--quote", "I approve the plan"]);
 }
 
 /// Words about something else, written before the judge was made strict, do not loosen it afterwards.
@@ -1167,14 +1238,14 @@ fn a_line_with_an_act_that_came_too_late_keeps_its_other_acts() {
         let st = standing(&fx);
         assert!(st.design_approved, "{late:?}: {st:?}");
         assert!(st.absent && !st.loosen_allowed, "{late:?}: {st:?}");
-        assert!(bf::events::replay(&fx.project()).unwrap().absent.on, "{late:?}");
+        assert!(bf::state::fold::replay(&fx.project()).unwrap().absent.on, "{late:?}");
         // Alone it still counts for nothing, and its message stays free.
         say(&fx, "Carry on.");
         let turn = lines(&fx, "human.turn").last().unwrap()["seq"].as_u64().unwrap();
         say(&fx, "/factory:human-absent");
         ok(&fx, &["judge", "mode", "strict"]);
         let alone = word_recorded(turn, "Carry on", 0, std::slice::from_ref(&late));
-        let counted = |fx: &Fx| bf::events::replay(&fx.project()).unwrap().human_words.len();
+        let counted = |fx: &Fx| bf::state::fold::replay(&fx.project()).unwrap().human_words.len();
         let before = counted(&fx);
         append(&mut Cx::new(&fx.project()), vec![("word.recorded".into(), alone)]).unwrap();
         assert_eq!(counted(&fx), before, "{late:?}");

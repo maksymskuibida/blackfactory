@@ -2,7 +2,7 @@
 //! counts for, and that neither the check nor the end of the move passes without it.
 
 use crate::common;
-use bf::guard::caller::Caller;
+use bf::context::caller::Caller;
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -22,7 +22,7 @@ pub fn who(session: &str, agent: &str, agent_type: &str) -> Caller {
 /// Run a command of the reading as this caller, with the pass that the guard files for it.
 fn as_caller(fx: &Fx, by: &Caller, ident: &str, args: &[&str]) -> Out {
     let key = fx.project().read_key().unwrap();
-    bf::guard::caller::write_pass_in(&key, &fx.state_dir(), ident, by).unwrap();
+    bf::context::caller::write_pass_in(&key, &fx.state_dir(), ident, by).unwrap();
     fx.bf(args)
 }
 
@@ -1233,7 +1233,7 @@ fn with_a_folder_of_the_project_named_a_relative_path_is_meant_from_there() {
     let all = items(&fx, RUN, &dir);
     fs::write(fx.root.join("mine.md"), blind_verdicts(&all)).unwrap();
     let key = fx.project().read_key().unwrap();
-    bf::guard::caller::write_pass_in(&key, &fx.state_dir(), &format!("oldrun read {token} mine.md"), &reader()).unwrap();
+    bf::context::caller::write_pass_in(&key, &fx.state_dir(), &format!("oldrun read {token} mine.md"), &reader()).unwrap();
     let args = ["oldrun", "read", RUN, "--records", near, "--token", &token, "--file", "mine.md"];
     let read = from_outside(&args);
     assert_eq!(read.code, 0, "{}", read.all());

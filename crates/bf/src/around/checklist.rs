@@ -220,7 +220,7 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
         }
     }
     // The entries of lines without a seal stand apart: a machine without the key says other words of them.
-    let no_seal = |k: &&String| k.starts_with(crate::reader::own::PREFIX);
+    let no_seal = |k: &&String| k.starts_with(crate::standing::own::PREFIX);
     let (unsealed, sealed): (Vec<&String>, Vec<&String>) = s.cleanup_left.iter().partition(no_seal);
     for keys in [sealed, unsealed].into_iter().filter(|k| !k.is_empty()) {
         let named = keys.into_iter().map(|k| match x.cleanup_names.get(k) {

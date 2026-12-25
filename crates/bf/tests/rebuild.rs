@@ -82,7 +82,7 @@ fn net_with(synced: bool) -> Net {
 impl Net {
     fn line(&self, data: Value, kind: &str) {
         let line = (kind.to_string(), data);
-        events::append_many_at(&self.fx.project(), Place::Workspace, vec![line]).unwrap();
+        bf::context::record::append_many_at(&self.fx.project(), Place::Workspace, vec![line]).unwrap();
     }
     fn first(&self) -> Machine<'_> {
         Machine {
@@ -386,12 +386,11 @@ fn every_kind_of_sealed_line_is_in_the_shared_list() {
     twice.dedup();
     assert_eq!(twice.len(), listed.len(), "a kind stands twice");
     // Every kind that a constant of the log names, those of the lead's tools included.
-    let source = [
-        include_str!("../src/events.rs"),
-        include_str!("../src/log/kinds/lead.rs"),
-        include_str!("../src/log/kinds/oldrun.rs"),
-    ]
-    .concat();
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let folder = fs::read_dir(src.join("log/kinds")).unwrap().map(|f| f.unwrap().path());
+    // Most lines of the one flow rest on their own log alone.
+    let files = folder.filter(|f| !f.ends_with("flow.rs")).chain([src.join("events.rs")]);
+    let source: String = files.map(|f| fs::read_to_string(f).unwrap()).collect();
     let named = source.lines().filter_map(|l| {
         let (_, value) = l.strip_prefix("pub const ")?.split_once(": &str = \"")?;
         let value = value.strip_suffix("\";")?;
@@ -485,7 +484,7 @@ fn a_lost_state_folder_is_rebuilt_the_same() {
     let back = json!({"session": SESSION, "from": second, "to": place});
     for intent in ["second", n.fx.project().intent()] {
         let q = n.fx.project().with_intent("default", intent).unwrap();
-        events::append(&q, "session.switched", back.clone()).unwrap();
+        bf::context::record::append(&q, "session.switched", back.clone()).unwrap();
     }
     let token = token_in(&ok(m.seen(None, &["verify", "start", "--json"], "")));
     n.fx.commit_all("all of it");
@@ -737,7 +736,7 @@ fn a_line_written_after_a_pull_does_not_hide_what_came_with_it() {
     fs::write(there.state().join("key"), there.key.as_ref().unwrap()).unwrap();
     p.state_base = Some(there.base.clone());
     let line = ("workspace.note".to_string(), json!({}));
-    events::append_many_at(&p, Place::Workspace, vec![line]).unwrap();
+    bf::context::record::append_many_at(&p, Place::Workspace, vec![line]).unwrap();
     assert_eq!(hooktable::entries(&there.state()).len(), 2);
     let log = events::load_whole(&p, Place::Workspace).unwrap();
     let head = events::read_head_at(&p, Place::Workspace).unwrap();
@@ -1252,7 +1251,7 @@ fn a_rebuild_does_not_make_a_strangers_git_count() {
     // The line of a first sight, as the machine that made the new key sealed it.
     let p = n.fx.project();
     let line = json!({"path": "factory/policy.toml", "text": policy, "from": "first", "sight": "0a0b"});
-    events::append_many_at(&p, Place::Workspace, vec![("rulefile.accepted".to_string(), line)]).unwrap();
+    bf::context::record::append_many_at(&p, Place::Workspace, vec![("rulefile.accepted".to_string(), line)]).unwrap();
     fs::copy(p.workspace_log_path(), there.project().workspace_log_path()).unwrap();
     git(&there.root, &["remote", "remove", "origin"]);
     there.bf(&["status"]);
@@ -2099,18 +2098,9 @@ fn new_machines_work(n: &Net, log: &Path, name: &str) {
     cut.bf(&["hooks", "add", "stop", "--reminder", "x"]);
 }
 
-/// Run the first git command of this kind that a "no" names.
-fn restore_as_told_by(m: &Machine, o: &Out, kind: &str) {
-    let all = commands(o, kind);
-    run_git(m, all.first().unwrap_or_else(|| panic!("no {kind}: {}", o.all())));
-}
-
-/// Run the git command that a "no" names.
+/// Run the command that a "no" names.
 fn restore_as_told(m: &Machine, o: &Out) {
-    let command = o.stderr.split('`').find(|w| w.starts_with("git -C"));
-    let command = command.unwrap_or_else(|| panic!("no command: {}", o.all()));
-    let words: Vec<&str> = command.split_whitespace().skip(3).collect();
-    git(&m.root, &words);
+    run_printed_by(m, o, "restore");
 }
 
 /// Somebody without the key pushed a line with a made-up seal, or changed one, and it was taken back. The history holds
@@ -3464,11 +3454,14 @@ fn the_way_back_works_from_an_old_state_branch() {
     git(&there.root, &["fetch", "-q"]);
     git(&there.root, &["merge", "-q", "--ff-only", "origin/main"]);
     let o = no_from(&there);
-    let command = o.stderr.split('`').find(|w| w.starts_with("git -C")).unwrap();
-    for one in command.split(" && ") {
-        let one = one.replace("'Bring the joined log back'", "back");
-        git(&there.root, &one.split_whitespace().skip(3).collect::<Vec<_>>());
-    }
+    run_printed(&there, &o);
+    assert_eq!(fs::read_to_string(there.project().log_path()).unwrap(), whole);
+    // A second run stops before it touches the remote, and leaves no working copy behind.
+    let bare = n.tmp.path().join("bare.git");
+    let tip = git(&bare, &["rev-parse", "main"]);
+    stops(again(&there, &o, ""));
+    assert_eq!(git(&bare, &["rev-parse", "main"]), tip);
+    assert_eq!(git(&there.root, &["worktree", "list"]).lines().count(), 1);
     assert_eq!(fs::read_to_string(there.project().log_path()).unwrap(), whole);
     there.bf(&["hooks", "add", "stop", "--reminder", "x"]);
     there.sync();
@@ -3500,7 +3493,7 @@ fn a_renamed_branch_that_the_clone_cannot_name_is_left_open() {
 }
 
 /// A sync on a machine that is not made yet leaves the log out. The file has a line that no commit holds, and the message
-/// says that the command to put it back throws the line away.
+/// says that the command to put it back keeps a copy of the file.
 #[test]
 fn a_sync_says_when_putting_a_log_back_loses_a_line() {
     let n = net();
@@ -3513,8 +3506,12 @@ fn a_sync_says_when_putting_a_log_back_loses_a_line() {
     no_from(&there);
     let o = there.run(&["sync"], "");
     assert!(o.all().contains("holds 1 line(s) that no commit here has"), "{}", o.all());
-    assert!(o.all().contains("throws those lines away"), "{}", o.all());
-    assert!(fs::read_to_string(&its).unwrap().contains("/tmp/only-here"));
+    let before = fs::read_to_string(&its).unwrap();
+    assert!(before.contains("/tmp/only-here"));
+    let step = crate::sync_remote::printed(&o.all(), "{ test -e ");
+    crate::sync_remote::run_printed(&there.root, step.first().unwrap_or_else(|| panic!("{}", o.all())));
+    assert!(!fs::read_to_string(&its).unwrap().contains("/tmp/only-here"));
+    assert_eq!(crate::sync_remote::kept_copies(&there.root), [before]);
 }
 
 /// The branch names itself as the one of the state, or none, and it holds a line that the recorded branch lacks. The way
@@ -3710,7 +3707,7 @@ fn a_damaged_log_with_lines_on_both_sides_has_a_way_out() {
     // The sync does not throw the other side's line away, and its steps lead out.
     let o = there.run(&["sync"], "");
     assert!(o.code == 2 && !o.stderr.contains("no key"), "{}", o.all());
-    restore_as_told_by(&there, &o, "restore");
+    run_printed_by(&there, &o, "restore");
     no_from(&there);
     take("Take the log.");
     there.sync();
@@ -3722,7 +3719,25 @@ fn a_damaged_log_with_lines_on_both_sides_has_a_way_out() {
 
 /// Run the first commands that a "no" prints, all of them joined, as a person would.
 fn run_printed(m: &Machine, o: &Out) {
-    let command = o.stderr.split('`').find(|w| w.starts_with("git -C"));
+    run_printed_by(m, o, "");
+}
+
+/// The same for the first commands that hold `part`.
+fn run_printed_by(m: &Machine, o: &Out, part: &str) {
+    let (code, said) = again(m, o, part);
+    assert_eq!(code, 0, "{said}: {}", o.all());
+}
+
+/// The commands stopped at the look at the copy, and all they print is that the two files differ.
+fn stops((code, said): (i32, String)) {
+    assert_eq!((code, said.lines().count()), (1, 1), "{said}");
+    assert!(said.contains("bf-kept-"), "{said}");
+}
+
+/// Run them, also when they were run before. Gives the code they end with and all that they print.
+fn again(m: &Machine, o: &Out, part: &str) -> (i32, String) {
+    let is_step = |w: &&str| w.starts_with("git -C") || w.starts_with("{ test -e ");
+    let command = o.stderr.split('`').find(|w| is_step(w) && w.contains(part));
     let command = command.unwrap_or_else(|| panic!("no command: {}", o.all()));
     let done = std::process::Command::new("sh")
         .args(["-c", command])
@@ -3731,8 +3746,8 @@ fn run_printed(m: &Machine, o: &Out) {
         .current_dir(&m.root)
         .output()
         .unwrap();
-    let said = String::from_utf8_lossy(&done.stderr).into_owned();
-    assert!(done.status.success(), "{command}: {said}");
+    let said = format!("{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
+    (done.status.code().unwrap(), said)
 }
 
 const STAYS: &str = "lacks these lines of the logs here";
@@ -4115,6 +4130,63 @@ fn a_log_whose_first_line_cannot_be_read_gets_the_way_back() {
     m.bf(&["status"]);
 }
 
+/// A step that brings an older version back writes over lines that were not sent. Run as it is printed, it keeps them.
+#[test]
+fn no_printed_step_drops_a_line_that_was_not_sent() {
+    for damage in ["first line", "edited", "another log"] {
+        let n = net();
+        let m = n.first();
+        let log = three_lines(&m);
+        n.sync();
+        m.bf(&["cleanup", "add", "copy", "/tmp/not-sent", "--why", "x"]);
+        let no = if damage == "first line" {
+            let text = fs::read_to_string(&log).unwrap();
+            fs::write(&log, text.replacen('{', "", 1)).unwrap();
+            m.human(TAKEN);
+            m.run(&TAKE, "")
+        } else {
+            lose_the_state(&m);
+            match damage {
+                "edited" => change(&log, "/tmp/a", "/tmp/z"),
+                _ => change(&log, "intent.begun", "intent.bogus"),
+            }
+            m.run(&["hooks", "add", "stop", "--reminder", "x"], "")
+        };
+        assert_eq!(no.code, 2, "{damage}: {}", no.all());
+        let before = fs::read_to_string(&log).unwrap();
+        assert!(before.contains("/tmp/not-sent"));
+        run_printed(&m, &no);
+        let now = fs::read_to_string(&log).unwrap();
+        assert!(!now.contains("/tmp/not-sent"), "{damage}: {}", no.all());
+        assert_eq!(crate::sync_remote::kept_copies(&m.root), [&*before], "{damage}: {}", no.all());
+        // Run once more, as somebody does who is not sure, it changes nothing, also when a new line came meanwhile.
+        for new in ["", "{\"text\":\"a new line\"}\n"] {
+            let later = format!("{now}{new}");
+            fs::write(&log, &later).unwrap();
+            stops(again(&m, &no, ""));
+            assert_eq!(fs::read_to_string(&log).unwrap(), later, "{damage}");
+            assert_eq!(crate::sync_remote::kept_copies(&m.root), [&*before], "{damage}");
+        }
+        // Nor does it go on from a copy that was cut short.
+        fs::write(&log, &before).unwrap();
+        let copies = fs::read_dir(m.root.join(".git")).unwrap().flatten().map(|e| e.path());
+        let is_copy = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().starts_with("bf-kept-");
+        let copy = copies.into_iter().find(is_copy).unwrap();
+        fs::write(&copy, &before[..before.len() / 2]).unwrap();
+        stops(again(&m, &no, ""));
+        assert_eq!(fs::read_to_string(&log).unwrap(), before, "{damage}");
+        assert!(no.all().contains("If `cmp` prints a line, the two files differ and it changed nothing"), "{}", no.all());
+        fs::write(&log, &now).unwrap();
+        // The state of this machine still knows of the line, and says so.
+        if damage == "first line" {
+            let o = m.run(&["log", "--verify"], "");
+            assert!(o.all().contains("the log is shorter than it was"), "{}", o.all());
+        } else {
+            m.bf(&["hooks", "add", "stop", "--reminder", "x"]);
+        }
+    }
+}
+
 /// A taking takes the workspace log and one intent's, so after a new key only those two are told in full.
 #[test]
 fn a_new_key_tells_each_session_of_the_logs_that_it_takes() {
@@ -4237,6 +4309,55 @@ fn a_sync_from_another_branch_carries_no_bad_line_and_no_short_log() {
         assert_eq!(no.code, 2, "{}", no.all());
         assert_eq!(git(&n.tmp.path().join("bare.git"), &["rev-parse", "main"]), tip);
         assert_eq!(fs::read_to_string(&log).unwrap(), before);
+    }
+}
+
+/// The joined log is written over the one here, so a log whose lines cannot go along stops the sync before that. Once it is
+/// mended its lines go, and a file that was moved away gives its place to the remote's.
+#[test]
+fn a_sync_from_another_branch_writes_over_no_log_that_it_cannot_carry() {
+    let own = "factory/log/events.jsonl";
+    let second = "factory/spaces/default/intents/second/log/events.jsonl";
+    for (path, how) in [(own, "first line"), (own, "no text"), (second, "a file"), (second, "a loop"), (own, "no break"), (second, "no break")] {
+        let n = net();
+        let there = n.cloud("there");
+        there.bf(&["status"]);
+        git(&there.root, &["checkout", "-q", "-b", "work"]);
+        there.bf(&["cleanup", "add", "copy", "/tmp/there", "--why", "x"]);
+        second_intent(&n.first());
+        n.first().bf(&["cleanup", "add", "copy", "/tmp/first", "--why", "x"]);
+        n.sync();
+        let log = there.root.join(path);
+        let good = fs::read(&log).unwrap_or_default();
+        let mut bad = good.clone();
+        fs::create_dir_all(log.parent().unwrap()).unwrap();
+        match how {
+            "first line" => bad[0] = b'x',
+            "no text" => bad.insert(2, 0xff),
+            "no break" => bad = b"{\"kind\":\"My own text".to_vec(),
+            _ => bad = b"My own text.\n".to_vec(),
+        }
+        match how {
+            "a loop" => std::os::unix::fs::symlink(&log, &log).unwrap(),
+            _ => fs::write(&log, &bad).unwrap(),
+        }
+        let tip = git(&n.tmp.path().join("bare.git"), &["rev-parse", "main"]);
+        let no = there.run(&["sync"], "");
+        assert_eq!(no.code, 2, "{how}: {}", no.all());
+        assert!(no.stderr.contains(path), "{how}: {}", no.all());
+        assert_eq!(git(&n.tmp.path().join("bare.git"), &["rev-parse", "main"]), tip);
+        match how {
+            "a loop" => assert!(fs::symlink_metadata(&log).unwrap().is_symlink()),
+            _ => assert_eq!(fs::read(&log).unwrap(), bad, "{how}"),
+        }
+        match path == own {
+            true => fs::write(&log, &good).unwrap(),
+            false => fs::remove_file(&log).unwrap(),
+        }
+        there.bf(&["sync"]);
+        there.bf(&["log", "--verify", "--all"]);
+        assert_eq!(at_the_remote(&n, own).matches("\"/tmp/there\"").count(), 1, "{how}");
+        assert_eq!(fs::read_to_string(&log).unwrap().trim_end(), at_the_remote(&n, path).trim_end());
     }
 }
 

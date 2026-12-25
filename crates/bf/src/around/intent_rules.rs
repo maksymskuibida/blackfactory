@@ -8,80 +8,17 @@ use crate::around::hooktable::Entry;
 use crate::events::{
     Place, DUTY_ADDED, HOOK_ADDED, INTENT_BEGUN, RULEFILE_ACCEPTED, RULEFILE_PROPOSED,
 };
-use crate::flow::fingerprint::fingerprint;
-use crate::flow::page::{self, Item, Page};
+use crate::flow::page::{self, Page};
 use crate::flowcmd::gather::{parse_records, parse_refusal, read_records, record_files};
 use crate::refusal::{from_key, R};
+use crate::rulefiles::of_intent::KIND;
+pub use crate::rulefiles::of_intent::{all, items_of, IntentRule, START};
 use crate::rulefiles::{propose::ACT, rule, stands::collapsed};
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
 use crate::util;
 use serde_json::Value;
-
-/// The kind of an item that is such a rule.
-const KIND: &str = "rule";
-/// The part that says which record of an earlier run an item comes from. An item with it is history and binds nobody.
-const FROM: &str = "from";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IntentRule {
-    /// The id of its entry on the list. It is made from the words of the rule, so a changed rule is another entry.
-    pub entry: String,
-    /// The id of the item.
-    pub id: String,
-    pub sentence: String,
-    pub why: String,
-    /// The record it stands in.
-    pub file: String,
-}
-
-fn part<'a>(item: &'a Item, name: &str) -> Option<&'a str> {
-    let mut parts = item.parts.iter();
-    parts
-        .find(|(n, _)| n == name)
-        .map(|(_, text)| text.as_str())
-}
-
-/// The items of a record that are such rules. Where the record asks for the approval of its rules they are promises,
-/// and the gates and the judge look after them.
-pub fn items_of(page: &Page) -> Vec<&Item> {
-    let promises = page.promises();
-    let is_promise = |i: &Item| promises.iter().any(|p| p.id == i.id);
-    let rules = page.items.iter().filter(|i| i.kind == KIND);
-    rules
-        .filter(|i| part(i, FROM).is_none() && !is_promise(i))
-        .collect()
-}
-
-/// The start of the id of such an entry.
-pub const START: &str = "RI-";
-
-/// Every such rule of the intent in hand. A record that does not read is named by the command that needs it.
-pub fn all(p: &Project) -> Vec<IntentRule> {
-    if !p.layout.has_intent() {
-        return Vec::new();
-    }
-    let intent = [p.space(), p.intent()].join("/");
-    let records = read_records(p, None).unwrap_or_default();
-    let mut out = Vec::new();
-    for (name, text) in &records {
-        let Ok(page) = page::parse(name, text) else {
-            continue;
-        };
-        for item in items_of(&page) {
-            let of = [intent.as_str(), &fingerprint(item)].join("\n");
-            out.push(IntentRule {
-                entry: format!("{START}{}", &util::sha256_hex(of.as_bytes())[..8]),
-                id: item.id.clone(),
-                sentence: item.sentence.clone(),
-                why: part(item, "why").unwrap_or("").to_string(),
-                file: name.clone(),
-            });
-        }
-    }
-    out
-}
 
 /// The record that the command writes such rules into.
 const FILE: &str = "rules.md";
@@ -173,7 +110,7 @@ pub(crate) fn proposed_or_set(cx: &mut Cx) -> usize {
     let begun = own.iter().find(|l| l["kind"] == INTENT_BEGUN);
     let begun = begun.and_then(|l| l["at"].as_str()).unwrap_or("");
     let mut n = own.iter().filter(|l| l["kind"] == DUTY_ADDED).count();
-    let unsealed = crate::reader::own::read(&p).lines.into_iter();
+    let unsealed = crate::standing::own::read(&p).lines.into_iter();
     let unsealed: Vec<Value> = unsealed.filter(|l| l.act == ACT).map(|l| l.data).collect();
     let sealed = workspace
         .iter()
@@ -186,7 +123,7 @@ pub(crate) fn proposed_or_set(cx: &mut Cx) -> usize {
             && l["message_log"] == here.as_str();
         let text = l["text"].as_str().unwrap_or("");
         let was_proposed = |x: &&Value| {
-            let brought = rule::Step::of(x).is_done_in(text);
+            let brought = rule::is_done_in(&rule::step_of(x), text);
             x["path"] == l["path"] && (brought || x["new_sha256"] == l["sha256"])
         };
         // A limit that names no intent belongs to the project. It counts where it was set.

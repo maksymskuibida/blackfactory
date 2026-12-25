@@ -7,7 +7,9 @@
 //! position and the words: the intent registry and the per-intent logs the other checks need are not
 //! there at replay (a later unit).
 
+pub(crate) mod acts;
 pub mod audit;
+pub mod message;
 mod turns;
 
 pub use crate::words::decide::{caution, judge_words, Decide, Words};
@@ -17,38 +19,13 @@ pub use names::{holds_name, holds_space, name_places, names_space_loosely};
 pub use turns::{judge, switch_turn, switch_turn_for, Kind, Named, Thing};
 // (Judging is defined below.)
 
-use crate::events::{State, Turn};
+use crate::context::caller::origin::{Recorded, Transcripts};
 use crate::refusal::{refuse_owned, R};
+use crate::state::fold::State;
+use crate::state::fold::Turn;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::{raw, t};
-use std::collections::HashMap;
-
-/// A decision is valid only if its turn exists, is unused, comes in the right place, and the quote
-/// and the message pass the decision rules.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn decision_turn_ok(
-    event_kind: &str,
-    st: &State,
-    ix: &HashMap<u64, usize>,
-    tseq: u64,
-    after: u64,
-    before: u64,
-    quote: &str,
-    kind: Decide,
-) -> bool {
-    // The one tie of the list: a replay path that judges a turn for a kind outside `judges_turn` stops
-    // here, so the recheck under the log's lock never skips it (K-11 findings r5.1, f1.1, f1.2).
-    assert!(
-        judges_turn(event_kind),
-        "the replay judges a turn for `{event_kind}`, which is not in TURN_JUDGED_KINDS"
-    );
-    let Some(&i) = ix.get(&tseq) else {
-        return false;
-    };
-    let t: &Turn = &st.turns[i];
-    !t.used && t.seq > after && t.seq < before && judge_words(&t.text, kind, quote).is_ok()
-}
 
 /// The text of a key with its `{message}` place filled by the human's words as they are (the
 /// strings' own fill strips control characters, which the human's message may hold).
@@ -307,7 +284,7 @@ pub(crate) fn say_what_used_it(
     if st.turns.iter().any(free) {
         return no;
     }
-    let Some(what) = crate::intents::taken_for(cx, &|t| own(t) && t.text.contains(q)) else {
+    let Some(what) = message::taken_for(cx, &|t| own(t) && t.text.contains(q)) else {
         return no;
     };
     let mut no = crate::refusal::from_key("decisions.quote_used", &[]);
@@ -389,9 +366,11 @@ pub fn decide_turn_in(
 pub fn only_typed(p: &Project, st: &State, quote: &str) -> R<State> {
     let mut out = st.clone();
     let mut mark = None;
-    let holds = |t: &crate::events::Turn| !t.used && t.text.contains(quote.trim());
+    let holds = |t: &crate::state::fold::Turn| !t.used && t.text.contains(quote.trim());
+    let asked = st.turns.iter().filter(|t| holds(t)).map(Recorded::of_turn);
+    let transcripts = Transcripts::of(p).expecting(asked);
     for turn in out.turns.iter_mut().filter(|t| holds(t)) {
-        let found = crate::gates::not_typed(p, &turn.session, &turn.prompt, &turn.text);
+        let found = transcripts.not_typed(Recorded::of_turn(turn));
         turn.used = found.is_some();
         mark = found.or(mark);
     }
@@ -415,7 +394,9 @@ pub fn intents_open_cx(cx: &mut Cx) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::fold::decision_turn_ok;
     use crate::words::decide::TURN_JUDGED_KINDS;
+    use std::collections::HashMap;
 
     #[test]
     fn a_harmless_phrase_is_taken_out_only_as_it_stands_in_the_list() {

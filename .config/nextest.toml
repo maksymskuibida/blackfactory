@@ -29,8 +29,9 @@ default-filter = "not (test(/^timing::/) | test(/(^|::)timing_/) | test(=control
 [[profile.default.overrides]]
 filter = "test(=account_home::the_seam_build_fails_on_an_empty_or_missing_seam_text)"
 slow-timeout = { period = "60s", terminate-after = 15 }
-# It runs cargo, which uses every processor, so no other test runs beside it.
-threads-required = "num-test-threads"
+# It runs cargo, which keeps about two processors busy when it compiles the dependencies and about one
+# after that, so it takes two slots and other tests run beside it.
+threads-required = 2
 
 [profile.ci]
 fail-fast = false

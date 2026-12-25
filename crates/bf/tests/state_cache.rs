@@ -25,7 +25,7 @@ fn setup() -> (Fx, Project) {
 
 fn fill(p: &Project, n: usize) {
     let items = (0..n).map(|i| (FILLER.to_string(), json!({"n": i}))).collect();
-    events::append_many_at(p, Place::Intent, items).unwrap();
+    bf::context::record::append_many_at(p, Place::Intent, items).unwrap();
 }
 
 /// Whole reads of the intent's log, events read after a head, and replays.
@@ -37,7 +37,7 @@ fn counts() -> [u64; 3] {
     ]
 }
 
-fn text(st: &events::State) -> Value {
+fn text(st: &bf::state::fold::State) -> Value {
     serde_json::to_value(st).unwrap()
 }
 
@@ -48,7 +48,7 @@ fn view(p: &Project) -> Value {
 
 /// The same from the log itself, with no cache.
 fn raw(p: &Project) -> Value {
-    text(&events::replay(p).unwrap())
+    text(&bf::state::fold::replay(p).unwrap())
 }
 
 fn part(p: &Project) -> PathBuf {
@@ -198,7 +198,7 @@ fn a_second_miss_of_the_append_section_in_a_row_is_refused_after_one_cold_path()
             if n == 1 {
                 Ok(events::Appended::NotExtending)
             } else {
-                events::append_items_at(p, Place::Intent, items, head)
+                bf::context::record::append_items_at(p, Place::Intent, items, head)
             }
         })
         .unwrap();
@@ -277,7 +277,7 @@ fn the_log_guard_reads_no_workspace_log_and_the_workspace_guard_does() {
     assert_eq!(ws(), held);
     drop(log);
     let items = vec![(FILLER.to_string(), json!({"n": 1}))];
-    events::append_many_at(&p, Place::Workspace, items).unwrap();
+    bf::context::record::append_many_at(&p, Place::Workspace, items).unwrap();
     let before = ws();
     drop(guards::intent_log(&mut cx, "x").unwrap());
     assert_eq!(ws(), before, "the order of the locks allows no read of it");

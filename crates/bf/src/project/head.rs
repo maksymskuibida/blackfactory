@@ -8,6 +8,7 @@ use crate::store::Project;
 use crate::store::Repo;
 use crate::util;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::fs;
 
 use crate::store::head::{read_head, read_note, Head, Place, RepoHead};
@@ -219,4 +220,29 @@ fn write_note_with(
         serde_json::to_string(&json!({"repos": repos}))?.as_bytes(),
     )?;
     Ok(())
+}
+
+/// Where the main branch of each repository stands now.
+pub(crate) fn repos_now(p: &Project) -> BTreeMap<String, RepoHead> {
+    let mut out = BTreeMap::new();
+    for r in &p.repos {
+        let commit = crate::gitx::branch_exists(&r.path, &r.configured)
+            .then(|| crate::gitx::must(&r.path, &["rev-parse", &r.configured]).ok())
+            .flatten();
+        let head = RepoHead {
+            branch: Some(r.configured.clone()),
+            commit,
+            by: None,
+        };
+        out.insert(r.name.clone(), head);
+    }
+    out
+}
+
+/// The head of an intent that this machine sees for the first time: what it knows of the main branches.
+pub(crate) fn fresh_head(p: &Project) -> Head {
+    Head {
+        repos: repos_now(p),
+        ..Head::default()
+    }
 }

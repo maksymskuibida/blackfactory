@@ -275,13 +275,13 @@ fn a_current_intent_that_cannot_be_logged_gives_its_file_back_and_the_same_comma
     };
     let to = bf::decisions::Named::id("first");
     let said = bf::intents::judge_move(&p, &ctx, &to, "default", words).unwrap();
-    let source = bf::session::current::Source::Words(&said, "first");
+    let source = bf::context::ties::Source::Words(&said, "first");
     let made = fs::metadata(&file).unwrap().ino();
     // A second name keeps the old file, so that its number is not given to a new one.
     fs::hard_link(&file, p.state_dir().join("current.kept")).unwrap();
     fs::rename(&log, &aside).unwrap();
     fs::create_dir(&log).unwrap();
-    let r = bf::session::current::set(&p, Some(("default", "first")), source);
+    let r = bf::context::ties::set(&p, Some(("default", "first")), source);
     drop(said);
     fs::remove_dir(&log).unwrap();
     fs::rename(&aside, &log).unwrap();

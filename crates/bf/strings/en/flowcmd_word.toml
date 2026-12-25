@@ -65,7 +65,7 @@
 "flowcmd.word.only_refusing.worked_when" = "`bf word` records each of the two answers."
 
 # Before the reason and the steps of a refusal, when the answer to a proposed rule in the same message is recorded.
-"flowcmd.word.recorded_beside.because" = "the no to {ids} is recorded, with any other answer of the command on an entry of the list. The rest, such as the gate, is not: {because}"
+"flowcmd.word.recorded_beside.because" = "the no to {ids} is recorded, with any other answer of the command on an entry of the list and `--back`. A gate, `--loosen-judge` and `--absent` are not: {because}"
 "flowcmd.word.recorded_beside.do_this" = "This message is used up. Ask the human about the rest in a message of its own that says no to nothing."
 
 "flowcmd.word.only_left_out.refused" = "take this message as a yes to the rest"
@@ -136,6 +136,7 @@
 "flowcmd.word.done.changes" = "Approved the changes {ids}."
 "flowcmd.word.done.seen" = "The open list was seen."
 "flowcmd.word.done.keep" = "Kept {ids}."
+"flowcmd.word.done.declined" = "Closed without effect, so it does not come into force: {ids}."
 "flowcmd.word.done.left_open" = "Left open on the list: {ids}."
 "flowcmd.word.done.redo" = "Redo asked for {ids}."
 "flowcmd.word.done.redo_changes" = "Asked to take back the changes {ids}."

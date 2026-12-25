@@ -121,7 +121,7 @@ fn seal_in(fx: &Fx, kind: &str, data: Value) {
 }
 
 fn ignored(fx: &Fx) -> Vec<String> {
-    bf::events::replay(&fx.project()).unwrap().ignored
+    bf::state::fold::replay(&fx.project()).unwrap().ignored
 }
 
 // ---- approval needs the human's recorded word ----
@@ -514,7 +514,7 @@ fn a_valid_word_uses_its_message_and_a_forged_one_uses_none() {
     fx.human("I approve the plan.");
     let turn = last_turn(&fx);
     let used = |fx: &Fx| {
-        let st = bf::events::replay(&fx.project()).unwrap();
+        let st = bf::state::fold::replay(&fx.project()).unwrap();
         st.turns.iter().find(|t| t.seq == turn).unwrap().used
     };
     let act = [approve_gate("plan")];

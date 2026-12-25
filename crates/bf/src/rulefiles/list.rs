@@ -2,6 +2,7 @@
 //! project, so they show in every intent. The deciding function never sees them: they join its list afterwards, as
 //! the lines without a seal do. None of them holds a gate or keeps an intent from being finished.
 
+use super::of_intent as intent_rules;
 use super::plain_answer::{by_name, keeps_edit, About};
 use super::propose::{self, changes, other_form, state, waiting, Change};
 use super::quick::{self, Quick};
@@ -9,15 +10,17 @@ use super::rule::{is_archived, text_now, Level, Step};
 use super::turn::{outside, watch_of};
 use super::watch::{shown, Watch};
 use super::{accepted_line, sha_of};
-use crate::around::intent_rules;
-use crate::events::rulefile::{closed_text, CLOSED_TEXTS};
-use crate::events::{append_many_at, Place, RULEFILE_ACCEPTED, RULEFILE_CLOSED, RULEFILE_PROPOSED};
+use crate::context::record::append_many_at;
+use crate::events::{Place, RULEFILE_ACCEPTED, RULEFILE_CLOSED, RULEFILE_PROPOSED};
 use crate::flow::decide::{Open, Standing};
 use crate::flowcmd::events::EntryText;
 use crate::flowcmd::gather::Gathered;
 use crate::flowcmd::word::says_keep;
 use crate::refusal::{from_key, R};
 use crate::remote::own::space_of_rules;
+use crate::state::rulefiles::in_force::{closed_text, CLOSED_TEXTS};
+pub use crate::state::rulefiles::is_proposal;
+use crate::state::rulefiles::PROPOSAL;
 use crate::store::Project;
 use crate::strings::t;
 use crate::util;
@@ -26,18 +29,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The start of the id of a proposal, of a change that no turn made, of a first sight, and of an accepted change of
 /// the engine's settings. A rule that the lead set for one intent has a start of its own.
-const PROPOSAL: &str = "RP-";
 const OUTSIDE: &str = "RC-";
 const STARTS: [&str; 5] = [PROPOSAL, OUTSIDE, "RF-", "RA-", intent_rules::START];
 
 /// Whether an entry of this id can come from here. A proposal without a seal has the id of its line.
 fn has_form(id: &str) -> bool {
     STARTS.iter().any(|s| id.starts_with(s))
-}
-
-/// Whether an entry of this id is a proposal of a rule or of a change of a rule file.
-pub fn is_proposal(id: &str) -> bool {
-    id.starts_with(PROPOSAL)
 }
 
 /// Whether an entry of this id is a change of a rule file that no turn made.
@@ -47,7 +44,7 @@ pub fn is_outside(id: &str) -> bool {
 
 /// Whether the entry joins the list after the deciding function ran.
 pub fn joins(id: &str) -> bool {
-    id.starts_with(crate::reader::own::PREFIX) || has_form(id)
+    id.starts_with(crate::facts::own_lines::PREFIX) || has_form(id)
 }
 
 /// The id of a change that no turn made. It names the file and both texts, so a further edit is another entry.
@@ -245,6 +242,7 @@ pub fn entries(p: &Project) -> Vec<(String, EntryText)> {
         out.push((w.id.clone(), entry(what, why, &w.who, Some(texts))));
     }
     if let Some(w) = &watch {
+        let files = FileNames::of(p);
         for c in outside(p, w, &q) {
             let id = outside_id(&c);
             if other_form(w, &c) {
@@ -256,7 +254,13 @@ pub fn entries(p: &Project) -> Vec<(String, EntryText)> {
                 out.push((id, entry(what, "", "", texts)));
                 continue;
             }
-            let what = t("rulefiles.entry.outside", &[("path", &c.path), ("id", &id)]);
+            let say = files.said_of(p, &c.path, &id);
+            let of = [("path", c.path.as_str()), ("id", &id), ("say", say)];
+            let key = match c.new.is_some() && say == c.path {
+                true => "rulefiles.entry.outside_named",
+                false => "rulefiles.entry.outside",
+            };
+            let what = t(key, &of);
             let what = with_space(&q, &c.path, what);
             let what = format!("{what}\n{}", keeps_new(&c, &id));
             let texts = Some((c.old.as_deref(), c.new.as_deref()));
@@ -414,13 +418,19 @@ pub struct FileNames(BTreeMap<String, BTreeSet<String>>);
 
 impl FileNames {
     pub fn of(p: &Project) -> FileNames {
+        FileNames::with(p, None)
+    }
+
+    /// The same, with a change made by hand that may have left the file, and so the list, since the human spoke of it.
+    pub(super) fn with(p: &Project, change: Option<&Change>) -> FileNames {
         let q = quick::fresh(p).unwrap_or_default();
         let watch = watch_of(p, &q);
         let mut about: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for w in on_the_list(p, &q) {
             about.entry(w.id).or_default().push(w.path);
         }
-        for c in watch.iter().flat_map(|w| outside(p, w, &q)) {
+        let by_hand = watch.iter().flat_map(|w| outside(p, w, &q));
+        for c in by_hand.chain(change.cloned()) {
             about.entry(outside_id(&c)).or_default().push(c.path);
         }
         for s in q.first_sights.iter().chain(&q.settings_changed) {
@@ -517,10 +527,29 @@ impl FileNames {
         text.lines().map(line).collect::<Vec<_>>().join("\n")
     }
 
+    /// What names the change of a file in the human's words: its path, or only the id for a file with a word of refusal in its name
+    /// and for one whose name is not read as one word. What a text of the engine shows has to be taken.
+    fn said_of<'a>(&self, p: &Project, path: &'a str, id: &'a str) -> &'a str {
+        let in_name = crate::decisions::first_hit(path, &p.policy.human.refusal_words).is_some();
+        let by_id = in_name || self.with_names(path, id) != by_name(id) || !self.names(path, id);
+        if by_id {
+            id
+        } else {
+            path
+        }
+    }
+
     /// Whether the message keeps this change by hand in a sentence that the engine takes for it.
     pub(super) fn keep_edit(&self, message: &str, id: &str) -> bool {
         let all: Vec<&String> = self.0.keys().collect();
         keeps_edit(&self.with_names(message, id), id, &all)
+    }
+
+    /// Whether the message is the bare sentence "Keep CLAUDE.md." with the file of this change by hand, and nothing else.
+    pub(super) fn keep_file(&self, message: &str, id: &str) -> bool {
+        let said = self.with_names(message.trim(), id);
+        let said = said.strip_suffix('.').unwrap_or(&said).to_lowercase();
+        said.split_whitespace().eq(["keep", by_name(id).as_str()])
     }
 
     /// Whether a word is the name of such a file.
@@ -534,8 +563,9 @@ impl FileNames {
 /// file. No judge looks at a Keep, so words such as "go on" are none.
 ///
 /// The whole message is read. It holds "keep" or one of the policy's words of approval, and no word of refusal or of
-/// putting off, whatever that word is about, and each part of it is a sentence that the engine knows: "Keep CLAUDE.md" can
-/// mean the text from before, so only the id of the change or "the change of" the file names it. A name counts only as a whole: `docs/CLAUDE.md` is another file than `CLAUDE.md`.
+/// putting off, whatever that word is about, and each part of it is a sentence that the engine knows: the id of the change
+/// or "the change of" the file names it. A typed "Keep CLAUDE.md." and nothing else does too, because the new text is what
+/// stands in the file. It does not for a file that is gone, where it can only mean the file. A name counts only as a whole: `docs/CLAUDE.md` is another file than `CLAUDE.md`.
 pub fn refuse_keep(
     p: &Project,
     ids: &[String],
@@ -564,11 +594,7 @@ pub fn refuse_keep(
             return Err(from_key("rulefiles.keep_other", &places));
         }
         let names_it = |text: &str| files.names(text, &id);
-        // Only the id serves for a file with a word of refusal in its name, and for one whose name is not read as one word. What a
-        // refusal shows has to be taken.
-        let in_name = crate::decisions::first_hit(&c.path, &human.refusal_words).is_some();
-        let by_id = in_name || files.with_names(&c.path, &id) != by_name(&id) || !names_it(&c.path);
-        let say = if by_id { &id } else { &c.path };
+        let say = files.said_of(p, &c.path, &id);
         let keeps = keeps_new(&c, &id);
         if let Some(word) = &refusal {
             let places = [
@@ -598,7 +624,8 @@ pub fn refuse_keep(
             ];
             return Err(from_key("rulefiles.keep_no_yes", &places));
         }
-        if !files.keep_edit(message, &id) {
+        let keeps_file = c.new.is_some() && question.is_empty() && files.keep_file(message, &id);
+        if !keeps_file && !files.keep_edit(message, &id) {
             let places = [
                 ("id", id.as_str()),
                 ("path", c.path.as_str()),
@@ -609,6 +636,16 @@ pub fn refuse_keep(
         }
     }
     Ok(())
+}
+
+/// The ids of the changes by hand that stand in their files with a text now. A file that is gone is none of them.
+pub(super) fn standing(p: &Project) -> BTreeSet<String> {
+    let q = quick::fresh(p).unwrap_or_default();
+    let w = watch_of(p, &q);
+    let all = w.iter().flat_map(|w| outside(p, w, &q));
+    all.filter(|c| c.new.is_some())
+        .map(|c| outside_id(&c))
+        .collect()
 }
 
 /// What a word of the human does with the entries it covers. `covered` are the ones a list or a page had shown before

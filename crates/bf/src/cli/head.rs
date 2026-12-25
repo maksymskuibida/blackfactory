@@ -15,11 +15,12 @@ fn take_workspace(args: &Args, make_cx: &MakeCx) -> R<bool> {
     }
     let mut p = Project::discover_workspace(&super::start_dir(args))?;
     p.layout.intent = None;
-    if crate::reader::is_reader(&p) || events::workspace_problem(&p)?.is_none() {
+    if crate::reader::is_reader(&p) || crate::upkeep::take::workspace_problem(&p)?.is_none() {
         return Ok(false);
     }
-    let _ = crate::turn_spool::drain_all(&p);
-    let v = events::accept_workspace_log(&make_cx(&p), args.flag("quote").unwrap_or(""))?;
+    let _ = crate::context::drain::drain_all(&p);
+    let v =
+        crate::upkeep::take::accept_workspace_log(&make_cx(&p), args.flag("quote").unwrap_or(""))?;
     out(args, &v, || {
         let accepted = crate::strings::t(
             "cli.head.accepted_workspace_only",
@@ -75,11 +76,13 @@ fn beside_lines(v: &serde_json::Value) -> Vec<String> {
 
 /// The state folder cannot be made again from the logs, and the human takes them as they stand.
 fn take_unrebuilt(args: &Args, make_cx: &MakeCx) -> R<bool> {
-    if args.pos.get(1).map(|x| x.as_str()) != Some("accept") || !events::rebuild::may_be_taken() {
+    if args.pos.get(1).map(|x| x.as_str()) != Some("accept")
+        || !crate::upkeep::rebuild::may_be_taken()
+    {
         return Ok(false);
     }
     let p = Project::discover_workspace(&super::start_dir(args))?;
-    let v = events::rebuild::take(&make_cx(&p), args.flag("quote").unwrap_or(""))?;
+    let v = crate::upkeep::rebuild::take(&make_cx(&p), args.flag("quote").unwrap_or(""))?;
     out(args, &v, || {
         let of = |k: &str| {
             let all = v[k].as_array().into_iter().flatten();
@@ -113,7 +116,7 @@ pub(crate) fn cmd_head(args: &Args, make_cx: &MakeCx) -> R<()> {
     if args.pos.get(1).map(|x| x.as_str()) != Some("accept") {
         return Err(crate::refusal::from_key("cli.head.usage", &[]));
     }
-    let v = events::accept_head(&make_cx(&p), args.flag("quote").unwrap_or(""))?;
+    let v = crate::upkeep::take::accept_head(&make_cx(&p), args.flag("quote").unwrap_or(""))?;
     // The log that was taken may have changed what the policy may set.
     p.reload_policy()?;
     p.write_guard()?;

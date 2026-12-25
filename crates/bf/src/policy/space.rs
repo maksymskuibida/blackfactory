@@ -5,7 +5,6 @@
 
 use super::{Policy, SPACE_SECTIONS, WORKSPACE_SECTIONS};
 use crate::refusal::R;
-use crate::statecache::Cx;
 use crate::store::layout::{self, Layout, DEFAULT_SPACE};
 use crate::store::Project;
 use crate::strings::t;
@@ -114,28 +113,6 @@ pub fn write_new_space(p: &Project, space: &str) -> R<Option<String>> {
     }
     util::atomic_write(&file, text.as_bytes())?;
     Ok(Some(util::sha256_hex(text.as_bytes())))
-}
-
-/// What the policy files of the workspace say that is not taken as written, by space. Spaces with nothing to
-/// say are left out.
-pub fn notes(p: &Project) -> Vec<(String, super::check::Findings)> {
-    notes_cx(&mut Cx::uncached(p))
-}
-
-/// The same for a command that has its context.
-pub fn notes_cx(cx: &mut Cx) -> Vec<(String, super::check::Findings)> {
-    let p = &cx.project().clone();
-    let mut spaces = vec![DEFAULT_SPACE.to_string()];
-    if let Ok(reg) = cx.registry_now() {
-        spaces.extend(reg.spaces.keys().filter(|s| *s != DEFAULT_SPACE).cloned());
-    }
-    spaces
-        .into_iter()
-        .filter_map(|s| {
-            let f = super::check::examine_bytes(&fs::read(file_of(p, &s)).ok()?);
-            (!f.is_empty()).then_some((s, f))
-        })
-        .collect()
 }
 
 /// The lines of `notes` for a person.

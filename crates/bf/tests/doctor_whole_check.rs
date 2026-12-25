@@ -18,8 +18,8 @@ fn bf_doctor_finds_a_workspace_event_changed_before_the_memo() {
             )
         })
         .collect();
-    events::append_many_at(&p, Place::Workspace, items).unwrap();
-    assert!(events::replay_workspace(&p).unwrap().chain_ok);
+    bf::context::record::append_many_at(&p, Place::Workspace, items).unwrap();
+    assert!(bf::state::workspace::replay_workspace(&p).unwrap().chain_ok);
     let clean = fx.bf(&["doctor"]);
     let path = p.workspace_log_path();
     let text = fs::read_to_string(&path).unwrap();
@@ -37,7 +37,7 @@ fn bf_doctor_finds_a_workspace_event_changed_before_the_memo() {
     );
 }
 
-// The signed steps of `events::WHOLE_CHECK_STEPS` take the whole check of the workspace log: each refuses a
+// The signed steps of `events::whole_check_steps` take the whole check of the workspace log: each refuses a
 // workspace event changed in place, and passes the gate on the clean log.
 
 /// A project whose workspace log has five events, the memo current, and the first one changed in place
@@ -53,8 +53,8 @@ fn fixture(changed: bool) -> Fx {
             )
         })
         .collect();
-    events::append_many_at(&p, Place::Workspace, items).unwrap();
-    assert!(events::replay_workspace(&p).unwrap().chain_ok);
+    bf::context::record::append_many_at(&p, Place::Workspace, items).unwrap();
+    assert!(bf::state::workspace::replay_workspace(&p).unwrap().chain_ok);
     if changed {
         let path = p.workspace_log_path();
         let text = fs::read_to_string(&path).unwrap();
@@ -117,8 +117,8 @@ fn bf_doctor_with_no_intent_chosen_takes_the_whole_check_of_the_discovered_works
                 )
             })
             .collect();
-        events::append_many_at(&p, Place::Workspace, items).unwrap();
-        assert!(events::replay_workspace(&p).unwrap().chain_ok);
+        bf::context::record::append_many_at(&p, Place::Workspace, items).unwrap();
+        assert!(bf::state::workspace::replay_workspace(&p).unwrap().chain_ok);
         if changed {
             let path = p.workspace_log_path();
             let text = fs::read_to_string(&path).unwrap();

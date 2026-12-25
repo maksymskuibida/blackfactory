@@ -2,48 +2,11 @@
 //! it changes nothing. In a linked git worktree it reads the worktree's own folder, which is the one a session there runs.
 
 use super::{out, project_unchecked, start_dir, Args};
-use crate::around::harness::{check, denies, runs_a_bf_hook, wants_from_fragment, Report, Shipped};
-use crate::base::shipped::data;
+use crate::around::harness::{check, shipped, Report, Shipped};
 pub(crate) use crate::base::shipped::shipped_hash;
 use crate::refusal::{refuse, R};
 use crate::strings::t;
 use serde_json::json;
-
-/// The set this binary ships, as the build listed it.
-fn shipped() -> Shipped {
-    let fragment: serde_json::Value = serde_json::from_str(data::FRAGMENT).unwrap_or_default();
-    let (hooks, allow, status_line) = wants_from_fragment(&fragment);
-    Shipped {
-        files: data::FILES
-            .iter()
-            .map(|(p, h)| (p.to_string(), h.to_string()))
-            .collect(),
-        agents: data::AGENTS
-            .iter()
-            .map(|(p, text)| (p.to_string(), text.to_string()))
-            .collect(),
-        hooks,
-        allow,
-        deny: denies(&fragment),
-        status_line,
-        retired: data::RETIRED
-            .iter()
-            .map(|(p, hs)| (p.to_string(), hs.iter().map(|h| h.to_string()).collect()))
-            .collect(),
-    }
-}
-
-/// Whether the harness under `root` is behind what this engine ships. A harness is installed there when the
-/// installer left its list, when the settings run a hook of `bf`, or when a file of an older harness is there.
-/// Any other folder has no harness to be behind.
-pub(crate) fn out_of_date(root: &std::path::Path) -> bool {
-    let dir = root.join(".claude");
-    let report = check(&shipped(), &dir);
-    let installed = dir.join(".bf-harness").is_file()
-        || runs_a_bf_hook(&dir)
-        || !report.retired_present.is_empty();
-    installed && !report.current()
-}
 
 pub(crate) fn cmd_harness(args: &Args) -> R<()> {
     if args.pos.get(1).map(|x| x.as_str()) != Some("check") {

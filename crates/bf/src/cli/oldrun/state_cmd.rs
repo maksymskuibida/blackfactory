@@ -50,7 +50,8 @@ fn record(cx: &mut Cx, run: &str, entry: state::Entry, kind: &str, data: Value) 
         ))
     })?;
     drop(lock);
-    if let Err(e) = events::append_to(p, &Scope::Workspace, Event::new(kind, data)) {
+    if let Err(e) = crate::context::record::append_to(p, &Scope::Workspace, Event::new(kind, data))
+    {
         let _lock = crate::lock::guards::state_leaf(cx, STATE_LOCK, &what)?;
         let _ = state::put_back(&p.state_dir(), run, was);
         return Err(e);
@@ -118,7 +119,7 @@ fn file_aside(cx: &mut Cx, run: &str) -> R<()> {
     state::set(&state_dir, run, filed.clone())?;
     drop(lock);
     // Another machine may have filed it, and its lines came here since.
-    if events::copies::is_filed_in(cx.project(), run, at) {
+    if events::takein::is_filed_in(cx.project(), run, at) {
         return Ok(());
     }
     if let Err(e) = decision::add_of_run(cx, set_aside(run, &why), run) {

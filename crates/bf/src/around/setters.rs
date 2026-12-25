@@ -3,13 +3,15 @@
 //! the engine cannot tell the caller, the act counts and its line says so.
 
 use crate::around::rule_words::{self, No, Rule, Said};
-use crate::around::who::{under_another, Who};
 use crate::base::args::Args;
+use crate::context::caller::origin::{Recorded, Transcripts};
+use crate::context::caller::who::{under_another, Who};
+use crate::context::caller::{self, Told};
+use crate::context::record::append_many_at;
 use crate::decisions::{asking_session, judge_words, Decide};
-use crate::events::{append_many_at, Place, SETTER_ADDED, SETTER_DROPPED};
+use crate::events::{Place, SETTER_ADDED, SETTER_DROPPED};
 use crate::flowcmd::events::{list_shown, LIST_SHOWN};
 use crate::flowcmd::renamed::Renamed;
-use crate::guard::caller::{self, Told};
 use crate::hook::shape;
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
@@ -55,6 +57,8 @@ pub enum Act<'a> {
     /// Set a new rule. The texts are what it is about: its name, what it matches.
     Set(&'a [&'a str]),
     TakeOff(Off<'a>),
+    /// Let a file go that is lost with it. The words say that and nothing else.
+    LetGo(Off<'a>),
 }
 
 /// The human's message that an act rests on.
@@ -105,7 +109,11 @@ impl Setting {
 impl Asker {
     pub fn of(p: &Project, args: &Args) -> Asker {
         let (told, contested, agent_too) = match caller::told(p, args) {
-            Told::By(c) => (Some(Who::of_caller(&c)), false, false),
+            Told::By(c) => (
+                Some(crate::context::caller::who::of_caller(&c)),
+                false,
+                false,
+            ),
             Told::Contested { agent } => (None, true, agent),
             Told::Untold => (None, false, false),
         };
@@ -364,7 +372,9 @@ fn word(cx: &mut Cx, who: &Who, quote: &str, act: &Act) -> R<Word> {
             rule_words::stops(&said, &off.named())
         };
         let taken_back = match act {
-            Act::TakeOff(off) => own[..at].iter().any(|(_, newer)| stops(newer, off)),
+            Act::TakeOff(off) | Act::LetGo(off) => {
+                own[..at].iter().any(|(_, newer)| stops(newer, off))
+            }
             Act::Set(_) => false,
         };
         // After a sync the id may stand for the entry of another machine, which the human was never shown.
@@ -461,13 +471,15 @@ fn decides(p: &Project, line: &Value, quote: &str, act: &Act) -> R<()> {
             }
             (rule_words::take_off(&said, &off.named()), off.rule)
         }
+        Act::LetGo(off) => (rule_words::let_go(&said, &off.named()), off.rule),
     };
     if let Err(no) = words {
         let key = match no {
             No::Unnamed if !asked.is_empty() => "picked",
             No::Unnamed => "unnamed",
             No::NoOff => "no_off",
-            No::Doubt if matches!(act, Act::TakeOff(_)) => "doubt_off",
+            No::Doubt if !matches!(act, Act::Set(_)) => "doubt_off",
+            No::More => "more",
             No::Doubt => "doubt",
             No::Asks => "asks",
             No::Other => "other",
@@ -487,8 +499,7 @@ fn decides(p: &Project, line: &Value, quote: &str, act: &Act) -> R<()> {
             &[("why", &why), ("message", &start_of(&message))],
         ));
     }
-    let (from, prompt) = (text(line, "session"), text(line, "prompt_id"));
-    match crate::gates::not_typed(p, &from, &prompt, &message) {
+    match Transcripts::of(p).not_typed(Recorded::of_line(line)) {
         Some(mark) => Err(from_key("decisions.turn.not_typed", &[("mark", &mark)])),
         None => Ok(()),
     }

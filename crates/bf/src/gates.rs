@@ -1,5 +1,6 @@
 //! The human's turns: which prompt is the human's, and what is recorded of it.
 
+use crate::context::caller::origin::{expand_home, is_peer_mark, origin_in, Origin};
 use crate::events::{self};
 use crate::refusal::R;
 use crate::statecache::Cx;
@@ -22,110 +23,12 @@ fn prompt_id(payload: &Value) -> Option<&str> {
         .filter(|p| !p.is_empty())
 }
 
-/// What the transcript row for this prompt says about who wrote it.
-enum Origin {
-    Host(String),
-    Human,
-}
-
-/// The row's own marks, when the row can be found (same prompt id and exactly this text). Host:
-/// `promptSource` = `system`; `turnOrigin` = `task_notification` or `peer`; `origin.kind` =
-/// `task-notification`, `coordinator`, `peer` or `auto-continuation`. Human: `origin.kind` or
-/// `turnOrigin` = `human`, or `promptSource` = `typed`. A row with neither mark decides nothing, and
-/// neither does a missing row (the transcript may be written after the hook runs).
+/// What the rows of this prompt say, when they can be found: the same prompt id and exactly this text. Which marks say
+/// what is told by `context::caller::origin`. A row that decides nothing is as good as none, and the transcript may be
+/// written after the hook runs.
 fn transcript_origin(payload: &Value, prompt: &str) -> Option<Origin> {
     let tp = payload.get("transcript_path").and_then(|v| v.as_str())?;
-    let same = |said: &str| said.trim() == prompt.trim();
-    origin_in(Path::new(tp), prompt_id(payload)?, same)
-}
-
-/// The mark by which the harness says that this recorded message was not typed: written by the harness itself or
-/// sent by another session. The prompt hook mostly runs before the row is written, so the row is read again when
-/// the words are used. `None` with no such row, which decides nothing.
-pub fn not_typed(p: &Project, session: &str, pid: &str, text: &str) -> Option<String> {
-    let plain = |s: &str| !s.is_empty() && !s.contains(['/', '\\']) && !s.starts_with('.');
-    if !plain(session) || pid.is_empty() {
-        return None;
-    }
-    let name = format!("{session}.jsonl");
-    let root = expand_home(&p.policy.human.transcript_root);
-    let folders = std::fs::read_dir(root).ok()?.flatten().map(|e| e.path());
-    // The turn holds the words without the blocks in front of them, and the row holds the whole prompt.
-    let holds = |said: &str| said.contains(text.trim());
-    let mut origins = folders.filter_map(|d| origin_in(&d.join(&name), pid, holds));
-    match origins.next()? {
-        Origin::Host(mark) => Some(mark),
-        Origin::Human => None,
-    }
-}
-
-/// What the row of a prompt says, found by the id of the prompt and its text.
-fn origin_in(file: &Path, pid: &str, same: impl Fn(&str) -> bool) -> Option<Origin> {
-    let text = std::fs::read_to_string(file).ok()?;
-    for line in text.lines().rev() {
-        if !line.contains(pid) {
-            continue;
-        }
-        let Ok(v) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        let id = v
-            .get("promptId")
-            .or_else(|| v.get("prompt_id"))
-            .and_then(|x| x.as_str());
-        if id != Some(pid) {
-            continue;
-        }
-        let said = match &v["message"]["content"] {
-            Value::String(x) => x.clone(),
-            Value::Array(a) => a
-                .iter()
-                .filter_map(|b| b["text"].as_str())
-                .collect::<Vec<_>>()
-                .join("\n"),
-            _ => continue,
-        };
-        if !same(&said) {
-            continue;
-        }
-        let g = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
-        let kind = v["origin"]["kind"].as_str().unwrap_or("").to_string();
-        let (source, turn) = (g("promptSource"), g("turnOrigin"));
-        if kind == "human" || turn == "human" || source == "typed" {
-            return Some(Origin::Human);
-        }
-        if source == "system"
-            || matches!(turn.as_str(), "task_notification" | "peer")
-            || matches!(
-                kind.as_str(),
-                "task-notification" | "coordinator" | "peer" | "auto-continuation"
-            )
-        {
-            // The mark of another session says more than that the message was not typed, so it is named first.
-            let peer = |k: &str| matches!(k, "peer" | "coordinator");
-            let mark = if source == "system" && !peer(&turn) && !peer(&kind) {
-                "promptSource = system".to_string()
-            } else if !turn.is_empty() && !peer(&kind) {
-                format!("turnOrigin = {turn}")
-            } else {
-                format!("origin.kind = {kind}")
-            };
-            return Some(Origin::Host(mark));
-        }
-        return None;
-    }
-    None
-}
-
-/// Whether a mark of a transcript row (`origin_in`) says that another session sent the message, and not that the
-/// harness wrote it.
-fn is_peer_mark(mark: &str) -> bool {
-    mark.ends_with("= peer") || mark.ends_with("= coordinator")
-}
-
-/// Whether the transcript marks a recorded message as sent by another session.
-pub fn sent_by_another_session(p: &Project, session: &str, pid: &str, text: &str) -> bool {
-    not_typed(p, session, pid, text).is_some_and(|mark| is_peer_mark(&mark))
+    origin_in(Path::new(tp), prompt_id(payload)?, prompt)
 }
 
 /// Decide whether a UserPromptSubmit payload is a message the human typed.
@@ -286,15 +189,6 @@ pub fn picked_answer_spooled(cx: &Cx, payload: &Value, unplaced: bool) -> R<bool
         crate::turn_spool::put(p, "human.turn", fields, unplaced)?;
     }
     Ok(true)
-}
-
-fn expand_home(p: &str) -> String {
-    match p.strip_prefix("~/") {
-        Some(_) => crate::session::home::resolve_tilde(p)
-            .map(|h| h.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        None => p.to_string(),
-    }
 }
 
 /// What the transcript says about this prompt, for information: `absent` when the payload names no
@@ -482,7 +376,7 @@ pub fn human_turn(p: &Project, payload: &Value) -> R<(bool, Value)> {
 fn human_turn_cx(cx: &mut Cx, payload: &Value) -> R<(bool, Value)> {
     let p = &cx.project().clone();
     let (recorded, id) = human_turn_spooled(cx, payload, false)?;
-    let written = crate::turn_spool::drain_all(p)?;
+    let written = crate::context::drain::drain_all(p)?;
     let place = if p.layout.has_intent() {
         events::Place::Intent
     } else {

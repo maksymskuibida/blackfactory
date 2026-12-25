@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use bf::events::{self, Event, Scope};
 use bf::store::Project;
-use bf::summary;
+use bf::standing::summary;
 
 const SESSION: &str = "sess-sum";
 
@@ -104,7 +104,7 @@ fn intent_summaries_the_read_after_an_append_gives_and_writes_the_new_head() {
     let fx = two();
     let p = project(&fx);
     list_json(&fx);
-    events::append_to(
+    bf::context::record::append_to(
         &p,
         &Scope::Intent {
             space: "default".into(),
@@ -173,7 +173,7 @@ fn intent_summaries_a_missing_or_stale_summary_is_rebuilt() {
     // A summary whose head is not the intent's head: put the old one back after an append.
     let old = fs::read_to_string(file_of(&fx, "alpha")).unwrap();
     let p = project(&fx);
-    events::append_to(
+    bf::context::record::append_to(
         &p,
         &Scope::Intent {
             space: "default".into(),

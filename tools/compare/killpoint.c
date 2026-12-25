@@ -10,6 +10,10 @@
  *                  `sync` for a file or a folder that the disk has to keep, `lock` and `unlock` where a lock is asked for and let go
  *   BF_KILL_AT     the number of the step before which the program is killed. What it wrote stays, as after a kill. It
  *                  is no loss of power, after which what was not synced may be gone: for that the trace has `sync`
+ *   BF_KILL_ASKS_ONCE  a file. When it is set, a question to git is no step when this program asked the same one before,
+ *                  word for word, in the same folder, and it is on the closed list of `fixed_question`. The file gets one
+ *                  line with the kind of the question for each step that is ignored so
+ *   BF_OPENS       a file that gets one line for each file that `bf` opens below the folder BF_OPENS_BELOW, also to read it
  * Only the first `bf` counts: the programs it starts, and what they start, run as ever.
  */
 #define _GNU_SOURCE
@@ -76,8 +80,11 @@ __attribute__((constructor)) static void start(void) {
     on = 1;
 }
 
+static char *setting_asked = 0; /* the words of the last question for the person's ignore file */
+
 static void step(const char *what, const char *one, const char *two) {
     if (!on) return;
+    if (strcmp(what, "start")) setting_asked = 0;
     long now = __sync_add_and_fetch(&steps, 1);
     if (now == kill_at) kill(getpid(), SIGKILL);
     if (trace_fd >= 0) {
@@ -126,6 +133,23 @@ static int counts(const char *path, int flags) {
     return WRITES(flags) && strncmp(path, "/dev/", 5) && !(n > 5 && !strcmp(path + n - 5, ".lock"));
 }
 
+static void note_open(const char *path) {
+    static int is_bf = -1;
+    const char *file = getenv("BF_OPENS"), *below = getenv("BF_OPENS_BELOW");
+    if (!file || !below || strncmp(path, below, strlen(below))) return;
+    if (is_bf < 0) {
+        char exe[4096];
+        ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+        exe[n > 0 ? n : 0] = 0;
+        const char *name = strrchr(exe, '/');
+        is_bf = name && !strcmp(name, "/bf");
+    }
+    if (!is_bf) return;
+    int fd = syscall(SYS_openat, AT_FDCWD, file, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    if (fd < 0 || syscall(SYS_write, fd, "open\n", 5) != 5) abort();
+    syscall(SYS_close, fd);
+}
+
 static int opened(int fd, const char *path, int flags) {
     if (fd >= 0 && fd < (int)sizeof ours) ours[fd] = on && counts(path, flags);
     return fd;
@@ -135,12 +159,14 @@ static int opened(int fd, const char *path, int flags) {
     int name(const char *path, int flags, ...) {                                    \
         va_list a; va_start(a, flags); int mode = va_arg(a, int); va_end(a);        \
         if (counts(path, flags)) step("open", path, 0);                             \
+        note_open(path);                                                            \
         return opened(REAL(name)(path, flags, mode), path, flags);                  \
     }
 #define OPENAT(name)                                                                \
     int name(int dir, const char *path, int flags, ...) {                           \
         va_list a; va_start(a, flags); int mode = va_arg(a, int); va_end(a);        \
         if (counts(path, flags)) step("open", path, 0);                             \
+        note_open(path);                                                            \
         return opened(REAL(name)(dir, path, flags, mode), path, flags);             \
     }
 OPEN(open)
@@ -205,11 +231,98 @@ int close(int fd) {
     return REAL(close)(fd);
 }
 
+static int is_id(const char *s, size_t n) {
+    if (n != 40 && n != 64) return 0;
+    for (size_t i = 0; i < n; i++)
+        if (!isdigit((unsigned char)s[i]) && !(s[i] >= 'a' && s[i] <= 'f')) return 0;
+    return 1;
+}
+
+#define IGNORE_SETTING "config --path --get core.excludesFile"
+
+/* The closed list. Each only reads, and no commit and no fetch changes its answer: the folders of a repository, the person's
+ * own ignore file, and what is named by the whole id of a commit or a blob. Gives the kind, or 0 for every other call.
+ * The person can change the setting at any time, so its repeat is ignored only while nothing but questions stands between
+ * the two (`setting_asked`): a lock, a write, a fetch or a commit in between makes the next one count. */
+static const char *fixed_question(const char *program, char *const argv[]) {
+    const char *name = strrchr(program, '/');
+    if (strcmp(name ? name + 1 : program, "git") || !argv || !argv[0]) return 0;
+    char *const *a = argv + 1;
+    while (a[0] && a[1] && (!strcmp(a[0], "-C") || !strcmp(a[0], "-c"))) a += 2;
+    int n = 0;
+    while (a[n]) n++;
+    if (n == 2 && !strcmp(a[0], "rev-parse"))
+        return !strcmp(a[1], "--show-toplevel") ? "rev-parse --show-toplevel"
+             : !strcmp(a[1], "--git-dir")       ? "rev-parse --git-dir"
+             : !strcmp(a[1], "--git-common-dir") ? "rev-parse --git-common-dir" : 0;
+    if (n == 4 && !strcmp(a[0], "config"))
+        return !strcmp(a[1], "--path") && !strcmp(a[2], "--get") && !strcmp(a[3], "core.excludesFile")
+             ? IGNORE_SETTING : 0;
+    if (n == 4 && !strcmp(a[0], "rev-parse") && !strcmp(a[1], "--verify") && !strcmp(a[2], "--quiet")) {
+        const char *end = strstr(a[3], "^{commit}");
+        return end && !strcmp(end, "^{commit}") && is_id(a[3], end - a[3]) ? "rev-parse --verify --quiet ID^{commit}" : 0;
+    }
+    if (n == 3 && !strcmp(a[0], "cat-file") && !strcmp(a[1], "blob")) 
+        return is_id(a[2], strcspn(a[2], ":")) ? "cat-file blob ID" : 0;
+    return 0;
+}
+
+static void note_ignored(const char *file, const char *kind) {
+    char line[128];
+    int n = snprintf(line, sizeof line, "%s\n", kind);
+    int fd = syscall(SYS_openat, AT_FDCWD, file, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    /* A step that is ignored and not counted would be hidden, so the program ends instead. */
+    if (fd < 0 || syscall(SYS_write, fd, line, n) != n) abort();
+    syscall(SYS_close, fd);
+}
+
+/* Whether a call of git is one of those that only read here. */
+static int is_question(char *const argv[]) {
+    static const char *const all[] = {"rev-parse", "rev-list", "log", "cat-file", "ls-files", "diff", "merge-base", "check-ignore",
+                                      "for-each-ref", 0};
+    char *const *a = argv + 1;
+    while (a[0] && (!strcmp(a[0], "--literal-pathspecs") || (a[1] && (!strcmp(a[0], "-C") || !strcmp(a[0], "-c")))))
+        a += a[0][1] == '-' ? 1 : 2;
+    if (!a[0]) return 0;
+    /* These write in their other forms. */
+    if (!strcmp(a[0], "config")) return a[1] && (!strcmp(a[1], "--get") || !strcmp(a[1], "--path"));
+    if (!strcmp(a[0], "worktree")) return a[1] && !strcmp(a[1], "list");
+    if (!strcmp(a[0], "symbolic-ref")) return a[1] && !strcmp(a[1], "--short");
+    for (int i = 0; all[i]; i++)
+        if (!strcmp(a[0], all[i])) return 1;
+    return 0;
+}
+
+static int asked_before(const char *line) {
+    static char *asked[4096];
+    static int n = 0;
+    for (int i = 0; i < n; i++)
+        if (!strcmp(asked[i], line)) return 1;
+    if (n < 4096) asked[n++] = strdup(line);
+    return 0;
+}
+
 static void started(const char *program, char *const argv[]) {
     char line[4096] = "";
     for (int i = 1; argv && argv[i]; i++) {
         strncat(line, argv[i], sizeof line - strlen(line) - 2);
         strncat(line, "\x1f", sizeof line - strlen(line) - 1);
+    }
+    const char *file = on ? getenv("BF_KILL_ASKS_ONCE") : 0, *kind = file ? fixed_question(program, argv) : 0;
+    /* A line that fills the buffer may be cut, and then two calls could look alike. */
+    int is_setting = kind && !strcmp(kind, IGNORE_SETTING);
+    int again = 0;
+    if (is_setting) {
+        again = setting_asked && !strcmp(setting_asked, line);
+        if (!again) setting_asked = strdup(line);
+    } else if (kind && strlen(line) < sizeof line - 8) {
+        again = asked_before(line);
+    } else if (on && !(argv && argv[0] && is_question(argv))) {
+        setting_asked = 0;
+    }
+    if (again) {
+        note_ignored(file, kind);
+        return;
     }
     step("start", program, line);
 }

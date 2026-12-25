@@ -10,10 +10,10 @@ use crate::intents;
 use crate::refusal::{from_key, R};
 use crate::session::Ctx;
 use crate::spaces;
+use crate::standing::summary::{self, SpaceRow};
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::{self, t};
-use crate::summary::{self, SpaceRow};
 use serde_json::{json, Value};
 
 mod edit;

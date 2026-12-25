@@ -644,11 +644,11 @@ fn a_new_space_and_the_notes_read_the_policy_file_as_it_is_now() {
     assert_ne!(old, text);
     fs::write(p.accepted_policy_path(), &old).unwrap();
     fs::write(&file, &old).unwrap();
-    assert_eq!(bf::policy::space::notes(&p).len(), 1);
+    assert_eq!(bf::context::policy_notes::notes(&p).len(), 1);
     let ask = text.replace("sync = \"auto\"", "sync = \"ask\"");
     assert_ne!(ask, text);
     fs::write(&file, &ask).unwrap();
-    assert!(bf::policy::space::notes(&p).is_empty());
+    assert!(bf::context::policy_notes::notes(&p).is_empty());
     let words = "Make a new space called docs.";
     say(&fx, words);
     let o = bfs(&fx, &["space", "new", "docs", "--quote", words]);

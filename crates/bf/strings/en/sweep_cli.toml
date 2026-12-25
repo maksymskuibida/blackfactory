@@ -54,6 +54,7 @@ The logs of the intents are not taken yet. Tie the session to an intent with `bf
 "cli.init.not_a_repository.worked_when" = "`bf status` prints the project name."
 "cli.init.config_file" = "# Black Factory project config.\nproject = {project}\nproject_id = \"{project_id}\"\nmain_branch = {main}\nbranch_prefix = \"bf/\"\n"
 "cli.init.workspace_file" = "# The code repositories this workspace works on. `bf repo add <name> <path>` adds one.\n"
+"cli.init.advice_file" = "# Policy\n"
 "cli.init.refreshed" = "already initialised; key, log head and guard table refreshed"
 "cli.init.initialised" = "initialised {project}"
 

@@ -21,7 +21,7 @@ pub(crate) fn cmd_absent(args: &Args, make_cx: &MakeCx) -> R<()> {
     let p = cx.project().clone();
     // The hook of a typed message may have had no time to move the flag. That step comes first, as in `bf next`.
     let said = if crate::hook::shape::writable(&p) && !crate::reader::is_reader(&p) {
-        crate::turn_spool::catch_up(&mut cx, crate::turn_spool::Budget::of_ms(60_000)).0
+        crate::upkeep::catch_up::catch_up(&mut cx, crate::turn_spool::Budget::of_ms(60_000)).0
     } else {
         Default::default()
     };

@@ -638,7 +638,7 @@ fn gate_waits(fx: &Fx, intent: &str, name: &str) {
 /// A log an earlier build wrote: a message the session sent after a tie with
 /// no words, which holds `mark = true`.
 fn marked_turn(fx: &Fx, text: &str) {
-    events::append(
+    bf::context::record::append(
         &fx.project(),
         "human.turn",
         json!({"text": text, "session": A, "cwd": fx.root.to_string_lossy(), "transcript": "absent",

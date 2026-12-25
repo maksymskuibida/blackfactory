@@ -11,7 +11,8 @@ use crate::hook::MakeCx;
 use crate::refusal::{from_key, R};
 use crate::rulefiles::quick;
 use crate::rulefiles::rule::{
-    file_of_space, in_force, one_line, propose, Carried, Level, New, Proposed, Step, What,
+    file_of_space, in_force, one_line, propose, proposed_above, Carried, Level, New, Proposed,
+    Step, What,
 };
 use crate::session::Named;
 use crate::store::Project;
@@ -180,6 +181,11 @@ fn propose_one(args: &Args, make_cx: &MakeCx) -> R<()> {
     };
     let session = context_of(args).ok().and_then(|c| c.session_id);
     let done = propose(&p, session.as_deref().unwrap_or(""), &new)?;
+    print(args, &done);
+    Ok(())
+}
+
+fn print(args: &Args, done: &Proposed) {
     let mut v = json!({
         "id": done.id, "path": done.path, "level": done.level.word(), "known": done.known,
         "closed": done.closed,
@@ -187,8 +193,7 @@ fn propose_one(args: &Args, make_cx: &MakeCx) -> R<()> {
     if let Level::Space(space) = &done.level {
         v["space"] = json!(space);
     }
-    out(args, &v, || said(&done));
-    Ok(())
+    out(args, &v, || said(done));
 }
 
 fn said(d: &Proposed) -> String {
@@ -225,6 +230,11 @@ fn set_one(args: &Args, make_cx: &MakeCx, asker: &Asker) -> R<()> {
     let of_space = file_of_space(&q.prefix, p.space());
     if let Some(there) = in_force(&q, &of_space, &one_line(&rule)) {
         return Err(from_key("rules.propose.in_force", &[("path", &there)]));
+    }
+    // Words that the human turned down, or that still wait for them, come into force at no level by another way.
+    if let Some(there) = proposed_above(&p, p.space(), &rule)? {
+        print(args, &there);
+        return Ok(());
     }
     let done = intent_rules::set(&p, &rule, &why)?;
     let of = &done.rule;

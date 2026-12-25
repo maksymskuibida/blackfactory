@@ -12,6 +12,7 @@ use super::{sha_of, told};
 use crate::around::hooktable::safe_name;
 use crate::around::way;
 use crate::hook::MakeCx;
+pub use crate::state::rulefiles::first::watch_of;
 use crate::store::Project;
 use crate::strings::t;
 use crate::util;
@@ -74,15 +75,6 @@ fn write_json<T: Serialize>(file: &std::path::Path, v: &T) {
     if let Ok(text) = serde_json::to_vec(v) {
         let _ = util::atomic_write(file, &text);
     }
-}
-
-/// The watch with the roots of the accepted policy, or of the file before the first sight.
-pub fn watch_of(p: &Project, q: &Quick) -> Option<Watch> {
-    let policy = match q.begun() {
-        true => q.policy(),
-        false => super::watch::advice_now(p),
-    };
-    Watch::open(p, policy.as_deref())
 }
 
 /// The accepted texts with what needs no verdict taken in, or the copy as it lies there when that fails.

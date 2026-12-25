@@ -3,8 +3,6 @@
 //!
 //! Whether a machine is one, and what it answers, stands in `store::machine`.
 
-pub mod own;
-
 pub(crate) use crate::store::machine::project_id;
 pub use crate::store::machine::{
     banner, doctor_line, holds_key, init_text, is_reader, is_reader_at, mark, mark_all, no_write,

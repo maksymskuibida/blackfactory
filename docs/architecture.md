@@ -177,8 +177,8 @@ Patterns and braces:
 
 The reading of `mktemp`:
 
-- `src/guard.rs::mktemp_is_judged_by_the_new_file_not_by_the_folder_it_is_made_in`: part stays.
-- `src/guard.rs::the_words_of_mktemp_are_read_as_gnu_and_bsd_read_them`: part stays.
+- `src/guard/mod.rs::mktemp_is_judged_by_the_new_file_not_by_the_folder_it_is_made_in`: part stays.
+- `src/guard/mod.rs::the_words_of_mktemp_are_read_as_gnu_and_bsd_read_them`: part stays.
 
 The list is read from the names and texts of the tests, with nothing removed to try it, so a removal checks each row again. No row names a test of `caller_lines`. The rows about posing as the human stay. The rows about the second process of the guard and its step budget are not covered by D-34, because P7 asks for that process.
 

@@ -56,7 +56,7 @@ fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
         };
         let Some(n) = tokens::n_of(&p, token) else {
             // A damaged log is named as what it is.
-            crate::events::require_sound(cx.state()?)?;
+            crate::state::fold::require_sound(cx.state()?)?;
             return Err(from_key("verify.run.bad_token", &[]));
         };
         Some(n)
@@ -128,7 +128,7 @@ fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
 /// `bf verify start`: the brief and the verifier's token. The asker is whoever the guard saw run the call.
 fn cmd_start(args: &Args, cx: &mut Cx) -> R<()> {
     let p = cx.project().clone();
-    let caller = crate::guard::caller::take(&p, args)?;
+    let caller = crate::context::caller::take(&p, args)?;
     let started = start::start(cx, &caller, &dirs(args))?;
     let v = serde_json::json!({
         "verification": (["V", &started.n.to_string()].join("-")),
@@ -172,7 +172,7 @@ fn cmd_record(args: &Args, cx: &mut Cx) -> R<()> {
             p.safe_input(file)?;
         }
     }
-    let caller = crate::guard::caller::take(&p, args)?;
+    let caller = crate::context::caller::take(&p, args)?;
     let token = args.flag("token").unwrap_or("");
     let Some(file) = args.flag("file") else {
         return Err(from_key("verify.record.no_file_flag", &[]));
@@ -192,6 +192,7 @@ fn cmd_record(args: &Args, cx: &mut Cx) -> R<()> {
         "items": done.items,
         "failed": done.failed,
         "why": done.why,
+        "kept": done.kept,
         "passing": done.passing,
         "current": done.current,
     });
@@ -229,6 +230,10 @@ fn cmd_record(args: &Args, cx: &mut Cx) -> R<()> {
         } else {
             t("verify.record.not_passing", &[])
         });
+        for said in &done.kept {
+            text.push('\n');
+            text.push_str(said);
+        }
         text
     });
     Ok(())
@@ -240,7 +245,7 @@ fn cmd_abandon(args: &Args, cx: &mut Cx) -> R<()> {
         cx,
         args.pos.get(2).map(|x| x.as_str()).unwrap_or(""),
         args.flag("why").unwrap_or(""),
-        &crate::reader::own::identity(args.flag("session")),
+        &crate::standing::own::identity(args.flag("session")),
     )?;
     let v = serde_json::json!({"verification": (["V", &n.to_string()].join("-"))});
     out(args, &v, || {

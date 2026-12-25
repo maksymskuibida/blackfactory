@@ -85,7 +85,7 @@ The rule files are the policy, the file `rules.md` in the folder of each space, 
 - **Ask for a change in your own words.** The session makes the edit and asks a one-shot judge agent whether your words ask for it (`bf verdict ask --rule <path> --quote <your words>`). The judge gets both texts and your whole message. An asked change becomes the accepted text and travels with the sync.
 - **A change you did not ask for goes back.** At the end of the turn that made it, the engine restores the accepted text and keeps the change as a proposal on your list. "I do not want RP-1", or saying you saw the list, closes it and leaves the accepted text. "Yes to RP-1" asks for it.
 - **A session proposes a rule when it sees one worth keeping** (`bf rule propose`). It stands on your list with the reason and with where it would hold, the whole factory or one space by its name, and the rule file is unchanged. A session proposes the change or the end of a rule in the same way. Ask for it in your own words, and the judge puts it in force. "Yes to RP-1" asks for it too, and so does "Keep RP-1", but not for one that takes a rule out, where "keep" can mean the rule. "I do not want RP-1" closes it without effect. A yes to a gate leaves it on your list. At the end of an intent the session is asked to look for such rules once more. A rule for one intent only is the main session's own: it holds at once, stands on your list, and your word changes it or takes it out.
-- **A change you make by hand between turns stays in the file** and shows once on your list with both texts. The engine and the sync go on with the accepted text until you accept it in one of two sentences: "Keep RC-1a2b3c4d", with the id from the list, or "I approve the change of CLAUDE.md". That holds for an edit and for a file that you deleted. "Keep CLAUDE.md" is asked again, because it can mean the text from before.
+- **A change you make by hand between turns stays in the file** and shows once on your list with both texts. The engine and the sync go on with the accepted text until you accept it: "Keep RC-1a2b3c4d", with the id from the list, or "I approve the change of CLAUDE.md". That holds for an edit and for a file that you deleted. For an edit that the list has shown you, "Keep CLAUDE.md." as the whole message does it too. For a deleted file it is asked again, because it can mean the file.
 - **A change that a sync brings without a verdict** becomes a proposal too.
 - **Running sessions are told once** that the rules changed, at their next step.
 - **What the engine does not take back:** a change that makes the file no text or larger than 256 KB, a linked folder, or a file turned into a link. It shows it on your list, never accepts it, and keeps using the accepted text. The rule files tell every session not to change them unasked, and Claude Code's own permission checks guard that rule.
@@ -184,3 +184,30 @@ The engine remembers six things and checks them: your word, the promises you app
 ## 15. What is not built yet
 
 Plugins, an unattended supervisor, opening pull requests from the engine, other harnesses and other code hosts, team work, records outside git, and the operations phase (deploy and observe), which has no design yet. The final page shows when the verifier's session was first seen, and the engine checks nothing about it.
+
+## 16. Upgrade
+
+Upgrade when no gate is open or waits for another round, and no verification is under way. Pull the new version of this repository, build it (section 2) and run the installer again (section 3).
+
+**What goes stale.** In a project folder `.claude/` is part of the files that a verification saw, unless git ignores it. An install can change it. A run of the same version changes nothing. After an install that changes it, the last verification is no longer current, and a final gate that waits for your yes no longer counts.
+
+While a final gate is open or a verification is under way, the installer warns you before it writes and again at the end. It does not wait for an answer. To keep the gate, if it still counts, put `.claude/` back as it was committed and remove the files the installer lists as created and its `.bak` copies. Then give your yes and install again. For a verification under way, record it and open the final gate before your yes.
+
+Or go on, and bring it current:
+
+1. Commit what the installer wrote. Do not commit its `.bak` copies: add the line `.claude/**/*.bak*` to `.gitignore` first.
+2. Start a new verification with `bf verify start` and let it run in full.
+3. Open the final gate again.
+4. Give your yes to the new page.
+
+A workspace's own `.claude/` is in no code repository, so installing there leaves the verified files as they were.
+
+**Gate pages.** Each run now has a page name of its own, which `bf gate open` prints. A gate that had rounds before the upgrade shows its next round once without change marks against the earlier ones.
+
+To keep the marks you can copy the old page folder to the new name. Do this only when a single run used the gate name. With two runs the old folder holds the history of the run that was built last, and the marks would compare against the wrong text. Run it in the folder that holds `factory/`, after `bf gate open` and before the first build under the new name. If the new folder is there already, `cp -R` puts the old folder inside it and no marks come. `NAME` is the name of the gate. `PAGE` is the whole page name that `bf gate open` printed, which begins with `gate-`.
+
+```bash
+cp -R .bf/pages/gate-NAME .bf/pages/PAGE
+```
+
+The note at the top of that page still says that the earlier rounds stand in the old page, although the changes are marked.

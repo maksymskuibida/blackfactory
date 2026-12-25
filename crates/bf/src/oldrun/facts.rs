@@ -7,6 +7,7 @@
 //! self-contained on purpose: it does not use the fold of the old engine, so the old engine's code can be deleted. It writes nothing, and a line it cannot read is counted and
 //! skipped, never a failure.
 
+pub use crate::turn_spool::Unrecorded;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -257,18 +258,6 @@ pub struct Rule {
     pub from_quote: String,
     pub from_words: String,
     pub at: String,
-}
-
-/// A message of the human for this run that never reached its log. The old engine kept it in its spool, and
-/// the new engine writes nothing to an old log, so this is the only place that has it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Unrecorded {
-    #[serde(skip)]
-    pub spool: String,
-    pub at: String,
-    pub words: String,
-    /// Whether the engine's seal on the message holds. Without it the words may not be the human's.
-    pub sealed: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]

@@ -1,6 +1,6 @@
 //! The outputs of a command are the same with the state cache written, current, extended by a tail of events
 //! and changed files, deleted, and deleted between every two commands. Each output of a context of the cache is
-//! compared with the one the raw loaders give (`events::replay`, `events::load_log`, `evidence::load_receipts`
+//! compared with the one the raw loaders give (`bf::state::fold::replay`, `events::load_log`, `evidence::load_receipts`
 //! and `Registry::load`), which share no code with the context.
 
 use crate::common;
@@ -20,14 +20,14 @@ fn receipts_text(rs: &[bf::evidence::Receipt]) -> String {
     json!(rows).to_string()
 }
 
-fn state_text(s: &events::State) -> String {
+fn state_text(s: &bf::state::fold::State) -> String {
     serde_json::to_value(s).unwrap().to_string()
 }
 
 /// The outputs of the raw loaders: the state, the lines of the log, the receipts and the registry.
 fn raw(p: &Project) -> Vec<String> {
     vec![
-        state_text(&events::replay(p).unwrap()),
+        state_text(&bf::state::fold::replay(p).unwrap()),
         json!(events::load_log(p).unwrap().events).to_string(),
         receipts_text(&bf::evidence::load_receipts(p).unwrap()),
         format!("{:?}", Registry::load(p).unwrap()),
@@ -75,7 +75,7 @@ fn on_a_log_that_fills_every_field_the_outputs_are_those_of_the_raw_loaders() {
     }
     let p = fx.project();
     let held = events::load_log(&p).unwrap().events.len() as u64;
-    events::append_many_at(&p, Place::Intent, lines_that_fill_the_state(held)).unwrap();
+    bf::context::record::append_many_at(&p, Place::Intent, lines_that_fill_the_state(held)).unwrap();
     drop_cache(&p);
     let want = raw(&p);
     // Every field of the state holds something, so one that the cache loses is seen. `human_elsewhere` is only
@@ -94,7 +94,7 @@ fn on_a_log_that_fills_every_field_the_outputs_are_those_of_the_raw_loaders() {
             )
         })
         .collect();
-    events::append_many_at(&p, Place::Intent, items).unwrap();
+    bf::context::record::append_many_at(&p, Place::Intent, items).unwrap();
     let o = fx.human("a later word");
     assert_eq!(o.code, 0, "{}", o.all());
     bf::evidence::write_receipt(
@@ -124,17 +124,17 @@ fn a_message_of_the_human_in_another_log_is_seen_with_and_without_the_cache() {
     let fx = Fx::new().light();
     let p = fx.project();
     let page = json!({"name": "plan", "url": "https://example.com/pages/plan"});
-    events::append_many_at(&p, Place::Intent, vec![("page.published".into(), page)]).unwrap();
+    bf::context::record::append_many_at(&p, Place::Intent, vec![("page.published".into(), page)]).unwrap();
     // The intent was made on a message of the workspace log.
     let made = json!({"space": p.space(), "intent": p.intent(), "log": "workspace", "turn": 2});
-    events::append_many_at(&p, Place::Workspace, vec![("intent.created".into(), made)]).unwrap();
+    bf::context::record::append_many_at(&p, Place::Workspace, vec![("intent.created".into(), made)]).unwrap();
     drop_cache(&p);
-    assert!(!events::replay(&p).unwrap().human_elsewhere);
+    assert!(!bf::state::fold::replay(&p).unwrap().human_elsewhere);
     assert_eq!(outputs(&p, |_| {}), raw(&p));
     let turn = json!({"text": "elsewhere", "session": "s3"});
-    events::append_many_at(&p, Place::Workspace, vec![("human.turn".into(), turn)]).unwrap();
+    bf::context::record::append_many_at(&p, Place::Workspace, vec![("human.turn".into(), turn)]).unwrap();
     let want = raw(&p);
-    assert!(events::replay(&p).unwrap().human_elsewhere);
+    assert!(bf::state::fold::replay(&p).unwrap().human_elsewhere);
     // The intent's log did not move, so its part of the cache is current, and the workspace log did.
     assert_eq!(outputs(&p, |_| {}), want, "the cache current");
     assert_eq!(outputs(&p, drop_cache), want, "the cache deleted");
