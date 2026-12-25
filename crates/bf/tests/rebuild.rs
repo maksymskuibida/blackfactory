@@ -2,6 +2,7 @@
 //! second machine is a clone of a bare repository, with the project's key and a state folder of its own.
 
 use crate::common;
+use crate::parts::{in_parts, Part};
 use bf::around::hooktable;
 use bf::events::{self, kinds, Place};
 use bf::key::VARIABLE;
@@ -4474,11 +4475,10 @@ fn a_sync_from_another_branch_carries_no_bad_line_and_no_short_log() {
 
 /// The joined log is written over the one here, so a log whose lines cannot go along stops the sync before that. Once it is
 /// mended its lines go, and a file that was moved away gives its place to the remote's.
-#[test]
-fn a_sync_from_another_branch_writes_over_no_log_that_it_cannot_carry() {
+fn a_sync_writes_over_no_such_log(part: Part) {
     let own = "factory/log/events.jsonl";
     let second = "factory/spaces/default/intents/second/log/events.jsonl";
-    for (path, how) in [(own, "first line"), (own, "no text"), (second, "a file"), (second, "a loop"), (own, "no break"), (second, "no break"), (own, "no text, no break"), (second, "no text, no break"), (second, "a new line, no break")] {
+    for (path, how) in part.cells([(own, "first line"), (own, "no text"), (second, "a file"), (second, "a loop"), (own, "no break"), (second, "no break"), (own, "no text, no break"), (second, "no text, no break"), (second, "a new line, no break")]) {
         let n = net();
         let there = n.cloud("there");
         there.bf(&["status"]);
@@ -4521,6 +4521,10 @@ fn a_sync_from_another_branch_writes_over_no_log_that_it_cannot_carry() {
         assert_eq!(at_the_remote(&n, own).matches("\"/tmp/there\"").count(), 1, "{how}");
         assert_eq!(fs::read_to_string(&log).unwrap().trim_end(), at_the_remote(&n, path).trim_end());
     }
+}
+
+in_parts! {
+    a_sync_from_another_branch_writes_over_no_log_that_it_cannot_carry [a b c] => a_sync_writes_over_no_such_log;
 }
 
 /// The other files of the factory stay on the branch, and the report names them.

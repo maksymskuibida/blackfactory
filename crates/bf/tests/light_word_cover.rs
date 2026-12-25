@@ -2,6 +2,7 @@
 //! line of the log that only looks like their word does: nothing.
 
 use crate::common;
+use crate::parts::{in_parts, Part};
 use bf::flow::decide::{decide, Act, Open, Standing};
 use bf::flowcmd::events::{decision_added, verdict_given, word_recorded};
 use bf::flowcmd::gather::{append, gather_any, Want};
@@ -764,8 +765,7 @@ fn both_forms_of_an_approval_take_the_whole_check() {
 
 /// The one rule for what a word approves, on a gate whose page holds N-1 and N-2, beside the entry D-1: the message, the
 /// part that is quoted, more flags, and whether it counts. The whole message is read, whatever is quoted.
-#[test]
-fn what_a_message_holds_decides_whether_a_gate_is_approved() {
+fn a_message_decides(part: Part) {
     let table: &[(&str, &str, &[&str], bool)] = &[
         // No word of refusal, and no id that the command does not carry.
         ("Looks good to me.", "Looks good to me", &[], true),
@@ -857,7 +857,7 @@ fn what_a_message_holds_decides_whether_a_gate_is_approved() {
         ("No, redo N-1.", "No, redo N-1", &["--redo", "N-1", "--except", "N-1"], false),
         ("Not yet, and redo N-1.", "redo N-1", &["--redo", "N-1"], false),
     ];
-    for (message, quote, flags, counts) in table {
+    for (message, quote, flags, counts) in part.cells(table) {
         let fx = approved();
         ok(&fx, &["judge", "mode", "strict"]);
         decision(&fx, "D-1");
@@ -877,6 +877,10 @@ fn what_a_message_holds_decides_whether_a_gate_is_approved() {
             assert!(o.all().contains("a word of refusal, \"not\", and no word of approval"), "{}", o.all());
         }
     }
+}
+
+in_parts! {
+    what_a_message_holds_decides_whether_a_gate_is_approved [a b c d] => a_message_decides;
 }
 
 #[test]

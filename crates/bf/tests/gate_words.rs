@@ -1,6 +1,7 @@
 //! Which messages approve a gate, held against a table. The table was made by the engine as it stood before a proposed rule
 //! could be declined: a gate is judged on the whole message, and an answer to a rule in it changes nothing.
 
+use crate::parts::{in_parts, Part};
 use crate::rule_files::Rules;
 use crate::rule_judge::{ask, asked, give, judged, token, JUDGE};
 use serde_json::json;
@@ -124,11 +125,11 @@ fn outcomes(r: &Rules, kept: &Kept, message: &str) -> String {
     out
 }
 
-fn same_as_the_table(column: usize, state: &str) {
+fn same_as_the_table(column: usize, state: &str, part: Part) {
     let r = settled(state);
     let kept = Kept::of(&r);
     let mut wrong = Vec::new();
-    for (flags, message) in messages() {
+    for (flags, message) in part.cells(messages()) {
         let got = outcomes(&r, &kept, &message);
         if got != flags[column] {
             wrong.push(format!("{} -> {got} | {message}", flags[column]));
@@ -137,22 +138,9 @@ fn same_as_the_table(column: usize, state: &str) {
     assert!(wrong.is_empty(), "{state}:\n{}", wrong.join("\n"));
 }
 
-#[test]
-fn a_gate_is_judged_on_the_whole_message_while_a_rule_waits() {
-    same_as_the_table(0, "open");
-}
-
-#[test]
-fn a_gate_is_judged_on_the_whole_message_after_a_rule_was_declined() {
-    same_as_the_table(1, "declined");
-}
-
-#[test]
-fn a_gate_is_judged_on_the_whole_message_after_the_list_was_seen() {
-    same_as_the_table(2, "seen");
-}
-
-#[test]
-fn a_gate_is_judged_on_the_whole_message_after_a_rule_came_into_force() {
-    same_as_the_table(3, "judged");
+in_parts! {
+    a_gate_is_judged_on_the_whole_message_while_a_rule_waits [a b c d e f g h] => |part| same_as_the_table(0, "open", part);
+    a_gate_is_judged_on_the_whole_message_after_a_rule_was_declined [a b c d e f g h] => |part| same_as_the_table(1, "declined", part);
+    a_gate_is_judged_on_the_whole_message_after_the_list_was_seen [a b c d e f g h] => |part| same_as_the_table(2, "seen", part);
+    a_gate_is_judged_on_the_whole_message_after_a_rule_came_into_force [a b c d e f g h] => |part| same_as_the_table(3, "judged", part);
 }

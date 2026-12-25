@@ -6,6 +6,7 @@ use crate::rebuild::{again, net, second_intent, three_lines, Machine, Net, TAKE,
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Instant;
 
 const OWN: &str = "factory/log/events.jsonl";
 const SECOND: &str = "factory/spaces/default/intents/second/log/events.jsonl";
@@ -106,27 +107,59 @@ fn seal(line: &str) -> String {
     line["h"].as_str().unwrap().to_string()
 }
 
-/// Every damage of the log at `path`, each followed by `act`, which gives what it printed.
-fn table(n: &Net, m: &Machine, path: &str, good: &str, act: &dyn Fn(&Machine) -> String) {
+/// Every end of the log at `path` behind the first line `first`, each followed by `act`, which gives what it printed.
+/// The time of each cell is printed.
+fn table(n: &Net, m: &Machine, path: &str, good: &str, first: &str, act: &dyn Fn(&Machine) -> String) {
     let kept = Kept::of(vec![m.root.clone(), m.base.clone(), n.tmp.path().join("bare.git")]);
     let log = m.root.join(path);
     let mut lost = Vec::new();
-    for first in FIRST {
-        for end in ENDS {
-            let before = damaged(good, first, end);
-            fs::create_dir_all(log.parent().unwrap()).unwrap();
-            fs::write(&log, &before).unwrap();
-            let said = act(m);
-            // A log with no damage may be joined: its lines get new numbers, and all of them are there.
-            let is_joined = (first, end) == ("good", "whole") && holds_each_line(&log, &before);
-            if !is_joined && !is_kept(m, &log, &before, &said) {
-                lost.push(format!("{first} / {end}: {}", said.lines().take(6).collect::<Vec<_>>().join(" | ")));
-            }
-            kept.back();
+    for end in ENDS {
+        let start = Instant::now();
+        let before = damaged(good, first, end);
+        fs::create_dir_all(log.parent().unwrap()).unwrap();
+        fs::write(&log, &before).unwrap();
+        let said = act(m);
+        // A log with no damage may be joined: its lines get new numbers, and all of them are there.
+        let is_joined = (first, end) == ("good", "whole") && holds_each_line(&log, &before);
+        if !is_joined && !is_kept(m, &log, &before, &said) {
+            lost.push(format!("{first} / {end}: {}", said.lines().take(6).collect::<Vec<_>>().join(" | ")));
         }
+        kept.back();
+        println!("cell {path}: {first} / {end}: {} ms", start.elapsed().as_millis());
     }
-    let all = FIRST.len() * ENDS.len();
-    assert!(lost.is_empty(), "{} of {all} lose text:\n{}", lost.len(), lost.join("\n"));
+    assert!(lost.is_empty(), "{} of {} lose text:\n{}", lost.len(), ENDS.len(), lost.join("\n"));
+}
+
+/// One test for each first line, so that none runs long on a slow machine. A first line without a
+/// part does not compile, and a part whose name is not that of its first line fails.
+macro_rules! parts {
+    ($($table:ident => $run:expr;)*) => { $(
+        mod $table {
+            use super::*;
+            parts!(@each $run; good 0, none 1, blank 2, zero_bytes 3, half 4, no_json 5, no_event 6, no_text 7,
+                a_byte_that_is_no_text 8, old_flow 9);
+        }
+    )* };
+    (@each $run:expr; $($part:ident $at:literal),*) => {
+        const _: [usize; FIRST.len()] = [$($at),*];
+        $(
+            #[test]
+            fn $part() {
+                assert_eq!(FIRST[$at].replace(' ', "_").to_lowercase(), stringify!($part));
+                let run: fn(&str) = $run;
+                run(FIRST[$at]);
+            }
+        )*
+    };
+}
+
+parts! {
+    a_sync_on_the_state_branch_keeps_the_own_log => |first| a_sync_keeps(OWN, None, first);
+    a_sync_on_the_state_branch_keeps_a_log_that_this_clone_lacks => |first| a_sync_keeps(SECOND, None, first);
+    a_sync_from_another_branch_keeps_the_own_log => |first| a_sync_keeps(OWN, Some("work"), first);
+    a_sync_from_another_branch_keeps_a_log_that_this_clone_lacks => |first| a_sync_keeps(SECOND, Some("work"), first);
+    a_taking_and_the_way_back_that_it_prints_keep_the_log => a_taking_keeps;
+    the_way_back_of_a_machine_without_its_state_keeps_the_log => a_way_back_keeps;
 }
 
 /// A clone that lacks what the remote has since then: a line of the intent in hand, and the whole second intent.
@@ -148,44 +181,23 @@ fn sync(m: &Machine) -> String {
     m.run(&["sync"], "").all()
 }
 
-fn a_sync_keeps(path: &str, branch: Option<&str>) {
+fn a_sync_keeps(path: &str, branch: Option<&str>, first: &str) {
     let n = net();
     let (there, second) = behind(&n, branch);
     let own = fs::read_to_string(there.root.join(OWN)).unwrap();
     let good = if path == OWN { own } else { second };
-    table(&n, &there, path, &good, &sync);
-}
-
-#[test]
-fn a_sync_on_the_state_branch_keeps_the_own_log() {
-    a_sync_keeps(OWN, None);
-}
-
-#[test]
-fn a_sync_on_the_state_branch_keeps_a_log_that_this_clone_lacks() {
-    a_sync_keeps(SECOND, None);
-}
-
-#[test]
-fn a_sync_from_another_branch_keeps_the_own_log() {
-    a_sync_keeps(OWN, Some("work"));
-}
-
-#[test]
-fn a_sync_from_another_branch_keeps_a_log_that_this_clone_lacks() {
-    a_sync_keeps(SECOND, Some("work"));
+    table(&n, &there, path, &good, first, &sync);
 }
 
 /// The human takes the log. Where the taking is refused and prints a way back, that one is gone too.
-#[test]
-fn a_taking_and_the_way_back_that_it_prints_keep_the_log() {
+fn a_taking_keeps(first: &str) {
     let n = net();
     let m = n.first();
     three_lines(&m);
     n.sync();
     m.bf(&["cleanup", "add", "copy", "/tmp/not-sent", "--why", "x"]);
     let good = fs::read_to_string(m.root.join(OWN)).unwrap();
-    table(&n, &m, OWN, &good, &|m| {
+    table(&n, &m, OWN, &good, first, &|m| {
         let mut said = m.run(&["status"], "").all();
         said += &m.human(TAKEN);
         let took = m.run(&TAKE, "");
@@ -198,15 +210,14 @@ fn a_taking_and_the_way_back_that_it_prints_keep_the_log() {
 }
 
 /// The way back that a machine prints whose state is gone.
-#[test]
-fn the_way_back_of_a_machine_without_its_state_keeps_the_log() {
+fn a_way_back_keeps(first: &str) {
     let n = net();
     three_lines(&n.first());
     n.sync();
     let there = n.cloud("there");
     fs::create_dir_all(&there.base).unwrap();
     let good = fs::read_to_string(there.root.join(OWN)).unwrap();
-    table(&n, &there, OWN, &good, &|m| {
+    table(&n, &there, OWN, &good, first, &|m| {
         let o = m.run(&["hooks", "add", "stop", "--reminder", "x"], "");
         match o.stderr.contains("restore --source=") {
             true => o.all() + &again(m, &o, "restore --source=").1,

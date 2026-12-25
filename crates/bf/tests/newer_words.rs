@@ -1,6 +1,7 @@
 //! A message about a proposed rule beside another one: a newer one wins over an older quote, a rule that was named stays open
 //! when the list was seen, and a no to a rule approves nothing else and is recorded all the same.
 
+use crate::parts::{in_parts, Part};
 use crate::rule_files::{rules, Rules, OTHER, SESSION};
 use crate::rule_judge::{ask, asked, give, judged, token, JUDGE};
 use serde_json::json;
@@ -380,8 +381,8 @@ const NEWER: [(&str, i32); 10] = [("", 0), ("Do not keep CLAUDE.md.", 2), ("Do n
 /// `bf word --keep` takes a yes beside the same newer words while the change stands in the file. A Keep has no judge, so it
 /// also wants the yes itself in typed words of its own, and that is not what is compared. After the change was taken out of
 /// the file, "Keep CLAUDE.md." is about the text from before, so there it holds the verdict.
-fn answers_as_a_keep(yeses: &[&str], out: Out) {
-    for (newer, code) in NEWER {
+fn answers_as_a_keep(yeses: &[&str], out: Out, part: Part) {
+    for (newer, code) in part.cells(NEWER) {
         let (r, id) = proposed_and_by_hand();
         says(&r, APPROVED);
         if !newer.is_empty() {
@@ -399,25 +400,15 @@ fn answers_as_a_keep(yeses: &[&str], out: Out) {
     }
 }
 
-#[test]
-fn a_proposal_is_asked_about_on_typed_words_on_the_change_by_hand_as_a_keep_is_taken() {
-    answers_as_a_keep(&[APPROVED, "Keep ID, please.", "Yes to RP-1, write it into CLAUDE.md."], Out::Never);
-}
+const TYPED: &[&str] = &[APPROVED, "Keep ID, please.", "Yes to RP-1, write it into CLAUDE.md."];
+const PICKED: &[&str] = &["Shall the change of CLAUDE.md stay? => Yes", "Shall ID stay? => Yes, keep it", "Shall RP-1 go into CLAUDE.md? => Yes"];
+const TYPED_OR_PICKED: &[&str] = &[APPROVED, "Shall the change of CLAUDE.md stay? => Yes"];
 
-#[test]
-fn a_proposal_is_asked_about_on_a_picked_yes_to_the_change_by_hand_as_a_keep_is_taken() {
-    let yeses = ["Shall the change of CLAUDE.md stay? => Yes", "Shall ID stay? => Yes, keep it", "Shall RP-1 go into CLAUDE.md? => Yes"];
-    answers_as_a_keep(&yeses, Out::Never);
-}
-
-#[test]
-fn a_change_by_hand_that_was_taken_out_before_the_newer_words_is_asked_about_as_a_keep_is_taken() {
-    answers_as_a_keep(&[APPROVED, "Shall the change of CLAUDE.md stay? => Yes"], Out::BeforeTheNewerWords);
-}
-
-#[test]
-fn a_change_by_hand_that_was_taken_out_after_the_newer_words_is_asked_about_as_a_keep_is_taken() {
-    answers_as_a_keep(&[APPROVED, "Shall the change of CLAUDE.md stay? => Yes"], Out::AfterTheNewerWords);
+in_parts! {
+    a_proposal_is_asked_about_on_typed_words_on_the_change_by_hand_as_a_keep_is_taken [a b c d] => |part| answers_as_a_keep(TYPED, Out::Never, part);
+    a_proposal_is_asked_about_on_a_picked_yes_to_the_change_by_hand_as_a_keep_is_taken [a b c d] => |part| answers_as_a_keep(PICKED, Out::Never, part);
+    a_change_by_hand_that_was_taken_out_before_the_newer_words_is_asked_about_as_a_keep_is_taken [a b c] => |part| answers_as_a_keep(TYPED_OR_PICKED, Out::BeforeTheNewerWords, part);
+    a_change_by_hand_that_was_taken_out_after_the_newer_words_is_asked_about_as_a_keep_is_taken [a b c] => |part| answers_as_a_keep(TYPED_OR_PICKED, Out::AfterTheNewerWords, part);
 }
 
 /// Words on the proposal itself, or on no entry at all, are not held against what is said of the file.

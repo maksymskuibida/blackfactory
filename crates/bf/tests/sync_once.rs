@@ -2,6 +2,7 @@
 //! it is back, or until the human let it go.
 
 use crate::common;
+use crate::parts::{in_parts, Part};
 use common::*;
 use serde_json::Value;
 use std::fs;
@@ -521,8 +522,7 @@ fn apart(n: &Net) {
 }
 
 /// The push sends what the commit holds, and not what lies on the disk.
-#[test]
-fn a_change_that_only_the_commit_has_is_found() {
+fn finds_what_only_the_commit_has(part: Part) {
     type Harm = fn(&Net);
     let commit = |n: &Net| {
         git(&n.fx.root, &["commit", "-q", "-m", "by hand"]);
@@ -547,7 +547,7 @@ fn a_change_that_only_the_commit_has_is_found() {
     let assumed: Harm = |n| staged(n, "--assume-unchanged");
     let skipped: Harm = |n| staged(n, "--skip-worktree");
     let nested: Harm = apart;
-    for (name, harm, by_hand, said) in [
+    for (name, harm, by_hand, said) in part.cells([
         ("assumed", assumed, false, "was changed"),
         ("skipped", skipped, false, "was changed"),
         ("nested", nested, false, "is gone"),
@@ -556,7 +556,7 @@ fn a_change_that_only_the_commit_has_is_found() {
         ("linked", linked, true, "is gone"),
         ("linked", linked, false, "is gone"),
         ("unseen", unseen, false, "was changed"),
-    ] {
+    ]) {
         let n = net(true);
         harm(&n);
         if by_hand {
@@ -583,6 +583,10 @@ fn a_change_that_only_the_commit_has_is_found() {
         assert!(o.stdout.contains("first/rc-00001 is let go"), "{name} {by_hand}: {}", o.all());
         assert!(!o.stderr.contains(RC), "{name} {by_hand}: {}", o.all());
     }
+}
+
+in_parts! {
+    a_change_that_only_the_commit_has_is_found [a b c d] => finds_what_only_the_commit_has;
 }
 
 #[test]

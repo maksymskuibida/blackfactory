@@ -2,6 +2,7 @@
 //! The second machine is a clone with a state folder of its own, and holds the key in a file or in its environment.
 
 use crate::common;
+use crate::parts::{in_parts, Part};
 use bf::flow::decide::{decide, Standing};
 use bf::flowcmd::gather::{gather_any, Want};
 use bf::context::caller::Caller;
@@ -3373,52 +3374,53 @@ fn a_step_that_takes_a_solved_file_away_keeps_its_text() {
 
 /// Two machines carry the same rule of an old run over, and only one of them has that run, so the line on its layer
 /// differs. The human's word on the one proposal says something of the other one all the same.
-#[test]
-fn a_newer_keep_of_a_carried_rule_wins_whatever_layer_the_other_machine_names() {
+fn a_newer_keep_of_a_carried_rule(part: Part) {
     use crate::oldrun_rules::{old_run, RULE, RUN};
     const PATH: &str = "factory/spaces/default/rules.md";
-    for run_is_where_it_is_asked_for in [true, false] {
-        for accepted_first in [true, false] {
-            let n = net();
-            with_rules(&n, &[("CLAUDE.md", RULES)]);
-            let a = n.first();
-            a.hook("prompt");
-            a.sync();
-            let b = n.machine("b");
-            // The run lies on one machine only, as when its folder was never committed.
-            let has_it = if run_is_where_it_is_asked_for { &a } else { &b };
-            old_run(&has_it.root);
-            fs::write(has_it.root.join(".git/info/exclude"), "factory/spaces/main\nnew-records\n").unwrap();
-            let carry = ["rule", "propose", "--level", "space", "--text", RULE, "--why", "It was accepted.", "--from-run",
-                RUN, "--old-id", "P-1", "--json"];
-            let id = |m: &Machine| m.must(&carry).json()["id"].as_str().unwrap().to_string();
-            let (on_a, on_b) = (id(&a), id(&b));
-            for m in [&a, &b] {
-                m.shows(&["decision", "list"]);
-            }
-            a.human("Carry the rule about the tests over.");
-            later();
-            let keep = format!("I do not want {on_b}.");
-            b.human(&keep);
-            b.must(&["word", "--quote", &keep, "--decline", &on_b]);
-            a.proposal_in_force(&on_a, PATH, "the rule about the tests");
-            assert!(a.in_force(PATH).is_some());
-            let (one, two) = if accepted_first { (&a, &b) } else { (&b, &a) };
-            one.sync();
-            two.sync();
-            one.sync();
-            for m in [&a, &b] {
-                assert_eq!(m.in_force(PATH), None, "{run_is_where_it_is_asked_for} {accepted_first}");
-                assert!(!m.root.join(PATH).exists());
-                m.verifies();
-            }
-            // Words from before the Keep ask for neither of the two.
-            for id in [&on_a, &on_b] {
-                let o = a.asks_for(id, "the rule about the tests");
-                assert_eq!(o.code, 2, "{id}: {}", o.all());
-            }
+    for (run_is_where_it_is_asked_for, accepted_first) in part.cells([(true, true), (true, false), (false, true), (false, false)]) {
+        let n = net();
+        with_rules(&n, &[("CLAUDE.md", RULES)]);
+        let a = n.first();
+        a.hook("prompt");
+        a.sync();
+        let b = n.machine("b");
+        // The run lies on one machine only, as when its folder was never committed.
+        let has_it = if run_is_where_it_is_asked_for { &a } else { &b };
+        old_run(&has_it.root);
+        fs::write(has_it.root.join(".git/info/exclude"), "factory/spaces/main\nnew-records\n").unwrap();
+        let carry = ["rule", "propose", "--level", "space", "--text", RULE, "--why", "It was accepted.", "--from-run",
+            RUN, "--old-id", "P-1", "--json"];
+        let id = |m: &Machine| m.must(&carry).json()["id"].as_str().unwrap().to_string();
+        let (on_a, on_b) = (id(&a), id(&b));
+        for m in [&a, &b] {
+            m.shows(&["decision", "list"]);
+        }
+        a.human("Carry the rule about the tests over.");
+        later();
+        let keep = format!("I do not want {on_b}.");
+        b.human(&keep);
+        b.must(&["word", "--quote", &keep, "--decline", &on_b]);
+        a.proposal_in_force(&on_a, PATH, "the rule about the tests");
+        assert!(a.in_force(PATH).is_some());
+        let (one, two) = if accepted_first { (&a, &b) } else { (&b, &a) };
+        one.sync();
+        two.sync();
+        one.sync();
+        for m in [&a, &b] {
+            assert_eq!(m.in_force(PATH), None, "{run_is_where_it_is_asked_for} {accepted_first}");
+            assert!(!m.root.join(PATH).exists());
+            m.verifies();
+        }
+        // Words from before the Keep ask for neither of the two.
+        for id in [&on_a, &on_b] {
+            let o = a.asks_for(id, "the rule about the tests");
+            assert_eq!(o.code, 2, "{id}: {}", o.all());
         }
     }
+}
+
+in_parts! {
+    a_newer_keep_of_a_carried_rule_wins_whatever_layer_the_other_machine_names [a b c d] => a_newer_keep_of_a_carried_rule;
 }
 
 /// A run that is started once more may move to another intent, and the other machine hears of that too.

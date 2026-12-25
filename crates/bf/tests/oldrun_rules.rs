@@ -2,6 +2,7 @@
 //! list, or declined by the human, and `bf oldrun check` names every other one. The move itself puts none in force.
 
 use crate::common;
+use crate::parts::{in_parts, Part};
 use crate::rule_files::{rules, Rules, SESSION};
 use crate::rule_judge::{ask, asked, give, install_judge, judged, the_judge_says_asked, seen, token, JUDGE};
 use crate::rule_sync::net;
@@ -1007,8 +1008,7 @@ fn three_waiting() -> (Rules, [String; 3]) {
 }
 
 /// Every sentence with every option of `bf word` that can close an entry: a rule goes only on a plain no to it.
-#[test]
-fn no_option_closes_a_carried_rule_against_the_words() {
+fn no_option_goes_against_the_words(part: Part) {
     // X and Y are two of the rules. The last part names those that the words turn down.
     let all = [
         ("I do not want X", "X"),
@@ -1036,7 +1036,7 @@ fn no_option_closes_a_carried_rule_against_the_words() {
         ("Anna says I do not want X.", ""),
         ("> I do not want X", ""),
     ];
-    for (words, no) in all {
+    for (words, no) in part.cells(all) {
         let (r, [x, y, z]) = three_waiting();
         let words = words.replace('X', &x).replace('Y', &y);
         let list = || r.fx.must(&["decision", "list"]).stdout;
@@ -1066,6 +1066,10 @@ fn no_option_closes_a_carried_rule_against_the_words() {
         let now = list();
         assert_eq!((now.contains(&x), now.contains(&y), now.contains(&z)), (!no.contains('X'), !no.contains('Y'), true), "{words}");
     }
+}
+
+in_parts! {
+    no_option_closes_a_carried_rule_against_the_words [a b c d] => no_option_goes_against_the_words;
 }
 
 /// Beside another entry the list counts as seen for that one, and the rule stays on it.

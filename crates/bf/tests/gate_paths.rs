@@ -3,6 +3,7 @@
 //! `--decline`, which it did not have). `gate_words.rs` holds the paths that name no answer, for more messages.
 
 use crate::light_final::{designed, open_final, verify};
+use crate::parts::{in_parts, Part};
 use crate::rule_files::Rules;
 use crate::rule_judge::{ask, asked, give, judged, token, JUDGE};
 use serde_json::json;
@@ -140,13 +141,13 @@ fn messages() -> Vec<(Vec<&'static str>, String)> {
     all.collect()
 }
 
-fn holds(case: usize) {
+fn holds(case: usize, part: Part) {
     let (kind, state, paths) = CASES[case];
     let r = gate_of(kind);
     settle(&r, state);
     let start = Start::of(&r);
     let mut wrong = Vec::new();
-    for (marks, message) in messages() {
+    for (marks, message) in part.cells(messages()) {
         let now = marks[case].replace('r', "n");
         let got = outcomes(&r, &start, paths, &message);
         if got != now {
@@ -156,32 +157,11 @@ fn holds(case: usize) {
     assert!(wrong.is_empty(), "{kind}, {state}:\n{}", wrong.join("\n"));
 }
 
-#[test]
-fn a_design_gate_beside_an_answer_to_a_rule_that_waits() {
-    holds(0);
-}
-
-#[test]
-fn a_design_gate_beside_the_list_as_seen_after_a_rule_was_declined() {
-    holds(1);
-}
-
-#[test]
-fn a_design_gate_beside_the_list_as_seen_after_the_list_was_seen_before() {
-    holds(2);
-}
-
-#[test]
-fn a_design_gate_beside_the_list_as_seen_after_a_rule_came_into_force() {
-    holds(3);
-}
-
-#[test]
-fn a_final_gate_while_a_rule_waits() {
-    holds(4);
-}
-
-#[test]
-fn a_final_gate_after_a_rule_was_declined() {
-    holds(5);
+in_parts! {
+    a_design_gate_beside_an_answer_to_a_rule_that_waits [a b c d] => |part| holds(0, part);
+    a_design_gate_beside_the_list_as_seen_after_a_rule_was_declined [a b] => |part| holds(1, part);
+    a_design_gate_beside_the_list_as_seen_after_the_list_was_seen_before [a b] => |part| holds(2, part);
+    a_design_gate_beside_the_list_as_seen_after_a_rule_came_into_force [a b] => |part| holds(3, part);
+    a_final_gate_while_a_rule_waits [a b c d e f g h] => |part| holds(4, part);
+    a_final_gate_after_a_rule_was_declined [a b c d e f g h] => |part| holds(5, part);
 }
