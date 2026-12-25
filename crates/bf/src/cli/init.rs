@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 
 pub(crate) fn cmd_init(args: &Args) -> R<()> {
-    // From a git worktree's copy of a workspace, the workspace is the main checkout's (C-1).
+    // From a git worktree's copy of a workspace, the workspace is the main checkout's.
     let dir = crate::store::layout::as_in_main(&fs::canonicalize(start_dir(args))?);
     let workspace = args.has("workspace");
     // A workspace is a folder of its own that holds the factory and points at code repositories; it is
@@ -47,8 +47,8 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
     }
     // The one flow makes no intent that nobody asked for: `bf intent new` makes the first one.
     let empty = !existed;
-    // A run of the old flow is history: nothing is made in it and its head is not written.
-    let old_run = crate::oldrun::is_old(
+    // A run of the old flow is history, and a damaged log is mended first: nothing is made in it and its head is not written.
+    let old_run = crate::project::runs::is_closed(
         &dir,
         crate::store::layout::DEFAULT_SPACE,
         crate::store::layout::FIRST_INTENT,

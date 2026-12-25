@@ -1,4 +1,4 @@
-# Strings of the landing turn (D-115, D-116, FU-47): one turn for each checkpoint merges the units the command
+# Strings of the landing turn: one turn for each checkpoint merges the units the command
 # named, runs the run's checks once on the merged content and lands them in plan order. A reviewed unit the
 # command did not name is listed and stays.
 

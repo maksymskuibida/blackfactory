@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The frozen-code check (C-32, R-85, D-196, TH-34): the run must not change the engine's loading, locking or log code.
+"""The frozen-code check: the run must not change the engine's loading, locking or log code.
 
     python3 tools/frozen-code/check.py <repository> [<commit>] [--main <ref>]
 
@@ -16,8 +16,8 @@ find at either end. The text of a function runs from its `fn` line to its closin
 outside strings and comments.
 
 It also prints one line for each change of `list.toml` or of this script since the merge base, naming what changed.
-Such a change does not fail the check by itself, because a unit may need to follow a rename on main (D-196), but
-it is always shown so the checkpoint review sees every edit of the list and the script (TH-34).
+Such a change does not fail the check by itself, because a unit may need to follow a rename on main, but
+it is always shown so that whoever reads the output sees every edit of the list and the script.
 
 Lines: `FAIL <what>: <why>`, `NOTE <what>: <what changed>`, and a last line `frozen-code: ok` or
 `frozen-code: failed (n)`. The check only reads and calls git: it writes nothing and makes no network call.

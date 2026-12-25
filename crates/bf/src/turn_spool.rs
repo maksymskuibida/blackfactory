@@ -372,7 +372,9 @@ pub(crate) fn place_waiting(p: &Project) -> R<()> {
         if let Some(o) = v.as_object_mut() {
             o.remove(UNPLACED);
         }
-        if let Some((space, intent)) = tie.filter(|(s, i)| !crate::oldrun::is_old(&p.root, s, i)) {
+        if let Some((space, intent)) =
+            tie.filter(|(s, i)| !crate::project::runs::is_closed(&p.root, s, i))
+        {
             v["workspace"] = json!(false);
             v["space"] = json!(space);
             v["intent"] = json!(intent);

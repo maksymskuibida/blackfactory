@@ -150,7 +150,7 @@ impl Steps<'_> {
         let just_written = self.fresh.iter().any(|e| e.get("spool") == ev.get("spool"));
         // The table is renewed for a message only when it changed a row of it: while the flag is on
         // (it may mark the session returning). With the flag off the rows stay as they are, and the
-        // section's stamp is brought up to date by the next renewal of any command (TH-7).
+        // section's stamp is brought up to date by the next renewal of any command.
         let mut renew = false;
         if just_written || !flag_part_ran(q, tseq) {
             match absent::on_turn_with(q, payload, recorded, ev) {

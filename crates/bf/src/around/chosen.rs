@@ -61,7 +61,7 @@ pub(crate) fn approved_gates(cx: &mut Cx, intent: &str) -> Option<BTreeSet<Strin
     }
     let (space, name) = intent.split_once('/')?;
     let mut other = cx.of_intent(space, name).ok()?;
-    if crate::store::shape::of(other.project()) == crate::store::shape::Shape::Old {
+    if crate::store::shape::of(other.project()).is_closed() {
         return None;
     }
     of(&mut other)

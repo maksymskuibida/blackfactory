@@ -1,4 +1,4 @@
-//! U-18 (C-11, D-63, T-1, TH-9, TH-16): the sealed summary of each intent, written by the read that
+//! The sealed summary of each intent, written by the read that
 //! builds it, checked at the next read by its seal, its names and its head, and rebuilt when any of them fails.
 
 use crate::common;

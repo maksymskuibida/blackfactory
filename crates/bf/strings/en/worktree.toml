@@ -1,4 +1,4 @@
-# Strings of a workspace reached from a git worktree of it: the engine acts in the main checkout (C-1).
+# Strings of a workspace reached from a git worktree of it: the engine acts in the main checkout.
 
 # The guard: a write into a protected place of a worktree's copy of the workspace.
 "guard_worktree.copy.refused" = "write {raw}"

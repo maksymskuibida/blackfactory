@@ -1,5 +1,5 @@
 # Strings of the group `guard`: keys are quoted and flat, `"cli.guard.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
 # How a call of `bf` is reached when it is not called plainly, as a refusal names it.
 "guard.via.pattern" = "a program name the shell makes from a pattern"

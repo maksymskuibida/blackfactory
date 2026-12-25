@@ -309,10 +309,7 @@ pub(crate) fn first_line_unread(p: &Project) -> R<Option<crate::refusal::Fail>> 
         return Ok(None);
     }
     let text = text_of(p, Place::Intent)?;
-    let text = String::from_utf8_lossy(&text);
-    let first = text.lines().find(|l| !l.trim().is_empty());
-    let is_read = |l: &str| serde_json::from_str::<serde_json::Map<String, Value>>(l).is_ok();
-    if first.is_none_or(is_read) {
+    if crate::store::shape::of_text(&text[..]) != crate::store::shape::Shape::Damaged {
         return Ok(None);
     }
     let is_good =

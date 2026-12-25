@@ -1,16 +1,16 @@
 # Strings of the group `guard_harness`: keys are quoted and flat, `"cli.guard_harness.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
-# A call that names the harness's own session folder or transcript folder (C-6, D-51, TH-5, TH-12).
+# A call that names the harness's own session folder or transcript folder.
 "guard_harness.folder.refused" = "write in the harness's session folder or transcript folder"
 "guard_harness.folder.because" = "the harness's session files tell the engine which session runs a command, and its transcripts tell the human's words from an agent's; a file written there could stand in for either"
 "guard_harness.folder.step" = "Read those files as you like, and write yours somewhere else. A project's `memory` folder there is open."
 "guard_harness.folder.worked" = "The command writes, moves and deletes nothing in those folders or in a folder above them."
 
-# A `bf` call that assigns, exports or unsets a session variable (TH-5, D-51).
+# A `bf` call that assigns, exports or unsets a session variable.
 "guard_harness.variable.refused" = "set, export or unset a session variable on a `bf` call"
 "guard_harness.variable.because" = "the session variables only name a session when the harness's own file is missing; a call that sets one chooses the session by the shell's word and acts as another session"
 "guard_harness.variable.step" = "Run the command as it is, with no session variable on its line; ask the human if the session is wrong."
 "guard_harness.variable.worked" = "The command line holds no assignment, export or unset of a session variable."
 
-# `bf intent use` and `bf space use` from a working copy or by a subagent (TH-5, D-51).
+# `bf intent use` and `bf space use` from a working copy or by a subagent.

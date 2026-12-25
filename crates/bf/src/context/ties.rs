@@ -20,7 +20,7 @@ pub enum Source<'a> {
 }
 
 /// Set the current intent, or none, and write the one `intent.current.set` event for it, at one step
-/// under the workspace lock the caller holds (D-51).
+/// under the workspace lock the caller holds.
 pub fn set(p: &Project, to: Option<(&str, &str)>, source: Source) -> R<()> {
     set_cx(&mut Cx::uncached(p), to, source)
 }
@@ -108,7 +108,7 @@ fn write_switched(
         "log": words.as_ref().map(|w| w.log.clone()),
         "message": words.as_ref().map(|w| w.number),
     });
-    // The log a session with no intent leaves is the workspace log, where its messages lay (D-52).
+    // The log a session with no intent leaves is the workspace log, where its messages lay.
     // An old run takes no line, and neither does a log that does not verify: what would go to one of them goes to the
     // workspace log. A session has to reach an intent whose log is damaged, or its human could never take that log.
     let kept = |s: Scope| -> R<Scope> {
@@ -116,7 +116,7 @@ fn write_switched(
             return Ok(s);
         };
         let q = p.clone().with_intent(space, intent)?;
-        let takes_a_line = !crate::oldrun::is_old(&p.root, space, intent)
+        let takes_a_line = !crate::project::runs::is_closed(&p.root, space, intent)
             && events::require_writable(&q, events::Place::Intent).is_ok();
         Ok(if takes_a_line { s } else { Scope::Workspace })
     };
@@ -124,9 +124,9 @@ fn write_switched(
     if [&a, &b].contains(&&Scope::Workspace) {
         events::require_writable(p, events::Place::Workspace)?;
     }
-    // The message is marked used in its own log first, then the decision is written (D-52).
+    // The message is marked used in its own log first, then the decision is written.
     if let Some(w) = words {
-        // One mark for one message: a creation that moves the session already marked it (D-52).
+        // One mark for one message: a creation that moves the session already marked it.
         let thing = to
             .as_ref()
             .map(|t| match &t.intent {

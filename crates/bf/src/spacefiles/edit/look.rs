@@ -575,7 +575,7 @@ fn look_space(
 }
 
 /// The look at the files in force, made when a brief is written, when a design role reports, in
-/// `bf space show` and in `bf doctor` (H-11, T-15). It puts back every write the engine did not make and
+/// `bf space show` and in `bf doctor`. It puts back every write the engine did not make and
 /// gives the lines of the writes put back since each space's latest accepted change.
 pub fn look(p: &Project) -> Vec<String> {
     look_cx(&mut Cx::uncached(p)).rows

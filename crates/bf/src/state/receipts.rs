@@ -85,7 +85,7 @@ fn seal_input(v: &Value) -> String {
             h if h.is_empty() => String::new(),
             h => format!("\x1fscreens_hash={h}"),
         }
-        // The snapshot and the states a mockup check ran on; sealed only when present (R-25).
+        // The snapshot and the states a mockup check ran on; sealed only when present.
         + &["snapshot_hash", "states_hash"]
             .iter()
             .map(|k| match f(k) {
@@ -119,7 +119,7 @@ fn seal_input(v: &Value) -> String {
                 h => format!("\x1f{k}={h}"),
             })
             .collect::<String>()
-        // R-32: what makes two runs the same run, and the receipt a counted one stands for.
+        // What makes two runs the same run, and the receipt a counted one stands for.
         + &["repos", "folder", "counted_from", "load", "cores", "folders", "runs"]
             .iter()
             .map(|k| match f(k) {

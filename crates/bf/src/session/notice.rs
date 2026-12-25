@@ -1,8 +1,8 @@
-//! The notice the hook gives with a message of a session that works on no intent (D-51, C-5): the
+//! The notice the hook gives with a message of a session that works on no intent: the
 //! harness puts it in front of the agent before the agent answers. It says that the session works on no
 //! intent, lists the open intents by name and space, and gives the step to ask the human which to
 //! choose or whether to start a new one. Every text is a key of `hook_notice.toml`; a key with no text
-//! hides only its own line (D-37).
+//! hides only its own line.
 
 use crate::refusal::R;
 use crate::statecache::Cx;

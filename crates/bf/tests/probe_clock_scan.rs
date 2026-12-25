@@ -1,12 +1,12 @@
-//! Probe p1 of the K-22 review, kept whole as text and judged by the clock scan as a planted case: the scan
+//! Two tests kept whole as text and judged by the clock scan as a planted case: the scan
 //! must name both of its tests. (A real test file with these tests would be named by the real scan.)
 
 use crate::clock_scan::{clock_problems, Kind, Src};
 
-/// The review's probe p1, kept whole as text (stored in the intent's evidence, K-22-review-1): two default
+/// The planted case, kept whole as text: two default
 /// tests decided by a wall clock under 20 s, one through an alias of `Instant`, one through a `match`. As a
 /// file of `tests/` the real scan would name them, so the scan reads the text as a planted case instead.
-const PROBE_P1: &str = r####"//! Probe of the clock scan (K-22 review): two default-suite tests whose pass is decided by a wall clock
+const PROBE_P1: &str = r####"//! Probe of the clock scan: two default-suite tests whose pass is decided by a wall clock
 //! under 20 s, written so that no clock word stands in the condition the scan reads.
 
 use std::time::{Duration, Instant as Clock};

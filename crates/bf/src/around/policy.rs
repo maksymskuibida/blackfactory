@@ -18,7 +18,7 @@ pub enum Seen {
     Same,
     /// The file is new or differs from the last noticed hash: the hash goes into the event
     /// `policy.noticed`, an entry for the human. The first sight of a file counts as an edit.
-    Edited { hash: String },
+    Edited { hash: String, text: String },
 }
 
 pub fn hash_of(text: &str) -> String {
@@ -37,7 +37,10 @@ pub fn seen(text: Option<&str>, last: Option<&str>, is_new: impl FnOnce() -> boo
     if untouched || last == Some(hash.as_str()) {
         Seen::Same
     } else {
-        Seen::Edited { hash }
+        Seen::Edited {
+            hash,
+            text: text.to_string(),
+        }
     }
 }
 
@@ -77,7 +80,7 @@ mod tests {
     fn a_missing_file_is_no_event_and_a_first_sight_is_an_edit() {
         assert_eq!(seen(None, None, || true), Seen::Missing);
         assert_eq!(seen(None, Some("abc"), || true), Seen::Missing);
-        let Seen::Edited { hash } = seen(Some("be kind"), None, || true) else {
+        let Seen::Edited { hash, .. } = seen(Some("be kind"), None, || true) else {
             panic!("a first sight is an edit")
         };
         assert_eq!(hash, hash_of("be kind"));

@@ -343,3 +343,23 @@ fn a_verifier_of_a_session_tied_to_another_intent_runs_and_records_as_the_brief_
     let o = from_elsewhere(&fx, verifier, &record, "");
     assert_eq!(o.code, 0, "{}", o.all());
 }
+
+/// The verifier's job names the intent with `--intent`, so the engine meets its session by those commands.
+#[test]
+fn a_verifier_that_names_the_intent_has_a_time_it_was_first_met() {
+    let (fx, p) = setup();
+    let s = started(&p);
+    let t = s.token.as_str();
+    let t0 = bf::util::now_secs();
+    let o = untied(&fx, &["verify", "run", "--intent", "first", "--token", t, "load", "--", "true"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let met = bf::session::files::read(&p, UNTIED).unwrap().map(|f| f.first_seen);
+    assert!(met.is_some_and(|at| at >= t0), "{met:?}");
+    let (_d, file) = results(&fx);
+    record_pass(&fx, t);
+    let file = file.to_string_lossy().to_string();
+    let o = untied(&fx, &["verify", "record", "--intent", "first", "--token", t, "--file", &file]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let shown = fx.must(&["verify", "show"]).stdout;
+    assert!(shown.contains("first met the engine in this project at "), "{shown}");
+}

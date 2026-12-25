@@ -180,7 +180,9 @@ pub fn filed_entry(id: &str, text: Option<&EntryText>, redo: bool) -> Entry {
         ("cost".to_string(), e.cost.clone()),
     ];
     if !(e.was.is_empty() && e.now.is_empty()) {
-        parts.insert(0, ("was".to_string(), e.was.clone()));
+        // The human may not have answered the last edit of the policy, so its text is not called approved.
+        let before = if e.kind == "policy" { "before" } else { "was" };
+        parts.insert(0, (before.to_string(), e.was.clone()));
         parts.insert(1, ("now".to_string(), e.now.clone()));
     }
     if redo {

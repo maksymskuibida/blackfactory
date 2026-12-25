@@ -26,7 +26,7 @@ pub(crate) fn decision_turn_ok(
     kind: Decide,
 ) -> bool {
     // The one tie of the list: a replay path that judges a turn for a kind outside `judges_turn` stops
-    // here, so the recheck under the log's lock never skips it (K-11 findings r5.1, f1.1, f1.2).
+    // here, so the recheck under the log's lock never skips it.
     assert!(
         judges_turn(event_kind),
         "the replay judges a turn for `{event_kind}`, which is not in TURN_JUDGED_KINDS"
@@ -52,25 +52,25 @@ pub struct Turn {
     /// The id the harness gave the prompt; empty for an older record.
     pub prompt: String,
     /// The space and the intent the session worked on when the message was written; empty for an
-    /// older record or a session tied to nothing (D-52).
+    /// older record or a session tied to nothing.
     pub space: String,
     pub intent: String,
     /// The count of the workspace log when the message was recorded; zero for an older record.
     pub count: u64,
-    /// The session was tied with no words since its message before (D-52). Only a log a build of the
-    /// unclosed checkpoint K-11 wrote holds it: no build since amendment A-54 writes it.
+    /// The session was tied with no words since its message before. Only a log that an
+    /// unreleased build wrote holds it: no later build writes it.
     pub mark: bool,
-    /// The hook gave the notice with this message: its session works on no intent (D-51). Read as
+    /// The hook gave the notice with this message: its session works on no intent. Read as
     /// false when absent.
     pub notice: bool,
     /// An earlier turn of the same session id in the same log has `notice` set; for a turn with no
-    /// session id, an earlier turn with no session id in that log (D-51). Read as false when absent.
+    /// session id, an earlier turn with no session id in that log. Read as false when absent.
     pub after_notice: bool,
     /// The message was recorded by the hook with no session id of the payload, by an engine that
     /// stores the notice's fields: a message with no session id, as opposed to an older record that
-    /// carries no session id because that engine stored none (D-51, D-52).
+    /// carries no session id because that engine stored none.
     pub no_id: bool,
-    /// The session carried the conductor mark when the message was recorded (D-51).
+    /// The session carried the conductor mark when the message was recorded.
     pub conductor: bool,
     /// The line had no good seal when a log was taken after a new key was made (`UNSEALED`). It decides nothing new.
     pub unsealed: bool,
@@ -208,7 +208,7 @@ pub fn replay(p: &Project) -> R<State> {
 }
 
 /// The pass that runs again over a folded state: `human_elsewhere` from the workspace state, with no read
-/// of the workspace log as text (C-49, D-228).
+/// of the workspace log as text.
 pub fn derive(p: &Project, st: &mut State) {
     if st.work_events > 0 && st.human_events == 0 {
         st.human_elsewhere = human_elsewhere(p);
@@ -225,7 +225,7 @@ pub fn derive_human_with(p: &Project, st: &mut State, ws: &WorkspaceState) {
 /// Does the workspace's own log hold a message of the human, recorded or rejected, from the one the
 /// creation of the intent in hand used onwards? A session tied to no intent records its messages there,
 /// so an intent made on those words holds none in its own log, and the hook that recorded them is
-/// loaded all the same (J17). Messages from before the intent was made say nothing of the hook now.
+/// loaded all the same. Messages from before the intent was made say nothing of the hook now.
 /// Answered from `last_human_seq` and the intent's `created_turn` of the workspace state.
 fn human_elsewhere(p: &Project) -> bool {
     if p.workspace_log_path() == p.log_path() || p.intent().is_empty() {
@@ -250,7 +250,7 @@ pub fn replay_log(log: &Log) -> State {
 }
 
 /// The replay of a log as a fold over its events: events appended later extend it, and `derive` runs on a
-/// copy of the folded state (C-49, D-228).
+/// copy of the folded state.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Fold {
     pub st: State,
@@ -366,7 +366,7 @@ impl Fold {
                 let (seq, at) = place_of(ev);
                 super::absent::replay(st, &self.turn_ix, ev, seq, at);
             }
-            // A decision of the registry, a tie or a move marked the message used in its own log (D-52).
+            // A decision of the registry, a tie or a move marked the message used in its own log.
             Human::MessageUsed => {
                 if let Some(i) = of_turn {
                     let sv = |k: &str| ev[k].as_str().unwrap_or("").to_string();
@@ -538,7 +538,7 @@ pub fn require_chain(p: &Project) -> R<State> {
     Ok(st)
 }
 
-/// The refusal of `require_chain` for a state already folded (asked of a command's context, C-66).
+/// The refusal of `require_chain` for a state already folded (asked of a command's context).
 pub fn require_sound(st: &State) -> R<()> {
     refuse_unsound(
         Place::Intent,
@@ -551,7 +551,7 @@ pub fn require_sound(st: &State) -> R<()> {
 /// The recheck of a decision's message under the log's lock, just before the decision's event is
 /// written: a decision of the log judged the message free before it took the lock, and a `message.used`
 /// mark of a registry decision (a creation, a switch) may have been written since, which would leave
-/// the event ignored on replay while the command prints it done (D-50, D-52, K-11 finding r4.2). The events
+/// the event ignored on replay while the command prints it done. The events
 /// of the registry's own decisions name their log and are exempt: their mark and their event are one
 /// step under the lock they hold.
 pub(crate) fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
@@ -564,7 +564,7 @@ pub(crate) fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()>
             continue;
         };
         // A decision of this log that already used the turn is found by the replay of the log as loaded
-        // under the lock (K-11 finding r6.2): the check and the append are one step.
+        // under the lock: the check and the append are one step.
         let st = replayed.get_or_insert_with(|| replay_log(log));
         if st.turns.iter().any(|t| t.seq == turn && t.used) {
             return Err(crate::refusal::from_key("decisions.quote_used", &[]));

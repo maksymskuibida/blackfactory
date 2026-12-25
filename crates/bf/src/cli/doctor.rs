@@ -7,7 +7,7 @@ use crate::refusal::{err, R};
 
 pub(crate) fn cmd_doctor(args: &Args, make_cx: &MakeCx) -> R<()> {
     // A command with no session id while none of the open intents is current names no intent and
-    // prints the lines of `none-chosen-no-id` (S-11, D-51).
+    // prints the lines of `none-chosen-no-id`.
     let none_chosen = args
         .ctx
         .as_ref()

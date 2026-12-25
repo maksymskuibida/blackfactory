@@ -584,3 +584,42 @@ fn words_that_throw_a_change_away_do_not_keep_it() {
         assert_eq!(n.r.accepted("CLAUDE.md").as_deref(), Some(CLAUDE));
     }
 }
+
+/// A rule file that never had an accepted text has none to put back: the "no" says to take it away, also when the
+/// remote has no branch to restore from.
+#[test]
+fn a_new_rule_file_with_no_accepted_text_is_to_be_removed() {
+    let n = net();
+    let root = &n.r.fx.root;
+    let other = n.tmp.path().join("empty.git");
+    git(n.tmp.path(), &["init", "--bare", "-q", "empty.git"]);
+    git(root, &["remote", "set-url", "origin", other.to_str().unwrap()]);
+    let at = ".claude/rules/new.md";
+    n.r.write(at, "# New\n\nBe brave.\n");
+    git(root, &["add", "-f", at]);
+    git(root, &["commit", "-q", "-m", "A new rule"]);
+    let no = n.r.fx.bf(&["sync"]);
+    assert_eq!(no.code, 2, "{}", no.all());
+    let all = no.all();
+    assert!(all.contains(&format!("rm -- {at}")), "{all}");
+    assert!(!all.contains("accepted text"), "{all}");
+}
+
+/// A copy that a full disk cut is found again by every later run, so each step that can stop at it says how to go on.
+#[test]
+fn a_step_that_can_stop_at_a_cut_copy_says_to_remove_it() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("strings/en");
+    let mut seen = 0;
+    for file in fs::read_dir(folder).unwrap() {
+        let path = file.unwrap().path();
+        for line in fs::read_to_string(&path).unwrap().lines() {
+            // Every place where the step is named, also where the sentence goes on.
+            for after in line.split("take the step it prints then").skip(1) {
+                seen += 1;
+                let next = after.trim_start_matches(['.', ';']).trim_start().to_lowercase();
+                assert!(next.starts_with("if the same step stops again, remove the copy it names"), "{}: {line}", path.display());
+            }
+        }
+    }
+    assert!(seen > 10, "{seen}");
+}

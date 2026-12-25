@@ -1,5 +1,5 @@
 //! Questions asked at the same moment each get their own number (U-?), and the questions page of each
-//! design stage (U-4: R-29, R-53, D-36, S-5).
+//! design stage.
 
 
 #[allow(clippy::module_inception)]

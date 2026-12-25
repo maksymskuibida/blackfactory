@@ -159,6 +159,7 @@ fn value_of(r: &Report, also_pushed: &[String]) -> Value {
         "waiting_known": r.known,
         "solved": r.solved,
         "unfinished": r.unfinished,
+        "kept": r.kept,
         "beside": r.beside,
         "stays": r.stays,
         "waits": r.waits.as_ref().map(|w| json!({"branch": w.branch, "why": w.why,

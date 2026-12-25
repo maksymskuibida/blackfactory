@@ -1,4 +1,4 @@
-//! A session started in a git worktree of a workspace (C-1): the engine resolves the workspace through
+//! A session started in a git worktree of a workspace: the engine resolves the workspace through
 //! git's common folder to the main checkout and acts there, its `factory/`, its state folder, its code
 //! repositories and its human turns. It never reads the worktree's copy of `factory/`, and the guard
 //! protects that copy like the real one.

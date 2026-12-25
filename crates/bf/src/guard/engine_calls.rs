@@ -92,7 +92,7 @@ pub(super) fn tokens(s: &str) -> Vec<String> {
 }
 
 /// The names of the session variables the guard watches: the table's, and the adapter's and the
-/// engine's own, so a table of today's form names them too (C-6, D-51).
+/// engine's own, so a table of today's form names them too.
 fn session_variable_names(table: &Value) -> Vec<String> {
     let mut names: Vec<String> = table["harness"]["variables"]
         .as_array()

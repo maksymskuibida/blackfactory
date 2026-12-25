@@ -1,8 +1,8 @@
-//! The session's file and its ties (component: session files, C-3, D-51): `sessions/<id>.json` in
+//! The session's file and its ties (component: session files): `sessions/<id>.json` in
 //! the state folder, the move on the human's words and the conductor list. The engine ties nothing on
 //! its own: a session with no file is given a file with no space and no intent, and stays tied to
 //! nothing until the human's words move it.
-//! The judging of a move's words is not here: the caller (the judge of words, C-5) hands the log and
+//! The judging of a move's words is not here: the caller (the judge of words) hands the log and
 //! the number of the message it used, and this module only writes what that gives.
 
 use super::id::valid_id;
@@ -50,7 +50,7 @@ pub struct Place {
     pub intent: Option<String>,
 }
 
-/// The message of the human a move used: the log it lies in and its number (C-5).
+/// The message of the human a move used: the log it lies in and its number.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Words {
     pub log: String,
@@ -84,7 +84,7 @@ pub fn read(p: &Project, id: &str) -> R<Option<SessionFile>> {
 }
 
 /// The session's file in a state folder, or none. A workspace with several intents and none chosen
-/// opens no project, but the session's file lies in the state folder all the same (R-4).
+/// opens no project, but the session's file lies in the state folder all the same.
 pub fn read_in(state_dir: &std::path::Path, id: &str) -> R<Option<SessionFile>> {
     if !valid_id(id) {
         return Err(from_key("cli.refusal.session_id_form", &[]));
@@ -109,7 +109,7 @@ pub fn write(p: &Project, id: &str, f: &SessionFile) -> R<()> {
 }
 
 /// Run `body` on the session's file under the lock of the session files and write the file back when
-/// it changed. A session with no file is given an empty one first (C-9).
+/// it changed. A session with no file is given an empty one first.
 pub fn update<T>(p: &Project, id: &str, body: impl FnOnce(&mut SessionFile) -> R<T>) -> R<T> {
     locked(p, || {
         let existing = read(p, id)?;

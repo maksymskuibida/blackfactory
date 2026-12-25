@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# J-3: the human changes their mind during the build.
+# The human changes their mind during the build.
 # The main session edits the promise their words change; the engine asks a judge, shows the changed line with
 # both texts first, and the new word covers it.
 # Usage: BF=/path/to/bf ./j3-change-of-mind.sh

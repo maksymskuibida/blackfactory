@@ -40,7 +40,7 @@ fn steps_of(stem: &str, n: usize) -> Vec<String> {
 }
 
 /// The session whose messages a quote check reads: the command's own session id, none for a command
-/// with no session id, which reads every message of the log as before (J17).
+/// with no session id, which reads every message of the log as before.
 pub(crate) fn asking_session() -> Option<String> {
     crate::session::current_if_resolved()
         .and_then(|r| r.id.clone())
@@ -54,7 +54,7 @@ pub(crate) fn own_turn(t: &Turn) -> bool {
 }
 
 /// A command of a session that has no recorded message of its own, in a log that holds other sessions'
-/// messages, is refused plainly: those are not its human's words for it (J17). A log with no message at
+/// messages, is refused plainly: those are not its human's words for it. A log with no message at
 /// all keeps the refusals that say so.
 pub(crate) fn no_own_turn(st: &State) -> R<()> {
     if asking_session().is_some() && !st.turns.is_empty() && !st.turns.iter().any(own_turn) {
@@ -64,7 +64,7 @@ pub(crate) fn no_own_turn(st: &State) -> R<()> {
 }
 
 /// Do the words lie only in messages of other sessions than the asking one? The refusal then says so,
-/// and shows none of those messages (J17).
+/// and shows none of those messages.
 pub(crate) fn only_others_hold(st: &State, q: &str) -> bool {
     asking_session().is_some()
         && !st.turns.iter().any(|t| own_turn(t) && t.text.contains(q))
@@ -233,7 +233,7 @@ impl Default for Judging {
     }
 }
 
-/// The intent whose log holds a message with these words, when this intent's log does not (R-8): the
+/// The intent whose log holds a message with these words, when this intent's log does not: the
 /// refusal then names the intent the message belongs to.
 fn intent_of_message(p: &Project, quote: &str) -> Option<(String, String)> {
     let q = quote.trim();
@@ -342,7 +342,7 @@ pub fn decide_turn_in(
     let mut thing = Thing::new(st, quote.trim(), p.space(), intent.as_deref());
     thing.decide = decide;
     thing.listed_seq = after_seq;
-    // The count a marked message reads leaves archived intents out (K-11 finding r2.1).
+    // The count a marked message reads leaves archived intents out.
     thing.intents_open = intents_open_cx(cx);
     thing.same_wait = j.same_wait;
     thing.name_same_wait = p.policy.human.name_same_wait;
@@ -439,7 +439,7 @@ mod tests {
         );
     }
 
-    /// The tie of the list (K-11 finding f1.2): a replay path that judges a turn for a kind outside the
+    /// The tie of the list: a replay path that judges a turn for a kind outside the
     /// list stops at `decision_turn_ok`; a listed kind does not.
     #[test]
     #[should_panic(expected = "TURN_JUDGED_KINDS")]

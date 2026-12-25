@@ -27,7 +27,7 @@ pub fn session_place(
     }
     // A session with an id and no file is tied to nothing: the engine ties nothing on its own, so it
     // works in no place, whatever the flags of this one call name and wherever the workspace's current
-    // intent is (D-51).
+    // intent is.
     if ctx.session_id.is_some() {
         return Ok(None);
     }
@@ -36,7 +36,7 @@ pub fn session_place(
 
 /// The state of the log the session's messages lie in, with the messages that a decision or a move
 /// already used marked. Returns the log's name too. A message that only a mark of `resend` took, and that
-/// no decision of any log cites, is free again for that same decision: a resend completes it (D-52).
+/// no decision of any log cites, is free again for that same decision: a resend completes it.
 pub fn turns_of(
     cx: &Cx,
     place: &Option<(String, Option<String>)>,
@@ -88,7 +88,7 @@ pub fn used_mark(ev: &Value) -> Option<(String, u64)> {
 }
 
 /// The turns of a log's state with the messages the `used` marks took, and a resend's own mark freed. The
-/// marks come from the events of the workspace log and of the log itself (C-49: a command's context keeps
+/// marks come from the events of the workspace log and of the log itself (a command's context keeps
 /// them as it folds).
 pub fn mark_used_turns(
     mut st: crate::state::fold::State,
@@ -223,7 +223,7 @@ pub fn decide(
 }
 
 /// The same, for a decision that rests on a listed content: the mark holds that content's hash, and a
-/// message a refusal left is free again only for the same content (D-52).
+/// message a refusal left is free again only for the same content.
 #[allow(clippy::too_many_arguments)]
 pub fn decide_on(
     p: &Project,
@@ -252,7 +252,7 @@ pub fn decide_on(
 
 /// The same, for a thing the engine listed in the workspace log at event `listed_seq`: only a message
 /// recorded after that event decides it, and the message must be of the session that runs the command
-/// (the acceptance of a change of a space's files, D-52, D-65).
+/// (the acceptance of a change of a space's files).
 #[allow(clippy::too_many_arguments)]
 pub fn decide_listed(
     cx: &mut Cx,
@@ -299,9 +299,9 @@ fn decide_with(
     let place = crate::project::runs::words_place(&p.root, session_place(p, ctx)?);
     let (decision, what) = mark_key(kind, space, intent);
     // The judge and the mark are one step under the lock of the log the message lies in, so no other
-    // decision takes the same words between them (D-52).
+    // decision takes the same words between them.
     // The locks stay held until the decision's event is written, with the check that no decision cites
-    // the message, so two resends of one decision never both complete (D-50, D-52).
+    // the message, so two resends of one decision never both complete.
     let hold = Hold::new(hold_log_of(cx, &place)?);
     require_logs(p, &place)?;
     let (log, st) = turns_of(cx, &place, Some((&decision, &what, content.unwrap_or(""))))?;
@@ -390,7 +390,7 @@ fn require_logs(p: &Project, place: &Option<(String, Option<String>)>) -> R<()> 
 }
 
 /// The words of a tie or a move of the session to an intent or a space, judged by the one judge as a
-/// switch (H-30): a message of the same session, or with no session id for a command with none, in the
+/// switch: a message of the same session, or with no session id for a command with none, in the
 /// log the session's messages go to now, free, holding the target's name, and, for a session with no
 /// intent, written after the notice. Returns the message's log and number.
 pub fn judge_move(
@@ -414,7 +414,7 @@ pub fn judge_move_cx(
     let p = &cx.project().clone();
     let place = session_place(p, ctx)?;
     let (decision, what) = ("switch".to_string(), switch_thing(target, in_space));
-    // Held to the decision's event, as a decision of the registry holds them (D-50, D-52).
+    // Held to the decision's event, as a decision of the registry holds them.
     let lies = crate::project::runs::words_place(&p.root, place.clone());
     let hold = Hold::new(hold_log_of(cx, &lies)?);
     require_logs(p, &lies)?;
@@ -427,7 +427,7 @@ pub fn judge_move_cx(
     let mut thing = Thing::new(&st, &target.name, &ctx.space, Some(from.as_str()));
     thing.session = Some(ctx.session_id.clone().unwrap_or_default());
     thing.read_as = vec![target.clone()];
-    // A tie of a session with no intent to an intent answers the notice (D-51); a move to a space is
+    // A tie of a session with no intent to an intent answers the notice; a move to a space is
     // not held by it, and neither is the move of a session already tied to an intent.
     thing.answer_needed = !target.space && from.is_empty();
     let turn = judge(&thing, Kind::Switch, quote)

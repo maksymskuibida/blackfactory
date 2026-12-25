@@ -60,6 +60,8 @@ pub struct Report {
     pub known: Vec<String>,
     /// The logs whose last line was never finished and was taken away.
     pub unfinished: Vec<String>,
+    /// The copies of the logs that were shortened or written anew, in words.
+    pub kept: Vec<String>,
     /// The files that both sides changed and that were taken as they stand here.
     pub solved: Vec<String>,
     /// The branch checked out, or the words for none, when only the lines of the logs went from there to the state branch.

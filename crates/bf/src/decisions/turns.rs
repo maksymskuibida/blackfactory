@@ -1,9 +1,9 @@
-//! The one judge of whether quoted words may decide a thing (C-5, D-52), and the switch of a session.
+//! The one judge of whether quoted words may decide a thing, and the switch of a session.
 //!
 //! `judge` takes the thing to decide, the kind of decision and the quote, and answers with the turn to
 //! use or a refusal: the quote is in the message, the message is of this intent, it was written after
 //! the engine listed the thing, it is free for this use, and the content still has the hash its listing
-//! stored. The marks of D-52 and the names of the command are checked here and nowhere else.
+//! stored. The marks and the names of the command are checked here and nowhere else.
 
 use super::names::{
     asks_to_use, holds_name, holds_space, names_space_loosely, says_to_use, Instruction, Known,
@@ -24,7 +24,7 @@ pub enum Kind {
     Merge,
     Fix,
     Budget,
-    /// The set, the stay and the release of the human-absent flag (U-67): a decision of a turn like
+    /// The set, the stay and the release of the human-absent flag: a decision of a turn like
     /// the others, in the intent the turn is recorded in.
     AbsentSet,
     AbsentStay,
@@ -41,7 +41,7 @@ pub enum Kind {
     Create,
     /// A tie or a switch of a session, or of the workspace's current intent with no session id, on the
     /// human's words: the target is `Thing::read_as[0]`, the session is `Thing::session` (none for a
-    /// command with no session id) and `Thing::intent` is the intent the session leaves (D-51, D-52).
+    /// command with no session id) and `Thing::intent` is the intent the session leaves.
     Switch,
 }
 
@@ -154,7 +154,7 @@ pub struct Thing<'a> {
     pub waiting_spaces: usize,
     /// For proposed rules: the position in the workspace log of the newest event that listed a thing the
     /// command decides. A message counts only when the workspace log held that many events when it was
-    /// recorded, so it was written after the engine had listed each of them (R-26, D-52).
+    /// recorded, so it was written after the engine had listed each of them.
     pub listed_count: u64,
     /// For a switch: the tie takes a session with no intent into an intent, or sets the current intent
     /// while none is current, so its words must be an answer to the notice (`after_notice`).
@@ -414,8 +414,7 @@ fn may_unarchive(thing: &Thing, turn: &Turn, tied_nothing: bool) -> R<()> {
         ));
     }
     // The unarchiving of an intent that takes a session tied to nothing into it is an answer to the
-    // notice, as a tie is, or words written before it that say to bring back or use that intent
-    // (D-51, D-52).
+    // notice, as a tie is, or words written before it that say to bring back or use that intent.
     let back = thing.intent.as_deref().unwrap_or(&thing.id);
     if tied_nothing
         && !turn.after_notice
@@ -431,7 +430,7 @@ fn may_unarchive(thing: &Thing, turn: &Turn, tied_nothing: bool) -> R<()> {
 }
 
 /// A message with no session id decides a thing only with the name of the thing in its words, whatever
-/// the number of open intents (D-51, D-52, TH-4). A creation and a switch are not held by it.
+/// the number of open intents. A creation and a switch are not held by it.
 fn names_the_thing(thing: &Thing, kind: Kind, turn: &Turn) -> R<()> {
     // Archiving an intent is held as unarchiving it is: its words hold the intent's name.
     if kind.in_intent() || (kind == Kind::Archive && !thing.about_space) {
@@ -458,7 +457,7 @@ fn names_the_thing(thing: &Thing, kind: Kind, turn: &Turn) -> R<()> {
     Ok(())
 }
 
-/// After a tie with no words: only a log a build of the unclosed checkpoint K-11 wrote holds a mark.
+/// After a tie with no words: only a log an unreleased build wrote holds a mark.
 fn holds_after_a_tie(thing: &Thing, kind: Kind, turn: &Turn) -> R<()> {
     if kind.of_space() {
         let ids_held = kind == Kind::Rules
@@ -584,7 +583,7 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
 /// a command with no session id), in the log the session's messages go to now, that no decision used,
 /// that is not only a question and that holds the target's name; and, when `answer_needed`, one written
 /// after the hook gave the notice with an earlier message, or one that says to use the intent, as in
-/// use intent first (D-51, D-52, TH-4).
+/// use intent first.
 pub fn switch_turn_for(
     st: &State,
     session: &str,

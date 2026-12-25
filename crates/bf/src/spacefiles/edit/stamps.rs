@@ -1,8 +1,8 @@
-//! The memo of the look at a space's files (C-67): for each file found equal to its accepted text, the
+//! The memo of the look at a space's files: for each file found equal to its accepted text, the
 //! stamp it had when it was read, kept in `look.stamps` in the space's folder of the state folder under
 //! an HMAC tag made with the project key. A later look made with no lock takes a file whose stamp and
 //! accepted hash equal the memo's as unchanged with no read. A write the engine did not make changes the
-//! status change time of its file, so it is found as it is with no memo (T-15, H-11).
+//! status change time of its file, so it is found as it is with no memo.
 
 use crate::store::Project;
 use crate::util;
@@ -14,7 +14,7 @@ use std::sync::Mutex;
 
 /// The form number of the memo; a memo of another form is not used.
 const FORM: u64 = 1;
-/// A stamp is kept only when both times are at least this far behind the start of the look (D-228).
+/// A stamp is kept only when both times are at least this far behind the start of the look.
 const SETTLED_NS: i64 = 2_000_000_000;
 
 /// What the look sees of a file before it reads its bytes.

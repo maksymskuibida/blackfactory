@@ -1,4 +1,4 @@
-//! The load counters (C-47): each rises by exactly one when its load is done once, the log counters
+//! The load counters: each rises by exactly one when its load is done once, the log counters
 //! apart for the intent's log and the workspace log, and the scan and hash counts on folders of known
 //! files. The counters are per thread, so a test reads the difference on its own thread.
 

@@ -1,4 +1,4 @@
-//! The locks a command takes with its context (C-49, D-244). A guard borrows the context while it lives.
+//! The locks a command takes with its context. A guard borrows the context while it lives.
 //!
 //! The deciding lock of the intent's log takes the lock, renews the context under it and returns a `Locked`
 //! guard, through which every ask goes. The leaf locks and the lock of a sync return a `Held`, which offers

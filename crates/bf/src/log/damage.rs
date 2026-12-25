@@ -1,11 +1,15 @@
 //! The "no" to a log that does not verify, and what may still be written to one.
 
 use super::load::Log;
+use crate::project::factory::{repository, KEPT};
 use crate::refusal::R;
 use crate::store::head::{read_head_at, Place};
 use crate::store::Project;
 use crate::strings;
 use serde_json::Value;
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::PathBuf;
 
 /// What an append does with a log that does not verify: a line of it was changed, or lines that its recorded head
 /// counts are gone from the file, for now, as in the middle of a rebase of the state, or for good, as after a rollback.
@@ -23,6 +27,50 @@ pub(crate) enum OnDamage {
 pub(crate) fn is_short(p: &Project, place: Place, log: &Log) -> bool {
     log.head_error.is_some()
         && read_head_at(p, place).is_some_and(|h| (log.events.len() as u64) < h.count)
+}
+
+/// The copy in git's own folder that holds the last line of a log that is shorter than its head says, in words. A printed
+/// step made it before it brought an older version back. No git process runs for it.
+pub(crate) fn kept_copy(p: &Project, events: &[Value], last_hash: &str) -> Option<String> {
+    let (top, git, _) = repository(&p.root)?;
+    let here: BTreeSet<&str> = events.iter().filter_map(|e| e["h"].as_str()).collect();
+    let copies = fs::read_dir(git).ok()?.flatten().map(|e| e.path());
+    let is_copy = |f: &PathBuf| {
+        let name = f.file_name().map(|n| n.to_string_lossy());
+        name.is_some_and(|n| n.starts_with(KEPT))
+    };
+    // How many lines of the copy are not here. One that holds nothing more brings nothing back.
+    let more = |f: PathBuf| {
+        let text = fs::read(&f).ok()?;
+        let text = String::from_utf8_lossy(&text);
+        let seal = |l: &str| {
+            Some(
+                serde_json::from_str::<Value>(l).ok()?["h"]
+                    .as_str()?
+                    .to_string(),
+            )
+        };
+        let seals: BTreeSet<String> = text.lines().filter_map(seal).collect();
+        let n = seals.iter().filter(|h| !here.contains(h.as_str())).count();
+        (n > 0 && seals.contains(last_hash)).then_some((n, f))
+    };
+    let (n, file) = copies.filter(is_copy).filter_map(more).max()?;
+    // These words can go into the log, so they name no folder of this machine.
+    let copy = match file.strip_prefix(&top) {
+        Ok(below) => (
+            "events.kept_copy.here",
+            below.to_string_lossy().into_owned(),
+        ),
+        Err(_) => (
+            "events.kept_copy.elsewhere",
+            file.file_name()?.to_string_lossy().into_owned(),
+        ),
+    };
+    let copy = strings::t(copy.0, &[("path", &copy.1)]);
+    Some(strings::t(
+        "events.kept_copy",
+        &[("copy", &copy), ("n", &n.to_string())],
+    ))
 }
 
 /// The "no" to a log that does not verify, or nothing when it does.

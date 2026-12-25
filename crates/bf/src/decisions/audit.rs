@@ -1,4 +1,4 @@
-//! The rows of the audit view (D-41, S-21): each decision the human's words made, read from the log.
+//! The rows of the audit view: each decision the human's words made, read from the log.
 //!
 //! A decision is an event that names the message it used (`turn`) and holds the quoted words (`quote`).
 //! A row says what was decided, the ids it settled, the recorded day, the quoted words and the whole

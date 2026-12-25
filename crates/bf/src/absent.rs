@@ -1,4 +1,4 @@
-//! The human-absent flag (R-72, D-93, D-94): a set of events in the run's log that only the hook
+//! The human-absent flag: a set of events in the run's log that only the hook
 //! writes, set and released only in a conductor session of the run, read from the run's state.
 
 use crate::adapter::DATA;

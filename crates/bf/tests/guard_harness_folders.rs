@@ -1,6 +1,6 @@
-//! U-15 (C-6, TH-5, TH-12, D-51, D-53, T-2): the guard fences the harness's own folders and the session
+//! The guard fences the harness's own folders and the session
 //! variables, files the one-use pass of an acceptance, and does it with the reads and the lookups the
-//! hook is allowed. Every home here is a fixture home given by the test seam of C-3 (`BF_TEST_ACCOUNT_HOME`),
+//! hook is allowed. Every home here is a fixture home given by the test seam (`BF_TEST_ACCOUNT_HOME`),
 //! so no test writes into the developer's real session folder or state folder.
 
 use crate::common;
@@ -70,7 +70,7 @@ fn world() -> World {
         _tmp: tmp,
     };
     // The session these tests speak as is tied to the intent in hand: a session tied to no intent is
-    // free, and these tests judge a tied one (D-53).
+    // free, and these tests judge a tied one.
     let mut p = bf::store::Project::discover(&w.fx.root).unwrap();
     p.state_base = Some(w.fx.state_base.clone());
     let f = bf::session::files::SessionFile {
@@ -547,7 +547,7 @@ fn denied(out: &str) -> bool {
 
 /// With a state variable set the whole hook, key read and pass written included, asks the account
 /// database for nothing, also at a denied write into the session or transcript folder; the files it
-/// opens are the table and the key, nothing else (T-2).
+/// opens are the table and the key, nothing else.
 #[cfg(feature = "test_seam")]
 #[test]
 fn with_a_state_variable_the_whole_hook_makes_no_lookup_and_opens_only_the_table_and_the_key() {

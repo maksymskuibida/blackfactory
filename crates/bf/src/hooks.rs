@@ -1,4 +1,4 @@
-//! The engine's answers to the harness's other hooks (R-74, D-96, U-72): what would wait for the human
+//! The engine's answers to the harness's other hooks: what would wait for the human
 //! and is no tool call. A permission prompt and a tool server's request are answered no, an early stop
 //! is turned back, the ask menu's answer to the release question releases or stays, a notice that the
 //! session waits is journalled, and a session's start is told the flag. Each acts only while the run's
@@ -126,7 +126,7 @@ pub fn run(cx: &mut Cx, event: &str, payload: &Value) -> R<Option<Value>> {
     let session = str_of(payload, "session_id");
     match event {
         // A session tied to nothing, or to another intent, is given nothing of this intent's flag, no
-        // answer to its permission or elicitation and no line of its idle message in the journal (D-51).
+        // answer to its permission or elicitation and no line of its idle message in the journal.
         "permission" | "elicitation" | "start" | "ask-answer" | "idle"
             if !session_in_this_intent(p, session) =>
         {
@@ -175,7 +175,7 @@ pub fn run(cx: &mut Cx, event: &str, payload: &Value) -> R<Option<Value>> {
 }
 
 /// Whether the session the payload names is tied to the intent of `p`, by its file; a payload with no
-/// session id is the workspace's current intent's, which is the one `p` opens on (D-51).
+/// session id is the workspace's current intent's, which is the one `p` opens on.
 fn session_in_this_intent(p: &Project, session: &str) -> bool {
     if session.is_empty() {
         return true;
@@ -211,7 +211,7 @@ fn replies(response: &Value, question: &str) -> Vec<String> {
     out
 }
 
-/// The ask menu's answer to the release question (R-72 acceptance 11).
+/// The ask menu's answer to the release question.
 fn ask_answer(
     cx: &mut Cx,
     ev: &HookEvent,

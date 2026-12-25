@@ -1,4 +1,4 @@
-//! The harness adapter data (component: the harness adapter, C-24): what the engine knows of the
+//! The harness adapter data (component: the harness adapter): what the engine knows of the
 //! harness, compiled into the binary by `build.rs` from `harness/claude/adapter.toml`.
 
 /// A tool of the harness and the input field that carries its text; an empty field means every text
@@ -16,7 +16,7 @@ pub struct RemoteTool {
     pub values: &'static [&'static str],
 }
 
-/// One of the harness's hooks that the engine answers with its hook command (R-74, D-96).
+/// One of the harness's hooks that the engine answers with its hook command.
 pub struct HookEvent {
     /// The engine's name of the event: the argument of the hook command.
     pub event: &'static str,
@@ -52,13 +52,13 @@ pub struct Data {
     pub packages: &'static [&'static str],
     /// The folder of the transcripts.
     pub transcript_dir: &'static str,
-    /// The forms of the command that sets the human-absent flag (R-72); the first is the one named.
+    /// The forms of the command that sets the human-absent flag; the first is the one named.
     pub absent_commands: &'static [&'static str],
-    /// The forms a started session's first message begins with (D-94).
+    /// The forms a started session's first message begins with.
     pub nested_forms: &'static [&'static str],
     /// The permission modes in which a tool asks before it runs.
     pub ask_modes: &'static [&'static str],
-    /// The tools that plan mode is entered or left with (R-74).
+    /// The tools that plan mode is entered or left with.
     pub plan_tools: &'static [&'static str],
     /// The tools that ask the human for access.
     pub access_tools: &'static [&'static str],

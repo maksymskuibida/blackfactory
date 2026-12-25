@@ -1,4 +1,4 @@
-//! U-11, C-5: the one judge of the human's quoted words (D-52), the rule of how a name is held, the
+//! The one judge of the human's quoted words, the rule of how a name is held, the
 //! switch of a session, the recording of a message and the audit view.
 
 use crate::common;
@@ -371,7 +371,7 @@ fn the_audit_rows_of_an_intent_hold_its_decisions_only() {
 #[test]
 fn a_session_tied_to_nothing_archives_no_intent_and_unarchives_one_only_by_its_name() {
     // Written before the notice was given with an earlier message, and only mentions the intent while
-    // it describes work: no answer to it (A-54).
+    // it describes work: no answer to it.
     let mut w = turn(2, "the billing export is slow.", "", "s1");
     w.space = String::new();
     let st = state(vec![w]);

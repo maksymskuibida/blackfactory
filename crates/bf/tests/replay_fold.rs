@@ -1,4 +1,4 @@
-//! C-49, D-228: the replay is a fold over events that a tail extends. A fold over the whole log equals a fold
+//! The replay is a fold over events that a tail extends. A fold over the whole log equals a fold
 //! of the head part, kept and read back, extended by the tail, wherever the log is cut: the state cache keeps
 //! the head part and folds in what the log holds after it.
 

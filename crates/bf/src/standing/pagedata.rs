@@ -167,6 +167,96 @@ fn approve_kinds(text: &str) -> Vec<String> {
     out
 }
 
+/// A session id as the harness gives it: 8, 4, 4, 4 and 12 hex digits.
+fn is_session_id(s: &str) -> bool {
+    s.len() == 36
+        && s.bytes().enumerate().all(|(n, c)| match n {
+            8 | 13 | 18 | 23 => c == b'-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+/// The session id that a word of a `who` text names, the agent behind it and the signs that close it.
+fn named_session(word: &str) -> Option<(&str, &str, &str)> {
+    let end = word.trim_end_matches([',', '.', ':', ';', ')']).len();
+    let (name, after) = word.split_at(end);
+    let (id, agent) = name.split_once('/').unwrap_or((name, ""));
+    is_session_id(id).then_some((id, agent, after))
+}
+
+/// The session ids that one page names, so that each is shown short and no two of them alike.
+struct Sessions(BTreeSet<String>);
+
+impl Sessions {
+    /// Whether the sentence of an entry says who: the one of the final verification.
+    fn in_sentence(e: &Entry) -> bool {
+        e.kind == t("verify.final.kind", &[])
+    }
+
+    fn of(g: &GateData) -> Sessions {
+        let sections = g.first.iter().chain(g.extra).flat_map(|s| &s.entries);
+        let mut ids = BTreeSet::new();
+        for e in g.open.iter().chain(g.notes).chain(sections) {
+            let parts = e.parts.iter().filter(|(name, _)| name == "who");
+            let sentence = Sessions::in_sentence(e).then_some(&e.sentence);
+            for text in parts.map(|(_, text)| text).chain(sentence) {
+                let found = text.split([' ', '\n']).filter_map(named_session);
+                ids.extend(found.map(|(id, ..)| id.to_string()));
+            }
+        }
+        Sessions(ids)
+    }
+
+    /// The first 8 signs of an id, and more of them while another id of the page begins the same way.
+    fn short<'a>(&self, id: &'a str) -> &'a str {
+        let alike = |n: usize| {
+            self.0
+                .iter()
+                .any(|other| other != id && other.starts_with(&id[..n]))
+        };
+        let mut n = 8;
+        while n < id.len() && (id[..n].ends_with('-') || alike(n)) {
+            n += 1;
+        }
+        &id[..n]
+    }
+
+    /// A text that says who, as a person reads it: a session id is cut short and named as one, and the agent
+    /// that the identity names behind it stands before it. Any other name stays as it is.
+    fn said(&self, text: &str) -> String {
+        let word = |word: &str| {
+            let Some((id, agent, after)) = named_session(word) else {
+                return word.to_string();
+            };
+            let session = self.short(id);
+            let said = match agent {
+                "" => t("around.setters.by.session", &[("session", session)]),
+                agent => t(
+                    "around.setters.by.agent",
+                    &[("session", session), ("agent", agent)],
+                ),
+            };
+            said + after
+        };
+        let line = |line: &str| line.split(' ').map(word).collect::<Vec<_>>().join(" ");
+        text.split('\n').map(line).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The entry as the page shows it.
+    fn shown(&self, e: &Entry) -> Entry {
+        let mut e = e.clone();
+        if Sessions::in_sentence(&e) {
+            e.sentence = self.said(&e.sentence);
+        }
+        for (name, text) in &mut e.parts {
+            if name == "who" {
+                *text = self.said(text);
+            }
+        }
+        e
+    }
+}
+
 fn entry(out: &mut String, e: &Entry) {
     let sentence = e.sentence.replace('\n', "\n  ");
     out.push_str(&format!("- {} | {} | {sentence}\n", e.id, e.kind));
@@ -183,10 +273,11 @@ fn entry(out: &mut String, e: &Entry) {
 }
 
 /// The facts of the engine's own entries, each with the key of its label.
-const FACTS: [(&str, &str); 8] = [
+const FACTS: [(&str, &str); 9] = [
     ("id", "flowcmd.page.fact.id"),
     ("was", "flowcmd.page.fact.was"),
     ("was-part", "flowcmd.page.fact.was_part"),
+    ("before", "flowcmd.page.fact.before"),
     ("now", "flowcmd.page.fact.now"),
     ("now-part", "flowcmd.page.fact.now_part"),
     ("why", "flowcmd.page.fact.why"),
@@ -205,7 +296,7 @@ fn intro(g: &GateData, vals: &[(&str, &str)]) -> String {
 }
 
 /// The sections that the engine writes itself, as text of the record format.
-fn sections_text(out: &mut String, sections: &[Section]) {
+fn sections_text(out: &mut String, sections: &[Section], who: &Sessions) {
     for s in sections {
         out.push_str(&format!("\n## {}\n", s.name));
         for note in [&s.face, &s.note].into_iter().filter(|x| !x.is_empty()) {
@@ -213,7 +304,7 @@ fn sections_text(out: &mut String, sections: &[Section]) {
         }
         out.push('\n');
         for e in &s.entries {
-            entry(out, e);
+            entry(out, &who.shown(e));
         }
     }
 }
@@ -252,7 +343,8 @@ pub fn render(g: &GateData) -> String {
     for (f, label) in g.labels {
         out.push_str(&format!("fact.{f}: {}\n", label));
     }
-    sections_text(&mut out, g.first);
+    let who = Sessions::of(g);
+    sections_text(&mut out, g.first, &who);
     out.push_str(&format!("\n## {}\n", t("flowcmd.page.open.title", &[])));
     let note = if g.open.is_empty() {
         t("flowcmd.page.open.none", &[])
@@ -261,9 +353,9 @@ pub fn render(g: &GateData) -> String {
     };
     out.push_str(&format!("note: {note}\n\n"));
     for e in g.open {
-        entry(&mut out, e);
+        entry(&mut out, &who.shown(e));
     }
-    sections_text(&mut out, g.extra);
+    sections_text(&mut out, g.extra, &who);
     for (_, text) in g.records {
         let b = body(text);
         if b.trim().is_empty() {
@@ -282,7 +374,7 @@ pub fn render(g: &GateData) -> String {
         out.push_str(&format!("\n## {}\n", t("flowcmd.page.notes.title", &[])));
         out.push_str(&format!("note: {}\n\n", t("flowcmd.page.notes.note", &[])));
         for e in g.notes {
-            entry(&mut out, e);
+            entry(&mut out, &who.shown(e));
         }
     }
     // The texts that the parts named `old` point at.
@@ -553,8 +645,10 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
     for (f, label) in g.labels {
         labels.insert(f.clone(), json!(label));
     }
+    let who = Sessions::of(g);
     let entries = |list: &[Entry]| -> Vec<Value> {
         list.iter()
+            .map(|e| who.shown(e))
             .map(|e| item_json(&e.id, &e.kind, &e.sentence, &e.parts))
             .collect()
     };
@@ -652,6 +746,66 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
 mod tests {
     use super::*;
     use crate::flow::page::{parse, promise_set};
+
+    #[test]
+    fn a_session_id_under_who_is_read_by_a_person_in_both_forms() {
+        let ids = [
+            "1a2b3c4d-aaaa-bbbb-cccc-1234567890ab",
+            "1a2b3c4d-dddd-eeee-ffff-1234567890ab",
+            "1f0c9a2e-aaaa-bbbb-cccc-1234567890ab",
+        ];
+        let entry = |n: usize, who: String| Entry {
+            id: format!("D-{n}"),
+            kind: "decision".into(),
+            sentence: "One.".into(),
+            parts: vec![("who".into(), who)],
+        };
+        let open = [
+            entry(1, ids[0].to_string()),
+            entry(2, format!("{}/judge-1", ids[1])),
+            entry(3, format!("Sam in {}", ids[2])),
+            entry(4, "main/judge-1".to_string()),
+            // The final gate says who verified in the sentence.
+            Entry {
+                id: "V-1".into(),
+                kind: t("verify.final.kind", &[]),
+                sentence: format!("Verified by {}/ver-1, asked for by {}.", ids[2], ids[2]),
+                parts: vec![],
+            },
+        ];
+        let recs = records();
+        let g = GateData {
+            caution: "",
+            name: "d1",
+            page: "gate-d1-first-0",
+            kind: "design",
+            round: 2,
+            records: &recs,
+            open: &open,
+            notes: &[],
+            extra: &[],
+            first: &[],
+            labels: &[],
+            texts: &[],
+            promises: &promises(),
+        };
+        let both = [render(&g), render_json(&g, &[]).to_string()];
+        for said in both {
+            for shown in [
+                "session 1a2b3c4d-a",
+                "agent judge-1 of session 1a2b3c4d-d",
+                "Sam in session 1f0c9a2e",
+                "main/judge-1",
+                "Verified by agent ver-1 of session 1f0c9a2e, asked for by session 1f0c9a2e.",
+            ] {
+                assert!(said.contains(shown), "{shown}: {said}");
+            }
+            for id in ids {
+                assert!(!said.contains(id), "{said}");
+            }
+            assert!(!said.contains("1f0c9a2e-"), "{said}");
+        }
+    }
 
     const REC: &str = "# Design\n\nversion: 3\napprove: rule\n\n## Requirements\nnote: What it must do.\n\n- N-1 | promise | One.\n  more: detail\n- N-2 | rule | Two.\n";
     const REC2: &str = "# More\n\n- N-5 | promise | Five.\n";

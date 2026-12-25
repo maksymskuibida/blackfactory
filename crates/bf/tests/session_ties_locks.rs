@@ -87,7 +87,7 @@ fn timing_the_sessions_lock_refuses_only_after_its_wait_limit() {
 #[test]
 fn the_session_files_open_no_lock_file_of_their_own() {
     // Every file lock goes through lock.rs, so it has its place in the order, its wait limit and its
-    // holder (D-50, TH-11).
+    // holder.
     let t = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/session/files.rs")).unwrap();
     assert!(!t.contains("OpenOptions"), "a lock file opened outside lock.rs");
     assert!(t.contains("state_leaf"));

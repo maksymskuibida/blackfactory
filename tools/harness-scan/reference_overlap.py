@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a covered file shares a run of 12 or more words in a row with the reference's installed copy (C-44).
+"""Fail when a covered file shares a run of 12 or more words in a row with the reference's installed copy.
 
     python3 tools/harness-scan/reference_overlap.py <engine repo> <workspace> <reference copy>
 

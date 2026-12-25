@@ -92,6 +92,8 @@ struct Reader<'a> {
     messages: BTreeMap<u64, (&'a str, String)>,
     /// The changes on the page of each gate that has no link yet.
     on_page: BTreeMap<String, Vec<Shown>>,
+    /// The text of the policy that the last edit left.
+    policy: String,
     /// The position of the newest opening of each gate.
     opened_at: BTreeMap<String, u64>,
     /// The messages that a sync moved, each with the lines it did not know.
@@ -104,6 +106,7 @@ impl<'a> Reader<'a> {
     fn new(human_words: &'a BTreeSet<u64>) -> Reader<'a> {
         Reader {
             out: Decoded::default(),
+            policy: String::new(),
             human_words,
             back: None,
             messages: BTreeMap::new(),
@@ -217,8 +220,13 @@ impl<'a> Reader<'a> {
                 entry: key("entry"),
             }),
             Flow::PolicyNoticed => {
+                // A line of an older engine, or about a very large text, holds the hash alone. What is not known is not shown.
+                let now = s(ev, "text").to_string();
+                let was = std::mem::replace(&mut self.policy, now.clone());
                 let text = EntryText {
                     kind: "policy".into(),
+                    was,
+                    now,
                     ..EntryText::default()
                 };
                 self.out.entries.insert(key("id"), text);

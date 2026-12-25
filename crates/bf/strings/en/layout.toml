@@ -1,7 +1,7 @@
 # Strings of the group `layout`: keys are quoted and flat, `"cli.layout.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
-# A name of a space or an intent that breaks the rule of D-48.
+# A name of a space or an intent that breaks the name rule.
 "layout.name.space.rule.refused" = "use the space name `{name}`"
 "layout.name.space.rule.because" = "a name starts with a lowercase letter, holds lowercase letters, digits and dashes, is at most 40 characters long, and never starts with one or two letters, a dash and a digit"
 "layout.name.space.rule.do_this.1" = "Give a name that follows the rule, for example `docs` or `new-site`."

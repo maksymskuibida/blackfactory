@@ -1,4 +1,4 @@
-"""The files both harness scans read, taken from covered.txt beside this file (C-44).
+"""The files both harness scans read, taken from covered.txt beside this file.
 
 Used by reference_overlap.py and private_names.py; it is not a script of its own. It only reads, and calls no
 program but `git` (for the merge base and the list of changed files). Standard library only.

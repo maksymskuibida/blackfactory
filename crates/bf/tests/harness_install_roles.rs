@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The stand-in for the release binary that the installer asks for `--version --json` (C-24): the binary
+/// The stand-in for the release binary that the installer asks for `--version --json`: the binary
 /// cargo builds for a test is a test build, which the installer refuses.
 const STAND_IN_BF: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

@@ -1,5 +1,5 @@
-//! U-159: the two harness scans of C-44 (R-105, TH-31) on small trees this test makes. Every name, path and
-//! passage here is invented for the test; none is an entry of a real names list or a passage of the reference (M-2).
+//! The two harness scans on small trees this test makes. Every name, path and
+//! passage here is invented for the test; none is an entry of a real names list or a passage of the reference.
 //! The scans are `tools/harness-scan/reference_overlap.py` and `private_names.py`; the folders they read are named
 //! by `tools/harness-scan/covered.txt`.
 
@@ -317,7 +317,7 @@ fn a_repository_with_no_main_branch_fails_instead_of_passing() {
 
 #[test]
 fn the_unit_files_hold_no_real_home_path_and_name_no_list() {
-    // R-105, acceptance 4: the scripts and covered.txt carry no home path and no place of the list.
+    // The scripts and covered.txt carry no home path and no place of the list.
     let folder = tool("covered.txt").parent().unwrap().to_path_buf();
     let home_root = concat!("/Us", "ers/");
     let list_place = concat!("blackfactory", "/local");

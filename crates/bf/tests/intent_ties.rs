@@ -119,7 +119,7 @@ fn a_plain_intent_use_with_no_session_id_is_refused_with_its_own_key() {
     create(&fx, B, "billing");
     let log_before = fs::read(fx.root.join("factory/log/events.jsonl")).unwrap();
     let ws_before = ws_switched(&fx).len();
-    // A plain switch with no quote is refused under its own key. With a quote it is judged (U-146): a
+    // A plain switch with no quote is refused under its own key. With a quote it is judged: a
     // quote that is no message with no session id is refused too, and changes nothing (was: refused
     // under the same key whatever the quote).
     let o = fx.bf(&["intent", "use", "billing"]);
@@ -460,7 +460,7 @@ fn a_message_with_no_session_id_decides_a_space_only_with_the_word_space_and_its
     // current intent, and `bf space archive docs` with no session id, which judges through that log by
     // `intents::decide`. (`bf policy accept --space docs` with no session id looks in the log of the
     // intent of space docs, so it cannot reach a message the hook records in the current intent's
-    // log until the workspace's current intent of U-146 can lie in another space; the words of a
+    // log until the workspace's current intent can lie in another space; the words of a
     // session with an id are held for it below.)
     let fx = Fx::new();
     let words = "Make a new space called docs.";
@@ -654,7 +654,7 @@ fn a_message_with_no_session_id_decides_only_when_it_names_the_intent() {
     create(&fx, B, "billing");
     gate_waits(&fx, "billing", "idea");
     // Between the ask and the answer another session creates a third intent: it is the workspace's
-    // current one now (U-146), so the message with no session id lands in `invoicing` and the name
+    // current one now, so the message with no session id lands in `invoicing` and the name
     // looked for is `invoicing` (was: the message landed in `first` and `first` was looked for).
     // Everything before that part, the creation by another session and the refusal of the bare
     // approval, is held here.
@@ -705,7 +705,7 @@ fn a_message_with_no_session_id_decides_only_when_it_names_the_intent() {
 fn a_marked_turn_of_a_fixture_log_decides_only_with_the_intent_name_while_two_are_open() {
     let fx = Fx::new();
     create(&fx, B, "billing");
-    // U-146: the creation made `billing` current, so the command names `first` by its flag.
+    // The creation made `billing` current, so the command names `first` by its flag.
     gate_waits(&fx, "first", "idea");
     marked_turn(&fx, "Looks good, approved.");
     let o = fx.bf(&[
@@ -752,7 +752,7 @@ fn an_archived_intent_does_not_count_as_open_for_a_marked_turn() {
     let o = bfs(&fx, B, &["intent", "archive", "billing", "--quote", words]);
     assert_eq!(o.code, 0, "{}", o.all());
     // One intent is not archived: the mark binds nothing, and a bare approval decides.
-    // U-146: the creation made `billing` current, so the command names `first` by its flag.
+    // The creation made `billing` current, so the command names `first` by its flag.
     gate_waits(&fx, "first", "idea");
     marked_turn(&fx, "Looks good, approved.");
     let o = fx.bf(&[

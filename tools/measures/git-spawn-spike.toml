@@ -1,4 +1,4 @@
-# U-126 spike record (D-140). Measurement only. Each number says whether it is measured or estimated.
+# Spike record. Measurement only. Each number says whether it is measured or estimated.
 commit = "1f7d8f6"
 date = "2026-11-24T01:31:41Z"
 machine = "Mac15,7, 12 cores"

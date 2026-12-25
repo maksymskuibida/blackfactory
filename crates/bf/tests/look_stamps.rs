@@ -1,5 +1,5 @@
-//! The look at a space's files with its memo of stamps and its one replay of the workspace log (C-67,
-//! D-246): a file found equal is not read again while its stamp stands, a forged memo is not used, a
+//! The look at a space's files with its memo of stamps and its one replay of the workspace log:
+//! a file found equal is not read again while its stamp stands, a forged memo is not used, a
 //! write the engine did not make is found whatever its size and its change time, and the look leaves
 //! the state a full replay of the log gives.
 

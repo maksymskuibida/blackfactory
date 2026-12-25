@@ -7,7 +7,7 @@ import { en } from '../src/strings/en'
 import { tokens } from '../src/tokens'
 import { PANE, engine, paneProps } from './support'
 
-// The frames run (D-70): mounts the built panel on reads and prints each state as text at the widths
+// The frames run: mounts the built panel on reads and prints each state as text at the widths
 // 40, 64 and 120: each tab, every visible label with its strings key, every tag and every row of what
 // waits. `frames/run.sh` fills `frames/captures.ts` with reads captured from the built
 // engine; with none, the states come from the fixtures.

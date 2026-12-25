@@ -1,9 +1,9 @@
-//! The workspace log (component: events workspace, D-49): the place of the events that belong to no
+//! The workspace log (component: events workspace): the place of the events that belong to no
 //! intent. Its file is `factory/spaces/log/events.jsonl`, its head lies in the state folder, and it is
 //! sealed with the one key of the workspace. A project of an old kind gets this log only when its
 //! first event of the workspace is written. Replaying it gives the state of the spaces, the accepted
 //! hashes of their files, the change that waits and the writes put back, with no read of the log of
-//! any intent (D-65).
+//! any intent.
 
 use crate::events;
 use crate::log::kinds::{Name, Past, Spaces};
@@ -126,7 +126,7 @@ pub struct WorkspaceState {
     pub used: std::collections::BTreeSet<(String, u64)>,
     /// The sequence of the last `human.turn` or `human.turn.rejected`; zero when there is none.
     pub last_human_seq: u64,
-    /// The sequence of the first `intent.moved` (C-55).
+    /// The sequence of the first `intent.moved`.
     pub moved_first: Option<u64>,
     /// Each event `decisions::audit::is_row_event` accepts, with the `human.turn` events they name
     /// (placed before the first decision that names them), in log order.
@@ -209,7 +209,7 @@ fn paths_in(ev: &Value, key: &str) -> Vec<String> {
 
 /// Replay the workspace log into the state of the spaces. It reads the workspace log only.
 /// A replay remembered from an earlier command is used when the log still begins with the very bytes
-/// it was made from: only the lines after them are checked and replayed (T-15).
+/// it was made from: only the lines after them are checked and replayed.
 pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
     super::memo::replay_workspace(p)
 }
@@ -500,8 +500,8 @@ fn fold_extras(st: &mut WorkspaceState, ev: &Value, kind: &str) {
     }
 }
 
-/// The count of events in the workspace log, which a human turn stores to tell what came before it
-/// (D-52). A workspace with no log yet has a count of zero.
+/// The count of events in the workspace log, which a human turn stores to tell what came before it.
+/// A workspace with no log yet has a count of zero.
 pub fn workspace_count(p: &Project) -> R<u64> {
     Ok(events::load_workspace_log(p)?.events.len() as u64)
 }

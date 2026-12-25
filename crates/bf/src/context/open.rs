@@ -10,8 +10,8 @@ pub(crate) type MakeCx<'a> = dyn Fn(&crate::store::Project) -> Cx + 'a;
 
 /// The project a hook event works on, opened as `bf human-turn` opens it: the intent the payload's
 /// session is tied to, with no session id the workspace's current intent. A tied intent that cannot be
-/// opened gives a project with no intent, never the flat `first` (F-812); a session tied to no intent
-/// falls back to the workspace alone, which holds the flat first intent of an old project (R-9).
+/// opened gives a project with no intent, never the flat `first`; a session tied to no intent
+/// falls back to the workspace alone, which holds the flat first intent of an old project.
 /// `None` when no project is found from `dir`.
 pub(crate) fn open_project(dir: &std::path::Path, session: &str) -> Option<Project> {
     let root = crate::store::layout::project_root(dir).unwrap_or_else(|| dir.to_path_buf());
@@ -45,7 +45,7 @@ pub(crate) fn open_project(dir: &std::path::Path, session: &str) -> Option<Proje
 /// The project a message of the human is written to, and whether its session is on a run of the old flow.
 /// The log is the log of the intent the session works on, when its file names one. A session tied to a
 /// space and no intent, and one tied to nothing, have the workspace log, with no intent id; the hook ties
-/// nothing and writes no mark (D-51). A message with no session id goes to the log of the workspace's
+/// nothing and writes no mark. A message with no session id goes to the log of the workspace's
 /// current intent when one is set, else to the workspace log. `or_else` finds the project where the folder
 /// belongs to none.
 ///
@@ -59,7 +59,7 @@ pub(crate) fn place_of_turn(
     or_else: impl FnOnce() -> R<Project>,
 ) -> R<(Project, bool)> {
     let tied = if session.is_empty() {
-        // The workspace's current intent, which a flat first intent never is by itself (D-51).
+        // The workspace's current intent, which a flat first intent never is by itself.
         let root = crate::store::layout::project_root(dir).unwrap_or_else(|| dir.to_path_buf());
         crate::session::of_root(&root)
     } else {
@@ -81,7 +81,7 @@ pub(crate) fn place_of_turn(
 }
 
 /// The project of the workspace with no intent in hand, even where the flat first intent of an old
-/// project would be: a message of a session tied to no intent lies in the workspace log (D-52).
+/// project would be: a message of a session tied to no intent lies in the workspace log.
 fn workspace_only(dir: &std::path::Path) -> R<Project> {
     let mut p = Project::discover_workspace(dir)?;
     p.layout.intent = None;

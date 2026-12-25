@@ -1,4 +1,4 @@
-//! The desktop panel (R-81, R-83, C-22): its manifest and hooks file, the events its module hooks, the
+//! The desktop panel: its manifest and hooks file, the events its module hooks, the
 //! commands it runs, its drawing code, its tokens and the CI step that checks it. Each test reads the
 //! shipped files or runs the real engine; none needs the Claude desktop app.
 

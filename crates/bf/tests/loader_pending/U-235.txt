@@ -1,4 +1,4 @@
-# Files not yet converted by U-235 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
+# Files not yet converted to the guards. Each line is a path under crates/bf/src, or path::function for a thin form.
 # It says which intent a call acts on, and a context is made only once that is known.
 session/which.rs::workspace_current
 # A leaf lock of the state folder. No log is read for it, but the move of a session writes to the logs under it.

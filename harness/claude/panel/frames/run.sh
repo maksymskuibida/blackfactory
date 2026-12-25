@@ -1,5 +1,5 @@
 #!/bin/sh
-# The frames run (D-70): mounts the built panel on reads captured from the built engine and prints
+# The frames run: mounts the built panel on reads captured from the built engine and prints
 # each state as text at the widths 40, 64 and 120, with the contrast of each tone.
 #
 #   sh frames/run.sh [captures-dir]

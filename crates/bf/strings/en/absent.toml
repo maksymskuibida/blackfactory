@@ -1,4 +1,4 @@
-# The human-absent flag (R-72, D-93, D-94): what the hook says when the flag is set, kept, asked about
+# The human-absent flag: what the hook says when the flag is set, kept, asked about
 # and released, and the words the engine reads.
 
 "absent.release_word" = "I'm here"

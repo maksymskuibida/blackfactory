@@ -16,16 +16,16 @@ const DESIGN: &str = "# Design\n\napprove: rule\n\n- N-1 | promise | It works in
 const JUDGE: Option<(&str, &str)> = Some(("judge-1", "judge"));
 const VERIFIER: Option<(&str, &str)> = Some(("verifier-1", "verifier"));
 
-struct Net {
-    fx: Fx,
-    tmp: tempfile::TempDir,
+pub struct Net {
+    pub fx: Fx,
+    pub tmp: tempfile::TempDir,
 }
 
 /// One copy of the project with a state folder of its own.
-struct Machine<'a> {
+pub struct Machine<'a> {
     fx: &'a Fx,
-    root: PathBuf,
-    base: PathBuf,
+    pub root: PathBuf,
+    pub base: PathBuf,
     /// The key, when it comes from the environment.
     key: Option<String>,
 }
@@ -43,7 +43,7 @@ fn with_a_new_history(fx: &Fx, remote: &Path) {
 }
 
 /// A lasting key machine whose session works on the intent, with a remote it pushed to.
-fn net() -> Net {
+pub fn net() -> Net {
     net_with(true)
 }
 
@@ -84,7 +84,7 @@ impl Net {
         let line = (kind.to_string(), data);
         bf::context::record::append_many_at(&self.fx.project(), Place::Workspace, vec![line]).unwrap();
     }
-    fn first(&self) -> Machine<'_> {
+    pub fn first(&self) -> Machine<'_> {
         Machine {
             fx: &self.fx,
             root: self.fx.root.clone(),
@@ -92,11 +92,11 @@ impl Net {
             key: None,
         }
     }
-    fn sync(&self) {
+    pub fn sync(&self) {
         self.fx.must(&["sync"]);
     }
     /// A new clone with the key in the environment and no state folder.
-    fn cloud(&self, name: &str) -> Machine<'_> {
+    pub fn cloud(&self, name: &str) -> Machine<'_> {
         git(self.tmp.path(), &["clone", "-q", "bare.git", name]);
         Machine {
             fx: &self.fx,
@@ -108,7 +108,7 @@ impl Net {
 }
 
 impl Machine<'_> {
-    fn run(&self, args: &[&str], stdin: &str) -> Out {
+    pub fn run(&self, args: &[&str], stdin: &str) -> Out {
         fs::create_dir_all(&self.base).unwrap();
         let base = self.base.to_string_lossy().to_string();
         let mut env = vec![("BF_STATE_HOME", base.as_str()), ("BF_SESSION", SESSION)];
@@ -117,7 +117,7 @@ impl Machine<'_> {
         }
         self.fx.bf_env(&self.root, args, stdin, &env)
     }
-    fn bf(&self, args: &[&str]) -> Out {
+    pub fn bf(&self, args: &[&str]) -> Out {
         ok(self.run(args, ""))
     }
     /// A command that the guard saw first, as the harness runs it.
@@ -137,10 +137,10 @@ impl Machine<'_> {
         let o = ok(self.run(&["hook", event], &payload.to_string()));
         serde_json::from_str(&o.stdout).unwrap_or(Value::Null)
     }
-    fn human(&self, words: &str) {
+    pub fn human(&self, words: &str) -> String {
         let payload = json!({"session_id": SESSION, "cwd": self.root,
             "hook_event_name": "UserPromptSubmit", "prompt": words});
-        ok(self.run(&["human-turn"], &payload.to_string()));
+        ok(self.run(&["human-turn"], &payload.to_string())).all()
     }
     fn state(&self) -> PathBuf {
         self.base.join(&self.fx.project().config.project_id)
@@ -3550,7 +3550,7 @@ fn the_record(m: &Machine, log: &Path) -> String {
     taken["problem"].as_str().unwrap().to_string()
 }
 
-const TAKE: [&str; 4] = ["head", "accept", "--quote", "Take the log"];
+pub const TAKE: [&str; 4] = ["head", "accept", "--quote", "Take the log"];
 
 /// A working machine: one line was changed and the last two are gone. The remote holds all of them. The "no", the output
 /// and the record say the same: what is wrong, and each line that goes.
@@ -3723,7 +3723,7 @@ fn run_printed(m: &Machine, o: &Out) {
 }
 
 /// The same for the first commands that hold `part`.
-fn run_printed_by(m: &Machine, o: &Out, part: &str) {
+pub fn run_printed_by(m: &Machine, o: &Out, part: &str) {
     let (code, said) = again(m, o, part);
     assert_eq!(code, 0, "{said}: {}", o.all());
 }
@@ -3735,7 +3735,7 @@ fn stops((code, said): (i32, String)) {
 }
 
 /// Run them, also when they were run before. Gives the code they end with and all that they print.
-fn again(m: &Machine, o: &Out, part: &str) -> (i32, String) {
+pub fn again(m: &Machine, o: &Out, part: &str) -> (i32, String) {
     let is_step = |w: &&str| w.starts_with("git -C") || w.starts_with("{ test -e ");
     let command = o.stderr.split('`').find(|w| is_step(w) && w.contains(part));
     let command = command.unwrap_or_else(|| panic!("no command: {}", o.all()));
@@ -3873,7 +3873,7 @@ fn says(m: &Machine, session: &str, words: &str) {
 }
 
 /// Three lines in the intent's log that a test can change.
-fn three_lines(m: &Machine) -> PathBuf {
+pub fn three_lines(m: &Machine) -> PathBuf {
     for w in ["/tmp/a", "/tmp/b", "/tmp/c"] {
         m.bf(&["cleanup", "add", "copy", w, "--why", "x"]);
     }
@@ -3887,13 +3887,13 @@ fn change(log: &Path, from: &str, to: &str) {
 }
 
 /// A second intent with a session of its own.
-fn second_intent(m: &Machine) {
+pub fn second_intent(m: &Machine) {
     says(m, OTHER, "Please make an intent named second.");
     let args = ["intent", "new", "second", "--quote", "make an intent named second"];
     ok(by(m, OTHER, &args, ""));
 }
 
-const TAKEN: &str = "Take the log.";
+pub const TAKEN: &str = "Take the log.";
 
 /// What the human was told was about the log as it lay there. When it is changed again, it is told again.
 #[test]
@@ -4110,6 +4110,106 @@ fn every_command_that_calls_a_log_broken_tells_all_of_it() {
     }
 }
 
+/// A byte that is no text in the first line is damage of the log and no sign of the old flow, whatever
+/// the rest of the line says. The way back is printed.
+#[test]
+fn a_first_line_with_a_byte_that_is_no_text_is_damage_and_no_old_run() {
+    for part in ["\"at\":\"", "\"kind\":\""] {
+        let n = net();
+        let m = n.first();
+        let log = three_lines(&m);
+        n.sync();
+        let good = fs::read(&log).unwrap();
+        let text = String::from_utf8(good.clone()).unwrap();
+        let mut bad = good.clone();
+        bad[text.find(part).unwrap() + part.len()] = 0xff;
+        fs::write(&log, &bad).unwrap();
+        for command in [&["status"][..], &["next"], &["doctor"], &["log", "--verify"]] {
+            let said = m.run(command, "").all();
+            assert!(!said.contains("oldrun") && !said.contains("earlier flow"), "{part} {command:?}: {said}");
+        }
+        m.human(TAKEN);
+        let o = m.run(&TAKE, "");
+        assert!(!o.all().contains("oldrun"), "{part}: {}", o.all());
+        assert_eq!(o.code, 2, "{}", o.all());
+        assert!(o.all().contains("cannot be read. It says which flow"), "{}", o.all());
+        run_printed(&m, &o);
+        assert_eq!(fs::read(&log).unwrap(), good);
+        m.bf(&["status"]);
+    }
+}
+
+/// A first line that is no event of either flow is damage: every command names it, and none calls the log a run of the old
+/// flow. Only a line that says so makes one.
+#[test]
+fn only_a_first_line_that_says_so_makes_an_old_run() {
+    let behind = |first: &[u8], good: &str| {
+        let rest = &good[good.find('\n').unwrap()..];
+        [first, rest.as_bytes()].concat()
+    };
+    let half = |good: &str| good.as_bytes()[..good.find('\n').unwrap() / 2].to_vec();
+    type Bad<'a> = &'a dyn Fn(&str) -> Vec<u8>;
+    // Whether the line is there and cannot be read, so that a taking needs an older version of the log first.
+    let rows: [(&str, bool, Bad); 10] = [
+        ("an empty file", false, &|_| Vec::new()),
+        ("blank lines", true, &|_| b"\n\n".to_vec()),
+        ("zero bytes for a line", true, &|good| behind(&[0; 40], good)),
+        ("zero bytes for the file", true, &|good| vec![0; good.len()]),
+        ("half a line before the others", true, &|good| behind(&half(good), good)),
+        ("half a line alone", true, &half),
+        ("no JSON", true, &|good| behind(b"not json", good)),
+        ("no event", true, &|good| behind(b"{\"seq\":1}", good)),
+        ("a list", true, &|good| behind(b"[1]", good)),
+        ("no text", true, &|good| behind(b"\xff\xfe", good)),
+    ];
+    for (name, is_unread, bad) in rows {
+        let n = net();
+        let m = n.first();
+        let log = three_lines(&m);
+        n.sync();
+        let good = fs::read_to_string(&log).unwrap();
+        fs::write(&log, bad(&good)).unwrap();
+        for command in [&["status"][..], &["next"], &["log", "--verify"], &["doctor"]] {
+            let o = m.run(command, "");
+            let said = o.all();
+            assert!(!said.contains("oldrun") && !said.contains("earlier flow"), "{name} {command:?}: {said}");
+            let is_named = ["does not verify", "chain", "shorter than it was", "cannot be read"];
+            assert!(is_named.iter().any(|w| said.contains(w)), "{name} {command:?}: {said}");
+            assert!(command == ["doctor"] || o.code != 0, "{name} {command:?}: {said}");
+        }
+        // The bytes stay as they are, whatever a command or a hook wants to write.
+        m.human("One more word.");
+        m.run(&["cleanup", "add", "copy", "/tmp/d", "--why", "x"], "");
+        assert_eq!(fs::read(&log).unwrap(), bad(&good), "{name}");
+        let said = m.run(&["intent", "list", "--all"], "").all();
+        assert!(!said.contains("earlier flow"), "{name}: {said}");
+        let said = m.run(&["oldrun", "list"], "").all();
+        assert!(said.contains("There is no run started on the old flow"), "{name}: {said}");
+        m.human(TAKEN);
+        let o = m.run(&TAKE, "");
+        assert!(!o.all().contains("oldrun"), "{name}: {}", o.all());
+        if is_unread {
+            assert_eq!(o.code, 2, "{name}: {}", o.all());
+            assert!(o.all().contains("cannot be read. It says which flow"), "{name}: {}", o.all());
+            run_printed(&m, &o);
+            assert_eq!(fs::read_to_string(&log).unwrap(), good, "{name}");
+            m.bf(&["status"]);
+        }
+    }
+    // A whole line of either flow says which one it is.
+    let old: Bad = &|good| behind(b"{\"seq\":1,\"prev\":\"\",\"kind\":\"project.init\",\"h\":\"00\"}", good);
+    let new: Bad = &|good| good.as_bytes().to_vec();
+    for (is_old, text) in [(true, old), (false, new)] {
+        let n = net();
+        let m = n.first();
+        let log = three_lines(&m);
+        let good = fs::read_to_string(&log).unwrap();
+        fs::write(&log, text(&good)).unwrap();
+        let said = m.run(&["status"], "").all();
+        assert_eq!(said.contains("oldrun"), is_old, "{said}");
+    }
+}
+
 /// Without its first line nothing says which flow a log belongs to. It is not called a run of the old flow, and the way
 /// back is printed.
 #[test]
@@ -4128,6 +4228,66 @@ fn a_log_whose_first_line_cannot_be_read_gets_the_way_back() {
     run_printed(&m, &no);
     assert_eq!(fs::read_to_string(&log).unwrap(), good);
     m.bf(&["status"]);
+}
+
+/// After a restore that took a line out, the status names the copy that holds it, and only such a copy.
+#[test]
+fn the_status_names_the_copy_that_holds_the_lines_a_restore_took_out() {
+    let n = net();
+    let m = n.first();
+    let log = three_lines(&m);
+    n.sync();
+    m.bf(&["cleanup", "add", "copy", "/tmp/not-sent", "--why", "x"]);
+    let text = fs::read_to_string(&log).unwrap();
+    fs::write(&log, text.replacen('{', "", 1)).unwrap();
+    m.human(TAKEN);
+    run_printed(&m, &m.run(&TAKE, ""));
+    let folder = m.root.join(".git");
+    fs::write(folder.join("bf-kept-00000000-events.jsonl"), "{\"h\":\"another\"}\n").unwrap();
+    // Every command says it, each time.
+    let commands = [&["status"][..], &["status"], &["next"], &["log", "--verify"], &["decision", "list"]];
+    let mut copy = String::new();
+    for command in commands {
+        let said = m.run(command, "").all();
+        assert!(said.contains("the log is shorter than it was"), "{command:?}: {said}");
+        let at = said.find("`.git/bf-kept-").unwrap_or_else(|| panic!("{command:?}: {said}"));
+        copy = said[at + 6..].split('`').next().unwrap().to_string();
+        assert!(!said.contains("0 line(s)"), "{said}");
+        // The words can go into the log, so they name no folder of this machine.
+        assert!(!said.contains(&format!("{}/.git/bf-kept-", m.root.display())), "{said}");
+    }
+    let held = fs::read_to_string(folder.join(&copy)).unwrap();
+    assert!(held.contains("/tmp/not-sent"), "{held}");
+    // git's own folder can lie elsewhere. The engine finds only a workspace then, and no project folder.
+    fs::write(m.root.join("factory/workspace.toml"), "").unwrap();
+    let elsewhere = n.tmp.path().join("the-git-folder");
+    git(&m.root, &["init", "-q", "--separate-git-dir", elsewhere.to_str().unwrap()]);
+    let said = m.run(&["status"], "").all();
+    assert!(said.contains(&format!("`{copy}` in git's own folder")), "{said}");
+    fs::remove_file(elsewhere.join(&copy)).unwrap();
+    let said = m.run(&["status"], "").all();
+    assert!(said.contains("the log is shorter than it was") && !said.contains("bf-kept-"), "{said}");
+}
+
+/// A copy that holds nothing more than the log brings nothing back, so it is not named.
+#[test]
+fn a_copy_that_holds_no_more_than_the_log_is_not_named() {
+    for holds_more in [false, true] {
+        let n = net();
+        let m = n.first();
+        let log = three_lines(&m);
+        let text = fs::read_to_string(&log).unwrap();
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines.remove(lines.len() - 2);
+        let short = format!("{}\n", lines.join("\n"));
+        fs::write(&log, &short).unwrap();
+        let copy = m.root.join(".git/bf-kept-11111111-events.jsonl");
+        fs::write(&copy, if holds_more { &text } else { &short }).unwrap();
+        let said = m.run(&["status"], "").all();
+        assert!(said.contains("the log is shorter than it was"), "{said}");
+        assert_eq!(said.contains("bf-kept-11111111"), holds_more, "{said}");
+        assert_eq!(said.contains("holds 1 line(s)"), holds_more, "{said}");
+    }
 }
 
 /// A step that brings an older version back writes over lines that were not sent. Run as it is printed, it keeps them.
@@ -4318,7 +4478,7 @@ fn a_sync_from_another_branch_carries_no_bad_line_and_no_short_log() {
 fn a_sync_from_another_branch_writes_over_no_log_that_it_cannot_carry() {
     let own = "factory/log/events.jsonl";
     let second = "factory/spaces/default/intents/second/log/events.jsonl";
-    for (path, how) in [(own, "first line"), (own, "no text"), (second, "a file"), (second, "a loop"), (own, "no break"), (second, "no break")] {
+    for (path, how) in [(own, "first line"), (own, "no text"), (second, "a file"), (second, "a loop"), (own, "no break"), (second, "no break"), (own, "no text, no break"), (second, "no text, no break"), (second, "a new line, no break")] {
         let n = net();
         let there = n.cloud("there");
         there.bf(&["status"]);
@@ -4335,6 +4495,8 @@ fn a_sync_from_another_branch_writes_over_no_log_that_it_cannot_carry() {
             "first line" => bad[0] = b'x',
             "no text" => bad.insert(2, 0xff),
             "no break" => bad = b"{\"kind\":\"My own text".to_vec(),
+            "no text, no break" => bad = b"{\"kind\":\"My own \xfftext".to_vec(),
+            "a new line, no break" => bad = b"{\"kind\":\"intent.begun\",\"at\":\"\xff\"}".to_vec(),
             _ => bad = b"My own text.\n".to_vec(),
         }
         match how {

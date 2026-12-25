@@ -1,4 +1,4 @@
-//! The documents of the spaces-and-intents version (U-36, C-26): each document names the new
+//! The documents of the spaces-and-intents version: each document names the new
 //! commands, flags and fields, the section of defaults for old projects exists, and no document
 //! holds a person, a home path or a private link.
 

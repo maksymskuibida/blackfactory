@@ -1,4 +1,4 @@
-//! Probes of the K-3 checkpoint review, round 1. Each test asserts the right answer, so a probe that
+//! Probes of the engine. Each test asserts the right answer, so a probe that
 //! exposes a fault fails until the fault is fixed.
 
 use crate::common;
@@ -35,6 +35,6 @@ fn probe_p5_git_takes_no_cacheinfo_with_an_equals_sign() {
     assert!(!o.status.success(), "git took the form with an equals sign");
 }
 
-// ---- the replay of a fix opening (R-94)
+// ---- the replay of a fix opening
 
 

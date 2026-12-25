@@ -1,4 +1,4 @@
-//! The marked block of an accepted rule in its layer's file (D-64, H-12): written exactly as given,
+//! The marked block of an accepted rule in its layer's file: written exactly as given,
 //! removed with all other text left as it was, and the fixed lines of a rule section.
 //!
 //! A block opens with a comment line holding `bf:rule` and the rule's id and closes with a comment

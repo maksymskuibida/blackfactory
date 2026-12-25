@@ -1,4 +1,4 @@
-//! The command's context (C-49, D-227): what a command loads of the log and of the other intents, loaded once and handed down as a parameter.
+//! The command's context: what a command loads of the log and of the other intents, loaded once and handed down as a parameter.
 //!
 //! `Cx` holds the project and one cell for each of: the workspace state, the folded state of the intent's
 //! log and each other intent's summary. A cell is filled the first time a function asks for it, once: the
@@ -65,7 +65,7 @@ pub struct Cx {
 }
 
 /// Another intent's summary a context read, and what shows a later write of it. The stat key of its file is
-/// taken before the read and again after it (F-881): a write by another process between the two leaves the
+/// taken before the read and again after it: a write by another process between the two leaves the
 /// content newer than the key, so such a summary is `settled: false` and the next renewal reads it again;
 /// the read's own write (a summary built and stored) is settled, its key taken after the store.
 pub(crate) struct HeldSummary {
@@ -141,7 +141,7 @@ impl Cx {
     }
 
     /// A context that reads and writes no cache part and reads nothing until a function asks: the form the
-    /// thin forms of C-66's `PENDING` build for their one call, so they never act on a cache part.
+    /// thin forms of the `PENDING` build for their one call, so they never act on a cache part.
     pub fn uncached(p: &Project) -> Cx {
         let mut cx = Cx::new(p);
         cx.cache = false;
@@ -175,7 +175,7 @@ impl Cx {
         self.ensure_ws()
     }
 
-    /// The origin of the intent's items (D-228), from the marker and the workspace state held.
+    /// The origin of the intent's items, from the marker and the workspace state held.
     pub fn origin(&mut self) -> Origin {
         let moved = match self.ensure_ws() {
             Ok(()) => self.ws.as_ref().and_then(|w| w.st.moved_first),

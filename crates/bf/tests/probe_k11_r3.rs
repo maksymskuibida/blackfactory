@@ -1,5 +1,5 @@
 //! A message that moved a session is used, so it decides
-//! nothing else afterwards (D-52: a gate and a switch each take a message of their own).
+//! nothing else afterwards (a gate and a switch each take a message of their own).
 use crate::common;
 use common::*;
 use serde_json::json;

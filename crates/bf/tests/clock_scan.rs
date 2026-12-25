@@ -1,4 +1,4 @@
-//! R-121 acceptance 1, C-60: no default-suite test is decided by a clock but a hang guard of at least 20 s.
+//! No default-suite test is decided by a clock but a hang guard of at least 20 s.
 //!
 //! The default suite is every test but those the timing rule selects (every test of `timing.rs`, every test
 //! whose name begins with `timing_`, and the sandbox cost test of `controls.rs`). A test is decided by a clock

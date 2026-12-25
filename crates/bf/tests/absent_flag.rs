@@ -1,4 +1,4 @@
-//! The human-absent flag (U-67, R-72, D-93, D-94): set only by the human's own command in a conductor
+//! The human-absent flag: set only by the human's own command in a conductor
 //! session of the run, released only by their yes there, and kept in the run's log.
 
 use crate::common;
@@ -306,7 +306,7 @@ fn the_signed_table_carries_the_flag() {
     say(&fx, "s1", "hello");
     let t: Value =
         serde_json::from_str(&std::fs::read_to_string(fx.project().guard_path()).unwrap()).unwrap();
-    // The entry lies in the section of the run's intent (D-53).
+    // The entry lies in the section of the run's intent.
     let entry = &t["sections"][0]["absent"];
     assert_eq!(entry["on"], true);
     assert_eq!(entry["returning"], json!(["s1"]));

@@ -1,4 +1,4 @@
-//! The holds the log's own code takes (C-48, D-244): the shared and exclusive holds of the workspace
+//! The holds the log's own code takes: the shared and exclusive holds of the workspace
 //! lock and the intent's log lock, the repository locks and the leaf lock of the note of the main
 //! branch. Each decides only on the log, head and note it holds, never on a command's context, so
 //! only `events/` and `statecache/` call them.
@@ -49,7 +49,7 @@ pub fn state_leaf(p: &Project, file: &str, what: &str) -> R<EngineLock> {
     super::state_leaf(p, file, what)
 }
 
-/// The lock of the one file of the note of the main branch (D-55), a leaf.
+/// The lock of the one file of the note of the main branch, a leaf.
 pub fn main_note_file(p: &Project, what: &str) -> R<EngineLock> {
     take_at(
         p.workspace_lock_path("locks/main-note.lock"),

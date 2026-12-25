@@ -1,4 +1,4 @@
-//! The edit copy of a space's files (C-13, D-65, TH-1, U-28): the copy, the listing with its hash, the
+//! The edit copy of a space's files: the copy, the listing with its hash, the
 //! acceptance on the human's own words with the guard's one-use pass, the drop, and the look that puts
 //! back every write the engine did not make with its text kept outside the project.
 

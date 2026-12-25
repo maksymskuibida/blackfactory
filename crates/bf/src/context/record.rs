@@ -103,12 +103,12 @@ pub fn append(p: &Project, kind: &str, data: Value) -> R<Value> {
 }
 
 /// Append several events in one write to the log of the intent in hand, so a process cut off leaves
-/// none of them or all of them (R-34).
+/// none of them or all of them.
 pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
     append_many_at(p, Place::Intent, items)
 }
 
-/// The projects whose guard table an append could not renew: the end of the command tries again (C-48).
+/// The projects whose guard table an append could not renew: the end of the command tries again.
 static GUARD_DUE: std::sync::Mutex<Vec<Project>> = std::sync::Mutex::new(Vec::new());
 
 fn leave_guard_due(p: &Project) {
@@ -161,7 +161,7 @@ pub fn append_many_at_known(
     }
 }
 
-/// The short section (C-48, D-230): under the log's exclusive lock stat the log, read the head and the
+/// The short section: under the log's exclusive lock stat the log, read the head and the
 /// bytes after the cached length, check them as the warm path does, write the lines and the head. When
 /// the bytes do not extend the cached head, nothing is written and `NotExtending` comes back.
 pub fn append_items_at(
@@ -223,7 +223,7 @@ fn append_items(
         let _ = takein::run(p);
     }
     // The conductor mark is set once the log's lock is let go, so the renewal of the guard table, which
-    // takes the workspace lock that ranks before it, is not refused (D-51, D-53).
+    // takes the workspace lock that ranks before it, is not refused.
     crate::session::note_event_kinds(p, &written.kinds);
     let renews = matches!(behind, Behind::Cached(_)) && written.is_guard_input;
     if let Some(owed) = owed.filter(|_| renews) {
@@ -238,7 +238,7 @@ fn append_items(
 }
 
 impl Cx {
-    /// Append events to the intent's log through the context: the short section of C-48 from the head the
+    /// Append events to the intent's log through the context: the short locked section from the head the
     /// context holds, with the events folded in. When the section answers `NotExtending` the context takes
     /// the log whole once, outside the lock, and calls the section again, refusing on a second miss.
     pub fn append(&mut self, items: Vec<Item>) -> R<Vec<Value>> {

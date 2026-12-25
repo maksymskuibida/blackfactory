@@ -168,7 +168,7 @@ t = sys.stdin.read()
 v = json.JSONDecoder().raw_decode(t[t.find("{"):])[0]
 kind, why = sys.argv[1:3]
 out = []
-for it in v.get("items", []):          # one line for each edit; journey J-4 checks the shape with fingerprints
+for it in v.get("items", []):          # one line for each edit; the journey that edits a promise checks the shape with fingerprints
     out.append("- %s | %s | %s" % (it["id"], kind, why))
 print("\n".join(out))
 ' "$kind" "$why" >"$file"

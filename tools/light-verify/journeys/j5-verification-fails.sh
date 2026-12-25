@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# J-5: the final verification fails.
+# The final verification fails.
 # A failing verification is recorded and the final gate says no. After a fix a fresh verification passes. A
 # verification goes stale when the promises or the content change, and is current again when they come back.
 # Usage: BF=/path/to/bf ./j5-verification-fails.sh

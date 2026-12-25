@@ -9,12 +9,12 @@ use std::fs;
 pub mod guards;
 pub mod raw;
 
-/// The rank of a lock in the one order of D-50: the step locks, the intent's engine lock, the repository locks by
+/// The rank of a lock in the one order: the step locks, the intent's engine lock, the repository locks by
 /// name, the workspace lock, the intent's log lock. A command takes the locks it needs in this order
 /// and never the other way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rank {
-    /// The step locks (D-244): `rotation`, `turn` and `unit_report`, taken bare at the start of a step,
+    /// The step locks: `rotation`, `turn` and `unit_report`, taken bare at the start of a step,
     /// before the engine lock. A thread holds at most one of them.
     Step = 0,
     Engine = 1,
@@ -31,7 +31,7 @@ thread_local! {
     static HELD: HeldList = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// What a lock file holds about its holder, as data (TH-11): the process, the command, the space and
+/// What a lock file holds about its holder, as data: the process, the command, the space and
 /// the intent. It is printed in no line.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Holder {
@@ -287,7 +287,7 @@ pub fn inspect(path: &std::path::Path) -> HeldLock {
 /// The leaf locks of the state folder.
 const STATE_LEAVES: [&str; 2] = ["sessions.lock", "marked.lock"];
 
-/// Every lock of the workspace that exists as a file, each with its holder (D-50, TH-11): the
+/// Every lock of the workspace that exists as a file, each with its holder: the
 /// engine and log lock of every intent, the repository locks and the workspace lock. Given as data
 /// to `bf doctor --json`; no line of the terminal names a holder.
 pub fn held(p: &Project) -> Vec<HeldLock> {
@@ -449,8 +449,8 @@ pub fn state_leaf(p: &Project, file: &str, what: &str) -> R<EngineLock> {
 /// The workspace lock: the workspace log and its head, the guard table, a session's choice, the
 /// files of a space the engine writes, the registry. Held for one step only, never while a check runs.
 ///
-/// This form stays only until U-238 removes the thin forms; a new caller takes the guards of
-/// `lock::guards`, which renew the context under the lock (D-244, F-724).
+/// This form stays only until a later change removes the thin forms; a new caller takes the guards of
+/// `lock::guards`, which renew the context under the lock.
 pub fn workspace(p: &Project, what: &str) -> R<EngineLock> {
     ordered(
         p,
@@ -463,8 +463,8 @@ pub fn workspace(p: &Project, what: &str) -> R<EngineLock> {
 
 /// The lock of the intent's log, for an append and the change of its head.
 ///
-/// This form stays only until U-238 removes the thin forms; a new caller takes the guards of
-/// `lock::guards`, which renew the context under the lock (D-244, F-724).
+/// This form stays only until a later change removes the thin forms; a new caller takes the guards of
+/// `lock::guards`, which renew the context under the lock.
 pub fn intent_log(p: &Project, what: &str) -> R<EngineLock> {
     ordered(p, Rank::Log, p.engine_lock_file("log.lock"), what, false)
 }

@@ -6,7 +6,7 @@ use crate::refusal::R;
 use crate::statecache::Cx;
 
 /// The context the status line speaks of: the session is the one the harness names in its input, so its
-/// own file names the intent, also in a workspace with several intents and none chosen (S-23, R-4).
+/// own file names the intent, also in a workspace with several intents and none chosen.
 pub(crate) fn line_context(args: &Args, make_cx: &MakeCx) -> R<Cx> {
     checked(&line_args(args), make_cx)
 }

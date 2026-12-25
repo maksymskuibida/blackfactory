@@ -183,7 +183,7 @@ pub(crate) fn log_from_bytes_with(
                     ));
                 }
                 // The name inside the seal: a line whose name is not the place it lies in is
-                // refused; a line with no name verifies only in the flat place (TH-9).
+                // refused; a line with no name verifies only in the flat place.
                 if chain_ok {
                     let named = m.get(head::PLACE_KEY).and_then(|v| v.as_str());
                     if named != want_name.as_deref() {
@@ -224,13 +224,16 @@ pub(crate) fn log_from_bytes_with(
     match head {
         Some((count, last_hash)) => {
             if (events.len() as u64) < count {
-                head_error = Some(strings::t(
+                let short = strings::t(
                     "sweep_core.events.load_log_unlocked.4",
                     &[
                         ("len", &events.len().to_string()),
                         ("count", &count.to_string()),
                     ],
-                ));
+                );
+                let copy = super::damage::kept_copy(p, &events, &last_hash);
+                let all: Vec<String> = [Some(short), copy].into_iter().flatten().collect();
+                head_error = Some(all.join("; "));
             } else if count > 0
                 && events[count as usize - 1]["h"].as_str() != Some(last_hash.as_str())
             {
@@ -258,7 +261,7 @@ pub(crate) fn log_from_bytes_with(
     }
 }
 
-/// The cold path (C-48): the closed parts in order, then the open part, every link and HMAC, every
+/// The cold path: the closed parts in order, then the open part, every link and HMAC, every
 /// closed part against the hash its `log.rotated` event carries, every snapshot file an event names
 /// against its sealed hash, and the head. Events count across the parts; `valid_len` and `file_len`
 /// are those of the open part.
@@ -332,7 +335,7 @@ pub(crate) fn whole_text(p: &Project, place: Place) -> R<(Vec<u8>, Vec<usize>)> 
 }
 
 /// The whole check of the workspace log, taken by the signed steps until the context's cold form does
-/// it for them (U-240): one `load_whole`, refused with the texts of `require_chain` when the log's chain
+/// it for them: one `load_whole`, refused with the texts of `require_chain` when the log's chain
 /// or its head does not hold.
 pub fn require_whole_workspace(p: &Project) -> R<()> {
     refuse_damaged(Place::Workspace, &load_whole(p, Place::Workspace)?)

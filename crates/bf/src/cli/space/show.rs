@@ -1,4 +1,4 @@
-//! `bf space show` (S-14): what a space holds and the writes put back. It prints the layers, the
+//! `bf space show`: what a space holds and the writes put back. It prints the layers, the
 //! templates, the documents read or not read, the notes of code knowledge and the change that waits.
 //! `--put-back <n>` goes to the put-back of `spacefiles::edit`.
 
@@ -15,7 +15,7 @@ pub(crate) fn cmd_show(args: &Args, make_cx: &MakeCx) -> R<()> {
     let p = Project::discover_workspace(&start_dir(args))?;
     let mut cx = make_cx(&p);
     if args.flag("put-back").is_some() {
-        // The text found was written by another hand: no worker reads it (D-65, TH-1).
+        // The text found was written by another hand: no worker reads it.
         if args.flag("token").is_some() || super::super::token_place(args).is_some() {
             return Err(crate::refusal::from_key(
                 "cli.refusal.put_back.workers",
@@ -26,7 +26,7 @@ pub(crate) fn cmd_show(args: &Args, make_cx: &MakeCx) -> R<()> {
     let ctx = context_of(args)?;
     if let Some(n) = args.flag("put-back") {
         let mut v = spacefiles::edit::put_back(&cx, n)?;
-        // The context line names the space the event belongs to, not the calling session's (S-14).
+        // The context line names the space the event belongs to, not the calling session's.
         v["intent"] = serde_json::Value::Null;
         if args.has("json") {
             println!("{}", super::super::data_pretty(args, &v));

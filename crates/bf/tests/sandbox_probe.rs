@@ -1,7 +1,7 @@
-//! U-116 (E-1): the engine asks whether the sandbox works only at the first git call or check that
+//! The engine asks whether the sandbox works only at the first git call or check that
 //! needs it, not at every load of the policy. A process that runs no git starts no probe, one that runs
 //! git starts exactly one, and git still runs under the sandbox when the policy asks for it. The probes
-//! are counted through the test build's `BF_TEST_PROBE_LOG` (C-3).
+//! are counted through the test build's `BF_TEST_PROBE_LOG`.
 
 use crate::common;
 use common::*;
@@ -187,14 +187,14 @@ fn git_runs_under_the_sandbox_when_the_policy_asks() {
         return;
     }
     if !bf::sandbox::available() {
-        // On macOS the probe fails only inside the engine's own sandbox (a check run of X-205), where a
+        // On macOS the probe fails only inside the engine's own sandbox (a check run), where a
         // second sandbox cannot start. Anywhere else a failed probe is a failure, never a silent pass.
         assert!(
             inside_the_engines_sandbox(),
             "sandbox-exec does not work on this Mac outside the engine's sandbox: the denied write was not checked"
         );
         // Inside the engine's sandbox the engine's own git runs unsandboxed, and says so. The denied
-        // write is proven only by a run outside it, and the receipt tells which: a run of X-205 whose
+        // write is proven only by a run outside it, and the receipt tells which: a run whose
         // receipt says `sandbox = "sandbox-exec"` took this branch and did not check the denied write.
         let fx = Fx::sandboxed();
         let doctor = fx.must(&["doctor"]).all();

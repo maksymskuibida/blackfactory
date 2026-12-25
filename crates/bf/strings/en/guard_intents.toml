@@ -1,5 +1,5 @@
 # Strings of the guard table with a section for each intent and of the rules that fence one intent from
-# another (C-6, D-53, TH-7, TH-8, TH-11). Keys are quoted and flat.
+# another. Keys are quoted and flat.
 
 # The step a command that renews the table names when it waits for the workspace lock.
 "guard_intents.table.lock_step" = "write the guard table"
@@ -58,4 +58,4 @@
 "guard_intents.fault.because" = "the guard failed inside while it judged this call; a call it cannot judge is refused, never let through"
 "guard_intents.fault.step" = "Run the call again; if it is refused again, tell the human, and run `bf doctor`."
 "guard_intents.fault.worked" = "The guard judges the call without a fault."
-# A write of a session tied to an intent into the workspace's shared drafts or pages folder (J17).
+# A write of a session tied to an intent into the workspace's shared drafts or pages folder.

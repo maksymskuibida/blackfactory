@@ -1,4 +1,4 @@
-//! The guard table (component: the guard table, C-6, D-53, TH-7): the writing of `.bf/guard.json`, one
+//! The guard table (component: the guard table): the writing of `.bf/guard.json`, one
 //! signed file for the whole workspace. It holds one section for each intent that exists, each with the
 //! space, the intent, the count and the last hash of the log it was built from, its working copies and
 //! its human-absent entry, and the rows of the sessions (their space, intent and conductor mark).
@@ -43,7 +43,7 @@ impl Project {
     }
 
     /// The last table, when it is whole, signed with the key and not older than the counter. `None` for
-    /// any other table, which is then built again from the logs (TH-7).
+    /// any other table, which is then built again from the logs.
     fn last_table(&self) -> Option<Value> {
         let text = fs::read_to_string(self.guard_path()).ok()?;
         let mut table: Value = serde_json::from_str(&text).ok()?;
@@ -96,17 +96,17 @@ impl Project {
     }
 
     /// The section of one intent, built from that intent's state: its working copies by path, space and
-    /// intent, the files each may write, and its human-absent entry (R-12, D-53).
+    /// intent, the files each may write, and its human-absent entry.
     fn build_section(&self, cx: &mut Cx, space: &str, intent: &str) -> R<Value> {
         let q = self.clone().with_intent(space, intent)?;
         // The head is read first, then the state: an append writes its line before it moves the head, so
         // the rows are never older than the stamp, and a stamp left behind by an append meanwhile makes
-        // the next renewal build the section again, never stale rows that read as current (TH-7). No lock
+        // the next renewal build the section again, never stale rows that read as current. No lock
         // of the log is held across the replay: each load takes it only for its read of the file.
         let (count, hash) = q.head_of(space, intent);
         // The log of a run of the old flow is never replayed by the one flow: its section names no copy
         // and no flag.
-        if crate::hook::shape::of(&q) == crate::hook::shape::Shape::Old {
+        if crate::hook::shape::of(&q).is_closed() {
             return Ok(json!({
                 "space": space,
                 "intent": intent,
@@ -141,7 +141,7 @@ impl Project {
     }
 
     /// Where an intent's own folders lie, as paths from the workspace root: the drafts, the pages and the
-    /// idea file, the only paths an agent of a session tied to that intent writes there (D-53).
+    /// idea file, the only paths an agent of a session tied to that intent writes there.
     fn intent_entry(&self, space: &str, intent: &str) -> R<Value> {
         let q = self.clone().with_intent(space, intent)?;
         Ok(json!({
@@ -183,7 +183,7 @@ impl Project {
     }
 
     /// Rewrite `.bf/guard.json`. Called by every command that changes state, and at a tie and a switch of
-    /// a session. It takes the workspace lock first and reads the last table only then (TH-7).
+    /// a session. It takes the workspace lock first and reads the last table only then.
     pub fn write_guard(&self) -> R<()> {
         write(&mut Cx::uncached(self))
     }
@@ -297,8 +297,8 @@ pub fn write(cx: &mut Cx) -> R<()> {
     p.write_table(hold.cx())
 }
 
-/// The harness's session folder and transcript folder as the signed table carries them (C-6, D-51): each
-/// as an absolute folder resolved by the one resolver of C-3 and, beside it, its real path, and the names
+/// The harness's session folder and transcript folder as the signed table carries them: each
+/// as an absolute folder resolved by the one resolver and, beside it, its real path, and the names
 /// of the two session variables. With no home for the account no folder is written, and the guard then
 /// denies by the `~` form and the parts below the home alone.
 pub(crate) fn harness_folders() -> Value {

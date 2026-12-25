@@ -209,7 +209,7 @@ pub(super) fn wider(
 
 /// The project with no run in hand, where the run in hand is one of the old flow: its log is not read.
 fn with_no_old_run(mut p: Project) -> Project {
-    if super::shape::of(&p) == super::shape::Shape::Old {
+    if super::shape::of(&p).is_closed() {
         p.layout.intent = None;
     }
     p
@@ -421,7 +421,7 @@ fn before_this_tool(place: &Place, payload: &Value, make_cx: &MakeCx) -> Option<
     }
     let p = crate::cli::hook::open_project(dir, session)?;
     // A run of the old flow is told of a leak and of nothing else.
-    let old = super::shape::of(&p) == super::shape::Shape::Old;
+    let old = super::shape::of(&p).is_closed();
     let has_table = has_table && !old;
     let state = p.state_dir();
     let mut texts = Vec::new();

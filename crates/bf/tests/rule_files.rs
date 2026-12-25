@@ -1504,11 +1504,29 @@ fn first_design_page(r: &Rules) -> String {
     r.write("factory/policy.md", &format!("{policy}\n{WAY}"));
     r.ends();
     assert_eq!(r.read("factory/policy.md"), format!("# Policy\n\n{WAY}"));
+    design_page(r)
+}
+
+/// The page of a design gate over one promise.
+fn design_page(r: &Rules) -> String {
     let records = r.fx.project().records_dir();
     fs::create_dir_all(&records).unwrap();
     fs::write(records.join("a.md"), "# A\n\n- N-1 | promise | It works.\n").unwrap();
     let opened = r.fx.must(&["gate", "open", "plan", "--kind", "design", "--json"]).json();
     fs::read_to_string(opened["data_json"].as_str().unwrap()).unwrap()
+}
+
+/// A log only grows, so a very large text does not go into it. The question about the edit stays.
+#[test]
+fn a_very_large_policy_is_noticed_by_its_hash_alone() {
+    let r = Rules { fx: Fx::new_real().light() };
+    r.write("factory/policy.md", &format!("# Policy\n\n{WAY}{}", "One more line.\n".repeat(20_000)));
+    let page = design_page(&r);
+    assert!(on_page(&page, "P-1")["facts"].is_null(), "the page holds the text");
+    let lines = r.fx.intent_log_lines();
+    let noticed: Vec<&Value> = lines.iter().filter(|l| l["kind"] == "policy.noticed").collect();
+    assert_eq!(noticed.len(), 1);
+    assert!(noticed[0]["hash"].is_string() && noticed[0]["text"].is_null());
 }
 
 #[test]
@@ -1520,8 +1538,10 @@ fn the_first_design_page_of_a_new_project_asks_nothing_about_a_title() {
     assert!(r.row("P-").is_none(), "{:?}", r.list());
     let page = first_design_page(&r);
     assert!(page.contains("N-1"), "{page}");
-    assert!(!page.contains("RP-") && !page.contains("# Policy"), "{page}");
-    assert!(page.contains("\"P-1\""), "{page}");
+    assert!(!page.contains("RP-"), "{page}");
+    // The question about the edit shows what was added.
+    let asked = on_page(&page, "P-1");
+    assert_eq!(asked["facts"], json!([{"k": "now", "value": format!("# Policy\n\n{WAY}")}]));
     assert!(r.lines("rulefile.proposed").is_empty());
     assert_eq!(r.accepted("factory/policy.md").as_deref(), Some("# Policy\n"));
 }
@@ -1544,6 +1564,33 @@ fn a_title_that_is_left_of_a_longer_text_shows_in_the_next_intent() {
     let o = r.fx.must(&[&["decision", "list", "--json"][..], &second].concat()).json();
     let ids: Vec<&str> = o["open"].as_array().unwrap().iter().filter_map(|e| e["id"].as_str()).collect();
     assert!(ids.contains(&"P-1"), "{o}");
+}
+
+/// The item of a gate page with this id.
+fn on_page(page: &str, id: &str) -> Value {
+    let data: Value = serde_json::from_str(page).unwrap();
+    let sections = data["sections"].as_array().unwrap().iter();
+    let groups = sections.flat_map(|s| s["groups"].as_array().unwrap());
+    let mut items = groups.flat_map(|g| g["items"].as_array().unwrap());
+    items.find(|i| i["id"] == id).unwrap_or_else(|| panic!("{id}: {page}")).clone()
+}
+
+/// A second edit of the policy shows the text that the human saw last beside the new one.
+#[test]
+fn a_later_edit_of_the_policy_shows_both_texts() {
+    let r = Rules { fx: Fx::new_real().light() };
+    let texts = [format!("# Policy\n\n{WAY}"), format!("# Policy\n\n{WAY}In pairs.\n")];
+    r.starts();
+    for text in &texts {
+        r.write("factory/policy.md", text);
+        r.fx.must(&["next"]);
+    }
+    let page = design_page(&r);
+    let of = |k: &str, text: &str| json!({"k": k, "value": text});
+    assert_eq!(on_page(&page, "P-1")["facts"], json!([of("now", &texts[0])]));
+    // The text before is called that and not approved: the human has answered nothing yet.
+    let both = [of("before", &texts[0]), of("now", &texts[1])];
+    assert_eq!(on_page(&page, "P-2")["facts"], json!(both));
 }
 
 #[test]

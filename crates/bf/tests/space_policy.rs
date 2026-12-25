@@ -1,4 +1,4 @@
-//! C-8, D-56, D-57: the policy of each space.
+//! The policy of each space.
 
 #[test]
 fn a_policy_file_of_before_reads_with_the_defaults_for_what_it_lacks() {

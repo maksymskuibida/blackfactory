@@ -1,15 +1,15 @@
 # Strings of the group `git`: keys are quoted and flat, `"cli.git.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
-# The steps a repository's lock is held for (D-50), as the wait for it names them.
+# The steps a repository's lock is held for, as the wait for it names them.
 "git.lock.step.sync" = "bring in the main branch from its remote"
 
 # The names of the steps a refusal about a moved branch is given for.
 
 # The main checkout is not on the main branch, or git itself refused the merge.
 
-# A branch whose tip does not descend from the commit the engine left it at (TH-8, D-54).
+# A branch whose tip does not descend from the commit the engine left it at.
 
 # A checkpoint branch that moved after it was closed: no receipt describes what it holds now.
 
-# The main branch holds work of another intent that the checkpoint lacks (D-55).
+# The main branch holds work of another intent that the checkpoint lacks.

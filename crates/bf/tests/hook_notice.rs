@@ -1,4 +1,4 @@
-//! U-144 (D-51, D-52, C-3, C-5, R-4, TH-4): the engine ties no session on its own; the hook records the
+//! The engine ties no session on its own; the hook records the
 //! message of a session with no intent in the workspace log and gives the notice that asks the agent
 //! to ask the human which intent to choose; every turn holds whether the notice came first and no mark;
 //! a payload with no session id is a message with no session id.
@@ -359,7 +359,7 @@ fn the_notice_with_no_open_intent_and_for_a_session_in_a_space_uses_its_own_keys
 fn an_empty_notice_key_hides_only_its_line() {
     // A key with no text gives an empty text and the build refuses an empty text, so a test cannot
     // empty a key of the compiled table: it gives the notice's builder a lookup that answers empty for
-    // one key at a time, as the table does for a key that has no text (D-37).
+    // one key at a time, as the table does for a key that has no text.
     let table = |skip: &'static str| {
         move |k: &str, v: &[(&str, &str)]| {
             if k == skip {
@@ -659,7 +659,7 @@ fn a_payload_with_no_session_id_is_refused_when_the_policy_lists_sessions() {
 fn a_log_with_a_marked_turn_replays_as_before() {
     let fx = Fx::light_intent();
     let p = fx.project();
-    // A log a build of the unclosed checkpoint K-11 wrote: a turn with `mark = true`, none of the
+    // A log an unreleased build wrote: a turn with `mark = true`, none of the
     // notice's fields.
     bf::context::record::append(
         &p,
@@ -707,7 +707,7 @@ fn a_log_with_a_marked_turn_replays_as_before() {
     );
 }
 
-// ---- what a session tied to nothing reaches (D-51, D-52; findings of the second review) ---------------
+// ---- what a session tied to nothing reaches ---------------
 
 /// The text a refusal of a session that works on no intent carries.
 fn no_intent_text() -> String {

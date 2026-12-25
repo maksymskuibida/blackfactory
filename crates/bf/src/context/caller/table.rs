@@ -108,9 +108,9 @@ pub(crate) fn table_key(table: &Value, sd: &str) -> Option<String> {
     Some(key)
 }
 
-/// The project's state folder as the call finds it, by the one resolver of C-3: `BF_STATE_HOME`, else
+/// The project's state folder as the call finds it, by the one resolver: `BF_STATE_HOME`, else
 /// `XDG_STATE_HOME`, else the account's home from the account database, never `HOME`, with the table's
-/// project id under it (T-2, D-48). It reads the key and files the pass there. At most one account lookup,
+/// project id under it. It reads the key and files the pass there. At most one account lookup,
 /// and none when a state variable is set. A table that names no state id (a bare table of a test)
 /// keeps its own folder; with no home and no variable the folder is none, so no key is found.
 pub fn state_dir_at_call(table: &Value) -> String {

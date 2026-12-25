@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# J-2: the human is away.
+# The human is away.
 # The absent flag is set only by their word. A promise added while away is an open change, built on as a marked
 # guess: it blocks nothing but the final gate, and it is on the list. When the human is back the list comes first,
 # and each line takes Keep or Redo.

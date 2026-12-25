@@ -69,8 +69,8 @@
 "join.refuse.solved_held.refused" = "The remote's commits were not brought in, and nothing was pushed."
 "join.refuse.solved_held.because" = "{files} holds a text here that nobody accepted, so it does not take the place of the remote's text."
 "join.refuse.solved_held.theirs" = "Or put the remote's text into the file: `{command}<file>` shows it."
-"join.refuse.solved_held.keep" = "No commit has the text that is here, so keep a copy of it before you write over it: `{keep}`. If `cmp` prints a line, the copy is not what the file holds: run the `bf` command again and take the step it prints then."
-"join.refuse.solved_held.gone" = "Or take the file away, as the remote did. No commit has the text that is here, so this keeps a copy of it first: `{keep} && rm -- {file}`. If `cmp` prints a line, the two files differ and it changed nothing: run the `bf` command again and take the step it prints then."
+"join.refuse.solved_held.keep" = "No commit has the text that is here, so keep a copy of it before you write over it: `{keep}`. If `cmp` prints a line, the copy is not what the file holds: run the `bf` command again and take the step it prints then. If the same step stops again, remove the copy it names."
+"join.refuse.solved_held.gone" = "Or take the file away, as the remote did. No commit has the text that is here, so this keeps a copy of it first: `{keep} && rm -- {file}`. If `cmp` prints a line, the two files differ and it changed nothing: run the `bf` command again and take the step it prints then. If the same step stops again, remove the copy it names."
 "join.refuse.solved_held.again" = "Run `bf sync --solved {tip}` again after that."
 "join.refuse.solved_held.worked_when" = "`bf sync` ends with the commit it is at."
 

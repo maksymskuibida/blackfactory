@@ -20,7 +20,7 @@ fn t2_a_torn_last_line_in_the_log_is_ignored_and_healed() {
     let text = fs::read_to_string(&log).unwrap();
     assert!(!text.contains("human.tu\""), "{text}");
     // The fixture stands in for the human's words that tie the speaking session by writing its file, with
-    // no `session.switched` event, since the engine writes none with no message (D-51): the line that
+    // no `session.switched` event, since the engine writes none with no message: the line that
     // begins the intent, init, first turn, absent.session, second turn.
     assert_eq!(text.lines().count(), 5);
     assert_eq!(

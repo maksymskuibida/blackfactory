@@ -378,10 +378,14 @@ pub fn run(cx: &mut Cx, say: &mut dyn FnMut(&[String])) -> R<Report> {
 
 /// The "no" of a sync that took the unfinished end of a log away before: it says that too.
 fn told_with(e: Fail, unfinished: &[String]) -> Fail {
-    if unfinished.is_empty() {
+    let kept = crate::project::kept::to_say();
+    if unfinished.is_empty() && kept.is_empty() {
         return e;
     }
-    let line = t("join.unfinished", &[("logs", &unfinished.join(", "))]);
+    let logs = unfinished.join(", ");
+    let taken = (!logs.is_empty()).then(|| t("join.unfinished", &[("logs", &logs)]));
+    let line: Vec<String> = taken.into_iter().chain(kept).collect();
+    let line = line.join("\n");
     match e {
         Fail::Refused(mut no) => {
             no.because = [no.because, line].join("\n");
@@ -483,6 +487,7 @@ pub fn run_to(cx: &mut Cx, ask: Ask, say: &mut dyn FnMut(&[String])) -> R<Report
     sessions::settle(run.f.p, &before, &run.report.joined);
     crate::rulefiles::watch::keep_branch(&p, Some(&run.report.branch));
     let mut report = run.report;
+    report.kept = crate::project::kept::to_say();
     if report.beside.is_none() {
         report.commit = run.f.must(&["rev-parse", "--short", "HEAD"])?;
     }

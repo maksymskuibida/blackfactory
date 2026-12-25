@@ -1,6 +1,6 @@
-//! The spaces of the registry (component: the registry, C-2): creating, archiving and unarchiving a
+//! The spaces of the registry (component: the registry): creating, archiving and unarchiving a
 //! space on the human's quoted words. A space is archived only when every intent of it is archived,
-//! and never the default space (R-19, D-29). A new space moves no session; its policy file is written
+//! and never the default space. A new space moves no session; its policy file is written
 //! by the policy unit.
 
 use crate::context::used::Said;
@@ -73,7 +73,7 @@ pub fn create(cx: &mut Cx, ctx: &crate::session::Ctx, name: &str, quote: &str) -
     for f in &folders {
         std::fs::create_dir_all(f)?;
     }
-    // The space's policy file takes its sections from the default space's file (D-10).
+    // The space's policy file takes its sections from the default space's file.
     let policy = crate::policy::space::write_new_space(p, name)?;
     let mut fields = said_fields(&said);
     fields["space"] = json!(name);
@@ -81,7 +81,7 @@ pub fn create(cx: &mut Cx, ctx: &crate::session::Ctx, name: &str, quote: &str) -
         fields["policy"] = json!(h);
     }
     // The copy of the default space's organisation and stage layers goes through the one write function,
-    // so the limit holds it as it holds every write (R-20, D-65). Its hashes ride on the creation event.
+    // so the limit holds it as it holds every write. Its hashes ride on the creation event.
     let copy = crate::spacefiles::new_space_copy(p);
     if copy.is_empty() {
         crate::context::record::append_to(

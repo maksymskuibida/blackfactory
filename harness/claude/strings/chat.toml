@@ -1,4 +1,4 @@
-# Strings of the main session's chat (S-24, D-39): the copy of a question it asks, kept apart from the
+# Strings of the main session's chat: the copy of a question it asks, kept apart from the
 # skill's rules. Flat quoted keys, `"chat.some.key" = "text"`; a `{name}` is filled by the main session from what the
 # engine printed. The installer copies this file beside the skill as `chat.toml`.
 

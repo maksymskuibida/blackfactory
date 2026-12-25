@@ -1,4 +1,4 @@
-//! U-146 (D-51, D-69, R-4, R-9, S-11, S-12, S-20, J-1, TH-5): the workspace's current intent is the
+//! The workspace's current intent is the
 //! human's. Every creation makes its intent current unless it carries `--do-not-make-current`,
 //! archiving it leaves none, a switch with no session id sets it on words, and a command with no
 //! session id and none current says that no intent is chosen and names the flag `--intent`.

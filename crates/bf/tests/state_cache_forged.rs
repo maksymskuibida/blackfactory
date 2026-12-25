@@ -1,4 +1,4 @@
-//! U-210 (C-49, TH-23): a forged, stale or foreign cache part is thrown away. A part with one byte
+//! A forged, stale or foreign cache part is thrown away. A part with one byte
 //! changed, a part copied from another intent's cache, a part of each other origin (sealed with the key)
 //! and a record rewritten with its time set back are each caught.
 

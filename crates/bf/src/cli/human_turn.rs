@@ -28,7 +28,7 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
         .and_then(|c| c.as_str())
         .map(PathBuf::from)
         .unwrap_or_else(|| start_dir(args));
-    // A payload with no `session_id` is the human's message with no session id (D-51).
+    // A payload with no `session_id` is the human's message with no session id.
     let session = crate::gates::payload_session(&payload);
     let root = crate::store::layout::project_root(&dir).unwrap_or_else(|| dir.clone());
     // The start mark comes first: if the hook is stopped before the message is written, a command given
@@ -72,7 +72,7 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
         println!("{}", pretty(&json!({"recorded": recorded, "event": ev})));
     }
     // A message recorded in the workspace log, with no intent id, comes with the notice that asks the agent
-    // to ask the human which intent to choose (D-51). A session tied to no intent has no run and no flag
+    // to ask the human which intent to choose. A session tied to no intent has no run and no flag
     // to speak of.
     if !p.layout.has_intent() {
         // A session on an old run is told of the run by the stop hook, not asked to choose an intent.

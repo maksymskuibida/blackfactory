@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 pub mod check;
 pub mod space;
 
-/// The defaults of D-57: what a key that an accepted policy or an old record lacks reads. They live
+/// The defaults: what a key that an accepted policy or an old record lacks reads. They live
 /// here and nowhere else in code; no accepted copy, record or log is rewritten to add them.
 pub mod defaults {
     /// `[human] name_same_wait`.
@@ -14,9 +14,9 @@ pub mod defaults {
 }
 
 /// The sections that describe the machine, the human and the guard: one for the workspace, held in
-/// the default space's file (D-56).
+/// the default space's file.
 pub const WORKSPACE_SECTIONS: [&str; 5] = ["exec", "guard", "human", "evidence", "absent"];
-/// The sections that steer the work: each space's own (D-56).
+/// The sections that steer the work: each space's own.
 pub const SPACE_SECTIONS: [&str; 1] = ["repo"];
 
 /// The default policy file. `exec_path` and `git` are captured from the human's shell at `bf init`.
@@ -142,9 +142,9 @@ impl Default for EvidencePol {
 #[serde(default)]
 pub struct GuardPol {
     pub allow: String,
-    /// Names or prefixes of tools that run a command line or a script, added to the adapter's list (U-69).
+    /// Names or prefixes of tools that run a command line or a script, added to the adapter's list.
     pub command_tools: Vec<String>,
-    /// Names or prefixes of tools that type or send a message, added to the adapter's list (U-69).
+    /// Names or prefixes of tools that type or send a message, added to the adapter's list.
     pub input_tools: Vec<String>,
 }
 impl Default for GuardPol {
@@ -157,7 +157,7 @@ impl Default for GuardPol {
     }
 }
 
-/// The `[absent]` section: the human-absent flag (R-72, D-93).
+/// The `[absent]` section: the human-absent flag.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct AbsentPol {
@@ -199,7 +199,7 @@ pub struct HumanPol {
     /// note only. `strict`: the transcript's last human message must already be the prompt.
     pub transcript_match: String,
     /// `[human] name_same_wait`: ask for the intent's name whenever the same step waits in more than
-    /// one intent (D-57). Off by default.
+    /// one intent. Off by default.
     pub name_same_wait: bool,
 }
 fn words(l: &[&str]) -> Vec<String> {

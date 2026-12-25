@@ -8,7 +8,7 @@ use std::path::PathBuf;
 static OPENED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 /// A text file read by the hook. In the test build every file that was opened is noted, so a test can
-/// count them (T-2).
+/// count them.
 pub fn read_counted(path: &Path) -> std::io::Result<String> {
     let r = crate::missing::read_to_string(path);
     if r.is_ok() {

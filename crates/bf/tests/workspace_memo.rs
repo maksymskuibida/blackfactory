@@ -1,4 +1,4 @@
-//! T-15: the replay of the workspace log remembered between commands. It gives the state a full replay
+//! The replay of the workspace log remembered between commands. It gives the state a full replay
 //! gives, and it never hides a line changed after it was made.
 
 use crate::common;
@@ -92,7 +92,7 @@ fn workspace_memo_a_line_changed_after_the_memo_breaks_the_chain() {
     assert_ne!(text, changed);
     assert_eq!(text.len(), changed.len());
     fs::write(&path, &changed).unwrap();
-    // A warm command reads no byte before the cached length (C-48); the whole check finds the line.
+    // A warm command reads no byte before the cached length; the whole check finds the line.
     assert!(bf::state::workspace::replay_workspace(&p).unwrap().chain_ok);
     assert!(!events::load_whole(&p, Place::Workspace).unwrap().chain_ok);
     // A line changed in the tail after the memo is found by the warm command.

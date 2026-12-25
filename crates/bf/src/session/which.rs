@@ -7,7 +7,7 @@ use crate::store::Project;
 use std::path::Path;
 
 /// The workspace's current intent: what the file names, when that intent exists and is not archived.
-/// None on every project that holds no record, an old one included (D-51).
+/// None on every project that holds no record, an old one included.
 pub fn workspace_current(p: &Project) -> R<Option<(String, String)>> {
     workspace_current_cx(&mut Cx::uncached(p))
 }

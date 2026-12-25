@@ -29,7 +29,7 @@ pub enum Holds {
     Asks,
 }
 
-/// Whether the command takes the whole check of the logs, whatever a cache holds (D-229).
+/// Whether the command takes the whole check of the logs, whatever a cache holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum WholeCheck {
     No,
@@ -90,7 +90,7 @@ pub struct Row {
     needs_an_intent: bool,
     /// It has an answer of its own for a session that works on no intent.
     answers_for_no_intent: bool,
-    /// It consumes a token (D-51, R-4).
+    /// It consumes a token.
     takes_a_token: bool,
     /// It shows how a run stands, and says one sentence of a run of the old flow.
     shows_a_run: bool,
@@ -500,7 +500,7 @@ pub fn whole_check_first(args: &Args) -> bool {
     }
 }
 
-/// The steps that must take the whole check, whatever a cache holds (D-229), before they run or themselves.
+/// The steps that must take the whole check, whatever a cache holds, before they run or themselves.
 pub fn whole_check_steps() -> Vec<String> {
     let step = |row: &Row, sub: &str| ["bf", row.word, sub].join(" ").trim_end().to_string();
     let steps = ROWS.iter().flat_map(|row| match row.whole_check {
@@ -522,7 +522,7 @@ pub fn is_whole_check_step(words: &[&str]) -> bool {
     }
 }
 
-/// Whether the command answers with no intent in hand: it reads, and names that no intent is chosen (S-11, D-51), or
+/// Whether the command answers with no intent in hand: it reads, and names that no intent is chosen, or
 /// it works on the workspace alone.
 pub fn needs_no_intent(args: &Args) -> bool {
     !row_for(args).needs_an_intent
@@ -538,7 +538,7 @@ pub fn answers_for_no_intent(args: &Args) -> bool {
     row_for(args).answers_for_no_intent
 }
 
-/// Whether the command is one of the forms that consume a token (D-51, R-4).
+/// Whether the command is one of the forms that consume a token.
 pub fn takes_a_token(args: &Args) -> bool {
     row_for(args).takes_a_token
 }

@@ -1,4 +1,4 @@
-//! The harness's side of the human-absent flag (R-72, R-73, R-74, D-93): the command file, its install,
+//! The harness's side of the human-absent flag: the command file, its install,
 //! the skill's reference file, the judge's role file and skill and the documents. Each test reads the shipped text.
 
 use std::fs;

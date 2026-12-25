@@ -103,7 +103,7 @@ fn a_command_run_from_a_child_finds_the_file_of_its_ancestor() {
     let o = run(&fx, &home, &["next", "--json"], &[]);
     assert_ne!(o.code, 1, "{}", o.all());
     let f = session_file_of(&fx, "sess-walk-1").expect("the session's file was written");
-    // The engine ties nothing on its own: the session's file holds no space and no intent (D-51).
+    // The engine ties nothing on its own: the session's file holds no space and no intent.
     assert_eq!((f.space, f.intent), (None, None));
     // `bf doctor` names the source: the harness's file.
     let d = run(&fx, &home, &["doctor", "--json"], &[]);
@@ -391,7 +391,7 @@ fn switch(
     bf::context::ties::switch_with(p, id, to, words, None)
 }
 
-/// The events of the intent's log in hand: the session's events go to the intent's own log (U-9).
+/// The events of the intent's log in hand: the session's events go to the intent's own log.
 fn intent_count(p: &bf::store::Project) -> u64 {
     bf::events::load_log(p).unwrap().events.len() as u64
 }
@@ -747,7 +747,7 @@ fn a_session_tied_to_nothing_is_named_so_in_every_output() {
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.json()["space"].is_null() && o.json()["intent"].is_null());
     // A command that settles the session ties nothing, the workspace having an open intent or not: the
-    // session stays tied to nothing and the next output names no intent (D-51).
+    // session stays tied to nothing and the next output names no intent.
     fresh();
     let o = run(&fx, &home, &["next", "--json"], &vars);
     assert_ne!(o.code, 1, "{}", o.all());
@@ -759,7 +759,7 @@ fn a_session_tied_to_nothing_is_named_so_in_every_output() {
 
 #[test]
 fn two_sessions_each_keep_their_own_place() {
-    // R-4: two sessions that conduct two intents of one workspace, their commands interleaved, each
+    // Two sessions that conduct two intents of one workspace, their commands interleaved, each
     // gives the answer it gives when the other does not exist.
     let w = TwoIntents::new();
     let home = Home::new();
@@ -828,7 +828,7 @@ fn two_sessions_each_keep_their_own_place() {
     );
 }
 
-// ---- the context line first in every output that prints data (D-38) -------------------------------
+// ---- the context line first in every output that prints data -------------------------------
 
 #[test]
 fn every_output_that_prints_data_opens_with_the_context_line() {
@@ -918,7 +918,7 @@ fn every_output_that_prints_data_opens_with_the_context_line() {
     );
 }
 
-// ---- the state folder (D-48, C-3, S-20) -----------------------------------------------------------
+// ---- the state folder -----------------------------------------------------------
 
 /// Run the engine with exactly the state variables given (`None` leaves one unset).
 fn run_state(
@@ -999,7 +999,7 @@ fn no_state_folder_at_all_is_refused_and_only_doctor_is_spared() {
     state_spared(|a| run_state(&fx, None, None, None, None, a), true);
 }
 
-// ---- the two switching commands from a working copy (C-3, D-51) -----------------------------------
+// ---- the two switching commands from a working copy -----------------------------------
 
 /// The commands that need an intent, each with the arguments that would act on the intent in hand.
 fn commands_that_need_an_intent() -> Vec<Vec<&'static str>> {

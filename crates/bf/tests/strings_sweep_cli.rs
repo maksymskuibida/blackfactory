@@ -1,4 +1,4 @@
-//! U-37 (D-37, T-8): no text of the command layer (`src/cli.rs` and `src/cli/`) is written in the
+//! No text of the command layer (`src/cli.rs` and `src/cli/`) is written in the
 //! code. The test reads the source of those files and fails on a string literal that reaches a
 //! print, a refusal or an error, or that holds words of its own, outside the strings files. The
 //! short list of exceptions is below, each with its reason.

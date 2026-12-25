@@ -1,5 +1,5 @@
 # Strings of the group `decisions`: keys are quoted and flat, `"cli.decisions.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
 # A message with its words of a decision: the refusals of the choosing of a human turn (moved from the log's code, text unchanged).
 "decisions.quote_missing.refused" = "record a decision without the words that decide it"
@@ -62,7 +62,7 @@
 
 # The caution beside a decision.
 
-# The one judge of a thing, a kind and a quote (C-5, D-52): the refusals of a message that may not decide.
+# The one judge of a thing, a kind and a quote: the refusals of a message that may not decide.
 "decisions.turn.word.space" = "space"
 "decisions.turn.word.intent" = "intent"
 
@@ -101,8 +101,8 @@
 "decisions.turn.tied_to_nothing.do_this.2" = "Move the session there with `bf space use` on those words, then ask the human for their decision again."
 "decisions.turn.tied_to_nothing.worked_when" = "`bf status` names the space the session works in."
 
-# A message of a log a build of the unclosed checkpoint K-11 wrote that holds a mark: the session was tied
-# with no words before it (D-51, D-52, TH-4). No build since amendment A-54 writes one.
+# A message of a log an unreleased build wrote that holds a mark: the session was tied
+# with no words before it. No later build writes one.
 "cli.refusal.session_moved.refused" = "decide a thing of the space {space} with this message"
 "cli.refusal.session_moved.because" = "the session was tied with no words before this message, and the words do not hold the name {space} as a word of their own, with the word space beside it"
 "cli.refusal.session_moved.do_this.1" = "Ask the human for words that write the name apart, as in accept the policy of space {space}."
@@ -115,7 +115,7 @@
 "cli.refusal.session_moved_intent.do_this.2" = "Then send the command again with those words."
 "cli.refusal.session_moved_intent.worked_when" = "The command prints what was decided, for which space and intent, with the quoted words."
 
-# Words written before the human was asked which intent to choose (D-51, TH-4).
+# Words written before the human was asked which intent to choose.
 "cli.refusal.tie_before_notice.refused" = "tie this session to the intent {intent} with these words"
 "cli.refusal.tie_before_notice.because" = "the words were written before the human was asked which intent to choose, and they only mention {intent} while they describe work; before the question only a clause that says to use it ties, as in use intent {intent}, work on {intent} or switch to intent {intent}"
 "cli.refusal.tie_before_notice.do_this.1" = "Ask the human which intent to choose, or whether to start a new one."
@@ -123,7 +123,7 @@
 "cli.refusal.tie_before_notice.worked_when" = "`bf status` names the intent the session works on."
 
 # Words written before the notice tie a session only as a clause that says to use the intent and holds
-# nothing else (D-51, TH-4). Each key lists phrases apart by `|`: the verbs of a tie, the further verbs of
+# nothing else. Each key lists phrases apart by `|`: the verbs of a tie, the further verbs of
 # an unarchiving, the words allowed before the verb and after the name, and the words allowed around it.
 "decisions.tie_words.use" = "use|choose|pick|select|switch to|move to|go to|go on with|work on|continue|continue on|continue with|resume"
 "decisions.tie_words.ask" = "shall i|should i|may i|can i|do i|do you want me to|do you want to|would you like me to|shall we|should we"
@@ -135,7 +135,7 @@
 "decisions.tie_words.article" = "the"
 "decisions.tie_words.intent" = "intent"
 
-# A message with no session id decides only with the name of the thing (D-51, D-52, TH-4).
+# A message with no session id decides only with the name of the thing.
 "cli.refusal.no_id_needs_name.refused" = "decide a thing of the {kind} {name} with a message that carries no session id"
 "cli.refusal.no_id_needs_name.because" = "a message with no session id lands in whatever intent is current when it is recorded, so it decides only when its words hold the name {name} as a word of their own, with the word space beside it for a space"
 "cli.refusal.no_id_needs_name.do_this.1" = "Ask the human for words that name {name}, as in approve it for {name}."
@@ -206,7 +206,7 @@
 "decisions.turn.name_not_held.do_this.2" = "Then send the command again with those words."
 "decisions.turn.name_not_held.worked_when" = "`bf status` names where the session works now."
 
-# What a decision prints (S-17).
+# What a decision prints.
 "cli.decision.quote" = "Words: {quote}"
 
 "decisions.turn.name_needed.refused" = "unarchive with this message"
@@ -215,7 +215,7 @@
 "decisions.turn.name_needed.do_this.2" = "Then send the command again with those words."
 "decisions.turn.name_needed.worked_when" = "The command prints the name it acted on, with the quoted words."
 
-# A command of a session with no recorded message of its own (J17).
+# A command of a session with no recorded message of its own.
 "decisions.no_own_turn.refused" = "record a decision"
 "decisions.no_own_turn.because" = "no message the human typed in this session is recorded, and the messages of other sessions never decide for it; a brief a session was started with is the host's message, not the human's"
 "decisions.no_own_turn.do_this.1" = "Ask the human to type their decision in this session, in their own words."

@@ -1,4 +1,4 @@
-//! The frozen-code check (C-32, R-85 acceptance 6, D-196, TH-34): `tools/frozen-code/check.py` fails when the run
+//! The frozen-code check: `tools/frozen-code/check.py` fails when the run
 //! changed a listed file, folder or function of the loading, locking or log code, compared at the merge base with
 //! main, and shows every change of the list or of the script. Each test makes its own small git repository.
 

@@ -222,7 +222,7 @@ fn named_event(
 ) -> Option<Value> {
     // A run of the old flow is never written to; the detector may still say that it is waiting to be
     // taken over. What the hook table lists for everyone is said there too, with no run in hand.
-    if shape::of(p) == shape::Shape::Old {
+    if shape::of(p).is_closed() {
         let mut none = p.clone();
         none.layout.intent = None;
         return old_run(p, event, payload)

@@ -1,4 +1,4 @@
-# The texts of the engine outside the command layer (T-8, D-37): refusals, directives, lines of status, doctor and log, moved out of the code with their wording unchanged.
+# The texts of the engine outside the command layer: refusals, directives, lines of status, doctor and log, moved out of the code with their wording unchanged.
 
 "sweep_core.evidence.exec_capture_cache.1" = "run `{v1}`"
 "sweep_core.evidence.exec_capture_cache.2" = "the command could not be started: {e}"
@@ -226,4 +226,4 @@
 "sweep_core.doctor.doctor.31_none" = "none"
 "sweep_core.gates.element_of" = "{what}, a <{name}> element"
 
-# Texts the sweep's scanner found after it learned to read short and line-parted wording (F-1152).
+# Texts the sweep's scanner found after it learned to read short and line-parted wording.

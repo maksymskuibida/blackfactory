@@ -6,8 +6,9 @@
 use super::sides::{begins, is_history};
 use super::{Rewritten, Run, MOVE_MS, RETRIES};
 use crate::events::Place;
-use crate::hook::shape::{self, Shape};
+use crate::hook::shape;
 use crate::log::place::log_at;
+use crate::project::kept;
 use crate::refusal::{from_key, R};
 use crate::remote::any_remote;
 use crate::remote::compare::uncommitted;
@@ -59,6 +60,18 @@ fn lacking(there: Option<&str>, here: Option<&str>) -> usize {
     seals(here).difference(&seals(there)).count()
 }
 
+/// Whether the joined log holds all that lies here: the same bytes at its beginning, or each line by its first seal.
+pub(super) fn gives_back(here: &[u8], joined: &str) -> bool {
+    if joined.as_bytes().starts_with(here) {
+        return true;
+    }
+    let Ok(here) = std::str::from_utf8(here) else {
+        return false;
+    };
+    let all = here.lines().filter(|l| !l.trim().is_empty()).count();
+    all > 0 && seals(Some(here)).len() == all && lacking(Some(joined), Some(here)) == 0
+}
+
 /// The logs of the flow that lie here, or that a head in the state folder knows, by their path in the repository.
 fn logs_here(f: &Factory) -> Vec<(String, Project, Place)> {
     let intents = layout::intents_of(&f.p.root).into_iter();
@@ -66,7 +79,7 @@ fn logs_here(f: &Factory) -> Vec<(String, Project, Place)> {
     let intents = intents.map(|q| (q, Place::Intent));
     let all = std::iter::once((f.p.clone(), Place::Workspace)).chain(intents);
     all.filter(|(q, place)| {
-        *place == Place::Workspace || shape::of_log(&place.log_path(q)) != Shape::Old
+        *place == Place::Workspace || !shape::of_log(&place.log_path(q)).is_closed()
     })
     .filter_map(|(q, place)| {
         let path = place.log_path(&q);
@@ -251,6 +264,11 @@ impl Run<'_, '_> {
             }
             new.push((file, text));
         }
+        for (file, text) in &new {
+            if !gives_back(&fs::read(file).unwrap_or_default(), text) {
+                kept::keep_whole(self.f.p, file)?;
+            }
+        }
         // As for the files of a sync on the state branch: the head goes back to what both sides began with, and the
         // lines after it are taken in with their quick copies.
         self.put_heads(&logs, |l| &l.common)?;
@@ -344,6 +362,7 @@ impl Run<'_, '_> {
         }
         let rest = &bytes[whole..];
         if !rest.is_empty() && serde_json::from_slice::<serde_json::Value>(rest).is_err() {
+            kept::keep_whole(self.f.p, &file)?;
             let open = fs::OpenOptions::new().write(true).open(&file)?;
             open.set_len(whole as u64)?;
             self.report.unfinished.push(path.to_string());

@@ -1,24 +1,24 @@
 # Strings of the group `amend`: keys are quoted and flat, `"cli.amend.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
-# R-43: an amendment names its new records.
-
-
+# An amendment names its new records.
 
 
 
-# R-44: withdrawing puts records back.
 
 
-# R-45: a refusal for a draft of the plan.
+# Withdrawing puts records back.
+
+
+# A refusal for a draft of the plan.
 
 
 
-# R-45: the lines of the evidence and checkpoint lists for a draft.
+# The lines of the evidence and checkpoint lists for a draft.
 
-# FU-5: a handoff that is a draft is named in the brief of the unit it joins, with no contract.
+# A handoff that is a draft is named in the brief of the unit it joins, with no contract.
 
-# R-52, S-26: `bf log` and the recent events view leave out record contents of amendment events.
+# `bf log` and the recent events view leave out record contents of amendment events.
 "cli.log.whole_none.refused" = "print an event whole"
 "cli.log.whole_none.because" = "no event has the number {number}"
 "cli.log.whole_none.do_this.1" = "Run `bf log --tail 20` and use the number at the start of an event."

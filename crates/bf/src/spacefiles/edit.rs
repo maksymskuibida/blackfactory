@@ -1,4 +1,4 @@
-//! The edit copy and the look at the files in force (C-13, D-65, TH-1): `bf space edit` makes a copy of a
+//! The edit copy and the look at the files in force: `bf space edit` makes a copy of a
 //! space's rules, templates and documents, `diff` lists the change with its hash, `accept` writes exactly
 //! the bytes it hashed on the human's words, `drop` ends the wait, and the look puts back every write the
 //! engine did not make, keeping the text it found outside the project.
@@ -37,9 +37,9 @@ use read::{
 /// The folders the edit copy holds: the code knowledge is the engine's own and never changed by hand.
 pub const EDIT_FOLDERS: [&str; 3] = ["rules", "templates", "documents"];
 
-/// The most bytes of one text found that the state folder keeps (D-48). A longer one stays where it was found.
+/// The most bytes of one text found that the state folder keeps. A longer one stays where it was found.
 pub const KEPT_TEXT_MAX: usize = 1024 * 1024;
-/// The most bytes of texts found that the state folder keeps for one space (D-48). One that no longer fits stays where it was
+/// The most bytes of texts found that the state folder keeps for one space. One that no longer fits stays where it was
 /// found, and none is given up for it.
 pub const KEPT_SPACE_MAX: u64 = 100 * 1024 * 1024;
 

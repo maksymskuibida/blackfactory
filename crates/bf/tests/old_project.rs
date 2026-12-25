@@ -135,7 +135,7 @@ impl OldProject {
         let o = Command::new(bin)
             .env("BF_STATE_HOME", &self.state_base)
             // Today's engine reads the old project; the new engine, run from a harness session, must
-            // not tie that session to anything here (C-3): neither the harness's files nor variables.
+            // not tie that session to anything here: neither the harness's files nor variables.
             .env_remove("CLAUDE_CODE_SESSION_ID")
             .env_remove("BF_SESSION")
             .env("BF_TEST_ACCOUNT_HOME", &empty_home)
@@ -153,7 +153,7 @@ impl OldProject {
 
     /// Run the engine under test as the human's own terminal does: no session id, so on a project of
     /// today's engine no intent is current and the command names the first intent by its flag
-    /// `--intent` (R-9 acceptance 10, D-51). A call that names an intent already keeps its own.
+    /// `--intent`. A call that names an intent already keeps its own.
     pub fn run(&self, args: &[&str]) -> Out {
         let mut v: Vec<&str> = args.to_vec();
         if !args.contains(&"--intent") {
@@ -408,7 +408,7 @@ fn space_the_folders_of_the_default_space_start_empty_with_no_step_and_no_note_i
     }
 }
 
-// ---- U-146 (D-51, D-5, T-5, D-57, R-9): no intent is chosen on an old project until the human's words ----
+// ---- No intent is chosen on an old project until the human's words ----
 
 const TEST_SESSION: &str = "old-test-session";
 

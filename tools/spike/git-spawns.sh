@@ -1,5 +1,5 @@
 #!/bin/sh
-# Spike (D-140, U-126): do the git and sandbox-exec processes of the suite and of a unit lifecycle load
+# Spike: do the git and sandbox-exec processes of the suite and of a unit lifecycle load
 # macOS opendirectoryd, and would in-process git save it? Measurement only: this script changes no
 # engine code, no test and no setting. Run from the root of the working copy.
 # Modes: micro [N], lifecycle, suite, verify. Prints only key = value lines.

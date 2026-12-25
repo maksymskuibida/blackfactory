@@ -1,4 +1,4 @@
-//! The heads of the logs (component: events head, D-49): one head for each log, kept in the state
+//! The heads of the logs (component: events head): one head for each log, kept in the state
 //! folder outside the project, with the log's count and last hash. A log that is shorter than its
 //! head, or whose event at that place differs, was rolled back. An intent's head is written when
 //! the intent is created, with a count of zero.
@@ -115,7 +115,7 @@ pub fn update_head(p: &Project, f: impl FnOnce(&mut Head) -> bool) -> R<()> {
 }
 
 fn update_head_by(p: &Project, by: Option<String>, f: impl FnOnce(&mut Head) -> bool) -> R<()> {
-    // The repositories' locks come before the log's lock, as everywhere (D-50).
+    // The repositories' locks come before the log's lock, as everywhere.
     let _repo_locks = if crate::lock::repo_held() {
         Vec::new()
     } else {
@@ -134,7 +134,7 @@ fn update_head_by(p: &Project, by: Option<String>, f: impl FnOnce(&mut Head) -> 
 }
 
 /// Write to the note each repository whose branch or commit differs between `before` and `after`.
-/// The caller holds the repository's lock where the engine merges or syncs (D-55).
+/// The caller holds the repository's lock where the engine merges or syncs.
 pub fn write_note(
     p: &Project,
     before: &std::collections::BTreeMap<String, RepoHead>,
@@ -165,7 +165,7 @@ fn write_note_with(
     monotone: bool,
 ) -> R<()> {
     // The whole file is read and written again under its own lock, so two intents writing entries of
-    // different repositories never lose each other's entry (D-55).
+    // different repositories never lose each other's entry.
     let _file_lock =
         crate::lock::raw::main_note_file(p, &crate::strings::t("lock.step.note_main_branch", &[]))?;
     let mut note = read_note(p);

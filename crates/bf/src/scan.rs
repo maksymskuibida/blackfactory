@@ -310,7 +310,7 @@ fn run_tool(
             cmd.env(k, v);
         }
     }
-    // R-76: no caller's wrapper brings a compile cache into a scan tool; both variables are empty.
+    // No caller's wrapper brings a compile cache into a scan tool; both variables are empty.
     cmd.env("RUSTC_WRAPPER", "")
         .env("RUSTC_WORKSPACE_WRAPPER", "");
     crate::session::home::set_env(&mut cmd);

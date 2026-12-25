@@ -1,11 +1,11 @@
-//! The templates and documents of a space, as `bf space show` lists them (C-13, R-21, D-23).
+//! The templates and documents of a space, as `bf space show` lists them.
 
 use super::{accepted, accepted_text, Accepted};
 use crate::store::Project;
 use crate::strings::t;
 use std::collections::BTreeMap;
 
-/// The kinds of record a template may exist for, besides the idea file (D-23).
+/// The kinds of record a template may exist for, besides the idea file.
 pub const TEMPLATE_KINDS: [&str; 13] = [
     "idea",
     "requirement",
@@ -40,7 +40,7 @@ pub struct Doc {
     pub not_read: Option<&'static str>,
 }
 
-/// Whether a document is read: plain text and Markdown only (R-21). The one list every view uses.
+/// Whether a document is read: plain text and Markdown only. The one list every view uses.
 pub(crate) fn is_text_name(rel: &str) -> bool {
     let low = rel.to_ascii_lowercase();
     [".md", ".markdown", ".txt"]
@@ -49,7 +49,7 @@ pub(crate) fn is_text_name(rel: &str) -> bool {
 }
 
 /// The documents of a space: each file of the folder with its size, and whether it is read. A file of
-/// another kind is never opened (R-21); a plain text or Markdown file is read from its accepted text.
+/// another kind is never opened; a plain text or Markdown file is read from its accepted text.
 pub fn documents(p: &Project, space: &str) -> Vec<Doc> {
     let acc: BTreeMap<String, Accepted> = accepted(p, space).unwrap_or_default();
     acc.iter()

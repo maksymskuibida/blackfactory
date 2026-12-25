@@ -410,7 +410,7 @@ fn since(
         let intent = shown_intent(&of);
         if !logs.contains_key(&intent) {
             // A run of the earlier flow is history, and what is taken away of it has rules of its own.
-            let lines = match shape::of_log(&of.log_path()) == shape::Shape::Old {
+            let lines = match shape::of_log(&of.log_path()).is_closed() {
                 true => None,
                 false => {
                     let mut lines = counted(&of);

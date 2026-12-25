@@ -12,7 +12,7 @@ pub fn now() -> String {
 }
 
 pub fn now_secs() -> u64 {
-    // A test build may be told the time (C-3): a fixture made long ago is read at the minute it was
+    // A test build may be told the time: a fixture made long ago is read at the minute it was
     // made, so a unit in flight is not idle for the limit of its policy. A release build has no such
     // variable.
     #[cfg(feature = "test_seam")]

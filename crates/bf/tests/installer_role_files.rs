@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The stand-in for the release binary that the installer asks for `--version --json` (C-24).
+/// The stand-in for the release binary that the installer asks for `--version --json`.
 const STAND_IN_BF: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/standin_bf_release.sh"

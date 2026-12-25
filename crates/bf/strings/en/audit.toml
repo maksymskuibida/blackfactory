@@ -1,5 +1,5 @@
 # Strings of the group `audit`: keys are quoted and flat, `"cli.audit.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
 "cli.audit.context.intent" = "Decisions of the intent {intent} in the space {space}"
 "cli.audit.context.space" = "Decisions of the space {space}"

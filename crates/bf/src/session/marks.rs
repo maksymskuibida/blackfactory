@@ -10,7 +10,7 @@ use crate::util;
 use serde_json::json;
 
 /// A session with no file is given its file, with no space and no intent: it is tied to nothing, and
-/// the file is there so that the bytes of its transcripts read for the cost are known (C-9). It ties
+/// the file is there so that the bytes of its transcripts read for the cost are known. It ties
 /// nothing and writes no event and no mark. Old files are removed under the lock.
 pub fn settle_new(p: &Project, id: &str) -> R<SessionFile> {
     let f = settle_new_locked(p, id)?;
@@ -18,7 +18,7 @@ pub fn settle_new(p: &Project, id: &str) -> R<SessionFile> {
     Ok(f)
 }
 
-/// The guard table holds each session's space, intent and conductor mark (D-53), so a tie, a move and a
+/// The guard table holds each session's space, intent and conductor mark, so a tie, a move and a
 /// mark renew it, after the session files' own lock is let go and under the workspace lock the renewal
 /// takes. The move of a decision renews it while the decision's own hold (the workspace lock, then the lock
 /// of the session's log) is still held: the workspace lock is taken again as the same hold, so the order

@@ -1,4 +1,4 @@
-//! The process ancestry (component: session id, C-3, D-51): the parent of a process, the start of a
+//! The process ancestry (component: session id): the parent of a process, the start of a
 //! live process as the harness writes it in its session file (`procStart`), and whether a pid runs.
 //!
 //! Measured on a live session (Claude Code 2.1.331, macOS): `procStart` is the start of the process

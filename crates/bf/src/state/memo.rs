@@ -1,4 +1,4 @@
-//! The replay of the workspace log remembered between commands (T-15, C-48). Every command that asks for
+//! The replay of the workspace log remembered between commands. Every command that asks for
 //! the state of the spaces would otherwise check every line of the workspace log and replay it whole,
 //! and that log grows with every change of a space's files.
 //!

@@ -1,4 +1,4 @@
-//! The state folder of a command (component: session state, C-3, D-48): the two refusals for a state
+//! The state folder of a command (component: session state): the two refusals for a state
 //! folder that cannot serve the command, a key that is missing for a project whose log or head
 //! exists, and no state folder at all. The engine never makes a key here and writes nothing.
 

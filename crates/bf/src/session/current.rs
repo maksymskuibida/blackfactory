@@ -1,4 +1,4 @@
-//! The workspace's current intent (component: session, C-3, D-51): the intent a command and a message
+//! The workspace's current intent (component: session): the intent a command and a message
 //! that carry no session id act on. It is kept in one file, `current.json`, in the workspace's state
 //! folder, outside the project, and is set only on the human's words: by every creation of an intent
 //! that does not say `--do-not-make-current`, and by a switch with no session id on the words of a
@@ -6,7 +6,7 @@
 //!
 //! No file, a file that cannot be read, or a file that names an intent that is archived or gone gives
 //! none current. The flat first intent of an old project is never read as current: no path of this
-//! module gives it (D-51, K-11 finding r2.4).
+//! module gives it.
 
 use crate::refusal::R;
 use crate::store::Project;

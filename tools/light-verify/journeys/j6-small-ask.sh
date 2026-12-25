@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# J-6: a small ask.
+# A small ask.
 # One fix needs no intent and no design page. The engine records and promises nothing, and refuses nothing.
 # Usage: BF=/path/to/bf ./j6-small-ask.sh
 set -u -o pipefail

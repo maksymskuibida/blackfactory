@@ -19,6 +19,7 @@ pub(crate) fn news_of(r: &Report) -> Vec<String> {
     if !r.unfinished.is_empty() {
         lines.push(t("join.unfinished", &[("logs", &r.unfinished.join(", "))]));
     }
+    lines.extend(r.kept.iter().cloned());
     for j in &r.joined {
         let log = j.log.as_str();
         let key = match j.lines {

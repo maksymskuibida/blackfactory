@@ -2,8 +2,11 @@
 
 use super::sides::begins;
 use super::Run;
+use crate::events::Place;
 use crate::gitx::Out;
+use crate::hook::shape;
 use crate::log::place::log_at;
+use crate::project::kept;
 use crate::refusal::{from_key, R};
 use crate::remote::compare::{over, uncommitted};
 use crate::remote::join::lines;
@@ -60,26 +63,37 @@ impl Run<'_, '_> {
             {
                 continue;
             }
+            let of = log_at(&self.f, path);
+            let shape = match of {
+                Some((_, Place::Intent)) => shape::of_text(&bytes[..]),
+                _ => shape::Shape::Light,
+            };
             // A whole line that lost only its line break is no line that was never finished.
             if whole < bytes.len()
+                && shape != shape::Shape::Damaged
                 && serde_json::from_slice::<serde_json::Value>(&bytes[whole..]).is_ok()
             {
                 continue;
             }
-            // A last finished line that does not read is looked at with the seals.
+            // The seals of a log whose first line names no event are not looked at, so its lines count for nothing here.
             let count = match last {
+                _ if shape == shape::Shape::Damaged => 0,
+                // A last finished line that does not read is looked at with the seals.
                 Some(Err(_)) => continue,
                 Some(Ok(line)) => line["seq"].as_u64().unwrap_or(0),
                 None => 0,
             };
-            let head = log_at(&self.f, path).and_then(|(p, place)| events::read_head_at(&p, place));
+            let head = of.and_then(|(p, place)| events::read_head_at(&p, place));
             if head.is_some_and(|h| h.count > count) {
                 return Err(from_key(
                     "join.refuse.seal_here",
                     &[("path", path), ("seq", &(count + 1).to_string())],
                 ));
             }
-            if whole < bytes.len() {
+            // Nothing says that a killed process left the end of a log whose first line is of the old flow or damaged.
+            let is_closed = shape.is_closed();
+            if whole < bytes.len() && !is_closed {
+                kept::keep_whole(self.f.p, &file)?;
                 fs::OpenOptions::new()
                     .write(true)
                     .open(&file)?

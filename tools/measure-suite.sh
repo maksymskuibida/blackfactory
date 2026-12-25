@@ -1,5 +1,5 @@
 #!/bin/sh
-# Measures the extended suite of the bf package (D-140). Run from the root of the working copy.
+# Measures the extended suite of the bf package. Run from the root of the working copy.
 # Modes: baseline run|finish, coverage, compare run|finish, verify, build.
 # Prints only key = value lines.
 

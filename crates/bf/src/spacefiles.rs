@@ -1,7 +1,7 @@
-//! The space folders (component C-13, D-12, D-64, D-65): the folders of rules, templates, knowledge
+//! The space folders: the folders of rules, templates, knowledge
 //! documents and code knowledge of a space under `factory/spaces/<space>/`, the accepted hash and
 //! size of each file in force, and the one function every write into those files goes through.
-//! A missing folder or file reads as empty and the engine never makes one by itself (R-9, D-64).
+//! A missing folder or file reads as empty and the engine never makes one by itself.
 //!
 //! The edit copy and the look at the files belong to `edit`, the reading of layers into briefs to
 //! `layers`; this file declares both so their units change no other file.
@@ -20,13 +20,13 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The most files the files in force of a space may hold (H-11).
+/// The most files the files in force of a space may hold.
 pub const MAX_FILES: usize = 1000;
-/// The most bytes the files in force of a space may hold: 32 MiB (H-11).
+/// The most bytes the files in force of a space may hold: 32 MiB.
 pub const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The folders of a space that hold files in force: rules, templates, knowledge documents and code
-/// knowledge (D-12, D-64, D-66).
+/// knowledge.
 pub const FOLDERS: [&str; 4] = ["rules", "templates", "documents", "code"];
 
 pub use crate::state::rulefiles::layer::LAYERS;
@@ -66,7 +66,7 @@ pub struct Accepted {
 }
 
 /// The accepted hash and size of each file in force of a space, as the engine last wrote it, from
-/// the state of the workspace log and with no walk of the disk (H-11, D-49).
+/// the state of the workspace log and with no walk of the disk.
 pub fn accepted(p: &Project, space: &str) -> R<BTreeMap<String, Accepted>> {
     let st = crate::state::workspace::replay_workspace(p)?;
     Ok(accepted_in(&st, space))
@@ -138,7 +138,7 @@ impl Change {
 }
 
 /// The count and the bytes the files in force of a space would hold after the changes, from the
-/// accepted sizes (T-15).
+/// accepted sizes.
 pub fn totals_after(accepted: &BTreeMap<String, Accepted>, changes: &[Change]) -> (usize, u64) {
     let mut sizes: BTreeMap<&str, u64> =
         accepted.iter().map(|(k, v)| (k.as_str(), v.size)).collect();
@@ -155,7 +155,7 @@ pub fn totals_after(accepted: &BTreeMap<String, Accepted>, changes: &[Change]) -
     (sizes.len(), sizes.values().sum())
 }
 
-/// Refuse a change after which the files in force of the space would pass the limit (H-11).
+/// Refuse a change after which the files in force of the space would pass the limit.
 pub fn check_limit(p: &Project, space: &str, changes: &[Change]) -> R<()> {
     check_limit_in(&accepted(p, space)?, changes)
 }
@@ -255,7 +255,7 @@ fn c_writes(changes: &[Change]) -> bool {
 /// block and the creation of a space. It checks the limit against the accepted sizes, writes each file
 /// as a new file renamed over the old one in folders that are no links, keeps the text of each by its
 /// hash, and appends the event the caller names with the hashes, sizes and removed paths added. The
-/// caller holds the workspace lock, which the argument shows (H-11, T-15).
+/// caller holds the workspace lock, which the argument shows.
 pub fn write(
     p: &Project,
     _lock: &crate::lock::EngineLock,
@@ -275,7 +275,7 @@ pub fn write(
     let seen = seen_dir(p, space);
     events::require_writable(p, events::Place::Workspace)?;
     // Every refusal runs before the first byte is written: the folders of each change, a removal's
-    // included, and the folder of the kept texts (D-65).
+    // included, and the folder of the kept texts.
     for c in changes {
         check_folders(&root, &c.path)?;
     }
@@ -323,7 +323,7 @@ pub fn write(
 }
 
 /// The copy a new space gets of the default space's organisation and stage layers, as changes taken
-/// from the accepted text, so the copy passes the limit as any write does (R-20, D-65).
+/// from the accepted text, so the copy passes the limit as any write does.
 pub fn new_space_copy(p: &Project) -> Vec<Change> {
     let from = crate::store::layout::DEFAULT_SPACE;
     LAYERS

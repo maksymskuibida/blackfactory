@@ -1,5 +1,5 @@
-//! The strings own every text the engine shows a human (C-12, D-62): the lookup with named places,
-//! and the terminal form of D-38. The table is merged from `strings/en/*.toml` by `build.rs` and
+//! The strings own every text the engine shows a human: the lookup with named places,
+//! and the terminal form. The table is merged from `strings/en/*.toml` by `build.rs` and
 //! compiled into the binary, so nothing is parsed at run time.
 
 include!(concat!(env!("OUT_DIR"), "/strings_table.rs"));
@@ -18,7 +18,7 @@ pub fn keys() -> impl Iterator<Item = &'static str> {
 }
 
 /// A value as text for a sentence of the terminal: a line break or a tab becomes one space, so
-/// that the words stay apart, and every other control character is stripped (TH-16).
+/// that the words stay apart, and every other control character is stripped.
 pub fn clean(value: &str) -> String {
     value
         .chars()
@@ -71,7 +71,7 @@ pub fn fill(text: &str, values: &[(&str, &str)]) -> String {
     out
 }
 
-// The terminal form of D-38.
+// The terminal form.
 
 /// The context line: the space and the intent a command acted on, or an empty text for neither.
 pub fn context_line(space: Option<&str>, intent: Option<&str>) -> String {

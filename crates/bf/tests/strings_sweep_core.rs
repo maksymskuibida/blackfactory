@@ -1,4 +1,4 @@
-//! The sweep of the engine outside the command layer (T-8, D-37, U-42): every text the engine shows a
+//! The sweep of the engine outside the command layer: every text the engine shows a
 //! human comes from a key of a strings file. The test reads the engine's source in this unit's
 //! folders and files and fails on a string literal that reaches a print, a refusal or a view label,
 //! or reads as a sentence, outside `strings.rs`. `cli/` is swept by the command layer's own unit and
@@ -139,7 +139,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     (
         "policy.rs",
         "# Black Factory policy…",
-        "the default policy file, a template the engine parses back, kept in code (F-1151)",
+        "the default policy file, a template the engine parses back, kept in code",
     ),
 ];
 
@@ -1182,7 +1182,7 @@ fn line_break_values_filled_through_t(src: &str) -> Vec<String> {
 #[test]
 fn a_value_built_with_a_line_break_is_never_filled_through_the_sentence_helper() {
     // `let x = format!(".. \n ..")` then `&x` as a value of a `t(` call would turn the break into a
-    // space (F-1172).
+    // space.
     for (rel, src) in swept() {
         let found = line_break_values_filled_through_t(&src);
         assert!(found.is_empty(), "{rel}: {found:?}");

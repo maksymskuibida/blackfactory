@@ -1,5 +1,5 @@
 # Strings of the group `space_edit`: keys are quoted and flat, `"cli.space_edit.some.key" = "text"`.
-# The edit copy of a space's files, the change that waits, and the writes put back (D-65, S-14, D-62).
+# The edit copy of a space's files, the change that waits, and the writes put back.
 
 # The two names of the places.
 

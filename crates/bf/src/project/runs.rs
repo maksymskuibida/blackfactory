@@ -19,14 +19,19 @@ pub fn is_old(root: &Path, space: &str, intent: &str) -> bool {
     log_file(root, space, intent).is_some_and(|log| shape::of_log(&log) == shape::Shape::Old)
 }
 
-/// Where the human's words lie for a session in `place`. An old run takes none, so a session on one has
+/// Whether the engine writes nothing to the log of an intent: a run of the old flow, or a log whose first line is damaged.
+pub fn is_closed(root: &Path, space: &str, intent: &str) -> bool {
+    log_file(root, space, intent).is_some_and(|log| shape::of_log(&log).is_closed())
+}
+
+/// Where the human's words lie for a session in `place`. An old run and a damaged log take none, so a session on one has
 /// them in the workspace log, where the commands that take the run over read them.
 pub fn words_place(
     root: &Path,
     place: Option<(String, Option<String>)>,
 ) -> Option<(String, Option<String>)> {
     match place {
-        Some((space, Some(intent))) if is_old(root, &space, &intent) => Some((space, None)),
+        Some((space, Some(intent))) if is_closed(root, &space, &intent) => Some((space, None)),
         other => other,
     }
 }

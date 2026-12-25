@@ -1,4 +1,4 @@
-# The engine's answers to the harness's other hooks while the run's human-absent flag is on (R-74, D-96).
+# The engine's answers to the harness's other hooks while the run's human-absent flag is on.
 
 "hooks.permission.denied" = "The human is away (the human-absent flag is on), so this permission prompt is answered no and nothing waits for them. Go on with what needs no prompt. Note what you left with `bf decision add`, and add `--important` when the human has to know."
 "hooks.start.context" = "The human-absent flag is on for this run, so this session is under it from its first turn. Go on with `bf next`.\n{line}"

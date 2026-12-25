@@ -11,7 +11,7 @@ use crate::around::limits;
 use crate::around::placed::{self, Placed};
 use crate::around::setters::{name, said_by};
 use crate::context::caller::who::Who;
-use crate::hook::shape::{self, Shape};
+use crate::hook::shape;
 use crate::refusal::{from_key, Fail};
 use crate::shell::{checked_command, commands, engine_calls};
 use crate::statecache::Cx;
@@ -58,7 +58,7 @@ fn at_place(place: &Place, payload: &Value, make_cx: &MakeCx, until: Instant) ->
     let who = Who::of_payload(payload);
     let p = crate::cli::hook::open_project(&place.dir, &who.session)?;
     // A run of the old flow is told of no entry.
-    if shape::of(&p) == Shape::Old {
+    if shape::of(&p).is_closed() {
         return None;
     }
     // The lines of a call are those the guard reads, the tools of the policy's list included.

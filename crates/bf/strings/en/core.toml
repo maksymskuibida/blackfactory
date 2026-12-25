@@ -1,4 +1,4 @@
-# Core strings of the engine (C-12, D-62, D-38). Keys are flat and quoted; a place is `{name}`;
+# Core strings of the engine. Keys are flat and quoted; a place is `{name}`;
 # a value `@other.key` reads that key's text.
 
 # The parts of a refusal, in their order.
@@ -13,7 +13,7 @@
 # An information line.
 "cli.prefix.note" = "note:"
 
-# The context line of D-38, by what the command can name.
+# The context line, by what the command can name.
 "cli.context.line" = "space: {space}  intent: {intent}"
 "cli.context.space_only" = "space: {space}"
 "cli.context.intent_only" = "intent: {intent}"

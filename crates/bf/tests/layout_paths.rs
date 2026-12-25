@@ -1,4 +1,4 @@
-//! U-8 (C-1, R-11, D-48, D-54, TH-10): the one door for every path of the engine.
+//! The one door for every path of the engine.
 
 use std::fs;
 use std::path::PathBuf;

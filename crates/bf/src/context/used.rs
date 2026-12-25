@@ -17,14 +17,14 @@ pub struct Said {
     pub question: String,
     pub quote: String,
     /// The kind of decision the message was taken for and the thing it decides, as its mark holds
-    /// them (D-52).
+    /// them.
     pub decision: String,
     pub thing: String,
     /// The hash its mark holds: of the thing's listed content when the decision rests on one, else of the
     /// message's text.
     pub hash: String,
     /// The locks of the log the message lies in, held until the decision's event is written, so the check
-    /// that no decision cites the message and the event that cites it are one step (D-50, D-52).
+    /// that no decision cites the message and the event that cites it are one step.
     pub hold: Hold,
 }
 
@@ -43,7 +43,7 @@ impl Hold {
 
 impl Said {
     /// Let the decision's locks go: the check that no decision cites the message and the event that
-    /// cites it were one step, and the decision's last event is written (D-50, D-52).
+    /// cites it were one step, and the decision's last event is written.
     pub fn release(&self) {
         let held = self.hold.0.borrow_mut().take();
         drop(held);
@@ -92,7 +92,7 @@ fn locks_of(cx: &mut Cx, own: Option<&Project>) -> R<guards::Decision> {
 }
 
 /// Mark the message a decision of the registry, a tie or a move used, in the log the message lies in, before
-/// the decision itself is written (D-52). The mark holds the kind of decision, the thing and the hash of
+/// the decision itself is written. The mark holds the kind of decision, the thing and the hash of
 /// the message. The replay of that log reads it, so no other decision in that log can take the same
 /// words. The check and the write are one step under the log's lock: words another decision used are
 /// refused, and the same decision's own mark is found and kept, so a resend after a refusal completes

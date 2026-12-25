@@ -1,7 +1,7 @@
-//! The registry of spaces and intents (component: the registry, C-2): which spaces and intents exist,
+//! The registry of spaces and intents (component: the registry): which spaces and intents exist,
 //! the state of each, and the creating, archiving and unarchiving of an intent. The registry is the
 //! replay of the workspace log, with the space `default` and the flat first intent of an old project
-//! present with no event (R-9). The inside of an intent stays with the parts that own it.
+//! present with no event. The inside of an intent stays with the parts that own it.
 
 pub use crate::context::used::{mark_used, mark_used_cx, Said};
 pub use crate::decisions::message::{
@@ -60,7 +60,7 @@ pub struct Created {
 }
 
 /// Create an intent on the human's quoted words. The head is written with a count of zero under the
-/// locks of the event that creates it, and the idea file once from the space's template (R-2, TH-9).
+/// locks of the event that creates it, and the idea file once from the space's template.
 pub fn create(
     cx: &mut Cx,
     ctx: &crate::session::Ctx,
@@ -143,7 +143,7 @@ pub fn create(
         ),
     )?;
     // Every creation makes its intent the workspace's current one, with one event that rests on the
-    // creation's own; the flag leaves the current intent as it was and writes none (D-51, D-69).
+    // creation's own; the flag leaves the current intent as it was and writes none.
     if make_current {
         crate::context::ties::set_cx(
             cx,
@@ -154,7 +154,7 @@ pub fn create(
             ),
         )?;
     }
-    // The new intent has its section, and its own folders are known to the guard (D-53).
+    // The new intent has its section, and its own folders are known to the guard.
     let _ = crate::guardtable::write(cx);
     drop(held);
     Ok(Created {
@@ -167,7 +167,7 @@ pub fn create(
 }
 
 /// Archive an intent on the human's quoted words: it closes, its role tokens and the session files
-/// tied to it go, nothing else is touched (R-7, TH-7).
+/// tied to it go, nothing else is touched.
 pub fn archive(
     cx: &mut Cx,
     ctx: &crate::session::Ctx,
@@ -217,7 +217,7 @@ pub fn archive(
                 ),
             ),
         )?;
-        // Archiving the current intent leaves none current and picks no other (D-51).
+        // Archiving the current intent leaves none current and picks no other.
         if crate::session::current::read_in(&p.state_dir())
             .is_some_and(|(s, i)| s == space && i == name)
         {
@@ -238,13 +238,13 @@ pub fn archive(
         }
         drop_sessions_of(p, space, name);
         crate::around::duties::drop_quick(p, space, name);
-        // The section of an archived intent is dropped, so its working copies are closed (D-53).
+        // The section of an archived intent is dropped, so its working copies are closed.
         let _ = crate::guardtable::write(cx);
     }
     Ok(said)
 }
 
-/// Remove the session files tied to an intent (TH-7).
+/// Remove the session files tied to an intent.
 fn drop_sessions_of(p: &Project, space: &str, name: &str) {
     let dir = p.state_dir().join("sessions");
     let Ok(rd) = std::fs::read_dir(&dir) else {
@@ -338,7 +338,7 @@ pub fn unarchive(
 }
 
 /// Move the session to an intent or a space of the registry on the human's words, through the
-/// session's own call: every tie takes words (D-51).
+/// session's own call: every tie takes words.
 pub fn move_session(
     p: &Project,
     ctx: &crate::session::Ctx,

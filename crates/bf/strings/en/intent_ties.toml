@@ -1,4 +1,4 @@
-# Every tie of a session to an intent or a space takes the human's own words (D-51, D-52, TH-4).
+# Every tie of a session to an intent or a space takes the human's own words.
 
 "cli.refusal.tie_no_words.refused" = "tie this session to {to}"
 "cli.refusal.tie_no_words.because" = "the session works on no intent, and a tie needs the human's own words that name {name}; the engine and the agent tie nothing on their own"

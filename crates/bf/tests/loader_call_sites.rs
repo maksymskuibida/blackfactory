@@ -1,4 +1,4 @@
-//! C-66, D-227: no function below the command loads the log, state, plan, records or receipts on its own,
+//! No function below the command loads the log, state, plan, records or receipts on its own,
 //! and no lock below the command is taken without the command's context or a guard.
 //!
 //! The scan reads every `.rs` file under `crates/bf/src` with comments and string literals taken out,
@@ -23,8 +23,8 @@
 //!    (`replay_of_intent`, `plan_for_replay`, `log_whole`) outside the functions that are their real call
 //!    sites, each named in `WRAPPER_SITES` with its reason.
 //!
-//! The files not yet converted are named in `tests/loader_pending/<unit>.txt`, one file per conversion unit
-//! of K-24, so each unit shortens only its own list. A line is a path under `crates/bf/src` (the whole
+//! The files not yet converted are named in `tests/loader_pending/<unit>.txt`, one file per part of the
+//! conversion, so each change shortens only its own list. A line is a path under `crates/bf/src` (the whole
 //! file is not yet converted) or `path::function` (a thin form of one function). `#` starts a comment.
 //! The scan also fails when a pending entry names a file or form that no longer exists, or a file that two
 //! lists name.
@@ -79,7 +79,7 @@ const DISK_READERS: [(&str, &str); 3] = [
     ("upkeep/take.rs", "words_that_take"),
     ("upkeep/take.rs", "workspace_problem"),
 ];
-/// Files whose whole body is a raw loader's (the workspace log's memo, C-48).
+/// Files whose whole body is a raw loader's (the workspace log's memo).
 const LOADER_FILES: [&str; 2] = ["state/memo.rs", "state/workspace.rs"];
 /// The functions of `cli.rs` that hold the arms of the dispatch.
 const DISPATCH_FNS: [&str; 2] = ["dispatch", "dispatch_stamped"];
@@ -181,7 +181,7 @@ fn cx_name(w: &str) -> bool {
 }
 
 /// The types a function parameter or a `let` may carry for the name to be the command's context or a
-/// guard (U-213's `guards.rs`): `Cx`, and the guards `Locked`, `Held`, `HeldIn`, `LeafIn` and any `Guard..`.
+/// guard (`guards.rs`): `Cx`, and the guards `Locked`, `Held`, `HeldIn`, `LeafIn` and any `Guard..`.
 const CTX_TYPES: [&str; 5] = ["Cx", "Locked", "Held", "HeldIn", "LeafIn"];
 
 /// The last path segment of a written type, behind `&`, `&mut` and a lifetime.

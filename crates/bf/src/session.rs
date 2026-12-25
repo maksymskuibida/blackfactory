@@ -1,12 +1,12 @@
 //! The session (component: session): the context of a command.
 //!
 //! `Ctx` is what every command is handed: the space and the intent it acts on, the session id and
-//! where the id came from and the conductor mark. The order is that of D-51: the flags `--space` and
+//! where the id came from and the conductor mark. The order is this: the flags `--space` and
 //! `--intent` name what one call acts on; with none, the session's own file names them; and only a
 //! command with no session id falls to the workspace's current intent (`current.json`), which is none
 //! until an intent is created or chosen on the human's words, and is never the flat first intent of an
 //! old project by itself. A session with an id and no file, or with a file that names nothing, is tied
-//! to nothing and acts in no intent. The flags change no session (D-51).
+//! to nothing and acts in no intent. The flags change no session.
 
 pub mod current;
 pub use which::{of_root, workspace_current, workspace_current_cx};
@@ -26,7 +26,7 @@ use crate::strings;
 use std::path::Path;
 
 /// The context of a command from its two flags, over the workspace at `root` (when there is one).
-/// A name that breaks the rules of D-48 is refused here, whatever the command.
+/// A name that breaks the name rules is refused here, whatever the command.
 pub fn resolve(root: Option<&Path>, space: Option<&str>, intent: Option<&str>) -> R<Ctx> {
     resolve_with(root, space, intent, true)
 }
@@ -37,7 +37,7 @@ pub fn resolve_plain(root: Option<&Path>, space: Option<&str>, intent: Option<&s
 }
 
 /// The same, with the workspace's current intent read only when `with_current` (a command with no
-/// session id): it serves no session that has an id (D-51).
+/// session id): it serves no session that has an id.
 fn resolve_with(
     root: Option<&Path>,
     space: Option<&str>,
@@ -75,7 +75,7 @@ fn resolve_with(
             Some(i.to_string())
         }
         // The workspace's current intent belongs to its own space; the flat first intent of an old
-        // project is never current by itself (D-51).
+        // project is never current by itself.
         None => current
             .as_ref()
             .filter(|(cs, _)| *cs == space_name)
@@ -94,7 +94,7 @@ fn resolve_with(
 
 /// The context of a command from its flags, the session's id and the session's file. A flag names
 /// the call's own space and intent; with no flag the session's file names them, else the workspace's
-/// current intent does, but only for a context with no session id (D-51, R-4). A session with an id and
+/// current intent does, but only for a context with no session id. A session with an id and
 /// no file, or a file with no space and no intent, is tied to nothing.
 pub fn resolve_for(
     root: Option<&Path>,
@@ -123,7 +123,7 @@ pub fn resolve_for(
                     }
                     None => {
                         // Tied to nothing: no space and no intent, and it stays so until the human's own words tie
-                        // or move it (D-51).
+                        // or move it.
                         c.intent = None;
                         c.no_space = true;
                     }
@@ -133,7 +133,7 @@ pub fn resolve_for(
         None => {
             // A session with an id and no file is tied to nothing, whatever the workspace's
             // current intent and however many intents are open: the engine ties nothing on its
-            // own (D-51). The current intent serves only a context with no session id.
+            // own. The current intent serves only a context with no session id.
             if !c.from_flags() {
                 c.intent = None;
                 c.no_space = true;
@@ -145,7 +145,7 @@ pub fn resolve_for(
 
 static RESOLVED: std::sync::OnceLock<id::Resolved> = std::sync::OnceLock::new();
 
-/// The session's id of this command, resolved once (T-16): from the harness's file, else the variables.
+/// The session's id of this command, resolved once: from the harness's file, else the variables.
 pub fn current() -> &'static id::Resolved {
     RESOLVED.get_or_init(|| id::resolve(&id::Vars::from_env()))
 }
@@ -156,8 +156,8 @@ pub fn current_if_resolved() -> Option<&'static id::Resolved> {
 }
 
 /// Set the session's context in the files of the state folder once the project is open: a session with
-/// an id and no file is given its file with no space and no intent, so its cost is read (C-9); nothing
-/// is tied, and no mark is set (D-51).
+/// an id and no file is given its file with no space and no intent, so its cost is read; nothing
+/// is tied, and no mark is set.
 pub fn settle(p: &crate::store::Project, c: &Ctx) -> R<()> {
     let Some(id) = c.session_id.as_deref() else {
         return Ok(());
@@ -172,7 +172,7 @@ pub fn settle(p: &crate::store::Project, c: &Ctx) -> R<()> {
 }
 
 /// The conductor mark is gained by the first event of the session's command that is no human turn, no
-/// switch and no cost reading (D-51, TH-1).
+/// switch and no cost reading.
 pub fn note_event_kinds(p: &crate::store::Project, kinds: &[String]) {
     let Some(r) = current_if_resolved() else {
         return;
@@ -184,7 +184,7 @@ pub fn note_event_kinds(p: &crate::store::Project, kinds: &[String]) {
             && k != "message.used"
             && k != "cost.recorded"
             // The listing, the acceptance, the drop and a put-back are the space's own events, not the
-            // state of an intent: a session outside any intent writes them and keeps no mark (D-65).
+            // state of an intent: a session outside any intent writes them and keeps no mark.
             && !k.starts_with("space.edit.")
             // An entry of the hook table is a session's own reminder.
             && !k.starts_with("hook.")
@@ -194,7 +194,7 @@ pub fn note_event_kinds(p: &crate::store::Project, kinds: &[String]) {
     }
 }
 
-/// The refusal of the session's id, in its four parts (S-20).
+/// The refusal of the session's id, in its four parts.
 pub fn refusal_for(r: &id::IdRefusal) -> crate::refusal::Fail {
     use crate::refusal::from_key;
     use id::IdRefusal::*;
@@ -255,7 +255,7 @@ pub fn refusal_for(r: &id::IdRefusal) -> crate::refusal::Fail {
 }
 
 /// The lines `bf doctor` gives about the session's id: where it came from, what the session folder
-/// shows, and the reason other commands are refused (D-51). They carry no value of a variable, no
+/// shows, and the reason other commands are refused. They carry no value of a variable, no
 /// session id, no link target and no `procStart`.
 pub fn doctor_lines() -> Vec<(String, String)> {
     use crate::strings::t;

@@ -1,4 +1,4 @@
-//! R-82, acceptance 6 (D-249): an agent file keeps only what holds for every kind of its role. Outside the
+//! An agent file keeps only what holds for every kind of its role. Outside the
 //! front matter's `name` line and its `## May not` section, it names no kind of work but its own role and
 //! none of the words checkpoint, unit, sync, probe, suite, timing and draft. A kind of work is matched by its
 //! name in the list below, with each hyphen also read as a space, as a whole word and in any case; each

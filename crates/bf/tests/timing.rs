@@ -178,7 +178,7 @@ fn a_hook_with_nothing_to_say_stays_fast() {
 
 #[test]
 fn t12_the_guard_stays_fast_with_twenty_intents() {
-    // R-12: one table with a section for each of 20 intents.
+    // One table with a section for each of 20 intents.
     let tmp = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(tmp.path()).unwrap();
     fs::create_dir_all(root.join(".bf")).unwrap();
@@ -251,7 +251,7 @@ fn t4_the_guard_stays_fast_on_a_long_heredoc_and_a_long_command() {
             assert!(!o.stdout.contains("deny"), "{}", o.stdout);
         }
         let (m, p99) = stats(&mut v);
-        println!("  T-4 long command  median {m:>6.1} ms   p99 {p99:>6.1} ms");
+        println!("  long command  median {m:>6.1} ms   p99 {p99:>6.1} ms");
         budget("guard median on a long command", m, 100.0);
         budget("guard p99 on a long command", p99, 400.0);
     }
@@ -460,7 +460,7 @@ fn timing_the_calls_of_the_one_flow_on_a_long_log() {
     }
 }
 
-/// K-11 r2.6: the prompt hook is ended by the harness after 5 s, so every lock it takes waits within
+/// The prompt hook is ended by the harness after 5 s, so every lock it takes waits within
 /// one shared limit (`HOOK_WAIT_MS`), from its first step on, and the hook is refused as a wait is.
 #[test]
 fn the_prompt_hook_under_a_held_lock_returns_within_its_wait_cap() {
@@ -498,7 +498,7 @@ fn the_prompt_hook_under_a_held_lock_returns_within_its_wait_cap() {
 }
 
 /// A table of 20 intents, with the harness's folders under `home`, written
-/// unsigned into a folder with no `factory/` (T-2, C-6).
+/// unsigned into a folder with no `factory/`.
 fn twenty_intent_table(root: &std::path::Path, home: &std::path::Path, state: &std::path::Path) {
     let work = root.join(".bf/work");
     let (mut sections, mut entries, mut sessions) = (Vec::new(), Vec::new(), Vec::new());
@@ -537,7 +537,7 @@ fn write_signed(root: &std::path::Path, mut table: serde_json::Value) {
 
 #[test]
 fn timing_guard_twenty_intents() {
-    // T-2: 20 intents, 500 calls in each series, with a state variable set and
+    // 20 intents, 500 calls in each series, with a state variable set and
     // with none, under a fixture home given by the test seam. The series write by plain paths, by paths
     // with `..` parts, through a link, and by a `..` that follows a link; a last series runs the call
     // that files the pass of an acceptance.

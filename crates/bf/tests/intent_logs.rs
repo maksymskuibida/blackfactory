@@ -1,4 +1,4 @@
-//! U-9 (C-4, D-49, D-50, TH-9, TH-11, R-10): the sealed log of each intent and of the workspace, their
+//! The sealed log of each intent and of the workspace, their
 //! heads and locks, the name inside the seal and the one order of the locks.
 
 use crate::common;

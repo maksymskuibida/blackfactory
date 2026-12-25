@@ -1,4 +1,4 @@
-# Git spawn spike (U-126, D-140)
+# Git spawn spike
 
 Measurement only. Every number and its kind (measured, derived or estimated) is in `git-spawn-spike.toml`.
 The micro run had a one-minute load of 2.78 before it, the lifecycle run 2.02 and the suite run 2.41.
@@ -50,14 +50,14 @@ Under the sandbox the shim-free git is 0.0123 s against 0.0179 s (31 percent les
 0.0274 s at 12 at a time (37 percent less). `/usr/bin/git` here is the shim and the engine's default policy
 names it. Naming the real git program (the path `xcrun -f git` prints) in the policy is the one cure that
 matters for git itself. The other three save at most 7 percent. This is only a recommendation: the policy
-change is an amendment, and no unit of K-5 takes it without one. It is named for the human here. Its saving
+change needs the approval of the human. It is named for the human here. Its saving
 is small: about 0.4 s per lifecycle and about 14 s of 2958 s per suite (0.5 percent, estimated).
 
 ## Estimated saving of in-process git
 
 One lifecycle: 72 git starts, about 1.3 s of CPU (estimated from the measured 0.0179 s under the sandbox). The
 most in-process git could remove is that 1.3 s plus the daemon's 0.07 s. One suite: about 45 s of git CPU and
-about 3 s of daemon CPU from git (estimated), 1.6 percent of the 2958 s the suite uses. A K-5 goal of 1.5 times
+about 3 s of daemon CPU from git (estimated), 1.6 percent of the 2958 s the suite uses. A goal of 1.5 times
 lighter needs a third of the CPU gone; in-process git cannot approach that. The suite's own fixtures also call
 the git program directly, so an engine-only change would reach only part of even that.
 

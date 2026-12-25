@@ -1,4 +1,4 @@
-//! The policy of one space (C-8, R-16, R-18, D-56): the workspace's shared sections in the default
+//! The policy of one space: the workspace's shared sections in the default
 //! space's file, each space's own sections in its own file, the accepted copy of each, the policy in
 //! force built from the two, the diff and the acceptance for one space, the file of a new space and
 //! the check settings a new intent starts from.

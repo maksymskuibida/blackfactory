@@ -340,15 +340,12 @@ mod tests {
     }
 
     #[test]
-    fn a_log_whose_first_line_is_damaged_is_an_old_run_as_it_is_for_every_command() {
+    fn a_log_whose_first_line_is_damaged_is_no_old_run_as_it_is_for_every_command() {
         for first in ["{\"seq\":1,\"ki", "\u{fffd}not a line", "{}"] {
             let f = fx(&[first, r#"{"kind":"unit.start","seq":2}"#]);
-            assert_eq!(of_log(&flat_log_file(&f.root)), Shape::Old);
+            assert_eq!(of_log(&flat_log_file(&f.root)), Shape::Damaged);
             let now = crate::util::now_secs();
-            assert!(
-                matches!(run(&f, stop(), now), Outcome::Fire { .. }),
-                "{first}"
-            );
+            assert_eq!(silent(&run(&f, stop(), now)), &Why::NewIntent, "{first}");
         }
     }
 

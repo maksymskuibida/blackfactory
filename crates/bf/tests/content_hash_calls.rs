@@ -1,4 +1,4 @@
-//! U-117 (C-7): the content hash takes junk and the engine's folders out of its temporary index with
+//! The content hash takes junk and the engine's folders out of its temporary index with
 //! one call, and writes the same tree as the old sequence (`add -A`, two `rm --cached`, `write-tree`).
 
 use std::fs;

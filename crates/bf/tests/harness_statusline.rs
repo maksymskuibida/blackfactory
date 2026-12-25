@@ -1,5 +1,5 @@
 //! The installer sets the status line, a required-model line names a missing status line, the status
-//! line's fields are read from a kept input, and the help text names the three commands (R-47, R-54).
+//! line's fields are read from a kept input, and the help text names the three commands.
 
 use std::fs;
 use std::path::{Path, PathBuf};

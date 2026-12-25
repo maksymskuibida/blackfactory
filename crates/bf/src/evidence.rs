@@ -97,7 +97,7 @@ pub fn shell_operator_word(words: &[String], one_string: bool) -> Option<String>
 }
 
 /// The one-minute load average and the number of cores. A test build reads the load from
-/// `BF_TEST_LOAD` when it is set (C-3).
+/// `BF_TEST_LOAD` when it is set.
 pub(crate) fn machine_load() -> (f64, u64) {
     let cores = std::thread::available_parallelism()
         .map(|n| n.get() as u64)
@@ -185,7 +185,7 @@ pub const CHECK_ENV: &[&str] = &[
 pub const CHECK_SHELL: &str = "/bin/sh";
 
 /// A name a check never gets from the caller or the policy's `env` list: a compile cache wrapper or an
-/// sccache setting (R-76). The engine sets the two wrapper variables itself.
+/// sccache setting. The engine sets the two wrapper variables itself.
 pub(crate) fn wrapper_name(k: &str) -> bool {
     matches!(
         k,
@@ -298,7 +298,7 @@ pub(crate) fn exec_capture(
             cmd.env(k, v);
         }
     }
-    // R-76: no caller's wrapper and no cargo config bring a compile cache into a run; both wrapper
+    // No caller's wrapper and no cargo config bring a compile cache into a run; both wrapper
     // variables are empty, which makes cargo ignore a wrapper that a `.cargo/config.toml` names.
     cmd.env("RUSTC_WRAPPER", "")
         .env("RUSTC_WORKSPACE_WRAPPER", "");

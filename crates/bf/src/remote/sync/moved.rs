@@ -1,6 +1,7 @@
 //! The working copy, the index and the heads after the local commits were put on top of the remote's: all of them move, or
 //! none.
 
+use super::beside::gives_back;
 use super::rebase::counts_no_more;
 use super::report::Joined;
 use super::solved::{conflicts_of, Listed};
@@ -8,6 +9,7 @@ use super::{refuse_listing, Onto, Rewritten, Run, MOVED_TRIES, MOVE_MS};
 use crate::around::hooktable;
 use crate::events::{Head, Place};
 use crate::log::place::log_at;
+use crate::project::kept;
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::compare::over;
 use crate::remote::own::Kind;
@@ -178,6 +180,7 @@ impl Run<'_, '_> {
                 &[("files", &kept.join(", "))],
             ));
         }
+        self.keep_what_goes(&self.between(&head, &aim)?, &aim)?;
         // The head of a log says how many of its lines this machine has seen. While the files change it goes back to
         // what both sides began with: the log fits it before and after, whenever the process ends. It stays there,
         // and the lines after it are taken in with their quick copies (`events::takein`).
@@ -218,6 +221,23 @@ impl Run<'_, '_> {
         self.report.rules_came.extend(rules);
         self.stage(staged)?;
         Ok(Some(logs))
+    }
+
+    /// Copy each log here of which `aim` holds less than lies in the file. The commit of this sync holds such a log too, but
+    /// no branch keeps that commit.
+    fn keep_what_goes(&self, changes: &[String], aim: &str) -> R<()> {
+        for path in changes
+            .iter()
+            .filter(|p| self.own.kind(p) == Some(Kind::Log))
+        {
+            let file = self.f.top.join(path);
+            let there = self.f.blob_whole(&format!("{aim}:{path}"))?;
+            let here = fs::read(&file).unwrap_or_default();
+            if !gives_back(&here, there.as_deref().unwrap_or("")) {
+                kept::keep_whole(self.f.p, &file)?;
+            }
+        }
+        Ok(())
     }
 
     /// Name the logs too that come as the human took them on another machine, or in the joined form after an older one: this machine's head goes back to the lines

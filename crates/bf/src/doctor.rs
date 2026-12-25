@@ -97,7 +97,7 @@ pub fn doctor(cx: &mut Cx) -> R<Value> {
     };
     machine(&mut rows, cx);
     project(&mut rows, p);
-    // The rows of a log are left out where there is none to read: a session with no intent (D-51), and a
+    // The rows of a log are left out where there is none to read: a session with no intent, and a
     // run of the old flow, whose log the one flow never replays.
     if is_old_run {
         let run = [p.space(), p.intent()].join("/");
@@ -312,7 +312,7 @@ fn hooks(rows: &mut Rows, p: &Project) {
     );
 }
 
-/// Each lock of the workspace with the holder its lock file names (F-121).
+/// Each lock of the workspace with the holder its lock file names.
 fn locks_json(p: &Project) -> Vec<Value> {
     crate::lock::held(p)
         .iter()

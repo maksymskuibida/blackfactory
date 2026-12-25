@@ -1,4 +1,4 @@
-//! C-24, S-22, S-24, D-39, D-51: the installer refuses a test build with nothing installed, prints its
+//! The installer refuses a test build with nothing installed, prints its
 //! groups from its own strings file, and the conductor's skill holds the rules of spaces and intents.
 
 use std::fs;
@@ -74,7 +74,7 @@ fn install_opts(bin: &Path, setup: impl Fn(&Path), path_front: Option<&Path>) ->
     }
 }
 
-/// C-42, TH-24, TH-32: run the installer on a fresh project of its own, after the engine cargo built for the
+/// Run the installer on a fresh project of its own, after the engine cargo built for the
 /// test has run `bf init` there, with the state folder and the home folder in temporary folders, and that built
 /// engine first on PATH. The stand-in `bin` is only the binary the installer is told to install, since it
 /// refuses a test-seam build.
@@ -137,7 +137,7 @@ fn stand_in(dir: &Path, body: &str) -> PathBuf {
     p
 }
 
-/// S-22: a refusal prints no value of a variable: neither the path in BF_INSTALL_BIN nor the build command.
+/// A refusal prints no value of a variable: neither the path in BF_INSTALL_BIN nor the build command.
 fn prints_no_variable_value(r: &Run, bin: &Path) {
     for text in [&r.err, &r.out] {
         assert!(!text.contains(bin.to_str().unwrap()), "{text}");
@@ -255,7 +255,7 @@ fn a_release_build_stand_in_installs_and_the_output_has_its_groups_in_order() {
     assert!(r.proj.join(".claude/skills/factory/chat.toml").is_file());
 }
 
-/// S-22 `filled`: a project that holds a factory folder and replaced files. The line that the records are
+/// `filled`: a project that holds a factory folder and replaced files. The line that the records are
 /// untouched comes before the line of what to say next, and the settings backup and the replaced file are shown.
 #[test]
 fn a_project_with_a_factory_prints_the_records_untouched_line_and_the_backups() {
@@ -306,7 +306,7 @@ fn proj_file(r: &Run, rel: &str) -> PathBuf {
     r.proj.join(rel)
 }
 
-/// The 13 role files of the harness before the four (R-82, C-42).
+/// The 13 role files of the harness before the four.
 const OLD_ROLE_FILES: [&str; 13] = [
     "builder",
     "design-reviewer",
@@ -323,7 +323,7 @@ const OLD_ROLE_FILES: [&str; 13] = [
     "uiux-verifier",
 ];
 
-/// R-82 acceptance 4, C-42, TH-32: in a fresh project that holds the 15 old role files the installer puts the
+/// In a fresh project that holds the 15 old role files the installer puts the
 /// four files in place, takes out the 13 others with their backups kept, installs every skill folder with its
 /// scripts, and sets the guard's matcher to every tool.
 #[test]
@@ -423,7 +423,7 @@ fn the_installer_puts_the_four_files_and_every_skill_folder_in_place_and_hooks_e
     assert_eq!(guard["matcher"], "*", "{guard}");
 }
 
-/// S-22 `kept`: a project with a status line of its own keeps it, says so, and names the step that sets the
+/// `kept`: a project with a status line of its own keeps it, says so, and names the step that sets the
 /// engine's.
 #[test]
 fn a_project_with_its_own_status_line_keeps_it_and_prints_the_note() {
@@ -466,7 +466,7 @@ fn a_project_with_its_own_status_line_keeps_it_and_prints_the_note() {
     assert!(settings.contains("my-own-line"), "{settings}");
 }
 
-/// F-1033: the hooks run the `bf` found on PATH, so a seam build there is named, whichever binary the
+/// The hooks run the `bf` found on PATH, so a seam build there is named, whichever binary the
 /// installer just checked.
 #[test]
 fn a_seam_build_first_on_the_path_is_named_in_a_warning() {
@@ -538,3 +538,42 @@ fn every_line_the_installer_prints_is_a_key_of_its_strings_file() {
 }
 
 // ---- the skill ---------------------------------------------------------------------------------
+
+/// An update of a project that `bf init` has set up does not ask for `bf init` again.
+#[test]
+fn a_project_that_is_set_up_is_not_told_to_run_init() {
+    let d = tempfile::TempDir::new().unwrap();
+    let bin = stand_in(d.path(), "echo '{\"version\":\"1\",\"test_seam\":false}'");
+    let r = install_isolated(&bin, |_| {});
+    assert_eq!(r.code, 0, "{}\n{}", r.out, r.err);
+    let next = string_of("install.toml", "install.next.project.set_up")
+        .expect("a next step for a project that is set up");
+    assert!(r.out.contains(&next), "{}", r.out);
+    assert!(!r.out.contains("bf init"), "{}", r.out);
+}
+
+/// A second install finds its own status line: it says so and gives no step to take by hand.
+#[test]
+fn a_status_line_that_is_the_engines_already_is_not_asked_for_by_hand() {
+    let d = tempfile::TempDir::new().unwrap();
+    let bin = stand_in(d.path(), "echo '{\"version\":\"1\",\"test_seam\":false}'");
+    let r = install_opts(
+        &bin,
+        |proj| {
+            fs::create_dir_all(proj.join(".claude")).unwrap();
+            fs::write(
+                proj.join(".claude/settings.json"),
+                "{\"statusLine\":{\"type\":\"command\",\"command\":\"bf progress\"}}\n",
+            )
+            .unwrap();
+        },
+        None,
+    );
+    assert_eq!(r.code, 0, "{}\n{}", r.out, r.err);
+    let line = string_of("install.toml", "install.status_line.already")
+        .expect("a text for a status line that is already set")
+        .replace("{path}", ".claude/settings.json")
+        .replace("{command}", "bf progress");
+    assert!(r.out.contains(&line), "{}", r.out);
+    assert!(!r.out.contains("by hand, then start a new session"), "{}", r.out);
+}

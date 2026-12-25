@@ -1,4 +1,4 @@
-//! A small reader of Rust sources for the two scans of the timing work (`clock_scan.rs`, `cpu_scan.rs`, C-60).
+//! A small reader of Rust sources for the two timing scans (`clock_scan.rs`, `cpu_scan.rs`).
 //!
 //! It is not a parser: `mask` blanks comments and the inside of string and character literals (keeping every
 //! byte offset), and the rest finds matching brackets, top-level arguments, function definitions and words in

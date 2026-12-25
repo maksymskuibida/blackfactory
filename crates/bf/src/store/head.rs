@@ -9,7 +9,7 @@ use std::fs;
 /// and an intent.
 pub const WORKSPACE_WORD: &str = "workspace";
 
-/// The key inside a sealed event that names the place it belongs to (TH-9).
+/// The key inside a sealed event that names the place it belongs to.
 pub const PLACE_KEY: &str = "_in";
 
 /// A log of the workspace: the log of the intent in hand, or the workspace log.
@@ -44,7 +44,7 @@ impl Place {
     }
 
     /// The name that every line sealed for this place holds, or `None` for the flat first intent of
-    /// an old project, whose lines hold no name and keep verifying (TH-9, R-9).
+    /// an old project, whose lines hold no name and keep verifying.
     pub fn seal_name(self, p: &Project) -> Option<String> {
         match self {
             Place::Workspace => Some(WORKSPACE_WORD.to_string()),
@@ -74,7 +74,7 @@ pub struct Head {
     /// SHA-256 of the policy the human accepted, and when (seconds since the epoch).
     pub policy_hash: Option<String>,
     pub policy_at: Option<u64>,
-    /// The sequence and hash of the last event that may change the guard table (D-232). A head with
+    /// The sequence and hash of the last event that may change the guard table. A head with
     /// none counts its count as the sequence.
     pub input_seq: Option<u64>,
     pub input_hash: Option<String>,
@@ -87,7 +87,7 @@ pub struct RepoHead {
     pub branch: Option<String>,
     pub commit: Option<String>,
     /// The intent (`space/intent`) whose merge or sync put the commit there; none when the project's
-    /// start or the human's acceptance did (D-55).
+    /// start or the human's acceptance did.
     pub by: Option<String>,
 }
 
@@ -132,7 +132,7 @@ pub fn read_head_at(p: &Project, place: Place) -> Option<Head> {
                     },
                 );
             }
-            // The note of the workspace comes before the copy an intent's head keeps (D-55).
+            // The note of the workspace comes before the copy an intent's head keeps.
             if place == Place::Intent {
                 for (k, r) in read_note(p) {
                     let e: &mut RepoHead = m.entry(k).or_default();
@@ -154,7 +154,7 @@ pub fn read_head_at(p: &Project, place: Place) -> Option<Head> {
     })
 }
 
-/// The note of where each repository's main branch stands, one for the workspace (D-55). A note that
+/// The note of where each repository's main branch stands, one for the workspace. A note that
 /// was never written reads as empty, and the copy in an intent's head is used instead.
 pub fn read_note(p: &Project) -> std::collections::BTreeMap<String, RepoHead> {
     let mut m = std::collections::BTreeMap::new();

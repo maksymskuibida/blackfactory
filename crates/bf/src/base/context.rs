@@ -18,7 +18,7 @@ pub enum Named {
     Workspace,
     /// By the flags of this one call.
     Flags,
-    /// By the session's own file (D-51).
+    /// By the session's own file.
     Session,
 }
 
@@ -37,7 +37,7 @@ pub struct Ctx {
     pub conductor: bool,
     /// Whether the flags or the workspace named the space and the intent.
     pub named: Named,
-    /// Whether the session is tied to nothing: no space and no intent (D-51).
+    /// Whether the session is tied to nothing: no space and no intent.
     pub no_space: bool,
 }
 

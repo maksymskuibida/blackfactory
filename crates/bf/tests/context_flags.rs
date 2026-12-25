@@ -6,7 +6,7 @@ use common::*;
 
 #[test]
 fn context_without_flags_is_no_intent_until_the_human_names_one() {
-    // U-146 (D-51): the flat first intent of an old project is never the current intent by itself, so
+    // The flat first intent of an old project is never the current intent by itself, so
     // the context of a command with no flag and no session id names none (was: the flat first intent).
     let fx = Fx::new();
     let c = bf::session::resolve(Some(&fx.root), None, None).unwrap();

@@ -69,14 +69,20 @@ pub(crate) fn policy_seen(p: &Project, events: &[Value]) -> (Option<String>, See
 
 /// Records that the text changed, so that the edit is on the human's open list. A reader writes no event,
 /// and nothing is written to a run of the old flow.
+/// The line keeps a text of the usual size, because the question about the edit shows it and the next one shows it as the text before.
 pub(crate) fn notice(cx: &mut Cx, seen: &Seen) -> R<()> {
-    let Seen::Edited { hash } = seen else {
+    let Seen::Edited { hash, text } = seen else {
         return Ok(());
     };
     if crate::reader::is_reader(cx.project()) || !crate::store::shape::writable(cx.project()) {
         return Ok(());
     }
-    numbered::append(cx, NOTICED, json!({"hash": hash}))?;
+    let mut line = json!({"hash": hash});
+    // A log only grows and every sync carries it, so it keeps no text that is larger than a rule file is read.
+    if text.len() as u64 <= crate::state::rulefiles::watch::LIMIT {
+        line["text"] = json!(text);
+    }
+    numbered::append(cx, NOTICED, line)?;
     Ok(())
 }
 

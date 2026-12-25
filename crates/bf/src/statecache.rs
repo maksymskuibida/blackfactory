@@ -1,6 +1,6 @@
-//! The state cache on disk (C-49, D-228): the folded state of an intent, kept between commands in a sealed
+//! The state cache on disk: the folded state of an intent, kept between commands in a sealed
 //! part file of the intent's state folder, keyed by the log's head and the intent's origin. The cache guards
-//! against mistakes, not attack (TH-23): a part that is forged, stale, torn or foreign is thrown away and
+//! against mistakes, not attack: a part that is forged, stale, torn or foreign is thrown away and
 //! the next command rebuilds it from the files, so the cache changes what a command costs, never what it
 //! finds.
 //!
@@ -17,7 +17,7 @@ pub use parts::cache_dir;
 
 /// Every function that reads the log, the receipts, the workspace log or a summary from
 /// disk, by path. They keep their names and signatures; only the cells of a command's context call them
-/// in the engine, which the scan test of C-66 enforces. One that has moved stands here twice: where it lies, and under its
+/// in the engine, which a scan test enforces. One that has moved stands here twice: where it lies, and under its
 /// old path, so that a call by that one is found too.
 pub const RAW_LOADERS: &[&str] = &[
     "events::replay",

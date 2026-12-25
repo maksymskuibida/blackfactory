@@ -1,11 +1,11 @@
-//! The guard's rules of the human-absent flag (R-74, D-96): while the run's flag is on, the tools that
+//! The guard's rules of the human-absent flag: while the run's flag is on, the tools that
 //! ask the human are refused with the step to take in their place; and, flag or not, the hook commands
 //! and the harness's own program are kept from every agent, in the shell and in the listed tools that
-//! run a command line or type (R-72 acceptance 4, finding F-220).
+//! run a command line or type.
 //!
 //! The tool lists are adapter data (`harness/claude/adapter.toml`); the policy adds to the command and
 //! input lists, and names the tools refused under the flag, by name or by prefix. A tool that no list
-//! names passes unseen: D-94 states it as a limit.
+//! names passes unseen: that is a stated limit.
 
 use super::budget::check_bash_budgeted;
 use super::code_text::{code_has_call, literal_spans, without_comment_lines};

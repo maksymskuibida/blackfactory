@@ -162,3 +162,12 @@ fn settings_that_git_ignores_alone_leave_the_warning() {
     let said = install(&fx);
     before_any_change(&said, "warning: the final gate done is open");
 }
+
+#[test]
+fn committed_agent_files_alone_leave_the_warning() {
+    let fx = ready();
+    gate::open(&mut Cx::new(&fx.project()), "done", "final", None).unwrap();
+    fs::write(fx.root.join(".git/info/exclude"), ".claude/settings.json\n.claude/skills/\n").unwrap();
+    let said = install(&fx);
+    before_any_change(&said, "warning: the final gate done is open");
+}

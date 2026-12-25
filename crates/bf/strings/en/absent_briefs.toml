@@ -1,4 +1,4 @@
-# The human-absent flag in the briefs and where the conductor and the human look (R-74, R-72, D-97, U-71).
+# The human-absent flag in the briefs and where the conductor and the human look.
 
 "absent_briefs.instruction" = "Go on with the work without waiting for anyone.\nAsk nothing that waits for an answer.\nWhere a choice is the human's, take the best guess that can be taken back, mark it as a guess, and put what is important on their list with `bf decision add --important`.\nLeave a step that cannot be undone or that needs the human's word, note it, and do the other work.\nBuild a guess that changes a promise on a branch of its own, and do not merge it.\nAsk for no access, permission or sign-in."
 

@@ -1,6 +1,6 @@
 //! Two jobs. It lists every test file in `tests/` so that they build into one test program
-//! (`tests/all.rs`), and it merges `strings/en/*.toml` into one sorted table that the binary holds
-//! (C-12, D-62). The build fails, naming the key, for a doubled key, an empty text, a broken alias,
+//! (`tests/all.rs`), and it merges `strings/en/*.toml` into one sorted table that the binary holds.
+//! The build fails, naming the key, for a doubled key, an empty text, a broken alias,
 //! a malformed named place and a named place that a caller does not fill. `{{` and `}}` write a
 //! literal brace. It also lists the files the harness installer puts in a project's `.claude` folder, with
 //! a hash of each, for `bf harness check`; the build fails, naming the file, when one is missing.
@@ -66,7 +66,7 @@ fn build_identity(manifest: &Path) {
     }
     println!("cargo:rustc-env=BF_BUILD_COMMIT={commit}");
 }
-/// `harness/claude/adapter.toml` compiled into `adapter::DATA` (C-24): the build fails, naming the
+/// `harness/claude/adapter.toml` compiled into `adapter::DATA`: the build fails, naming the
 /// key, for a missing or empty one.
 fn adapter_data(manifest: &Path, out_dir: &Path) {
     let path = manifest
@@ -665,7 +665,7 @@ fn check_callers(manifest: &Path, table: &BTreeMap<String, String>) {
 }
 
 /// The wait registry's list of kinds and variants (`NAMES` and `SENTENCES` of `src/waits.rs`): the
-/// build fails, naming the key, for one with no sentence `cli.waits.step.<name>` (D-61, T-8).
+/// build fails, naming the key, for one with no sentence `cli.waits.step.<name>`.
 fn check_wait_sentences(manifest: &Path, table: &BTreeMap<String, String>) {
     let path = manifest.join("src").join("waits.rs");
     let Ok(src) = std::fs::read_to_string(&path) else {
@@ -691,7 +691,7 @@ fn check_wait_sentences(manifest: &Path, table: &BTreeMap<String, String>) {
 
 /// The keys that only a build with the test seam carries.
 fn is_seam_key(k: &str) -> bool {
-    // The kind the test seam adds to the wait registry (T-14) and its texts.
+    // The kind the test seam adds to the wait registry and its texts.
     k.ends_with(".test_probe")
         || k == "cli.version.test_seam_build"
         || k == "cli.doctor.test_seam_build"
@@ -719,7 +719,7 @@ fn strings_table(manifest: &Path, out_dir: &Path) {
             .unwrap_or_else(|e| fail(format!("{name} is not valid TOML: {e}")));
         for (k, v) in table {
             // A build without the test seam carries neither of its lines nor any text of its
-            // refusal (C-3, TH-5): the keys are left out before anything reads them.
+            // refusal: the keys are left out before anything reads them.
             if !seam && is_seam_key(&k) {
                 continue;
             }
@@ -773,7 +773,7 @@ fn strings_table(manifest: &Path, out_dir: &Path) {
     check_callers(manifest, &table);
     check_wait_sentences(manifest, &table);
 
-    // The build of the test seam fails when either of its texts is empty (TH-5).
+    // The build of the test seam fails when either of its texts is empty.
     if seam {
         for k in ["cli.version.test_seam_build", "cli.doctor.test_seam_build"] {
             if table.get(k).is_none_or(|v| v.trim().is_empty()) {

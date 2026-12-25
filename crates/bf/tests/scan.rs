@@ -1,4 +1,4 @@
-//! U-6: the scan runner. Stand-in tools (small shell scripts) take the place of the outside scanners.
+//! The scan runner. Stand-in tools (small shell scripts) take the place of the outside scanners.
 
 use crate::common;
 use common::Fx;

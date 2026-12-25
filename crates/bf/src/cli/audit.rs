@@ -1,5 +1,5 @@
 //! `bf audit`: each decision the human's words made, for the session's intent or, with `--space` and no
-//! intent, for a space (D-41, S-21).
+//! intent, for a space.
 
 use super::{checked, out, Args};
 use crate::cli::context_of;
@@ -26,7 +26,7 @@ pub(crate) fn cmd_audit(args: &Args, make_cx: &MakeCx) -> R<()> {
     if args.flag("space").is_some_and(|s| s.is_empty()) {
         return Err(from_key("cli.audit.no_space", &[]));
     }
-    // An intent or a space that does not exist is refused (S-20).
+    // An intent or a space that does not exist is refused.
     let known = crate::store::layout::intents_of(&p.root);
     match &scope {
         Scope::Intent { space, intent } => {
@@ -72,7 +72,7 @@ pub(crate) fn cmd_audit(args: &Args, make_cx: &MakeCx) -> R<()> {
         }
     };
     list.sort_by(|a, b| b["day"].as_str().cmp(&a["day"].as_str()));
-    // The first intent of a project made by today's engine was created by no message (R-9).
+    // The first intent of a project made by today's engine was created by no message.
     if matches!(scope, Scope::Intent { .. }) && p.layout.is_flat() {
         let day = log
             .events

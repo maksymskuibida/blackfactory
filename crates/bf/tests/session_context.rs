@@ -1,4 +1,4 @@
-//! U-10 (C-3, D-51, R-4, S-20, S-23, TH-5): the session's id from the harness's own file, the
+//! The session's id from the harness's own file, the
 //! fallback and its refusals, the session's file and its ties, the context in every output.
 //!
 //! Every test runs the engine as a child of this test process, with a fixture home that holds the
@@ -142,7 +142,7 @@ fn the_walk_is_bounded_and_resolves_from_the_library() {
     assert!(IdRefusal::VarsDiffer.spared() && !IdRefusal::Form.spared());
 }
 
-/// T-16: the walk and the scan of an empty folder are fast. The test names the timing family so the
+/// The walk and the scan of an empty folder are fast. The test names the timing family so the
 /// default suite leaves it out.
 #[test]
 fn timing_session_walk_is_short_for_a_command() {
@@ -168,13 +168,13 @@ fn timing_session_walk_is_short_for_a_command() {
 // ---- the context in every output -------------------------------------------------------------------
 
 
-// ---- the context line first in every output that prints data (D-38) -------------------------------
+// ---- the context line first in every output that prints data -------------------------------
 
-// ---- the state folder (D-48, C-3, S-20) -----------------------------------------------------------
+// ---- the state folder -----------------------------------------------------------
 
 
 
-// ---- the two switching commands from a working copy (C-3, D-51) -----------------------------------
+// ---- the two switching commands from a working copy -----------------------------------
 
 #[test]
 fn a_new_session_file_records_when_the_session_first_met_the_engine() {

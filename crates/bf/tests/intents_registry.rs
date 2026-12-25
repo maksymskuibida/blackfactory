@@ -1,4 +1,4 @@
-//! U-12 (C-2, R-2, R-3, R-7, R-15, R-19, D-18, D-29, S-12, S-13): the registry of spaces and intents,
+//! The registry of spaces and intents,
 //! `bf intent` and `bf space`. Every test runs the engine as a child process on a fixture project
 //! with a session id from `BF_SESSION`.
 

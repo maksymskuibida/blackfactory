@@ -1,6 +1,6 @@
-//! The origin of an intent and the key of a file (C-49, D-228).
+//! The origin of an intent and the key of a file.
 //!
-//! The origin names where the intent's items lie: `flat` (the old layout), `moving` (the move of C-55 has
+//! The origin names where the intent's items lie: `flat` (the old layout), `moving` (the move to the new layout has
 //! begun and has not finished), `moved` (finished) or `folder` (an intent that was never flat). A part
 //! names the origin it was written under and is thrown away under any other, and no part is read or
 //! written while the origin is `moving`.
@@ -15,7 +15,7 @@ use crate::store::Project;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// The name of the marker C-55 writes in the first intent's folder while the move runs and leaves
+/// The name of the marker the layout move writes in the first intent's folder while the move runs and leaves
 /// after it.
 pub const MOVE_MARKER: &str = "moved-from-flat";
 

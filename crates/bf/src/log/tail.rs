@@ -67,7 +67,7 @@ pub enum Tail {
     NotExtending,
 }
 
-/// The warm path (C-48): under the log's shared lock read the head file and the bytes after the cached
+/// The warm path: under the log's shared lock read the head file and the bytes after the cached
 /// length only, then, with the lock let go, check that the first new event follows the cached hash and
 /// that every new event's chain and HMAC hold. A new event that was changed is refused; a log that does
 /// not extend the cached head is reported as such.

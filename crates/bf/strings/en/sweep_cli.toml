@@ -1,4 +1,4 @@
-# Strings of the command layer that were fixed in code before the sweep (D-37, T-8, U-37).
+# Strings of the command layer that were fixed in code before the sweep.
 # Refusals are four parts under one stem; a `@key` text reads the text of that key.
 "cli.worked_when.prints_result" = "The command prints its result."
 "cli.worked_when.prints_the_result" = "The command prints the result."

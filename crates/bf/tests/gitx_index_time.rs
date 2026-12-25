@@ -1,4 +1,4 @@
-//! U-53 (C-7): the copied index keeps the real index's modified time, so a file rewritten with the
+//! The copied index keeps the real index's modified time, so a file rewritten with the
 //! same size in the same tick as the index is still hashed by its content.
 
 use std::fs::{self, File};

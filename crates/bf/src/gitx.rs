@@ -789,7 +789,7 @@ fn content_hash_with(top: &Path, exclude_factory: bool) -> R<String> {
     let real = gitdir.join("index");
     if real.is_file() {
         fs::copy(&real, &tmp)?;
-        // Test seam (C-3): make the copy look newer, as a copy that does not keep times does.
+        // Test seam: make the copy look newer, as a copy that does not keep times does.
         #[cfg(feature = "test_seam")]
         if std::env::var_os("BF_TEST_INDEX_COPY_FORWARD").is_some() {
             fs::OpenOptions::new()

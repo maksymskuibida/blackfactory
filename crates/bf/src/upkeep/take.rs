@@ -168,6 +168,9 @@ pub fn accept_head(cx: &Cx, quote: &str) -> R<Value> {
     );
     let (settled_events, unsealed) = settled(p, Place::Intent, &key, &log.events)?;
     log.events = settled_events;
+    if !(damaged.is_empty() && unsealed.is_empty()) {
+        crate::project::kept::keep_whole(p, &Place::Intent.log_path(p))?;
+    }
     let prev = chain_again(p, Place::Intent, &log, &key)?;
     let old = read_head(p).unwrap_or_default();
     let repos = main_branches_now(p, &old);
@@ -372,6 +375,9 @@ fn seal_log_anew(
             line[head::PLACE_KEY] = json!(name);
         }
         log.events.push(line);
+    }
+    if !(taken.damaged.is_empty() && unsealed.is_empty()) {
+        crate::project::kept::keep_whole(p, &place.log_path(p))?;
     }
     let last_hash = chain_again(p, place, log, key)?;
     (taken.events, taken.problem) = (log.events.len(), problem);

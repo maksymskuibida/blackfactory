@@ -42,6 +42,7 @@ pub(super) fn place_of(p: &Project, repo: Option<&str>) -> R<Place> {
 /// for the verification the token belongs to, and writes a sealed receipt under the name.
 fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
     let p = cx.project().clone();
+    met(&p, args);
     let name = args.pos.get(2).map(|x| x.as_str()).unwrap_or("");
     if args.flag("dir").is_some() {
         return Err(from_key("verify.run.dir", &[]));
@@ -162,9 +163,21 @@ fn cmd_start(args: &Args, cx: &mut Cx) -> R<()> {
     Ok(())
 }
 
+/// A verifier names its intent with a flag, and a command with flags writes no file for its session. Its verify
+/// commands write it, so that the record can say when the session first met the engine here.
+fn met(p: &crate::store::Project, args: &Args) {
+    let id = args.ctx.as_ref().and_then(|c| c.session_id.as_deref());
+    if let Some(id) = id {
+        if matches!(crate::session::files::read(p, id), Ok(None)) {
+            let _ = crate::session::marks::settle_new(p, id);
+        }
+    }
+}
+
 /// `bf verify record --token T --file RESULTS [--dir PATH | --dir NAME=PATH ...]`.
 fn cmd_record(args: &Args, cx: &mut Cx) -> R<()> {
     let p = cx.project().clone();
+    met(&p, args);
     // A file that is a link into the state folder is not read for the caller. One that is not there is
     // the record's own to say.
     if let Some(file) = args.flag("file").map(std::path::Path::new) {

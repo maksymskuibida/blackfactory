@@ -166,7 +166,7 @@ pub fn judge_words(thing: &str, kind: Decide, quote: &str) -> Result<(), String>
 
 /// The kinds whose event the replay judges against the human's turn it cites. The one list: the recheck
 /// under the log's lock (`events::refuse_used_message`) reads it through `judges_turn`, and
-/// `decision_turn_ok` asserts that its caller's kind is in it (K-11 finding r5.1, R-42).
+/// `decision_turn_ok` asserts that its caller's kind is in it.
 pub(crate) const TURN_JUDGED_KINDS: &[&str] = &[
     "absent.set",
     "absent.stay",

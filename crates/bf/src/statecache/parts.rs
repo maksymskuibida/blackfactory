@@ -1,11 +1,11 @@
-//! The part file of the state cache (C-49, D-228): `state.json` in `<intent state folder>/cache/`.
+//! The part file of the state cache: `state.json` in `<intent state folder>/cache/`.
 //!
 //! A part is one line with the HMAC of the workspace key over the rest of the file, then the rest: a
 //! JSON object that names the form, the engine version, the part, the space, the intent, the intent's
 //! origin, the first event hash of the open log, the cached head and the time of the write, and holds the
 //! body. The tag is checked before any parse. A part that is over the limit, that fails the tag, that
 //! does not parse, or whose any identity field is not what the reader expects is thrown away (deleted),
-//! so the next command rebuilds it from the files (TH-23). While the origin is `moving` no part is read,
+//! so the next command rebuilds it from the files. While the origin is `moving` no part is read,
 //! written or deleted. A part is written to a new file and renamed into place under the intent log's
 //! lock.
 

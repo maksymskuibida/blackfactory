@@ -1,4 +1,4 @@
-//! `bf absent status`: the run's human-absent flag. No subcommand sets or releases it (R-72).
+//! `bf absent status`: the run's human-absent flag. No subcommand sets or releases it.
 
 use super::{checked, out, Args};
 use crate::absent;

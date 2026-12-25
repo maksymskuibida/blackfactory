@@ -1,4 +1,4 @@
-//! U-69: the guard's rules of the human-absent flag (R-74, D-96): the tools that ask the human are
+//! The guard's rules of the human-absent flag: the tools that ask the human are
 //! refused while the flag is on, the release question passes in a returning session, and the hook
 //! commands and the harness's own program are kept from every agent, in the shell and in the listed
 //! tools that run a command line or type.
@@ -186,7 +186,7 @@ fn a_policy_entry_reaches_the_installed_matcher_of_the_tool_hook() {
         .as_str()
         .unwrap()
         .to_string();
-    // C-42, TH-24, TH-35: the matcher is `*`, so every tool the policy names reaches the guard with no name added.
+    // The matcher is `*`, so every tool the policy names reaches the guard with no name added.
     assert_eq!(m, "*", "the installed matcher of the tool hook");
     let entries = s["hooks"]["PreToolUse"].as_array().unwrap();
     assert_eq!(entries.len(), 1, "one guard entry: {entries:?}");

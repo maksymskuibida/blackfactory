@@ -1,4 +1,4 @@
-# Strings of the installer (S-22, D-37): every line `install.sh` prints is a key of this file.
+# Strings of the installer: every line `install.sh` prints is a key of this file.
 # Flat quoted keys, `"install.some.key" = "text"`; a `{name}` is filled by the installer. The installer
 # reads this file at run time and prints nothing that is not a key here.
 
@@ -35,6 +35,7 @@
 "install.removed.deny_rule" = "    removed  deny rule: {rule} (it named a folder of one machine, and this file travels)"
 "install.status_line.set" = "  set       status line of {path} to {command}"
 "install.status_line.kept" = "  kept      status line already in {path} (not changed)"
+"install.status_line.already" = "  kept      status line in {path} already runs {command}"
 "install.status_line.kept.note" = "  To see in the status bar where the factory stands, set \"statusLine\" in {path} to {command} by hand, then start a new session."
 
 "install.commands" = "Commands installed:{names} (type one alone in a message to tell the engine that you are absent)."
@@ -44,6 +45,7 @@
 "install.next" = "Next: commit the new files in the workspace, start Claude Code in the workspace folder (not in a code repository) and type /factory, then say what you want built. An older run that this folder holds is migrated when its main session ends a turn."
 "install.next.project" = "Next: cd into the project, run 'bf init --name <project>', commit the new files, start Claude Code there, type /factory, then say what you want built."
 
+"install.next.project.set_up" = "Next: commit the new files, start Claude Code in the project, type /factory, then say what you want built."
 "install.warning.no_template" = "  warning    no page tool found in harness/claude/page/; pages cannot be built until it is installed"
 "install.warning.no_panel" = "  warning    no panel found in harness/claude/panel/; the panel is not installed"
 "install.warning.not_installed" = "warning: {count} file(s) could not be installed; each is named above as 'not installed'."

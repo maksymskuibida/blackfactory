@@ -1,4 +1,4 @@
-//! The closed parts of a log (C-48, C-57, D-237): a sealed file `parts/<nnnnnn>.jsonl` beside the open
+//! The closed parts of a log: a sealed file `parts/<nnnnnn>.jsonl` beside the open
 //! log, named by its part number, holding the whole events from the start of the open log to the last
 //! event checked whole when it was closed. The `log.rotated` event that names a part carries its
 //! number, SHA-256, length, first and last sequence and last event hash. The path of a part is built
@@ -75,7 +75,7 @@ pub(crate) fn first_seq_of(bytes: &[u8]) -> Option<u64> {
 
 /// The closed parts the `log.rotated` events of the open log name (and, walking back, the first event
 /// of each part names the one before it), each with its bytes when the file could be read. The read
-/// counts as bytes read from closed parts (C-47).
+/// counts as bytes read from closed parts.
 pub(crate) struct Closed {
     /// In order of part number.
     pub parts: Vec<(Rotated, Option<Vec<u8>>)>,

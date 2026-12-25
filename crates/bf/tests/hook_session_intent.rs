@@ -1,7 +1,6 @@
-//! R-112 acceptance 11, C-54: `bf hook` opens the intent its payload's session is tied to, as
+//! `bf hook` opens the intent its payload's session is tied to, as
 //! `bf human-turn` does, so every event does its work on a workspace with no flat first intent, acts on the
-//! session's intent beside a flat first intent, and acts on no intent when the tied one cannot be opened
-//! (F-810, F-812).
+//! session's intent beside a flat first intent, and acts on no intent when the tied one cannot be opened.
 
 use crate::common;
 use common::*;

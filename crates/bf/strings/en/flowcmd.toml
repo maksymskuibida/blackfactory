@@ -11,6 +11,7 @@
 "flowcmd.page.notes.note" = "Fixes and small decisions that were made without asking you. Look if you want to, you need not."
 "flowcmd.page.fact.id" = "Id"
 "flowcmd.page.fact.was" = "Approved text"
+"flowcmd.page.fact.before" = "Text before"
 "flowcmd.page.fact.was_part" = "Approved, detail"
 "flowcmd.page.fact.now" = "Text now"
 "flowcmd.page.fact.now_part" = "Now, detail"

@@ -1,4 +1,4 @@
-//! The release artifact `BF_RELEASE_ARTIFACT` names ignores every test knob (D-243, TH-32): no
+//! The release artifact `BF_RELEASE_ARTIFACT` names ignores every test knob: no
 //! hold and no stats file, though every knob is set. Outside CI with no artifact it checks nothing and
 //! says so; in CI a missing artifact fails. A self-check runs the same commands on the test build,
 //! which does write the stats file, so the release run proves something.
@@ -18,7 +18,7 @@ struct Ran {
 /// The commands the knobs are tried on: a read of the project, the stop hook and the look at a space's files.
 const COMMANDS: [&[&str]; 3] = [&["status", "--json"], &["hook", "stop"], &["doctor"]];
 
-/// Run `exe` in the fixture with the knobs of D-243 set, the stop hook's payload on its standard input.
+/// Run `exe` in the fixture with the test knobs set, the stop hook's payload on its standard input.
 fn run_with_knobs(exe: &Path, fx: &Fx, args: &[&str], stats: &Path) -> Ran {
     use std::io::Write;
     let mut child = hermetic(Command::new(exe))

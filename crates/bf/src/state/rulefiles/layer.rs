@@ -6,7 +6,7 @@
 use crate::strings::t;
 use std::collections::BTreeSet;
 
-/// The layers of the rules, one file each, in the fixed order of a brief (D-64).
+/// The layers of the rules, one file each, in the fixed order of a brief.
 pub const LAYERS: [&str; 9] = [
     "organisation",
     "team",

@@ -46,7 +46,7 @@ pub struct Project {
     pub repos: Vec<Repo>,
     /// Whether `factory/workspace.toml` exists (the factory lives apart from its code).
     pub workspace: bool,
-    /// The space and the intent in hand, set once when the command starts (C-1, C-3).
+    /// The space and the intent in hand, set once when the command starts.
     pub layout: layout::Layout,
 }
 
@@ -115,7 +115,7 @@ pub fn add_lines(file: &Path, lines: &[String]) -> R<()> {
 
 impl Project {
     /// The project found from `start`, acting on the flat first intent of an old project. A workspace
-    /// with no flat intent has no intent in hand and is refused: use `discover_in` (C-3).
+    /// with no flat intent has no intent in hand and is refused: use `discover_in`.
     pub fn discover(start: &Path) -> R<Project> {
         Project::discover_with(start, None)
     }
@@ -127,7 +127,7 @@ impl Project {
 
     /// The project found from `start` for a command of the registry of spaces and intents: it acts on
     /// the workspace and needs no intent in hand, so a workspace with no intent, or with every intent
-    /// archived, still opens (C-2, R-15). With the flat first intent of an old project, that intent is
+    /// archived, still opens. With the flat first intent of an old project, that intent is
     /// in hand, as everywhere else.
     pub fn discover_workspace(start: &Path) -> R<Project> {
         Project::discover_with_need(start, None, false)
@@ -174,7 +174,7 @@ impl Project {
     ) -> R<Project> {
         // Inside `.bf/work/<name>` the working copy is that folder, whatever git repository it belongs
         // to (a checkpoint over several repositories is a plain folder of working copies).
-        // The rule of where the copies of each intent lie is `layout::split_work_path`'s alone (D-54).
+        // The rule of where the copies of each intent lie is `layout::split_work_path`'s alone.
         // A copy below a worktree's `.bf/work` is read where it lies, by its place in the main checkout.
         let top = layout::work_folder_of(&root, start).unwrap_or(top);
         let p = Project::open_inner(root, top, chosen, need_intent)?;
@@ -237,7 +237,7 @@ impl Project {
         // The policy files of every space are read as they are.
         self.policy = crate::policy::space::load_space(self);
         self.take_programs_that_are_here();
-        // The sandbox is asked about at the first git call that runs, not here (E-1).
+        // The sandbox is asked about at the first git call that runs, not here.
         crate::gitx::configure(
             &self.policy.exec.git,
             &self.policy.exec.path,
@@ -525,7 +525,7 @@ impl Project {
     pub fn repo_lock_path(&self, repo: &str) -> PathBuf {
         layout::repo_lock(&self.root, repo)
     }
-    /// The note of where each repository's main branch stands, one for the workspace (D-55).
+    /// The note of where each repository's main branch stands, one for the workspace.
     pub fn main_note_path(&self) -> PathBuf {
         layout::main_note(&self.state_dir())
     }
@@ -547,7 +547,7 @@ impl Project {
         base.join(&self.config.project_id)
     }
     /// The state folder of the project at `root`, read from its config alone, so a workspace with
-    /// several intents and none chosen still finds the session files (R-4).
+    /// several intents and none chosen still finds the session files.
     pub fn state_dir_of_root(root: &Path) -> Option<PathBuf> {
         let config: Config =
             toml::from_str(&fs::read_to_string(layout::config_file(root)).ok()?).ok()?;
@@ -566,7 +566,7 @@ impl Project {
         self.layout.tokens_file(&self.state_dir())
     }
     /// A file of the intent in hand in the state folder: the flat first intent keeps it in the folder
-    /// itself, every other intent in its own folder below it (D-48), so two intents never share one.
+    /// itself, every other intent in its own folder below it, so two intents never share one.
     pub fn intent_state_file(&self, name: &str) -> PathBuf {
         self.layout.intent_state(&self.state_dir()).join(name)
     }

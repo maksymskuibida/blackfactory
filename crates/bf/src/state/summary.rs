@@ -25,10 +25,10 @@ impl State {
 }
 
 /// The form of the summary this engine writes. A summary of no `form` reads as form 0 and is never
-/// trusted (C-49).
+/// trusted.
 pub const FORM: u32 = 5;
 
-/// The sealed short form of one intent (H-7).
+/// The sealed short form of one intent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Summary {
     /// The form number, covered by the seal.

@@ -48,7 +48,7 @@ pub fn classify_prompt(
         }
         None => return Err(strings::t("sweep_core.gates.classify_prompt.2", &[])),
     }
-    // A payload with no `session_id` is the human's message with no session id (D-51); the policy's list
+    // A payload with no `session_id` is the human's message with no session id; the policy's list
     // of sessions, when it has one, refuses it below, since nothing shows it came from a listed session.
     for key in [
         "agent_id",
@@ -133,7 +133,7 @@ fn refuse_place(
 ) -> Result<(), String> {
     let policy_sessions = &pol.sessions;
     if let Some(cwd) = payload.get("cwd").and_then(|v| v.as_str()) {
-        // A session in a git worktree's copy of the workspace speaks in the main checkout (C-1).
+        // A session in a git worktree's copy of the workspace speaks in the main checkout.
         let real = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.into());
         // The project's own path has every link followed, so the folder's has too.
         let in_main = crate::store::layout::as_in_main(&real);
@@ -261,7 +261,7 @@ pub fn transcript_check(payload: &Value) -> &'static str {
 }
 
 /// Whether an earlier turn of the same session id in the log the message is written to was given the
-/// notice; for a message with no session id, an earlier message with no session id (D-51, D-52).
+/// notice; for a message with no session id, an earlier message with no session id.
 fn earlier_notice(cx: &Cx, session: &str, has_intent: bool) -> bool {
     let p = cx.project();
     let log = if has_intent {
@@ -281,15 +281,15 @@ fn earlier_notice(cx: &Cx, session: &str, has_intent: bool) -> bool {
 }
 
 /// Record a human turn from the hook payload. Returns Ok(Some(event)) or Ok(None) when rejected.
-/// The fields of a recorded message (D-52): the words, the session id of the payload, the space and
+/// The fields of a recorded message: the words, the session id of the payload, the space and
 /// the intent the session works on (none for a session tied to nothing), the count of the workspace
 /// log, whether the notice was given with it, whether an earlier message of the same session in the
 /// same log was given it, and the conductor mark of the session's file. It holds no mark of a tie: the
-/// engine ties nothing on its own (D-51).
+/// engine ties nothing on its own.
 fn turn_fields(cx: &Cx, session: &str, text: &str, payload: &Value, transcript: &str) -> Value {
     let p = &cx.project().clone();
     // The conductor mark is read from the session's own file, never from a context resolved with no
-    // session (K-11 finding r2.1).
+    // session.
     let file = if session.is_empty() {
         None
     } else {
@@ -302,11 +302,11 @@ fn turn_fields(cx: &Cx, session: &str, text: &str, payload: &Value, transcript: 
         (p.space().to_string(), p.intent().to_string())
     } else {
         // Tied to no intent: a session tied to a space and no intent keeps the space, a session tied
-        // to nothing, or a message with no session id, has none (D-52).
+        // to nothing, or a message with no session id, has none.
         let space = file.and_then(|f| f.space).unwrap_or_default();
         (space, String::new())
     };
-    // The notice is given with every message recorded in the workspace log with no intent (D-51).
+    // The notice is given with every message recorded in the workspace log with no intent.
     let notice = !has_intent;
     let after_notice = earlier_notice(cx, session, has_intent);
     json!({
@@ -325,7 +325,7 @@ fn turn_fields(cx: &Cx, session: &str, text: &str, payload: &Value, transcript: 
 }
 
 /// The count of the workspace log as the message will find it: the events it holds and the messages
-/// still in the spool for it, which lie in it before anything written later (D-52).
+/// still in the spool for it, which lie in it before anything written later.
 fn workspace_count_with_spool(cx: &Cx) -> u64 {
     cx.workspace_log()
         .map(|l| l.events.len() as u64 + crate::turn_spool::spooled_in_workspace(cx.project(), &l))

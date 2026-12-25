@@ -1,4 +1,4 @@
-//! The snapshot files beside a log (C-48, TH-29): a snapshot sits in a file named by its SHA-256 alone.
+//! The snapshot files beside a log: a snapshot sits in a file named by its SHA-256 alone.
 //! The path comes from the hash and nothing else, the file is opened without following a link, and
 //! only a file whose bytes hash to its name is accepted. The whole check and the writers of snapshot
 //! files share these three rules.
@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::io::Read;
 use std::path::PathBuf;
 
-/// The event fields that name a snapshot file, one for each kind that carries a snapshot (C-56): the
+/// The event fields that name a snapshot file, one for each kind that carries a snapshot: the
 /// field holds the SHA-256 and the length of the snapshot's bytes.
 pub(crate) const FILE_FIELDS: [&str; 3] = ["snapshot_file", "changes_file", "content_file"];
 

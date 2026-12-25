@@ -1,5 +1,5 @@
 # Strings of the group `log`: keys are quoted and flat, `"cli.log.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
 # An append to a scope with a kind that is not on the list of this version.
 "events.append_to.unknown_kind.refused" = "append an event of the kind `{kind}`"
@@ -7,7 +7,7 @@
 "events.append_to.unknown_kind.do_this.1" = "Use a kind of the list: space, intent, session, rule, knowledge, cost or fix design events."
 "events.append_to.unknown_kind.worked_when" = "The event is in the log."
 
-# A line of a log whose name inside the seal is not the place it lies in (TH-9).
+# A line of a log whose name inside the seal is not the place it lies in.
 "events.place.mismatch" = "line {line} belongs to \"{named}\" and not to {place}: a sealed line of another place put in this log is refused"
 "events.workspace_log.status" = "The workspace log does not verify ({why}), so acts that rest on it are refused until it is put right. `bf doctor` says what to do."
 "events.take.recommended" = "(recommended)"
@@ -28,7 +28,7 @@
 "events.take.first_line.refused" = "take the log {log}"
 "events.take.first_line.because" = "the first line of {log} cannot be read. It says which flow the log belongs to, so nobody can take the log without it. Commit {commit} holds a good version, and the human can bring it back with `{command}`"
 "events.take.first_line.do_this.1" = "Tell the human that lines which only this clone has are not in that commit. The next step first copies the file below `.git`, to the place that the command names."
-"events.take.first_line.do_this.2" = "The human runs `{command}`. The copy holds the lines that go. If `cmp` prints a line, the two files differ and it changed nothing: run the `bf` command again and take the step it prints then."
+"events.take.first_line.do_this.2" = "The human runs `{command}`. The copy holds the lines that go. If `cmp` prints a line, the two files differ and it changed nothing: run the `bf` command again and take the step it prints then. If the same step stops again, remove the copy it names."
 "events.take.first_line.worked_when" = "`bf status` prints the intent, or says how the log is shorter than it was."
 "events.take.first_line_lost.refused" = "take the log {log}"
 "events.take.first_line_lost.because" = "the first line of {log} cannot be read. It says which flow the log belongs to, so nobody can take the log without it, and no version that was looked at in the remote's history holds a good one"
@@ -39,6 +39,16 @@
 "events.take.lines.out" = "these lines have no good seal, are copies or stand in a place that is not theirs, so a taking takes them out and they count for nothing: {lines}"
 "events.take.lines.stay" = "these lines have no good seal and only say that a log, a space or an intent was made, so a taking keeps their names and nothing else of them, no accepted text either: {lines}"
 "events.take.lines.astray" = "line(s) {lines} do not follow the line before them"
+"events.no_copy.refused" = "take anything of {log} away"
+"events.no_copy.because" = "a whole copy of it has to lie in {folder} first, and none could be made there: {why}"
+"events.no_copy.do_this.1" = "Tell the human. Nothing of the log was changed. Copy the file to a place outside the repository."
+"events.no_copy.do_this.2" = "Make room for the copy in that folder, or make it one that can be written to, and run the command again."
+"events.no_copy.worked_when" = "The command goes through and names the copy."
+"events.no_copy.taken" = "files with each name that the copy could have are there already and hold something else"
+"events.kept_whole" = "{log} was shortened or written anew. {copy} holds it whole, as it was before."
+"events.kept_copy" = "{copy} is a copy that a step made before it wrote over this log, and it holds {n} line(s) that are not here"
+"events.kept_copy.here" = "`{path}` in the repository"
+"events.kept_copy.elsewhere" = "`{path}` in git's own folder"
 "events.take.torn" = "the text behind the last line break is no line and goes with a taking"
 "events.take.gone" = "the file is gone, and it held {n} line(s)"
 "events.take.fetch.refused" = "say what a taking of the log {log} would lose"
@@ -58,7 +68,7 @@
 "events.take.early.do_this.2" = "Then run `bf head accept` with the words of their new message."
 "events.take.early.worked_when" = "The command says that the log was taken."
 
-# A lock taken against the one order (D-50).
+# A lock taken against the one order.
 "lock.order.refused" = "take the {taken} lock while the {held} lock is held"
 "lock.order.because" = "the locks are taken in one order: the step locks, the intent's engine lock, the repository locks by name, the workspace lock, the intent's log lock"
 "lock.order.do_this.1" = "Let go of the lock that ranks after the one you need, then take them in the order."
@@ -67,7 +77,7 @@
 # One line of `bf log --verify --all`: a log's place and its result.
 "cli.log.verify.place" = "{place}: {result}"
 
-# The steps a refusal after a lock wait names (S-20).
+# The steps a refusal after a lock wait names.
 "lock.step.write_run_log" = "write the run log"
 "lock.step.write_workspace_log" = "write the workspace log"
 "lock.step.write_cache_part" = "write a part of the state cache"
@@ -75,19 +85,19 @@
 "lock.step.read_workspace_log" = "read the workspace log"
 "lock.step.note_main_branch" = "note the main branch"
 
-# The refusal after a lock wait: today's text, with no line for the holder (S-20).
+# The refusal after a lock wait: today's text, with no line for the holder.
 "lock.wait.because" = "another engine command is running and did not finish in time"
 "lock.wait.do_this.1" = "Wait for it to finish, then run this command again."
 "lock.wait.worked_when" = "The command runs on its own."
 "lock.wait.error" = "cannot lock the engine: {e}"
 
-# A lock asked for exclusively while the same thread holds it shared (D-50).
+# A lock asked for exclusively while the same thread holds it shared.
 "lock.upgrade.refused" = "take the {taken} lock exclusively while it is held shared"
 "lock.upgrade.because" = "a shared hold of a lock cannot be raised to an exclusive one by taking it again"
 "lock.upgrade.do_this.1" = "Let go of the shared hold, then take the lock exclusively."
 "lock.upgrade.worked_when" = "The command takes the lock and runs."
 
-# The new part of a log does not hold (C-48): an event after the cached head was changed.
+# The new part of a log does not hold: an event after the cached head was changed.
 "events.tail.refused.refused" = "read the new part of the log"
 "events.tail.refused.because" = "the new part of the log does not check: {what}"
 "events.tail.refused.do_this.1" = "Run `bf log --verify` to check the whole log."
@@ -97,14 +107,14 @@
 "events.tail.changed" = "event {seq} of the new part was changed after it was sealed"
 "events.tail.moved_twice" = "the log was rotated or rewritten again while the command took it whole"
 
-# The whole check across the closed parts and the snapshot files (C-48).
+# The whole check across the closed parts and the snapshot files.
 "events.whole.part_missing" = "the closed part of events {first} to {last} is missing"
 "events.whole.part_changed" = "the closed part of events {first} to {last} does not match the hash its log.rotated event carries"
 "events.whole.part_cut" = "the closed part of events {first} to {last} does not hold that many events"
 "events.whole.snapshot_missing" = "the snapshot file {hash} is missing or is not a plain file"
 "events.whole.snapshot_changed" = "the snapshot file {hash} does not match the hash that names it"
 
-# A quiet mark on an event that is not a human turn (C-48).
+# A quiet mark on an event that is not a human turn.
 "events.append.quiet_refused.refused" = "append an event marked quiet"
 "events.append.quiet_refused.because" = "only a human.turn may carry the quiet mark, and this event is {kind}"
 "events.append.quiet_refused.do_this.1" = "Write the event without the quiet mark."
@@ -117,6 +127,7 @@
 "events.damaged_log.do_this.2" = "Otherwise the human takes the log as it stands: their whole message in chat is \"take the log\", and you run `bf head accept --quote \"<their words>\"`."
 "events.damaged_log.do_this.3" = "Or work in another session meanwhile: {elsewhere}"
 "events.damaged_log.worked_when" = "`bf log --verify --all` prints `chain ok` for each log, and the command succeeds."
+"events.damaged_log.first_line" = "its first line is no event that can be read, so nothing says which flow it belongs to"
 "events.damaged_log.which.workspace" = "the workspace log"
 "events.damaged_log.which.intent" = "the log of this intent"
 "events.damaged_log.elsewhere.workspace" = "one that is tied to an intent already can still write to that intent's cleanup list. Nothing that counts the human's words goes through."

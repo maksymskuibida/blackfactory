@@ -294,7 +294,7 @@ fn run_hook_body(input: Value, process_cwd: &Path, root: Option<&str>) -> String
     let mut tables: Vec<Value> = Vec::new();
     for s in starts {
         // A place in a worktree's copy of a workspace belongs to the workspace in the main checkout, whose
-        // table judges the call; the copy holds no table of its own (C-1).
+        // table judges the call; the copy holds no table of its own.
         let s = crate::store::layout::as_in_main(&crate::missing::canonicalize(&s).unwrap_or(s));
         // Where the harness names the project, a folder further up cannot take its place.
         for loc in projects(&s, root.is_some()) {

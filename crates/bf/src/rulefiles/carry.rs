@@ -255,11 +255,12 @@ pub fn check_push(f: &Factory, tip: Option<&str>) -> R<()> {
             false => None,
         };
         let ask = t("rulefiles.push.ask", &[("path", &shown)]);
+        // A file with no accepted text has none to put back: it goes.
+        let gone = q.accepted(path).is_none();
         let back = if here {
             t("rulefiles.push.commit", &[("dir", &top), ("path", &shown)])
-        } else if at_tip {
+        } else if at_tip || (gone && *path != advice_path(&w.prefix)) {
             let tip = tip.unwrap_or("");
-            let gone = q.accepted(path).is_none();
             let key = match (gone, &kept) {
                 (true, None) => "rulefiles.push.remove",
                 (false, None) => "rulefiles.push.restore",

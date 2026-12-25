@@ -23,7 +23,7 @@ use std::path::PathBuf;
 /// A line to write: its kind and its fields.
 pub type Line = (String, Value);
 
-/// The event kinds that change no part of the guard table (C-48, D-232): a closed list, so a kind that
+/// The event kinds that change no part of the guard table: a closed list, so a kind that
 /// is added counts as a guard input until a test of the table says otherwise.
 pub const NO_GUARD_INPUT_KINDS: &[&str] = &["human.turn.rejected"];
 
@@ -270,6 +270,7 @@ pub(crate) fn append_lines<B: Beside>(
     let log_path = place.log_path(p);
     // Heal a torn last line left by a killed process.
     if base.file_len != base.valid_len {
+        crate::project::kept::keep_whole(p, &log_path)?;
         let f = fs::OpenOptions::new().write(true).open(&log_path)?;
         f.set_len(base.valid_len)?;
     }
@@ -310,10 +311,17 @@ fn may_write(p: &Project, place: Place, items: &[Item]) -> R<()> {
     let log_path = place.log_path(p);
     // The engine writes nothing to a run of the old flow, whatever command asks: its log is history, and
     // `bf oldrun` takes it over.
-    if place == Place::Intent
-        && crate::store::shape::of_log(&log_path) == crate::store::shape::Shape::Old
-    {
-        return Err(crate::refusal::from_key("events.old_run", &[]));
+    if place == Place::Intent {
+        use crate::store::shape::{of_log, Shape};
+        match of_log(&log_path) {
+            Shape::Old => return Err(crate::refusal::from_key("events.old_run", &[])),
+            // Bytes that are no whole line would be cut off by the line behind them.
+            Shape::Damaged => {
+                let why = crate::strings::t("events.damaged_log.first_line", &[]);
+                return Err(super::damage::damaged(place, &why));
+            }
+            Shape::Empty | Shape::Light => {}
+        }
     }
     if crate::reader::is_reader(p) {
         return Err(crate::reader::no_write(p));
@@ -445,7 +453,7 @@ fn seal(
     })
 }
 
-/// The last event that may change the guard table (D-232): its number and its hash.
+/// The last event that may change the guard table: its number and its hash.
 fn guard_input(stored: &[Map<String, Value>], lines: &Lines) -> Option<(u64, String)> {
     let marks = lines.all.iter().zip(&lines.quiet);
     let (m, _) = stored
@@ -503,7 +511,7 @@ fn move_head(
     let old = old_head.unwrap_or_default();
     let (input_seq, input_hash) = match input {
         Some((n, x)) => (Some(n), Some(x)),
-        // A head with no `input_seq` counts its count as it (D-232): an append of events that are
+        // A head with no `input_seq` counts its count as it: an append of events that are
         // no guard input writes that count down, so the count moving is not read as an input moving.
         None if old.input_seq.is_none() && old_known => {
             (Some(old.count), Some(old.last_hash.clone()))

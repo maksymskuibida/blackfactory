@@ -1,4 +1,4 @@
-//! `bf space edit` (D-65, S-14): the edit copy of a space's files, the listing of its change, the
+//! `bf space edit`: the edit copy of a space's files, the listing of its change, the
 //! acceptance on the human's own words and the drop. The commands run only in a session tied to the space
 //! and no intent that carries no conductor mark, never in a working copy and never with a role token.
 

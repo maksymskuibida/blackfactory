@@ -1,4 +1,4 @@
-//! The intent summaries (component: summaries, C-11, D-63): a derived, sealed short form of each
+//! The intent summaries (component: summaries): a derived, sealed short form of each
 //! intent's state, kept under `.bf/` for the lists across intents. It is a cache and never the
 //! truth: it is trusted only while its seal, the space and intent named inside it, its head and what was read
 //! beside the log match, and built and written again by the next read otherwise.
@@ -88,7 +88,7 @@ fn build(q: &Project, space: &str, name: &str) -> R<Summary> {
 /// Write the summary file; whether it was written. The flat first intent keeps none.
 fn store(q: &Project, s: &mut Summary) -> bool {
     // The flat first intent of a project made before intents keeps no summary: a read changes no file
-    // of it (R-9).
+    // of it.
     if q.layout.flat_exists
         && q.space() == crate::store::layout::DEFAULT_SPACE
         && q.intent() == crate::store::layout::FIRST_INTENT

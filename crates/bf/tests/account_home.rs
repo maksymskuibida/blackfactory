@@ -1,4 +1,4 @@
-//! U-7 (C-3, C-24, D-51, TH-5, T-16): the account's home by the account database, the test seam, the
+//! The account's home by the account database, the test seam, the
 //! adapter data compiled into the binary, and the source test that no other code reads `HOME`.
 
 use crate::common;
@@ -212,7 +212,7 @@ fn the_compiled_adapter_data_equals_the_shipped_file_and_names_the_harness_folde
         ["pid", "procStart", "sessionId"]
     );
     assert_eq!(d.fallback_variable, s("fallback_variable"));
-    // D-51: the harness's own variable, never the engine's `BF_SESSION`.
+    // The harness's own variable, never the engine's `BF_SESSION`.
     assert_eq!(d.fallback_variable, "CLAUDE_CODE_SESSION_ID");
     assert_eq!(d.config_variable, s("config_variable"));
     assert_eq!(d.transcript_dir, s("transcript_dir"));
@@ -230,7 +230,7 @@ fn the_compiled_adapter_data_equals_the_shipped_file_and_names_the_harness_folde
 }
 
 /// The fields today's turn check reads to mark a subagent's payload (`gates.rs`): the adapter's list
-/// holds all of them (D-51).
+/// holds all of them.
 #[test]
 fn the_adapter_subagent_fields_equal_the_turn_checks_list() {
     let src = fs::read_to_string(crate_dir().join("src/gates.rs")).unwrap();
@@ -421,7 +421,7 @@ fn names_a_home_variable(lit: &str) -> bool {
     bare == "HOME" || bare == "BF_TEST_ACCOUNT_HOME"
 }
 
-/// The reads of `HOME` or `BF_TEST_ACCOUNT_HOME` in a line of code, in the forms C-3 lists: the
+/// The reads of `HOME` or `BF_TEST_ACCOUNT_HOME` in a line of code, in these forms: the
 /// variable's name as a text of any kind (`var`, `var_os`, `env!`, `option_env!`, a byte or C literal
 /// for `getenv`, a helper that takes the name), `getenv(`, `home_dir(` and the crates `dirs`, `home`
 /// and `directories` called.
@@ -708,7 +708,7 @@ fn check_copy(copy: &Path, seam: bool) -> std::process::Output {
     c.output().unwrap()
 }
 
-/// C-3, TH-5: a test changes the seam keys in one copy of the strings and proves that the build with
+/// A test changes the seam keys in one copy of the strings and proves that the build with
 /// the feature is refused, naming the key, and that the build without it, which carries neither key,
 /// is not affected. It makes one copy of the crate and six builds: four with the feature (each of
 /// the two keys empty and missing), which must fail naming the key, and two library checks without
@@ -778,7 +778,7 @@ fn the_seam_build_fails_on_an_empty_or_missing_seam_text() {
     }
 }
 
-// ---- T-16: the lookup's time -----------------------------------------------------------------
+// ---- The lookup's time -----------------------------------------------------------------
 
 /// The resolver's call to the account database, timed inside each command of a test build, and
 /// counted: exactly one for each command, on a version, a plain command, a refusal and `bf doctor`.

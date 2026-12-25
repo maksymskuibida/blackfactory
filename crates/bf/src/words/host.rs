@@ -225,7 +225,7 @@ pub fn question_of(turn: &Value) -> String {
         .join("\n")
 }
 
-/// The session id of a hook payload, or an empty text for a payload that carries none (D-51).
+/// The session id of a hook payload, or an empty text for a payload that carries none.
 pub fn payload_session(payload: &Value) -> &str {
     match payload.get("session_id").and_then(|v| v.as_str()) {
         Some(s) if !s.trim().is_empty() => s,

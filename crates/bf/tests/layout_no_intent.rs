@@ -34,7 +34,7 @@ fn layout_paths_state_base_never_reads_home() {
     let w = TwoIntents::new();
     let p = w.project("default", "alpha");
     // `state_base` is the test's own override; the resolver itself reads only the two variables and
-    // the account's home, which the source test of U-7 holds.
+    // the account's home, which a source test holds.
     assert!(p.state_dir().starts_with(&w.state_base));
     let text = fs::read_to_string(src_dir().join("store/layout.rs")).unwrap();
     assert!(!text.contains("\"HOME\""));

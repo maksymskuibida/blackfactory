@@ -1,6 +1,6 @@
-//! A-73 hooks (U-108): a log written as events of today's kinds and fields only replays to the states
-//! that today's replay gives, with the A-73 fields at rest. These assertions hold after every A-73
-//! unit has landed, since an older log must replay unchanged (D-82).
+//! A log written as events of today's kinds and fields only replays to the states
+//! that today's replay gives, with the newer fields at rest. These assertions hold after every later
+//! change, since an older log must replay unchanged.
 
 use crate::common;
 use common::*;

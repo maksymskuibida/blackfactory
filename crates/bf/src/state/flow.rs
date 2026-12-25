@@ -36,7 +36,7 @@ pub struct EntryText {
     pub undo: String,
     pub cost: String,
     pub who: String,
-    /// Both texts of a change of a rule file.
+    /// Both texts of a change of a rule file or of the policy.
     pub was: String,
     pub now: String,
     /// Long lists that stand behind folds: the first line of each is its name.

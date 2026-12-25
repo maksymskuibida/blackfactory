@@ -22,8 +22,8 @@ impl Out {
             )
         })
     }
-    /// The data form of a list: the list under `items` of the object with the two context fields
-    /// (D-38, R-4). An output that is not so wrapped fails the test.
+    /// The data form of a list: the list under `items` of the object with the two context fields.
+    /// An output that is not so wrapped fails the test.
     pub fn items(&self) -> serde_json::Value {
         let v = self.json();
         assert!(
@@ -58,7 +58,7 @@ pub fn bin() -> &'static str {
 
 /// A command of the engine's binary that does not depend on whether the test runs inside a live harness
 /// session: the session's id is neither read from the harness's files (the account's home is an empty
-/// fixture folder, by the one seam of C-3) nor from the variables, as `Fx::bf_env` does. A test that wants
+/// fixture folder, by the one test seam) nor from the variables, as `Fx::bf_env` does. A test that wants
 /// a session sets its variable after this call.
 pub fn hermetic(mut c: Command) -> Command {
     let empty = std::env::temp_dir().join("bf-test-empty-account-home");
@@ -204,7 +204,7 @@ pub fn require_sandbox_from_env(fx: &Fx) {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// The template store (D-140): `Fx::new`, `Fx::with_checks`, `Fx::workspace` and their forms copy a
+// The template store: `Fx::new`, `Fx::with_checks`, `Fx::workspace` and their forms copy a
 // project built once per key by a real `git init` and `bf init`, instead of running them every time.
 
 /// The text of this file, hashed from memory into every template key.
@@ -575,7 +575,7 @@ impl Fx {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Lifecycle states (D-140, F-3): `Fx::state_copy` builds a state of a run (units started, built,
+// Lifecycle states: `Fx::state_copy` builds a state of a run (units started, built,
 // landed) once per test binary and key by a build function of the test file, and copies it per test.
 // The copies live in a store of their own, keyed by the test program's identity as well, since the
 // build functions live there.
@@ -956,7 +956,7 @@ fn fixture_policy(sandbox: bool, tr_root: &str) -> String {
 }
 
 impl Fx {
-    /// A fresh git repository with one commit and `bf init` done, copied from a template (D-140).
+    /// A fresh git repository with one commit and `bf init` done, copied from a template.
     /// Every named check is switched off for the project: these fixtures exercise the engine's other
     /// rules. `with_checks` keeps the defaults. The sandbox follows `BF_TEST_SANDBOX` (off unless `all`).
     pub fn new() -> Fx {
@@ -1129,7 +1129,7 @@ impl Fx {
         self.bf_env(dir, args, stdin, &[])
     }
 
-    /// STAND-IN for a tie on the human's words (D-51). A session that speaks through the hook with no
+    /// STAND-IN for a tie on the human's words. A session that speaks through the hook with no
     /// file is tied to the intent in hand before its message, so the tests that judge words in that
     /// intent's log keep doing so. The engine ties nothing with no words, so this writes the session's
     /// file and renews the guard table's row directly, the way a tie on words leaves them, with no
@@ -1164,8 +1164,8 @@ impl Fx {
         let _ = p.write_guard();
     }
 
-    /// STAND-IN for the human's words that made the flat first intent the workspace's current one
-    /// (D-51): the engine makes no intent current on its own, and no project made by today's engine has
+    /// STAND-IN for the human's words that made the flat first intent the workspace's current one:
+    /// the engine makes no intent current on its own, and no project made by today's engine has
     /// one, so a fixture of these tests that acts with no session id on its flat first intent is given
     /// the record such words leave, once, before its first command. A test of the old project itself, or
     /// of a workspace with none current, passes `BF_TEST_NO_CURRENT` to leave it out.
@@ -1192,7 +1192,7 @@ impl Fx {
     pub fn bf_env(&self, dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {
         self.stand_in_current(args, env);
         // The hook records the message of a session tied to nothing in the workspace log and ties
-        // nothing itself (D-51). A session of these tests that speaks through the hook is, unless the
+        // nothing itself. A session of these tests that speaks through the hook is, unless the
         // test says `BF_TEST_UNTIED`, one the human's words tied to the intent in hand before the
         // message, so the rest of the suite keeps judging words in that intent's log. The tests of the
         // notice and of the untied session ask for the session as the engine leaves it.
@@ -1205,7 +1205,7 @@ impl Fx {
         c.env("BF_STATE_HOME", &self.state_base);
         // The commands of these tests run as a child of the real harness when a developer runs them in
         // one: the session's id is neither read from the harness's files nor from its variables, unless
-        // a test says so (C-3). The one seam of the resolver does it: the account's home is an empty
+        // a test says so. The one seam of the resolver does it: the account's home is an empty
         // fixture folder, so the walk runs and finds no file of a live process.
         // A test that set the seam itself, for its own home, keeps it. The guard never walks the
         // process ancestry, and its tests judge writes into the real account's folders, so it keeps
@@ -1507,7 +1507,7 @@ impl Fx {
     }
 }
 
-/// A project with two intents in the layout of D-48 (`alpha` and `beta` of the space `default`), made
+/// A project with two intents in the intents layout (`alpha` and `beta` of the space `default`), made
 /// from `Fx::light_intent`: each intent holds the same log and the same head, and both build in the one code
 /// repository. The flat folders are gone.
 pub struct TwoIntents {
@@ -1584,7 +1584,7 @@ impl TwoIntents {
                 }
             }
         }
-        // The copied log of each intent is sealed again with its own name (TH-9): an unnamed line
+        // The copied log of each intent is sealed again with its own name: an unnamed line
         // verifies only in the flat place, which is gone.
         for i in ["alpha", "beta"] {
             reseal_for_intent(&fx, &root, &state, i);

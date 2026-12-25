@@ -1,4 +1,4 @@
-//! The workspace layout (component: store layout, C-1, D-48, D-54): the one place that knows where
+//! The workspace layout (component: store layout): the one place that knows where
 //! the files of the workspace, of a space and of an intent lie, and how a branch and a working
 //! copy are named. Every other part asks for a path here and never joins one itself; a test reads
 //! the engine's code for joins of the factory folder and of `.bf` outside this component.
@@ -11,12 +11,12 @@ use std::path::{Path, PathBuf};
 /// The space every workspace holds.
 pub const DEFAULT_SPACE: &str = "default";
 /// The name of the flat first intent of an old project (a constant, so every read gives the same
-/// name, R-9).
+/// name).
 pub const FIRST_INTENT: &str = "first";
-/// Names a space may not take: the workspace log and the kept texts live at these places (TH-10).
+/// Names a space may not take: the workspace log and the kept texts live at these places.
 pub const RESERVED_SPACES: [&str; 2] = ["log", "seen"];
 /// Names an intent of the default space may not take, whether or not the workspace is an old
-/// project (TH-10).
+/// project.
 pub const RESERVED_DEFAULT_INTENTS: [&str; 1] = [FIRST_INTENT];
 /// The longest name of a space or an intent.
 pub const NAME_MAX: usize = 40;
@@ -41,7 +41,7 @@ fn looks_like_id(name: &str) -> bool {
     false
 }
 
-/// The name rule of D-48: starts with a lowercase letter, holds lowercase letters, digits and
+/// The name rule: starts with a lowercase letter, holds lowercase letters, digits and
 /// dashes, is at most 40 characters long, and never starts with one or two letters, a dash and a
 /// digit.
 pub fn name_rule_ok(name: &str) -> bool {
@@ -433,7 +433,7 @@ pub fn policy_file(root: &Path) -> PathBuf {
 pub fn guard_file(root: &Path) -> PathBuf {
     root.join(DOT_BF).join("guard.json")
 }
-/// The workspace log: the log of the workspace's own events (D-49).
+/// The workspace log: the log of the workspace's own events.
 pub fn workspace_log(root: &Path) -> PathBuf {
     root.join(FACTORY).join("spaces/log/events.jsonl")
 }
@@ -495,7 +495,7 @@ pub fn repo_lock(root: &Path, repo: &str) -> PathBuf {
         .join("locks")
         .join(format!("repo-{stem}.lock"))
 }
-/// How a path under `.bf/work` splits (D-54): the folder of the working copy it lies in, and the
+/// How a path under `.bf/work` splits: the folder of the working copy it lies in, and the
 /// intent and the id of that copy. This is the one place that reads the rule, for the opening of a
 /// project and for the fence of a working copy alike.
 pub struct WorkSplit {
@@ -565,7 +565,7 @@ pub fn work_folder_of(root: &Path, start: &Path) -> Option<PathBuf> {
     same_place_in(root, &copy, &s.folder)
 }
 /// The note of where each repository's main branch stands: one file for the workspace in the state
-/// folder, so every intent reads and writes the same note (D-55).
+/// folder, so every intent reads and writes the same note.
 pub fn main_note(state_dir: &Path) -> PathBuf {
     state_dir.join("main-note.json")
 }
@@ -574,7 +574,7 @@ pub fn workspace_head(state_dir: &Path) -> PathBuf {
     state_dir.join("workspace.head.json")
 }
 
-/// The intents of a workspace as D-48 lays them out: a `factory/records/` folder or a
+/// The intents of a workspace as the layout places them: a `factory/records/` folder or a
 /// `factory/log/events.jsonl` file is the intent `default/first`, and each folder under `factory/spaces/<space>/intents/` is one; nothing else
 /// under `factory/spaces/` counts. Sorted. A folder never seen reads as empty.
 pub fn intents_of(root: &Path) -> Vec<(String, String)> {
@@ -628,7 +628,7 @@ impl Layout {
         }
     }
 
-    /// The intent in hand after a check of both names, set once when a command starts (C-3).
+    /// The intent in hand after a check of both names, set once when a command starts.
     pub fn with_intent(&self, space: &str, intent: &str) -> R<Layout> {
         check_space(space)?;
         // The flat first intent is the one reserved name that is allowed here, and only where it lies.
@@ -754,7 +754,7 @@ impl Layout {
     pub fn lock_file(&self, name: &str) -> PathBuf {
         self.intent_bf().join(name)
     }
-    /// The folder of the intent's working copies (D-54).
+    /// The folder of the intent's working copies.
     pub fn work_dir(&self) -> PathBuf {
         if self.is_flat() {
             work_root(&self.root)
@@ -817,4 +817,4 @@ pub fn list_names(dir: &Path) -> R<Vec<String>> {
     }
 }
 
-// ---- canvas snapshots (C-31, D-66) ----
+// ---- canvas snapshots ----

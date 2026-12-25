@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# J-4: Claude edits a promise.
+# Claude edits a promise.
 # A reworded promise is a fix, a changed meaning is a change, strict mode makes every edit a change, and
 # loosening the judge needs the human's word.
 # Usage: BF=/path/to/bf ./j4-edit-a-promise.sh

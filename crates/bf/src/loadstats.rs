@@ -1,4 +1,4 @@
-//! The load counters (C-47, D-243): how many loads, reads, replays, scans, parses, hashes and walks a
+//! The load counters: how many loads, reads, replays, scans, parses, hashes and walks a
 //! command does. They count in memory in every build, one set per thread; a command's counts are the
 //! sum over its threads. Only a test-seam build writes them out (see `cli::seam_stats`).
 
@@ -26,7 +26,7 @@ pub enum Kind {
     /// Events checked and parsed after a cached head.
     LogEventsAfterHead,
     /// Bytes read from closed log parts. Nothing counts it yet: the read of closed parts comes with
-    /// U-207 (K-23), which counts each read through C-47, so a zero here is no measurement.
+    /// the warm read of the log, which counts each read, so a zero here is no measurement.
     LogBytesClosed,
     /// Bytes of a log read or hashed before its cached length.
     LogBytesBeforeCached,

@@ -1,5 +1,5 @@
 # Strings of the group `space`: keys are quoted and flat, `"cli.space.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
 "cli.spaces.usage.refused" = "run `bf space` with no subcommand"
 "cli.spaces.usage.because" = "the subcommand is missing or unknown"

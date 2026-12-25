@@ -183,7 +183,7 @@ pub fn under_another(cx: &mut Cx, who: &Who) -> bool {
             continue;
         };
         // The log of a run of the old flow places nobody.
-        if crate::hook::shape::of(other.project()) == crate::hook::shape::Shape::Old {
+        if crate::hook::shape::of(other.project()).is_closed() {
             continue;
         }
         let log = other.log_lines().unwrap_or_default();

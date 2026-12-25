@@ -1,4 +1,4 @@
-//! `bf space new|list|use|archive|unarchive` (C-2, S-13, J-4): the spaces of the workspace. Creating
+//! `bf space new|list|use|archive|unarchive`: the spaces of the workspace. Creating
 //! and archiving take the human's quoted words; a session moves to a space only on words that name it.
 //! `bf space edit` belongs to the space folders and is not built here.
 
@@ -149,7 +149,7 @@ fn cmd_list(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
 fn cmd_use(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
     let p = &cx.project().clone();
     let name = name_arg(args)?;
-    // Every move to a space takes the human's own words, in every session (D-51).
+    // Every move to a space takes the human's own words, in every session.
     if ctx.session_id.is_none() {
         return Err(from_key("cli.refusal.space_use_no_id", &[("name", &name)]));
     }

@@ -492,7 +492,7 @@ const fn resting() -> [Kind; count(Which::Rests)] {
 /// the replay would count the message as used. What the other kinds name is said at each in `lead`.
 pub const LEAD_KINDS: &[&str] = &names::<{ count(Which::PassedOver) }>(Which::PassedOver);
 
-/// Every event kind this version adds to the list (C-4): spaces, intents, sessions, rules, the
+/// Every event kind this version adds to the list: spaces, intents, sessions, rules, the
 /// changes of a space's files, code knowledge, costs and fix designs. A kind of today is not here.
 pub const NEW_KINDS: &[&str] = &names::<{ count(Which::ByScope) }>(Which::ByScope);
 

@@ -1,4 +1,4 @@
-# The notice the hook gives with a message of a session that works on no intent (D-51, C-5).
+# The notice the hook gives with a message of a session that works on no intent.
 
 "cli.hook.no_intent_notice" = "This session works on no intent: the engine ties nothing on its own. To work on an intent, ask the human which of the open intents to choose or whether to start a new one, and tie the session only on their answer: with `bf intent use <name> --quote \"<their words>\"` for an open intent, or by creating a new intent on their words that describe the new work with `bf intent new <name> --quote \"<their words>\"`, never by your own choice."
 "cli.hook.no_intent_notice.worker" = "This session works on no intent, and you work under another session. Do not tie it: add `--intent NAME` to each `bf` command, with the intent your task names."

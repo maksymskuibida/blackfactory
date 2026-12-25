@@ -1,4 +1,4 @@
-//! How a name is held (D-52): the one rule every decision applies to a name in the human's words.
+//! How a name is held: the one rule every decision applies to a name in the human's words.
 //!
 //! A message holds a name when the name stands in it as a whole word: the same letters, digits and
 //! dashes with upper and lower case not told apart, with no letter or digit of any script, no combining
@@ -269,7 +269,7 @@ fn strip_back(w: &mut Vec<String>, list: &[Vec<String>]) -> bool {
     false
 }
 
-/// Does the message hold an instruction to use the intent `name` (D-51, TH-4)? A clause of a sentence
+/// Does the message hold an instruction to use the intent `name`? A clause of a sentence
 /// that is not a question must be the instruction and nothing more: a verb of the instruction at its
 /// start, then the name, with `the` and the word `intent` allowed around the name and a few words of
 /// politeness before and after, as in use intent first, work on first or switch to the first intent.

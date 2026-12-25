@@ -1,4 +1,4 @@
-//! U-120 (D-140): the fixtures of `Fx::new`, `Fx::with_checks` and `Fx::workspace` are copied from a
+//! The fixtures of `Fx::new`, `Fx::with_checks` and `Fx::workspace` are copied from a
 //! template built once per key under a lock, and a copy holds no path of the folder it was built in.
 //! `Fx::new_real()` keeps a real `bf init`.
 

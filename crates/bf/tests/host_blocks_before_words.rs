@@ -1,4 +1,4 @@
-//! A message of the human with host blocks in front of it (R-72, D-93, D-94). The host puts
+//! A message of the human with host blocks in front of it. The host puts
 //! `<system-reminder>` blocks before the typed text in the payload of the prompt hook; the human's own words
 //! are what follows them. The set command, the release word and the brief a started session begins with
 //! are read from those words, the turn is recorded with them and nothing else, and text from a block cannot

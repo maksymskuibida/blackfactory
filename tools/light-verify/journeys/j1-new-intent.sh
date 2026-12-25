@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# J-1: a new intent, the human is present.
+# A new intent, the human is present.
 # The wish, a design gate with the open list first, the human's word and the words that are not theirs, a
 # verification by another identity, the final gate, and the cleanup list.
 # Usage: BF=/path/to/bf ./j1-new-intent.sh

@@ -1,13 +1,13 @@
-# The files both harness scans read (C-44, R-105). One rule to a line: `<kind> <where> <what>`.
+# The files both harness scans read. One rule to a line: `<kind> <where> <what>`.
 # Blank lines and lines that start with # are ignored. Both scripts of this folder read this file.
 #
 # read engine <folder>/      every file under the folder of the engine repository
 # read engine changed        every other file of the engine repository that the run changed since the
 #                            merge base of its commit with the main branch (committed, staged, edited
-#                            and new files), so nothing slips in outside harness/ (TH-31)
+#                            and new files), so nothing slips in outside harness/
 # read workspace <folder>/   every file under the folder of the workspace
 # read workspace installed   .claude/skills/<name>/ for each <name> under harness/claude/skills/ of the
-#                            engine repository, the skill folders the installer writes (C-42)
+#                            engine repository, the skill folders the installer writes
 # skip name <pattern>        a file whose name fits the pattern is never read (shell pattern)
 # skip folder <name>         a folder of this name is never entered
 #

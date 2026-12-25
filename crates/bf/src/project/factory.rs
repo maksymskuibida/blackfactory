@@ -203,6 +203,9 @@ pub fn is_branch_name(f: &Factory, name: &str) -> bool {
     !name.starts_with('-') && f.git(&["check-ref-format", &full]).is_ok_and(|o| o.ok)
 }
 
+/// How the name of a copy begins that a printed command makes in git's own folder.
+pub const KEPT: &str = "bf-kept-";
+
 /// What a printed command does before it writes over the file at `path`: a copy of it goes into git's own folder, under a
 /// name that its text makes. A copy that is there already stays, and what stands
 /// behind this runs only while the file is still what the copy holds. So a second run, new lines and a copy that was cut
@@ -212,22 +215,19 @@ pub fn copy_first(f: &Factory, path: &str) -> R<(String, String)> {
     let hash = crate::util::sha256_hex(&fs::read(&file)?);
     let last = path.rsplit('/').next().unwrap_or(path);
     let git = PathBuf::from(f.must(&["rev-parse", "--absolute-git-dir"])?);
-    let copy = shown_dir(&git.join(format!("bf-kept-{}-{last}", &hash[..8])));
+    let copy = shown_dir(&git.join(format!("{KEPT}{}-{last}", &hash[..8])));
     let file = shown_dir(&file);
     let keep = format!("{{ test -e {copy} || cp -- {file} {copy}; }} && cmp {file} {copy}");
     Ok((keep, copy))
 }
 
 /// The printed command `then`, which writes over the file at `path` or takes it away, behind a copy of the file when the
-/// file holds a line that `held` lacks. `held` is the text that a commit keeps.
+/// file holds anything that `held` lacks, or in another order. `held` is the text that a commit keeps.
 pub fn behind_a_copy(f: &Factory, path: &str, held: Option<&str>, then: &str) -> String {
     let here = fs::read(f.top.join(path)).unwrap_or_default();
-    let here = String::from_utf8_lossy(&here);
-    let held: std::collections::BTreeSet<&str> = held.unwrap_or("").lines().collect();
-    if here
-        .lines()
-        .all(|l| l.trim().is_empty() || held.contains(l))
-    {
+    // git gives the text of a commit without its last line break.
+    let held = format!("{}\n", held.unwrap_or(""));
+    if held.as_bytes().starts_with(&here) {
         return then.to_string();
     }
     match copy_first(f, path) {

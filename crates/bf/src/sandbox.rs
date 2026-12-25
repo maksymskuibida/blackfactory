@@ -32,7 +32,7 @@ pub fn available() -> bool {
 }
 
 /// A test build appends one line to the file `BF_TEST_PROBE_LOG` names each time it starts the probe,
-/// so a test can count probes (C-3). A release build has no such seam.
+/// so a test can count probes. A release build has no such seam.
 #[cfg(feature = "test_seam")]
 fn note_probe() {
     use std::io::Write;
@@ -162,7 +162,7 @@ pub fn check_profile(
     p
 }
 
-/// What a command in the checkpoint reviewer's copy may not do beyond a check (TH-16): move a branch or
+/// What a command in the checkpoint reviewer's copy may not do beyond a check: move a branch or
 /// a tag of the repository the copy came from. The copy is a worktree, so its git data lives in the
 /// repository's own `.git`; the refs and the main checkout's HEAD are out of reach, the copy's own index
 /// and objects are not.

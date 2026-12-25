@@ -1,6 +1,6 @@
-# The harness adapter data (C-24, D-51): what the engine knows of the Claude Code harness.
+# The harness adapter data: what the engine knows of the Claude Code harness.
 # `crates/bf/build.rs` compiles this file into the binary; nothing is read from it at run time.
-# A path that starts with `~/` is under the account's home from the account database (C-3).
+# A path that starts with `~/` is under the account's home from the account database.
 
 # The folder where the harness writes one file for each running session, and the file's name form.
 session_dir = "~/.claude/sessions"
@@ -12,7 +12,7 @@ key_proc_start = "procStart"
 key_session_id = "sessionId"
 
 # The harness's variable that names the session when the walk up the process ancestry finds no
-# file (D-51); the engine's own `BF_SESSION` is read only after it and is not adapter data.
+# file; the engine's own `BF_SESSION` is read only after it and is not adapter data.
 fallback_variable = "CLAUDE_CODE_SESSION_ID"
 
 # The harness's own configuration variable.
@@ -30,12 +30,12 @@ packages = ["@anthropic-ai/claude-code"]
 # The folder of the harness's transcripts.
 transcript_dir = "~/.claude/projects"
 
-# The forms of the command with which the human says that they are absent (R-72, D-93). A message whose
+# The forms of the command with which the human says that they are absent. A message whose
 # whole text is one of them, recorded by the hook as the human's, sets the run's flag. Both names are listed
 # because the harness gives the command's name by the folder it sits in: the install writes the file in both places.
 absent_commands = ["/factory:human-absent", "/human-absent"]
 
-# The forms a started session's first message begins with: the brief another session gives it (D-94).
+# The forms a started session's first message begins with: the brief another session gives it.
 nested_forms = [
   "Task (from the session that started this one):",
   "Background (from the session that started this one):",
@@ -44,7 +44,7 @@ nested_forms = [
 # The permission modes of the harness in which a tool asks the human before it runs.
 ask_modes = ["default", "plan", "acceptEdits"]
 
-# The tools that ask the human a question (R-74, D-96): each with the input field that makes a call of
+# The tools that ask the human a question: each with the input field that makes a call of
 # it a question; a tool with no field asks whenever it is called. The desktop app's next-step box asks
 # only when its `ask` field is set.
 question_tools = [
@@ -104,7 +104,7 @@ remote_session_commands = [
   "ssh * * claude* *",
 ]
 
-# The harness's other hooks, each called as the engine's hook command with the event's name (R-74, D-96):
+# The harness's other hooks, each called as the engine's hook command with the event's name:
 # what would wait for the human and has no tool call. `event` is the engine's name, `harness` the harness's
 # name of the hook, `matcher` what the harness filters its calls by (empty: none), `timeout` the seconds the
 # harness gives it, `answer` the form of the engine's answer as JSON ("" for none). In an answer `<text>`

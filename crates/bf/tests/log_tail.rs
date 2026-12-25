@@ -1,4 +1,4 @@
-//! U-207 (C-48, R-113 acceptances 2, 3 and 6, R-124 acceptance 5): the warm read of a log's tail after a
+//! The warm read of a log's tail after a
 //! cached head, the cold read across closed parts and snapshot files, and the refusals between them.
 
 use crate::common;

@@ -98,7 +98,7 @@ fn transcript_root(table: &Value) -> &str {
 /// is, and in the transcript folder a transcript (`*.jsonl` at any depth), a new project or session
 /// folder, and a folder that may hold transcripts. The rest of the transcript folder, Claude Code's
 /// `memory/` folder of a project among it, is open: the engine reads the human's words only from a
-/// transcript the harness names, never from another file there (C-6, D-51).
+/// transcript the harness names, never from another file there.
 pub(super) fn in_transcripts(table: &Value, abs: &str) -> bool {
     if in_session_folder(table, abs) {
         return true;
@@ -213,7 +213,7 @@ pub(super) fn transcript_write_ok(table: &Value, abs: &str) -> bool {
 }
 
 thread_local! {
-    /// The real paths of the table's harness folders, read anew at the first need of a call (C-6).
+    /// The real paths of the table's harness folders, read anew at the first need of a call.
     pub(super) static HARNESS_NOW: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
 }
 

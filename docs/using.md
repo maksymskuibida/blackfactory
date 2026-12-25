@@ -202,7 +202,7 @@ Or go on, and bring it current:
 
 A workspace's own `.claude/` is in no code repository, so installing there leaves the verified files as they were.
 
-**Gate pages.** Each run now has a page name of its own, which `bf gate open` prints. A gate that had rounds before the upgrade shows its next round once without change marks against the earlier ones.
+**Gate pages.** Each run now has a page name of its own, which `bf gate open` prints. A gate that had rounds before the upgrade shows its next round once without change marks against the earlier ones. Entries that name a session count as changed once after the upgrade, so a gate under way asks you to read them again.
 
 To keep the marks you can copy the old page folder to the new name. Do this only when a single run used the gate name. With two runs the old folder holds the history of the run that was built last, and the marks would compare against the wrong text. Run it in the folder that holds `factory/`, after `bf gate open` and before the first build under the new name. If the new folder is there already, `cp -R` puts the old folder inside it and no marks come. `NAME` is the name of the gate. `PAGE` is the whole page name that `bf gate open` printed, which begins with `gate-`.
 

@@ -23,7 +23,7 @@ pub(crate) fn cmd_log(args: &Args, make_cx: &MakeCx) -> R<()> {
     if args.has("verify") && args.has("all") {
         return verify_all(args, &mut cx);
     }
-    // A session tied to a space and to no intent reads the workspace log (D-49, D-51, D-65).
+    // A session tied to a space and to no intent reads the workspace log.
     let outside = args
         .ctx
         .as_ref()
@@ -33,7 +33,7 @@ pub(crate) fn cmd_log(args: &Args, make_cx: &MakeCx) -> R<()> {
     }
     if args.has("verify") {
         // The whole check: the closed parts, the snapshot files and every link, for the intent's log
-        // and for the workspace log (C-48).
+        // and for the workspace log.
         let log = events::load_whole(&p, events::Place::Intent)?;
         let ws = match crate::upkeep::take::workspace_is_known(&p) {
             true => Some(events::load_whole(&p, events::Place::Workspace)?),
@@ -67,7 +67,7 @@ pub(crate) fn cmd_log(args: &Args, make_cx: &MakeCx) -> R<()> {
         return Ok(());
     }
     let log = cx.log()?;
-    // One event whole, with every field, over several lines (R-52).
+    // One event whole, with every field, over several lines.
     if args.has("whole") {
         let want = args
             .flag("whole")
@@ -131,7 +131,7 @@ fn verify_all(args: &Args, cx: &mut Cx) -> R<()> {
         let name = format!("{space}/{intent}");
         let log = events::load_whole(&q, events::Place::Intent)?;
         // The files of a run of the earlier flow have rules of their own.
-        if shape::of_log(&q.log_path()) != shape::Shape::Old {
+        if !shape::of_log(&q.log_path()).is_closed() {
             let receipts = cx.of_intent(&space, &intent)?.receipts()?;
             kept.push((name.clone(), kept::look(&q, &log.events, &receipts)));
         }
@@ -246,7 +246,7 @@ fn workspace_view(args: &Args, cx: &Cx) -> R<()> {
 }
 
 /// A value with the control characters of every name and text stripped, as a sentence of the terminal
-/// is (C-12, TH-16): a path an agent chose never carries an escape sequence to the screen.
+/// is: a path an agent chose never carries an escape sequence to the screen.
 fn cleaned(v: &Value) -> Value {
     match v {
         Value::String(s) => Value::String(strings::clean(s)),

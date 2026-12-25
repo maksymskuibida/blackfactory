@@ -1,4 +1,4 @@
-//! R-81, D-54, TH-33: `install.sh` copies the panel into the project's skills folder by the rule of its
+//! `install.sh` copies the panel into the project's skills folder by the rule of its
 //! other files, and the guard keeps an agent's hands off the installed copy.
 
 use crate::common;

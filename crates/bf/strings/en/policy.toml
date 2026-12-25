@@ -1,5 +1,5 @@
 # Strings of the group `policy`: keys are quoted and flat, `"policy.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
 "policy.check.unknown.head" = "Keys the engine does not know; they change nothing:"
 "policy.check.retired" = "{key} is no longer used and changes nothing."

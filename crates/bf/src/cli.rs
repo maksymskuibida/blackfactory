@@ -113,7 +113,7 @@ pub fn main_with(raw: Vec<String>) -> i32 {
         crate::turn_spool::note_start();
     }
     let _cap = cap.map(crate::lock::cap_wait);
-    // Every command asks the account database once, through the resolver, whatever its path (T-16).
+    // Every command asks the account database once, through the resolver, whatever its path.
     let _ = crate::session::home::account_home();
     // The ties of the sessions and the current intent, which say what the command acts on, may have to come first.
     state_ready(&args);
@@ -127,6 +127,9 @@ pub fn main_with(raw: Vec<String>) -> i32 {
             fail_code(&args, json_mode, f)
         }
     };
+    for line in crate::project::kept::to_say() {
+        eprintln!("{line}");
+    }
     heard(&args, code);
     #[cfg(feature = "test_seam")]
     seam_stats();
@@ -135,7 +138,7 @@ pub fn main_with(raw: Vec<String>) -> i32 {
 
 /// A test build writes the count of log loads and of real reads to the file `BF_TEST_LOAD_STATS` names.
 /// It also writes the count of calls to the account database and the time of the call to the file
-/// `BF_TEST_ACCOUNT_STATS` names, for the timing test of T-16.
+/// `BF_TEST_ACCOUNT_STATS` names, for the timing test of the lookup.
 #[cfg(feature = "test_seam")]
 fn seam_stats() {
     use crate::session::home;
@@ -204,8 +207,8 @@ fn workspace_root(start: &Path) -> Option<PathBuf> {
     crate::store::layout::project_root(&start)
 }
 
-/// The context of the command in the order of D-51: the working copy the process runs in names the
-/// intent that owns it (D-54); else the flags `--space` and `--intent` name what the call acts on; with
+/// The context of the command in its order: the working copy the process runs in names the
+/// intent that owns it; else the flags `--space` and `--intent` name what the call acts on; with
 /// none, the session's own file names it; and only a command with no session id falls to the
 /// workspace's current intent. A session with an id and no file is tied to nothing. A worker's token
 /// names its own intent when the project is opened (`project_unchecked`).
@@ -227,7 +230,7 @@ fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
     let mut resolved = crate::session::current().clone();
     if let Some(r) = &resolved.refusal {
         // `bf doctor` and `bf status` run with the id unknown, whatever the refusal but that of the
-        // name rule, and read no session's state (D-51, TH-5, TH-10).
+        // name rule, and read no session's state.
         if from == Session::Spared && r.spared() {
             resolved.id = None;
             resolved.source = crate::session::SessionSource::None;
@@ -244,14 +247,14 @@ fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
 }
 
 /// What a refusal raised while the context resolves still names: the working copy's own intent, else
-/// what the flags name, else the workspace's current intent (R-4).
+/// what the flags name, else the workspace's current intent.
 fn fallback_ctx(args: &Args) -> Option<crate::session::Ctx> {
     let root = workspace_root(&start_dir(args));
     crate::session::resolve_plain(root.as_deref(), args.flag("space"), args.flag("intent")).ok()
 }
 
 /// A state folder that cannot serve the command is refused before the command reads or writes
-/// anything (C-3, D-48): no state folder at all (only `bf doctor` is spared), and a key missing for a
+/// anything: no state folder at all (only `bf doctor` is spared), and a key missing for a
 /// project whose log or head exists (`bf doctor` and `bf status` are spared).
 fn state_gate(args: &Args) -> R<()> {
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
@@ -367,7 +370,7 @@ pub fn whole_check_gate_applies(args: &Args) -> bool {
     commands::whole_check_first(args)
 }
 
-/// Until the signed steps take the context's cold form (U-240), each takes the whole check of the
+/// Until the signed steps take the context's cold form, each takes the whole check of the
 /// workspace log here, so a workspace event changed in place is found as it was before the memo.
 fn whole_check_gate(args: &Args) -> R<()> {
     if !whole_check_gate_applies(args) || args.has("help") {
@@ -434,7 +437,7 @@ fn fail_code(args: &Args, json_mode: bool, f: Fail) -> i32 {
             if json_mode {
                 println!("{}", pretty(&with_context(args, &r.to_json())));
             } else {
-                // The first part names the space and the intent the command acted on (S-20, D-38).
+                // The first part names the space and the intent the command acted on.
                 let ctx = context_text(args);
                 if !ctx.is_empty() {
                     r.refused = crate::strings::t(
@@ -498,7 +501,7 @@ pub(crate) fn out(args: &Args, v: &Value, human: impl FnOnce() -> String) {
     }
 }
 
-/// The context line of D-38 for the command's output: the space and the intent it acted on, or the
+/// The context line for the command's output: the space and the intent it acted on, or the
 /// word for a session tied to no space. It is the first line of every output that prints data.
 fn context_text(args: &Args) -> String {
     let Some(c) = &args.ctx else {
@@ -513,7 +516,7 @@ fn context_text(args: &Args) -> String {
     crate::strings::context_line(Some(&c.space), c.intent.as_deref())
 }
 
-/// The first line of a human output that prints data by its own print, not through `out` (D-38).
+/// The first line of a human output that prints data by its own print, not through `out`.
 pub(crate) fn print_context_line(args: &Args) {
     let ctx = context_text(args);
     if !ctx.is_empty() {
@@ -522,14 +525,14 @@ pub(crate) fn print_context_line(args: &Args) {
 }
 
 /// The data form of an output printed by its own print: the object with its two context fields. An
-/// array is wrapped as an object with the list under `items` (D-38, R-4).
+/// array is wrapped as an object with the list under `items`.
 pub(crate) fn data_pretty(args: &Args, v: &Value) -> String {
     pretty(&with_context(args, v))
 }
 
-/// The data form of an output with the two fields `space` and `intent` of the context (D-38, R-4).
+/// The data form of an output with the two fields `space` and `intent` of the context.
 fn with_context(args: &Args, v: &Value) -> Value {
-    // A list is an object with the two fields and the list under the key `items` (D-38, R-4).
+    // A list is an object with the two fields and the list under the key `items`.
     if let (Some(_), Value::Array(_)) = (&args.ctx, v) {
         return with_context(args, &json!({ "items": v }));
     }
@@ -571,7 +574,7 @@ pub(crate) fn session_without_intent(args: &Args) -> bool {
 }
 
 pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
-    // The context says where the call acts (D-51): the intent a worker's token names comes first (D-54);
+    // The context says where the call acts: the intent a worker's token names comes first;
     // then an intent the context names, by a flag or by the session's file or, for a command with no
     // session id, the workspace's current intent, is opened; a session with no intent opens the
     // workspace; the arm at the end opens the project as found from the start directory, which for an
@@ -618,7 +621,7 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
             p
         }
         // A session in a space with no intent opens the workspace of that space with no intent and
-        // the space's own policy, never the first intent of the default space (D-51, R-15).
+        // the space's own policy, never the first intent of the default space.
         // The default space is treated the same: its session with no intent reads the workspace, not
         // default/first. A command that consumes a token opens the token's intent in the first arm.
         Some(c) if session_without_intent(args) && token_place(args).is_none() => {
@@ -645,7 +648,7 @@ fn is_verdict_give(args: &Args) -> bool {
 
 /// The space and the intent the token of the command was issued for, with the token's key, when the
 /// command is one that consumes it: the one place such a command opens, prints and logs in, whatever the
-/// session is tied to (D-54, R-4).
+/// session is tied to.
 fn token_owner_place(args: &Args) -> Option<(String, String, String)> {
     let token = args
         .flag("token")
@@ -672,10 +675,10 @@ fn token_place(args: &Args) -> Option<(String, String)> {
 
 /// The context of a call that works on no intent: a session with an id and no intent in its file acts
 /// in none, whatever the workspace's current intent and however many intents are open; a command with no
-/// session id acts in none when no intent is current (D-51).
+/// session id acts in none when no intent is current.
 fn no_intent_ctx(args: &Args) -> Option<&crate::session::Ctx> {
     let c = args.ctx.as_ref()?;
-    // A command with no session id and no current intent acts in none either (D-51).
+    // A command with no session id and no current intent acts in none either.
     if c.from_flags() || c.intent.is_some() {
         return None;
     }
@@ -692,7 +695,7 @@ pub(crate) fn has_no_intent(args: &Args) -> bool {
 }
 
 /// A call that works on no intent (`no_intent_ctx`) acts in none: a command that needs an intent is
-/// refused with the steps before the project opens on any intent (D-51). A worker's command
+/// refused with the steps before the project opens on any intent. A worker's command
 /// (`token_place`) acts on its working copy's or its token's intent, and the reads that answer for no
 /// intent are spared.
 pub(crate) fn refuse_no_intent(args: &Args, make_cx: &MakeCx) -> R<()> {
@@ -707,7 +710,7 @@ pub(crate) fn refuse_no_intent(args: &Args, make_cx: &MakeCx) -> R<()> {
         return Ok(());
     }
     // A command with no session id and no current intent, as in the human's own terminal: the steps
-    // name `--intent` and never `bf intent use` (D-51, S-20).
+    // name `--intent` and never `bf intent use`.
     if no_intent_ctx(args).is_some_and(|c| c.session_id.is_none()) {
         // Where no workspace lies the command's own refusal says so.
         if Project::discover_workspace(&start_dir(args)).is_err() {
@@ -752,7 +755,7 @@ fn states_of(cx: &mut Cx, open: Vec<(String, String)>) -> Vec<(String, String, S
 }
 
 /// The refusal of a command that needs an intent when it carries no session id and no intent is
-/// current: the reason says so, and the steps list the open intents and name `--intent` (S-20).
+/// current: the reason says so, and the steps list the open intents and name `--intent`.
 fn no_id_refusal(args: &Args, cmd: &str, make_cx: &MakeCx) -> crate::refusal::Fail {
     use crate::strings::t;
     let open = open_with_states(args, make_cx);
@@ -776,7 +779,7 @@ fn no_id_refusal(args: &Args, cmd: &str, make_cx: &MakeCx) -> crate::refusal::Fa
 
 /// The answer of `bf status` and `bf next` for a session that works on no intent: the open intents of
 /// the workspace, by name and space, and nothing of any intent's run. It opens no intent, writes to no
-/// intent's log and issues no token (D-51, S-11).
+/// intent's log and issues no token.
 fn no_intent_answer(args: &Args, make_cx: &MakeCx) -> R<()> {
     let p = Project::discover_workspace(&start_dir(args))?;
     let mut cx = make_cx(&p);
@@ -850,7 +853,7 @@ fn no_intent_answer(args: &Args, make_cx: &MakeCx) -> R<()> {
                 return lines.join("\n");
             }
             // none-chosen and none-chosen-no-id: the open intents by name, space and state, none marked
-            // as current or as a default (S-11).
+            // as current or as a default.
             let mut lines: Vec<String> = Vec::new();
             if no_id {
                 lines.push(tt("cli.status.no_intent_chosen.no_id", &[]));
@@ -939,7 +942,7 @@ pub(crate) fn checked(args: &Args, make_cx: &MakeCx) -> R<Cx> {
 }
 
 /// An archived intent takes no engine work: the work commands are refused and name the way to
-/// unarchive it. The commands that only read still answer (R-7).
+/// unarchive it. The commands that only read still answer.
 fn refuse_archived(args: &Args, cx: &mut Cx) -> R<()> {
     let p = &cx.project().clone();
     if !commands::is_work(args) {
@@ -958,11 +961,11 @@ fn refuse_archived(args: &Args, cx: &mut Cx) -> R<()> {
     Ok(())
 }
 
-/// Whether this build is the test build of C-3 (the cargo feature `test_seam`).
+/// Whether this build is the test build (the cargo feature `test_seam`).
 pub const TEST_SEAM: bool = cfg!(feature = "test_seam");
 
 /// `bf --version` and `bf version`: the version, and in `--json` the fixed field `test_seam`. A test
-/// build says so to the human too (TH-5).
+/// build says so to the human too.
 fn print_version(args: &Args) {
     if args.has("json") {
         println!(
@@ -978,12 +981,12 @@ fn print_version(args: &Args) {
             &[("version", env!("CARGO_PKG_VERSION"))]
         )
     );
-    // The line and its key exist only in a build with the feature (C-3, TH-5).
+    // The line and its key exist only in a build with the feature.
     #[cfg(feature = "test_seam")]
     println!("{}", crate::strings::t("cli.version.test_seam_build", &[]));
 }
 
-/// The test build acts on no project that has a folder in the real state folder (C-3), and only
+/// The test build acts on no project that has a folder in the real state folder, and only
 /// while `BF_TEST_ACCOUNT_HOME` is set. The real state folder is the one the resolver's single
 /// lookup gave; nothing here asks the account database again.
 #[cfg(feature = "test_seam")]
@@ -1008,7 +1011,7 @@ fn seam_refuse_real_project(args: &Args) -> R<()> {
 }
 
 /// What `bf doctor` of a test build adds to its answer: the field `test_seam_checked_state_folder`
-/// and, for the human, the line `cli.doctor.test_seam_build` (C-3, TH-5). The doctor's own output is
+/// and, for the human, the line `cli.doctor.test_seam_build`. The doctor's own output is
 /// the engine's, not copied.
 #[cfg(feature = "test_seam")]
 fn seam_doctor(args: &Args, v: &Value) -> Option<(Value, String)> {
@@ -1047,7 +1050,7 @@ fn dispatch(args: &Args, part: Part) -> R<()> {
         println!("{}", help::help_for(args));
         return Ok(());
     }
-    // A session that works on no intent opens none for its reads (D-51).
+    // A session that works on no intent opens none for its reads.
     if commands::answers_for_no_intent(args)
         && no_intent_ctx(args).is_some()
         && token_place(args).is_none()

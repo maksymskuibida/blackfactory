@@ -183,6 +183,9 @@ fn a_write_over_a_folder_is_refused_before_the_first_byte() {
 
 /// Runs `bf` with the permissions of the files in force, also where root runs the tests: what the thread gives up here,
 /// a program that it starts does not have.
+///
+/// Only Linux can give that up. Elsewhere the program runs with the rights of the user: the same cases are tried, and the
+/// permissions are in force for every user but root.
 pub fn plainly(fx: &Fx, args: &[&str]) -> Out {
     plainly_as(fx, args, &[])
 }
@@ -190,6 +193,7 @@ pub fn plainly(fx: &Fx, args: &[&str]) -> Out {
 pub fn plainly_as(fx: &Fx, args: &[&str], env: &[(&str, &str)]) -> Out {
     let run = || {
         // CAP_DAC_OVERRIDE, CAP_DAC_READ_SEARCH and CAP_FOWNER. For a user who is not root this fails and is not needed.
+        #[cfg(target_os = "linux")]
         for cap in [1, 2, 3] {
             unsafe { libc::prctl(libc::PR_CAPBSET_DROP, cap, 0, 0, 0) };
         }

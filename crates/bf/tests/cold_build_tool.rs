@@ -1,4 +1,4 @@
-//! The cold-build tool (U-203, D-233): its dry run names the steps and the paths and builds nothing.
+//! The cold-build tool: its dry run names the steps and the paths and builds nothing.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

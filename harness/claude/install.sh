@@ -8,7 +8,7 @@
 #
 # Before it copies anything, the script builds the engine by the release's own build command and runs the
 # built binary's `bf --version --json`. It installs only when that run exits with 0 and prints one object whose
-# field `test_seam` is the boolean false (C-24, S-22). Two variables name the build for a test with a stand-in
+# field `test_seam` is the boolean false. Two variables name the build for a test with a stand-in
 # binary: BF_INSTALL_BUILD_COMMAND (default `cargo build --release --locked -p bf`, as CI builds the release, run in the repository's root) and
 # BF_INSTALL_BIN (default `target/release/bf` of the repository). The script asks nothing.
 #
@@ -224,7 +224,7 @@ if [ ! -w "$project" ]; then
 fi
 
 # The engine's build: by the release's own command, which turns on no feature the release does not. The built
-# binary is asked for its `--version --json` before anything is copied (C-24, TH-5). Neither refusal prints a
+# binary is asked for its `--version --json` before anything is copied. Neither refusal prints a
 # value of a variable or a home.
 release_cmd="$(say install.release_build_command)"
 build_cmd="${BF_INSTALL_BUILD_COMMAND:-$release_cmd}"
@@ -335,7 +335,7 @@ PYW
 # git answers for several paths as soon as it ignores one of them, so each is asked for alone.
 ignored() { git -C "$project" check-ignore -q "$1" 2>/dev/null; }
 open_found=""
-if [ "$mode" = "project" ] && ! { ignored .claude/settings.json && ignored .claude/skills/factory/SKILL.md; }; then
+if [ "$mode" = "project" ] && ! { ignored .claude/settings.json && ignored .claude/skills/factory/SKILL.md && ignored .claude/agents/verifier.md; }; then
   open_found="$(open_work || true)"
 fi
 warn_open() {
@@ -618,7 +618,7 @@ else
   sayerr install.warning.no_template
 fi
 
-# The commands of the human-absent flag (R-72), in both forms: the file in a `factory` folder of the commands, and
+# The commands of the human-absent flag, in both forms: the file in a `factory` folder of the commands, and
 # the file beside the other commands. The names are the ones the adapter lists in `absent_commands`; the panel for
 # the Claude desktop app is every file of panel/ but tests/ and fixtures/.
 say install.panel.heading
@@ -746,7 +746,7 @@ if state != usual:
     own_state_rules = ["%s(%s)" % (tool, pat) for tool in ("Read", "Edit")]
 
 # The tool hook's matcher is `*`, so every tool the project's policy names (guard.command_tools,
-# guard.input_tools) reaches the guard and no name is added to the matcher here (C-42, R-74).
+# guard.input_tools) reaches the guard and no name is added to the matcher here.
 
 settings = {}
 existed = os.path.exists(settings_path)
@@ -797,12 +797,15 @@ for rule in frag.get("permissions", {}).get("allow", []):
         allow.append(rule)
         added.append(s("install.added.allow_rule", rule=rule))
 
-# The status line: set only when the project has none; an existing one is kept and named (R-47).
+# The status line: set only when the project has none; an existing one is kept and named.
 status_notes = []
 want_status = frag.get("statusLine")
 if want_status:
     cmd = want_status.get("command", "")
-    if settings.get("statusLine"):
+    have = settings.get("statusLine")
+    if isinstance(have, dict) and have.get("command") == cmd:
+        status_notes = [s("install.status_line.already", path=rel, command=cmd)]
+    elif have:
         status_notes = [s("install.status_line.kept", path=rel), s("install.status_line.kept.note", path=rel, command=cmd)]
     else:
         settings["statusLine"] = want_status
@@ -960,6 +963,8 @@ if [ -d "$project/factory" ]; then
 fi
 if [ "$mode" = "workspace" ]; then
   say install.next
+elif [ -f "$project/factory/config.toml" ]; then
+  say install.next.project.set_up
 else
   say install.next.project
 fi

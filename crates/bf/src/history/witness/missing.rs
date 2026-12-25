@@ -115,7 +115,7 @@ fn missing_in_history(
             };
             // One that would not be read as the log of an intent brings nothing back.
             let is_blank_first = text.starts_with(char::is_whitespace);
-            if is_blank_first && crate::hook::shape::of_text(text.as_bytes()) == Shape::Old {
+            if is_blank_first && crate::hook::shape::of_text(text.as_bytes()).is_closed() {
                 continue;
             }
             let sealed = events::seals_of(&q, place, &text).unwrap_or_default();

@@ -50,7 +50,7 @@ fn run_stats(
 }
 
 /// Each command makes exactly one call to the account database, whatever its path: a version, a
-/// refusal outside a project, a command inside a project and `bf doctor` (T-16, C-3).
+/// refusal outside a project, a command inside a project and `bf doctor`.
 #[test]
 fn account_home_is_asked_once_for_each_command() {
     let fx = Fx::new();

@@ -1,4 +1,4 @@
-//! `bf intent new|list|use|archive|unarchive` (C-2, S-12, J-3): the intents of the workspace. Creating
+//! `bf intent new|list|use|archive|unarchive`: the intents of the workspace. Creating
 //! and archiving take the human's quoted words; listing decides nothing and needs none.
 
 use super::{out, start_dir, Args};
@@ -189,7 +189,7 @@ fn cmd_list(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
     let shown: Vec<&IntentRow> = rows
         .iter()
         .filter(|r| all || !r.archived)
-        // A session tied to nothing is in no space: it is shown the open intents of every space (S-11).
+        // A session tied to nothing is in no space: it is shown the open intents of every space.
         .filter(|r| all_spaces || here.is_none() || here.as_deref() == Some(r.space.as_str()))
         .collect();
     let archived_total = rows.iter().filter(|r| r.archived).count();
@@ -305,7 +305,7 @@ fn cmd_use(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
     let name = name_arg(args)?;
     let no_id = ctx.session_id.is_none();
     // A command with no session id sets the current intent only on the words of a message with no
-    // session id (D-51): with no quote it is refused under its own key.
+    // session id: with no quote it is refused under its own key.
     if no_id && quote_of(args).trim().is_empty() {
         return Err(from_key(
             "cli.refusal.use_no_id_no_words",
@@ -333,7 +333,7 @@ fn cmd_use(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
         return use_no_id(args, cx, ctx, &space, &name);
     }
     let before = intents::session_place(p, ctx)?;
-    // Every tie takes the human's own words, in every session: nothing is written without them (D-51).
+    // Every tie takes the human's own words, in every session: nothing is written without them.
     let quote = quote_of(args);
     if quote.trim().is_empty() {
         let to = format!("{space} {name}");
@@ -398,7 +398,7 @@ fn cmd_use(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
 
 /// A switch with no session id: the words are a message with no session id in the current intent's
 /// log, or in the workspace log when none is current, where they must be an answer after the notice.
-/// It sets the workspace's current intent and moves no session (D-51).
+/// It sets the workspace's current intent and moves no session.
 fn use_no_id(args: &Args, cx: &mut Cx, ctx: &Ctx, space: &str, name: &str) -> R<()> {
     let quote = quote_of(args);
     // The words are judged where a message with no session id lies now: the current intent's log, or

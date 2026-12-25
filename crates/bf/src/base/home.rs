@@ -1,4 +1,4 @@
-//! The account's home (component: session home, C-3, D-51): one function, `account_home`, asks the
+//! The account's home (component: session home): one function, `account_home`, asks the
 //! account database (`getpwuid_r` on the real user id) once for each command. It never reads `HOME`
 //! or any variable. It gives no home when the database has no entry, or an empty, relative or
 //! missing one. This module is the only place of the engine that reads `HOME` or
@@ -91,13 +91,13 @@ fn absolute(p: PathBuf) -> Option<PathBuf> {
 }
 
 /// The account database's home for a user: no home when it is empty, not absolute or not a folder
-/// on the disk (C-3).
+/// on the disk.
 pub fn usable(p: PathBuf) -> Option<PathBuf> {
     absolute(p).filter(|h| h.is_dir())
 }
 
 /// Whether the state folder holds a folder of the project: the one check of the seam refusal, given
-/// the real state folder and the project's id (C-3, D-48; test seam build only).
+/// the real state folder and the project's id (test seam build only).
 #[cfg(feature = "test_seam")]
 pub fn state_folder_holds_project(state: &Path, project_id: &str) -> bool {
     !project_id.is_empty() && state.join(project_id).exists()
