@@ -1,6 +1,6 @@
 # Accessibility checklist
 
-The verifier settles the accessibility result with a sentence that starts `accessibility:` and names what was checked, against the standard in force (the brief names it; WCAG 2.2 level AA when nothing else is set). Written new for this harness against WCAG 2.2; see `NOTICE.md`.
+The accessibility result is a sentence that starts `accessibility:` and names what was checked, against the standard in force (your request names it; WCAG 2.2 level AA when nothing else is set). Written new for this harness against WCAG 2.2; see `NOTICE.md`.
 
 Check each item that applies to the interface kind. An item that cannot be checked with the driver's tools is reported as unreachable, never as met.
 

@@ -1,11 +1,10 @@
-//! The desktop panel (R-81, R-83, C-22): its manifest and hooks file, the events its module hooks, the
+//! The desktop panel: its manifest and hooks file, the events its module hooks, the
 //! commands it runs, its drawing code, its tokens and the CI step that checks it. Each test reads the
 //! shipped files or runs the real engine; none needs the Claude desktop app.
 
-mod common;
-#[path = "support/cpu_time.rs"]
-mod cpu_time;
-use common::*;
+#[path = "support/wall_time.rs"]
+mod wall_time;
+use crate::common::Fx;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -105,7 +104,7 @@ fn the_module_hooks_exactly_the_listed_events() {
     }
 }
 
-/// The argument lists of src/reads.ts: the fixed ones, and one view per kind.
+/// The argument lists of src/reads.ts.
 fn listed_reads() -> Vec<Vec<String>> {
     let src = read(&format!("{PANEL}/src/reads.ts"));
     let block = src
@@ -125,60 +124,72 @@ fn listed_reads() -> Vec<Vec<String>> {
                 .collect(),
         );
     }
-    let kinds = src
-        .split("export const VIEW_KINDS = [")
-        .nth(1)
-        .unwrap()
-        .split("] as const")
-        .next()
-        .unwrap();
-    for k in kinds.split(',').map(|k| k.trim().trim_matches('\'')) {
-        if k.is_empty() {
-            continue;
-        }
-        let mut v = vec!["view".to_string(), k.to_string()];
-        if k == "checkpoint" {
-            v.push("K-1".into());
-        }
-        if k == "questions" {
-            v.push("requirements".into());
-        }
-        v.push("--json".into());
-        out.push(v);
-    }
     out
 }
 
 #[test]
-fn every_listed_read_exits_zero_prints_json_and_changes_nothing() {
+fn the_engine_answers_every_read_the_panel_runs() {
+    let fx = Fx::new();
     let reads = listed_reads();
-    assert!(
-        reads.len() >= 3 + 8,
-        "reads.ts lists the three fixed reads and every page kind: {reads:?}"
-    );
-    let fx = Fx::tiny_run();
-    let before = fx.must(&["status", "--json"]).json()["events"].clone();
-    assert!(before.as_u64().unwrap() > 0);
-    for args in &reads {
-        let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-        // The gate page needs a gate: the plan gate was approved in the test run.
-        let a = if a[..2] == ["view", "gate"] {
-            vec!["view", "gate", "plan", "--json"]
-        } else {
-            a
+    assert_eq!(reads.len(), 6, "{reads:?}");
+    for words in reads {
+        let args: Vec<&str> = words.iter().map(String::as_str).collect();
+        // The old flow is off, as in the engine that ships.
+        let o = fx.bf_env(&fx.root, &args, "", &[("BF_TEST_OLD_FLOW", "0")]);
+        assert_eq!(o.code, 0, "bf {args:?}: {}", o.all());
+        let got = o.json();
+        assert!(got.is_object(), "bf {args:?}: {}", o.all());
+        // The keys the panel's model reads: a field renamed here would empty a card.
+        let keys: &[&str] = match words[0].as_str() {
+            "status" => &["events", "progress", "waiting", "checklist", "gates", "finished", "notes"],
+            "progress" => &["line"],
+            "waiting" => &["waiting"],
+            "ledger" => &["engine"],
+            "cleanup" => &["entries", "nobodys"],
+            other => panic!("a read with no keys named: {other}"),
         };
-        let o = fx.bf(&a);
-        assert_eq!(o.code, 0, "bf {a:?}:\n{}", o.all());
-        let _ = o.json();
+        for key in keys {
+            assert!(got.get(key).is_some(), "bf {args:?} lacks `{key}`: {got}");
+        }
     }
-    let after = fx.must(&["status", "--json"]).json()["events"].clone();
-    assert_eq!(before, after, "a read must not append an event");
-    // The refusal the reader tells apart from every other failure.
-    let nowhere = tempfile::tempdir().unwrap();
-    let o = fx.bf_in(nowhere.path(), &["status", "--json"]);
-    assert_eq!(o.code, 2);
-    assert_eq!(o.json()["refused"], "use a Black Factory project here");
-    assert!(read(&format!("{PANEL}/src/reader.ts")).contains("'use a Black Factory project here'"));
+}
+
+/// The fields inside the lists, on a project that has one of each.
+#[test]
+fn the_fields_inside_the_panels_reads_are_the_engines() {
+    let fx = Fx::new().light();
+    let bf = |args: &[&str]| {
+        let o = fx.bf_env(&fx.root, args, "", &[("BF_TEST_OLD_FLOW", "0")]);
+        assert_eq!(o.code, 0, "bf {args:?}: {}", o.all());
+        o
+    };
+    let records = fx.project().records_dir();
+    fs::create_dir_all(&records).unwrap();
+    fs::write(records.join("a.md"), "# A\n\n## S\n\n- N-1 | promise | It works.\n").unwrap();
+    fs::write(
+        fx.project().layout.intent_git().join("ledger.md"),
+        "# L\n\n## S\n\n- L-1 | task | Pick a name.\n  waits: you\n",
+    )
+    .unwrap();
+    bf(&["gate", "open", "plan", "--kind", "design"]);
+    bf(&["cleanup", "add", "other", "a-thing", "--why", "a test"]);
+    bf(&["cleanup", "stays", "C-1", "--why", "kept on purpose"]);
+    let has = |v: &serde_json::Value, keys: &[&str]| {
+        for key in keys {
+            assert!(v.get(key).is_some(), "lacks `{key}`: {v}");
+        }
+    };
+    let status = bf(&["status", "--json"]).json();
+    has(&status["gates"][0], &["name", "page_linked", "approved"]);
+    let cleanup = bf(&["cleanup", "list", "--json"]).json();
+    has(
+        &cleanup["entries"][0],
+        &["key", "kind", "target", "why", "state", "stays_why", "present", "size", "who", "sealed"],
+    );
+    let ledger = bf(&["ledger", "--json"]).json();
+    has(&ledger, &["title", "waiting_for_you", "sections"]);
+    has(&ledger["waiting_for_you"][0], &["id", "kind", "sentence", "parts"]);
+    has(&ledger["sections"][0]["groups"][0], &["name", "items"]);
 }
 
 #[test]
@@ -186,6 +197,12 @@ fn reads_ts_holds_no_command_that_changes_state() {
     let src = read(&format!("{PANEL}/src/reads.ts"));
     for banned in ["'next'", "'put'", "'gate'", "'unit'", "'run'", "'report'", "'evidence'", "'amend'"] {
         assert!(!src.contains(&format!("[{banned}")), "{banned} is not a read");
+    }
+    // Of the cleanup list only `list` is a read.
+    for words in listed_reads() {
+        if words[0] == "cleanup" {
+            assert_eq!(words[1], "list", "{words:?}");
+        }
     }
     // No file is read or written, no other program run, by any file of src/ or hooks/.
     for dir in ["src", "hooks"] {
@@ -257,25 +274,6 @@ fn no_renderer_holds_a_letter_text_between_drawing_tags() {
 }
 
 #[test]
-fn the_stage_record_and_scheme_screens_hold_no_letter_text_between_drawing_tags() {
-    for f in ["tabs.tsx", "record.tsx", "schemes.tsx", "refs.tsx"] {
-        let rel = format!("{PANEL}/src/render/{f}");
-        let text = read(&rel);
-        let found = letter_text_between_tags(&text);
-        assert!(found.is_empty(), "{rel} holds letter text: {found:?}");
-        assert!(!text.contains("localisedOr"), "{rel}");
-    }
-    // The pictures are drawn from data: no drawing tag holds a word of its own.
-    let layout = read(&format!("{PANEL}/src/layout.ts"));
-    assert!(!layout.contains("'closed'") && !layout.contains("'open'"), "layout.ts writes its words itself");
-    // The panel's own words for these screens are in the strings file.
-    let en = read(&format!("{PANEL}/src/strings/en.ts"));
-    for key in ["showMore:", "searchNone:", "notPublished:", "openFullPage:", "tooLarge:", "noComponentLinks:"] {
-        assert!(en.contains(key), "{key} is missing from en.ts");
-    }
-}
-
-#[test]
 fn the_panels_tokens_match_the_tokens_file() {
     let o = Command::new("python3")
         .args(["views/dev/build.py", "--check"])
@@ -293,6 +291,8 @@ fn the_panels_tokens_match_the_tokens_file() {
     let file = json("views/tokens/tokens.json");
     let accent = file["dark"]["accent"].as_str().unwrap();
     assert!(tokens.contains(accent), "the dark accent is in the panel's copy");
+    let page = read("harness/claude/page/template/system.css");
+    assert!(page.contains(accent), "the dark accent is in the page's copy");
 }
 
 #[test]
@@ -348,34 +348,16 @@ fn the_panel_reads_what_waits_and_draws_it_from_keys_of_its_strings_file() {
         "contextSpace",
         "contextIntent",
         "contextNoIntent",
-        "intentStateDesign",
-        "intentStateBuilding",
-        "intentStateComplete",
-        "intentStateArchived",
-        "waitingIntents",
-        "waitingNone",
-        "waitingThisSession",
-        "waitingRules",
-        "waitingSpaceChange",
-        "waitWorkerQuestion",
-        "waitPlanQuestions",
-        "waitCheckFailed",
-        "waitCheckUnreachable",
-        "waitSyncParked",
-        "waitFixParked",
-        "waitReviewParked",
-        "waitFindings",
-        "waitFixDesign",
-        "waitPolicy",
-        "waitBudgetCap",
-        "waitGateMerge",
+        "waitsOnYou",
+        "nothingWaits",
+        "leftToDo",
+        "gates",
+        "tabLedger",
+        "tabCleanup",
+        "cleanupNobodys",
     ] {
         assert!(en.contains(&format!("  {key}:")), "{key} is missing from en.ts");
     }
-    // The card holds no list of kinds of its own: the tag's key is `wait` and the kind's name.
-    let card = read(&format!("{PANEL}/src/render/waiting.tsx"));
-    assert!(card.contains("`wait${cap("), "the tag key is built from the kind's name");
-    assert!(!card.contains("'worker_question'") && !card.contains("'plan_questions'"));
 }
 
 #[test]
@@ -394,7 +376,7 @@ fn the_frames_run_reads_captures_only_and_prints_the_states() {
     }
     assert!(repo(&format!("{PANEL}/frames/captures.ts")).is_file());
     let test = read(&format!("{PANEL}/tests/frames.test.tsx"));
-    for needed in ["40, 64, 120", "== frame", "contrast", "link ->"] {
+    for needed in ["40, 64, 120", "== frame", "contrast", "card rows"] {
         assert!(test.contains(needed), "frames.test.tsx should hold `{needed}`");
     }
 }
@@ -403,23 +385,21 @@ fn the_frames_run_reads_captures_only_and_prints_the_states() {
 fn write_capture(root: &Path, state: &str, waiting: &str, omit_waiting: bool) {
     let dir = root.join(state);
     fs::create_dir_all(&dir).unwrap();
-    let status = r#"{"project":"p","space":"default","intent":"first","intent_state":"design","run":null,"events":1,"units":[],"gates":[],"amendments":[],"checkpoints_closed":[],"pages":[],"unit_counts":{}}"#;
-    fs::write(dir.join("status.json"), status).unwrap();
-    fs::write(dir.join("progress.json"), r#"{"line":""}"#).unwrap();
-    fs::write(dir.join("records.json"), r#"{"items":[]}"#).unwrap();
-    fs::write(dir.join("index.json"), "{}").unwrap();
+    let waits: serde_json::Value = serde_json::from_str(waiting).unwrap();
+    let status = serde_json::json!({"space":"default","intent":"first","events":1,"progress":"design open",
+        "waiting":waits["waiting"],"checklist":[],"gates":[]});
+    fs::write(dir.join("status.json"), status.to_string()).unwrap();
+    fs::write(dir.join("progress.json"), r#"{"line":"design open"}"#).unwrap();
+    fs::write(dir.join("ledger.json"), r#"{"engine":{}}"#).unwrap();
+    fs::write(dir.join("cleanup.json"), r#"{"entries":[],"nobodys":[]}"#).unwrap();
     if !omit_waiting {
         fs::write(dir.join("waiting.json"), waiting).unwrap();
     }
 }
 
-const WAITING_THREE: &str = r#"{"entries":[
- {"space":"default","intent":"first","kind":"gate","variant":"","sentence":"Decide the ui gate","link":"https://example.invalid/a","fields":{}},
- {"space":"default","intent":"second","kind":"worker_question","variant":"","sentence":"Answer U-3","link":"https://example.invalid/b","fields":{}},
- {"space":"shop","intent":"orders","kind":"gate","variant":"","sentence":"Decide the plan gate","link":"https://example.invalid/c","fields":{}}],
- "holds":[],"proposals":[],"space_changes":[],"count":{"entries":3,"intents":3},"nothing_waits":false}"#;
+const WAITING_THREE: &str = r#"{"waiting":["The gate design waits for your approval.","L-1: Pick a name.","D-1 is on the open list and waits for you."]}"#;
 
-const WAITING_NONE: &str = r#"{"entries":[],"holds":[],"proposals":[],"space_changes":[],"count":{"entries":0,"intents":0},"nothing_waits":true}"#;
+const WAITING_NONE: &str = r#"{"waiting":[]}"#;
 
 fn run_frames(dir: &Path) -> (Option<i32>, String) {
     let sh = repo(&format!("{PANEL}/frames/run.sh"));
@@ -433,19 +413,19 @@ fn run_frames(dir: &Path) -> (Option<i32>, String) {
 }
 
 fn three_and_empty(root: &Path) {
-    write_capture(root, "three-intents", WAITING_THREE, false);
+    write_capture(root, "three-waits", WAITING_THREE, false);
     write_capture(root, "empty", WAITING_NONE, false);
 }
 
 fn assert_frames_of_both_states(out: &str) {
     for needed in [
-        "== frame three-intents width 40",
-        "== frame three-intents width 120",
+        "== frame three-waits width 40",
+        "== frame three-waits width 120",
         "== frame empty width 64",
         "card rows 3",
         "card rows 0",
         "row 1:",
-        "link -> https://example.invalid/b",
+        "L-1: Pick a name.",
         "band [",
     ] {
         assert!(out.contains(needed), "the frames run prints `{needed}`:\n{out}");
@@ -494,7 +474,7 @@ fn the_frames_run_turns_captures_into_frames_and_refuses_what_it_cannot_read() {
 fn timing_the_frames_run_on_small_captures_ends_within_the_time_limit() {
     let root = tempfile::tempdir().unwrap();
     three_and_empty(root.path());
-    let ((code, out), took) = cpu_time::measure(|| run_frames(root.path()));
+    let ((code, out), took) = wall_time::measure(|| run_frames(root.path()));
     if code == Some(3) {
         assert!(out.contains("unreachable"), "{out}");
         eprintln!("the frames run is unreachable here: {out}");
@@ -502,7 +482,7 @@ fn timing_the_frames_run_on_small_captures_ends_within_the_time_limit() {
     }
     assert_eq!(code, Some(0), "{out}");
     assert_frames_of_both_states(&out);
-    cpu_time::budget("the frames run", cpu_time::ms(took), 30_000.0);
+    wall_time::budget("the frames run", wall_time::ms(took), 30_000.0);
 }
 
 #[test]

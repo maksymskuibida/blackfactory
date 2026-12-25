@@ -1,6 +1,0 @@
-# Files not yet converted by U-230 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
-run/unit.rs
-run/unblock.rs
-run/pause.rs
-run/expert.rs
-run/roles.rs

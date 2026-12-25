@@ -1,27 +1,10 @@
-//! U-194 (C-64, R-126, D-223, TH-31): from a session tied to an intent and marked as an agent's, try
-//! every `bf` command that writes a session's tie or the workspace's current intent, and record whether
-//! the session ends untied. The result is compared with `untie_session_holes.txt`, which names each
-//! command that unties it, one per line, with a note that the owner's question is pending. The test
-//! fails on a command that unties and is not listed, and on a listed command that no longer unties, so
-//! the list always says what is true.
-//!
-//! "As an agent's" is the hook payload of a subagent (`agent_type` and `agent_id`, the adapter's
-//! `subagent_fields`). Each command goes first through the real guard with that payload; only a call the
-//! guard lets through is run, through the real binary, as the session. "Untied" means the session's file
-//! is gone or names no intent afterwards. The tie writers read in `session/files.rs` (`switch_with`,
-//! `settle_new`, `mark_conductor`, `remove_old`) and `session/current.rs` (`set`) are reached by these
-//! commands: `bf intent use|new|unarchive` and `bf space use` move the session (`switch_with`),
-//! `bf intent use` with no session id and every creation write the current intent (`current::set`),
-//! `bf intent archive` clears the current intent and removes the files of the sessions tied to the
-//! archived intent, `bf space archive|unarchive` and `bf space new` write no tie, and `settle_new` and
-//! `mark_conductor` tie nothing.
-//!
-//! Out of scope: `remove_old`. It runs inside `settle_new` and every switch, and deletes every session
-//! file older than 30 days, a tied agent's included. That removal is by the file's age, not by any
-//! command an agent chooses: no `bf` command above changes it, and the test would need a back-dated
-//! file to show it. It is not tried here, and the list says nothing of it.
+//! From a session tied to an intent and marked as an agent's, every `bf` command that writes a session's tie or
+//! the workspace's current intent is tried, first through the guard with the payload of a subagent and then
+//! through the program. The commands after which the session's file is gone or names no intent are compared with
+//! `untie_session_holes.txt`, which says for each that it is still open whether the command should untie: one that is not listed
+//! fails, and so does a listed one that no longer unties.
 
-mod common;
+use crate::common;
 use bf::events;
 use bf::session::files::{self, SessionFile};
 use common::*;
@@ -353,7 +336,7 @@ fn try_case(c: &Case) -> Found {
 }
 
 /// The keys of the list of known holes, with the lines read: each line is `<command> | <note>`, the note
-/// says the owner's question is pending, and a line of `#` or a blank one is skipped.
+/// says that this is still open, and a line of `#` or a blank one is skipped.
 fn holes() -> BTreeSet<String> {
     let text = fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/untie_session_holes.txt"),
@@ -368,8 +351,8 @@ fn holes() -> BTreeSet<String> {
             .split_once('|')
             .unwrap_or_else(|| panic!("a hole line is `<command> | <note>`: {line}"));
         assert!(
-            note.contains("pending"),
-            "the note of a hole says the owner's question is pending: {line}"
+            note.contains("still open"),
+            "the note of a hole says that it is still open: {line}"
         );
         assert!(keys.insert(key.trim().to_string()), "listed twice: {line}");
     }

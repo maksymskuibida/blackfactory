@@ -1,153 +1,266 @@
 //! `bf repo add|list|sync`: the code repositories of a workspace.
 
-use super::{out, project, Args};
+use super::{checked, out, Args};
+use crate::cli::context_of;
+use crate::hook::MakeCx;
 use crate::refusal::R;
+use crate::reposync::sync_command;
+use crate::statecache::Cx;
 use crate::store::Project;
-use crate::{events, gitx, run, util};
+use crate::{events, gitx, util};
 use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// `bf repo add <name> <path> [--branch B]`, `bf repo list` and `bf repo sync [<name>] [--for <point>]
+/// `bf repo add <name> <path> [--branch B] [--public true|false]`, `bf repo list` and `bf repo sync [<name>] [--for <point>]
 /// [--quote <words>]`: the code repositories of a workspace.
-pub(crate) fn cmd_repo(args: &Args) -> R<()> {
-    let p = project(args)?;
+pub(crate) fn cmd_repo(args: &Args, make_cx: &MakeCx) -> R<()> {
+    let mut cx = checked(args, make_cx)?;
+    let p = cx.project().clone();
     match args.pos_at(1, &super::what("repo_sub"))? {
-        "add" => {
-            if !p.workspace {
-                return Err(crate::refusal::from_key("cli.repo.not_workspace", &[]));
+        "add" => repo_add(args, &p),
+        "list" => {
+            repo_list(args, &p);
+            Ok(())
+        }
+        "sync" => repo_sync(args, &mut cx),
+        _ => Err(crate::refusal::from_key("cli.repo.usage", &[])),
+    }
+}
+
+fn repo_add(args: &Args, p: &Project) -> R<()> {
+    if !p.workspace {
+        return Err(crate::refusal::from_key("cli.repo.not_workspace", &[]));
+    }
+    let name = args.pos_at(2, &super::what("repo_name"))?;
+    let path = args.pos_at(3, &super::what("repo_path"))?;
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(crate::refusal::from_key("cli.repo.bad_name", &[]));
+    }
+    if p.repos.iter().any(|r| r.name == name) {
+        return Err(crate::refusal::from_key(
+            "cli.repo.listed",
+            &[("name", name)],
+        ));
+    }
+    let abs = opened(path)?;
+    check_repo_path(p, &abs)?;
+    let same = |r: &&crate::store::Repo| fs::canonicalize(&r.path).is_ok_and(|at| at == abs);
+    if let Some(r) = p.repos.iter().find(same) {
+        return Err(crate::refusal::from_key(
+            "cli.repo.listed_folder",
+            &[("name", &r.name), ("path", &abs.display().to_string())],
+        ));
+    }
+    let branch = match args.flag("branch") {
+        Some(b) => b.to_string(),
+        None => gitx::current_branch(&abs).unwrap_or_else(|| "main".into()),
+    };
+    if !gitx::branch_exists(&abs, &branch) {
+        return Err(crate::refusal::from_key(
+            "cli.repo.no_branch",
+            &[("branch", &branch), ("path", &abs.display().to_string())],
+        ));
+    }
+    let public = is_public(args)?;
+    let added = write_down(p, name, &branch, &abs, public)?;
+    let v =
+        json!({"name": name, "path": abs.to_string_lossy(), "branch": branch, "excluded": added});
+    out(args, &v, || {
+        let mut t = crate::strings::t(
+            "cli.repo.added",
+            &[("name", name), ("path", &abs.display().to_string())],
+        );
+        if !added.is_empty() {
+            t.push('\n');
+            t.push_str(&crate::strings::t(
+                "cli.repo.excluded",
+                &[("files", &added.join(", "))],
+            ));
+        }
+        t
+    });
+    Ok(())
+}
+
+/// The folder that a path of the command line names, without links.
+fn opened(path: &str) -> R<PathBuf> {
+    let given = Path::new(path);
+    let joined = if given.is_absolute() {
+        given.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(given)
+    };
+    fs::canonicalize(&joined).map_err(|e| {
+        crate::refusal::from_key(
+            "cli.repo.cannot_open",
+            &[
+                ("path", &joined.display().to_string()),
+                ("error", &e.to_string()),
+            ],
+        )
+    })
+}
+
+/// What `--public` says of the repository, or none when it says nothing.
+fn is_public(args: &Args) -> R<Option<bool>> {
+    match args.flag("public") {
+        None => Ok(None),
+        Some("true") => Ok(Some(true)),
+        Some("false") => Ok(Some(false)),
+        Some(other) => Err(crate::refusal::from_key(
+            "cli.repo.bad_public",
+            &[("given", other)],
+        )),
+    }
+}
+
+/// Write a repository into the list of the workspace and take it in. The files that are now kept out of its git.
+fn write_down(
+    p: &Project,
+    name: &str,
+    branch: &str,
+    abs: &Path,
+    public: Option<bool>,
+) -> R<Vec<String>> {
+    // Relative to the workspace when it lies beside it, otherwise absolute: the file is tracked.
+    let shown = shown_path(p, abs);
+    let file = p.workspace_file();
+    let before = crate::store::bytes_of(&file)?;
+    let mut text = String::new();
+    if before
+        .as_ref()
+        .is_some_and(|b| b.last().is_some_and(|x| *x != b'\n'))
+    {
+        text.push('\n');
+    }
+    text.push_str(&format!(
+        "\n[[repo]]\nname = {}\npath = {}\nmain_branch = {}\n",
+        toml::Value::String(name.to_string()),
+        toml::Value::String(shown),
+        toml::Value::String(branch.to_string()),
+    ));
+    if let Some(public) = public {
+        let line = ["public", &public.to_string()].join(" = ");
+        text.push_str(&line);
+        text.push('\n');
+    }
+    let whole = [before.as_deref().unwrap_or_default(), text.as_bytes()].concat();
+    util::atomic_write(&file, &whole)?;
+    match take_in(p, name, branch, abs) {
+        Ok(added) => Ok(added),
+        Err(e) => {
+            // A "no" writes nothing: the next try starts from the list as it was.
+            match before {
+                Some(old) => util::atomic_write(&file, &old)?,
+                None => fs::remove_file(&file)?,
             }
-            let name = args.pos_at(2, &super::what("repo_name"))?;
-            let path = args.pos_at(3, &super::what("repo_path"))?;
-            if name.is_empty()
-                || !name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-            {
-                return Err(crate::refusal::from_key("cli.repo.bad_name", &[]));
-            }
-            if p.repos.iter().any(|r| r.name == name) {
-                return Err(crate::refusal::from_key(
-                    "cli.repo.listed",
-                    &[("name", name)],
-                ));
-            }
-            let given = Path::new(path);
-            let joined = if given.is_absolute() {
-                given.to_path_buf()
-            } else {
-                std::env::current_dir()?.join(given)
-            };
-            let abs = fs::canonicalize(&joined).map_err(|e| {
-                crate::refusal::from_key(
-                    "cli.repo.cannot_open",
+            Err(e)
+        }
+    }
+}
+
+fn repo_list(args: &Args, p: &Project) {
+    let tips: Vec<String> = p
+        .repos
+        .iter()
+        .map(|r| {
+            crate::gitx::heads(&r.path)
+                .tip(&r.branch)
+                .unwrap_or_default()
+        })
+        .collect();
+    let v = json!(p
+        .repos
+        .iter()
+        .zip(tips.iter())
+        .map(|(r, tip)| json!({"name": r.name, "path": r.path.to_string_lossy(), "branch": r.branch, "tip": tip}))
+        .collect::<Vec<_>>());
+    out(args, &v, || {
+        p.repos
+            .iter()
+            .zip(tips.iter())
+            .map(|(r, tip)| {
+                crate::strings::t(
+                    "cli.repo.row",
                     &[
-                        ("path", &joined.display().to_string()),
-                        ("error", &e.to_string()),
+                        ("name", &r.name),
+                        ("path", &r.path.display().to_string()),
+                        ("branch", &r.branch),
+                        ("tip", &tip.chars().take(10).collect::<String>()),
                     ],
                 )
-            })?;
-            check_repo_path(&p, &abs)?;
-            let branch = match args.flag("branch") {
-                Some(b) => b.to_string(),
-                None => gitx::current_branch(&abs).unwrap_or_else(|| "main".into()),
-            };
-            if !gitx::branch_exists(&abs, &branch) {
-                return Err(crate::refusal::from_key(
-                    "cli.repo.no_branch",
-                    &[("branch", &branch), ("path", &abs.display().to_string())],
-                ));
-            }
-            // Relative to the workspace when it lies beside it, otherwise absolute: the file is tracked.
-            let shown = shown_path(&p, &abs);
-            let file = p.workspace_file();
-            let mut text = fs::read_to_string(&file).unwrap_or_default();
-            if !text.is_empty() && !text.ends_with('\n') {
-                text.push('\n');
-            }
-            text.push_str(&format!(
-                "\n[[repo]]\nname = {}\npath = {}\nmain_branch = {}\n",
-                toml::Value::String(name.to_string()),
-                toml::Value::String(shown),
-                toml::Value::String(branch.clone()),
-            ));
-            util::atomic_write(&file, text.as_bytes())?;
-            let mut p2 = Project::discover(&p.root)?;
-            let tip = gitx::must(&abs, &["rev-parse", &branch]).ok();
-            events::update_head(&p2, |h| {
-                let e = h.repos.entry(name.to_string()).or_default();
-                e.branch = Some(branch.clone());
-                e.commit = tip;
-                true
-            })?;
-            p2.reload_policy()?;
-            p2.write_guard()?;
-            let added = p2.ensure_excludes()?;
-            let v = json!({"name": name, "path": abs.to_string_lossy(), "branch": branch, "excluded": added});
-            out(args, &v, || {
-                let mut t = crate::strings::t(
-                    "cli.repo.added",
-                    &[("name", name), ("path", &abs.display().to_string())],
-                );
-                if !added.is_empty() {
-                    t.push('\n');
-                    t.push_str(&crate::strings::t(
-                        "cli.repo.excluded",
-                        &[("files", &added.join(", "))],
-                    ));
-                }
-                t
-            });
-        }
-        "list" => {
-            let st = events::replay(&p)?;
-            let pos = run::main_positions(&p, &st)?;
-            let v = json!(p
-                .repos
-                .iter()
-                .zip(pos.iter())
-                .map(|(r, m)| json!({"name": r.name, "path": r.path.to_string_lossy(), "branch": r.branch, "tip": m.tip, "ok": !m.moved}))
-                .collect::<Vec<_>>());
-            out(args, &v, || {
-                p.repos
-                    .iter()
-                    .zip(pos.iter())
-                    .map(|(r, m)| {
-                        crate::strings::t(
-                            "cli.repo.row",
-                            &[
-                                ("name", &r.name),
-                                ("path", &r.path.display().to_string()),
-                                ("branch", &r.branch),
-                                ("tip", &m.tip.chars().take(10).collect::<String>()),
-                            ],
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            });
-        }
-        "sync" => {
-            let name = args.pos.get(2).map(String::as_str);
-            let point = args
-                .flag("for")
-                .unwrap_or(crate::reposync::POINT_MANUAL)
-                .to_string();
-            let quote = args.flag("quote").unwrap_or("");
-            let v = crate::reposync::sync_command(&p, &args.context()?, name, &point, quote)?;
-            out(args, &v, || {
-                v["repos"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|r| r["text"].as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            });
-        }
-        _ => return Err(crate::refusal::from_key("cli.repo.usage", &[])),
-    }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+}
+
+fn repo_sync(args: &Args, cx: &mut Cx) -> R<()> {
+    let name = args.pos.get(2).map(String::as_str);
+    let point = args
+        .flag("for")
+        .unwrap_or(crate::reposync::POINT_MANUAL)
+        .to_string();
+    let quote = args.flag("quote").unwrap_or("");
+    let v = sync_command(cx, &context_of(args)?, name, &point, quote)?;
+    out(args, &v, || {
+        v["repos"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
     Ok(())
+}
+
+/// The project opened again after its list of repositories changed, with the same intent in hand, if any.
+fn reopen(p: &Project) -> R<Project> {
+    if p.layout.has_intent() {
+        return Project::discover_in(&p.root, p.space(), p.intent());
+    }
+    let mut again = Project::discover_workspace(&p.root)?;
+    again.layout.space = p.layout.space.clone();
+    again.layout.intent = None;
+    Ok(again)
+}
+
+/// What follows the new entry in the workspace's list: the note of the main branch, the guard table, and the
+/// folder hidden from the workspace's git. Returns the files that name the hidden folder.
+fn take_in(p: &Project, name: &str, branch: &str, abs: &Path) -> R<Vec<String>> {
+    let mut now = reopen(p)?;
+    let tip = gitx::must(abs, &["rev-parse", branch]).ok();
+    note_main_branch(&now, name, branch, tip)?;
+    now.reload_policy()?;
+    now.write_guard()?;
+    now.ensure_excludes()
+}
+
+/// Note where the main branch of a new repository stands: in the head of the intent in hand and in the
+/// workspace's note, or in the note alone when there is no intent or the one in hand is a run of the old flow,
+/// to which nothing is written.
+fn note_main_branch(p: &Project, name: &str, branch: &str, tip: Option<String>) -> R<()> {
+    if p.layout.has_intent() && !crate::hook::shape::is_old_run(p) {
+        return events::update_head(p, |h| {
+            let e = h.repos.entry(name.to_string()).or_default();
+            e.branch = Some(branch.to_string());
+            e.commit = tip;
+            true
+        });
+    }
+    let now = events::RepoHead {
+        branch: Some(branch.to_string()),
+        commit: tip,
+        ..Default::default()
+    };
+    let after = [(name.to_string(), now)].into_iter().collect();
+    events::write_note(p, &Default::default(), &after, None)
 }
 
 /// How a repository path is written in `factory/workspace.toml`: relative to the workspace (inside it, or

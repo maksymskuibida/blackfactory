@@ -1,38 +1,33 @@
 # Strings of the group `session`: keys are quoted and flat, `"cli.session.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
-# The context line for a session tied to no space (D-38, D-51).
+# The context line for a session tied to no space.
 "cli.context.no_space" = "space: none  intent: none"
 "cli.refusal.with_context" = "{refused} ({context})"
 
-# The names a status line draws: the session's space and intent, then the progress (S-23).
-"cli.progress.names" = "{space}/{intent}"
-"cli.progress.no_space" = "no space"
-"cli.progress.no_intent" = "no intent"
-"cli.progress.unreadable" = "state unreadable"
-"cli.progress.separator" = " · "
+# The names a status line draws: the session's space and intent, then the progress.
 
-# A session id that fails the rule for a name (D-51, TH-10).
+# A session id that fails the rule for a name.
 "cli.refusal.session_id_form.refused" = "run the command with this session's id"
 "cli.refusal.session_id_form.because" = "the session's id fails the rule for a name (letters, digits and dashes, at most 64), and nothing was written"
 "cli.refusal.session_id_form.do_this.1" = "Open a new session through the harness's own start and send the command there."
 "cli.refusal.session_id_form.worked_when" = "The command runs in the new session."
 
-# A harness's session file that gives another id than the variable (D-51).
+# A harness's session file that gives another id than the variable.
 "cli.refusal.session_id_disagrees.refused" = "run the command in this session"
 "cli.refusal.session_id_disagrees.because" = "the harness's session file gave another id than the environment, and no session's state was read or written"
 "cli.refusal.session_id_disagrees.do_this.1" = "Ask the human to run the command in their own terminal with no session variable set."
 "cli.refusal.session_id_disagrees.do_this.2" = "Or open a new session through the harness's own start and send the command there."
 "cli.refusal.session_id_disagrees.worked_when" = "The command runs and `bf doctor` gives the id as read from the harness's session file."
 
-# No file found and both variables set to different ids (D-51); neither value is printed.
+# No file found and both variables set to different ids; neither value is printed.
 "cli.refusal.session_vars_differ.refused" = "run the command with these session variables"
 "cli.refusal.session_vars_differ.because" = "no session file of the harness was found, and the variables {harness} and {engine} give different ids ({harness} is the one the harness gave); no session's state was read or written"
 "cli.refusal.session_vars_differ.do_this.1" = "Ask the human to run the command in their own terminal with no session variable set."
 "cli.refusal.session_vars_differ.do_this.2" = "Or open a new session through the harness's own start and send the command there."
 "cli.refusal.session_vars_differ.worked_when" = "The command runs, and `bf doctor` no longer says that the two variables differ."
 
-# A session file of the harness that is not sound (D-51).
+# A session file of the harness that is not sound.
 "cli.refusal.session_file_unsound.refused" = "run the command in this session"
 "cli.refusal.session_file_unsound.because" = "the harness's session file of this session is not sound ({why}), and nothing was written"
 "cli.refusal.session_file_unsound.do_this.1" = "Open a new session through the harness's own start and send the command there."
@@ -43,7 +38,7 @@
 "cli.refusal.session_file_unsound.not_parsed" = "it does not parse or lacks a key"
 "cli.refusal.session_file_unsound.bad_id" = "its id fails the rule for a name"
 
-# A command run outside the harness's process while a harness session runs here (D-51, TH-5).
+# A command run outside the harness's process while a harness session runs here.
 "cli.refusal.session_outside_harness.refused" = "run the command outside the harness's process"
 "cli.refusal.session_outside_harness.because" = "the command runs outside the harness's process while a harness session runs on this machine (pids {pids}), and no session's state was read or written"
 "cli.refusal.session_outside_harness.do_this.1" = "Ask the human to run the command again in their own terminal with no session variable set."
@@ -83,7 +78,7 @@
 "cli.refusal.way.session_folder_unsound.part_not_folder" = "Ask the human, in their own terminal, to remove the entry that is not a folder and stands there, and then to send the command again."
 "cli.refusal.way.session_folder_unsound.part_unreadable" = "Ask the human, in their own terminal, to give the account back the right to read it, and then to send the command again."
 
-# `bf doctor`: the source of the session's id and what the folder shows (D-51).
+# `bf doctor`: the source of the session's id and what the folder shows.
 "cli.doctor.session_source.harness_file" = "the session's id came from the harness's session file"
 "cli.doctor.session_source.variable" = "the session's id came from a variable, because no harness session file was found"
 "cli.doctor.session_source.none" = "the session's id is unknown (source: none)"
@@ -100,41 +95,20 @@
 "cli.doctor.session_remove_file_why" = "remove {name} ({why})"
 "cli.doctor.session_keep_file" = "keep {name} while its process runs ({why})"
 
-# The two switching commands run from a working copy (C-3, D-51).
-"cli.refusal.switch_from_working_copy.refused" = "move this session from the working copy of {copy}"
-"cli.refusal.switch_from_working_copy.because" = "the commands that tie or move a session are refused from inside a working copy, whatever words they carry, and nothing was written"
-"cli.refusal.switch_from_working_copy.do_this.1" = "Ask the human, or the conductor in the project folder, to run the command there."
-"cli.refusal.switch_from_working_copy.worked_when" = "The command runs from the project folder."
+# The two switching commands run from a working copy.
 
-# The state folder cannot serve the command (D-48, C-3, S-20).
-"cli.refusal.state_key_missing.bf_state_home.refused" = "run the command on this project"
-"cli.refusal.state_key_missing.bf_state_home.because" = "the state folder {folder}, chosen by BF_STATE_HOME, holds no key for this project whose log exists, so nothing was written and no key was made"
-"cli.refusal.state_key_missing.bf_state_home.do_this.1" = "Ask the human to run the command where BF_STATE_HOME and XDG_STATE_HOME are set as their own terminal has them, and to send it again."
-"cli.refusal.state_key_missing.bf_state_home.worked_when" = "`bf doctor` reports the key as ok."
-"cli.refusal.state_key_missing.xdg_state_home.refused" = "run the command on this project"
-"cli.refusal.state_key_missing.xdg_state_home.because" = "the state folder {folder}, chosen by XDG_STATE_HOME, holds no key for this project whose log exists, so nothing was written and no key was made"
-"cli.refusal.state_key_missing.xdg_state_home.do_this.1" = "Ask the human to run the command where BF_STATE_HOME and XDG_STATE_HOME are set as their own terminal has them, and to send it again."
-"cli.refusal.state_key_missing.xdg_state_home.worked_when" = "`bf doctor` reports the key as ok."
-"cli.refusal.state_key_missing.home_differs.refused" = "run the command on this project"
-"cli.refusal.state_key_missing.home_differs.because" = "the state folder {folder}, chosen by the account's home, holds no key for this project whose log exists, and HOME points elsewhere: today's engine kept the state in {second}; nothing was written and no key was made"
-"cli.refusal.state_key_missing.home_differs.do_this.1" = "Ask the human to set BF_STATE_HOME to {second} in their own terminal's profile, or to move that folder to {folder}, and to send the command again."
-"cli.refusal.state_key_missing.home_differs.worked_when" = "`bf doctor` reports the key as ok."
-"cli.refusal.state_key_not_on_machine.refused" = "run the command on this project"
-"cli.refusal.state_key_not_on_machine.because" = "no key of this project is on this machine in the state folder {folder}, chosen by the account's home, as on a fresh clone or after a lost state folder; nothing was written and no key was made"
-"cli.refusal.state_key_not_on_machine.do_this.1" = "Ask the human to copy the project's state folder from the machine or the backup where it lies into {folder}, and to send the command again."
-"cli.refusal.state_key_not_on_machine.do_this.2" = "Only when that state folder is lost, ask the human to run `bf init`, which makes a new key there, and then `bf head accept --quote \"<their words>\"`, after which the old receipts are run again."
-"cli.refusal.state_key_not_on_machine.worked_when" = "`bf doctor` reports the key as ok."
+# The state folder cannot serve the command.
 "cli.refusal.state_folder_none.refused" = "run the command with no state folder"
 "cli.refusal.state_folder_none.because" = "the account database gives no home for this user id and neither BF_STATE_HOME nor XDG_STATE_HOME is set, so there is no state folder; nothing was written"
 "cli.refusal.state_folder_none.do_this.1" = "Ask the human to set BF_STATE_HOME to a folder for the state, and to send the command again."
 "cli.refusal.state_folder_none.worked_when" = "`bf doctor` names the state folder."
 "cli.doctor.state_refused" = "other commands are refused: {because}"
 
-# A command that needs an intent, run by a session tied to nothing or to a space and no intent (D-51).
+# A command that needs an intent, run by a session tied to nothing or to a space and no intent.
 "cli.refusal.session_no_intent.refused" = "run `bf {command}` in this session"
 "cli.refusal.session_no_intent.because" = "this session works on no intent, and the engine ties nothing on its own, so the command acts on none and wrote nothing"
-"cli.refusal.session_no_intent.do_this.1" = "If you are the conductor, ask the human which open intent to choose (`bf status` lists them), and tie the session on their answer: `bf intent use <name> --quote \"<their words>\"`."
-"cli.refusal.session_no_intent.do_this.2" = "Or, as the conductor, when the human's words describe new work, create the intent on those words: `bf intent new <name> --quote \"<their words>\"`."
-"cli.refusal.session_no_intent.do_this.3" = "Or, as the conductor, when every intent is archived, ask the human which one to bring back and unarchive it by its name on their words."
-"cli.refusal.session_no_intent.do_this.4" = "If you are a worker, never tie the session or create an intent. First report blocked to your conductor with `bf report <subject> --role <your role> --result blocked --token <your token>` and say in it that the session works on no intent. Only when that report is refused, or when you are the design reviewer or a stage agent of an amendment, who have no such report, stop and say in your final answer that the session works on no intent."
-"cli.refusal.session_no_intent.worked_when" = "The command runs in an intent the human's words tied the session to."
+"cli.refusal.session_no_intent.do_this.1" = "If you are a conductor, a verifier or another worker, add `--intent <name>` to the command: your job names the intent. Never tie the session or create an intent."
+"cli.refusal.session_no_intent.do_this.2" = "If you are the main session, ask the human which open intent to choose (`bf status` lists them), and tie the session on their answer: `bf intent use <name> --quote \"<their words>\"`."
+"cli.refusal.session_no_intent.do_this.3" = "Or, as the main session, when the human's words describe new work, create the intent on those words: `bf intent new <name> --quote \"<their words>\"`."
+"cli.refusal.session_no_intent.do_this.4" = "Or, as the main session, when every intent is archived, ask the human which one to bring back, and unarchive it by its name on their words."
+"cli.refusal.session_no_intent.worked_when" = "The command runs in the intent that `--intent` names, or in the one the human's words tied the session to."

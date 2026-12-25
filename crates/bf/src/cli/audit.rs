@@ -1,15 +1,18 @@
 //! `bf audit`: each decision the human's words made, for the session's intent or, with `--space` and no
-//! intent, for a space (D-41, S-21).
+//! intent, for a space.
 
-use super::{out, project, Args};
+use super::{checked, out, Args};
+use crate::cli::context_of;
 use crate::decisions::audit::{rows, Scope};
+use crate::hook::MakeCx;
 use crate::refusal::{from_key, R};
 use crate::strings::t;
 use serde_json::{json, Value};
 
-pub(crate) fn cmd_audit(args: &Args) -> R<()> {
-    let p = project(args)?;
-    let ctx = args.context()?;
+pub(crate) fn cmd_audit(args: &Args, make_cx: &MakeCx) -> R<()> {
+    let cx = checked(args, make_cx)?;
+    let p = cx.project().clone();
+    let ctx = context_of(args)?;
     let space_only = args.flag("space").is_some() && args.flag("intent").is_none();
     let scope = match (&ctx.intent, space_only) {
         (Some(i), false) => Scope::Intent {
@@ -23,7 +26,7 @@ pub(crate) fn cmd_audit(args: &Args) -> R<()> {
     if args.flag("space").is_some_and(|s| s.is_empty()) {
         return Err(from_key("cli.audit.no_space", &[]));
     }
-    // An intent or a space that does not exist is refused (S-20).
+    // An intent or a space that does not exist is refused.
     let known = crate::store::layout::intents_of(&p.root);
     match &scope {
         Scope::Intent { space, intent } => {
@@ -47,7 +50,7 @@ pub(crate) fn cmd_audit(args: &Args) -> R<()> {
             }
         }
     }
-    let log = crate::events::load_log(&p)?;
+    let log = cx.log()?;
     let ws = workspace_events(&p);
     let mut list = match &scope {
         // The intent's own log, and the switches of a session that went to or came from no intent,
@@ -69,7 +72,7 @@ pub(crate) fn cmd_audit(args: &Args) -> R<()> {
         }
     };
     list.sort_by(|a, b| b["day"].as_str().cmp(&a["day"].as_str()));
-    // The first intent of a project made by today's engine was created by no message (R-9).
+    // The first intent of a project made by today's engine was created by no message.
     if matches!(scope, Scope::Intent { .. }) && p.layout.is_flat() {
         let day = log
             .events
@@ -89,8 +92,9 @@ pub(crate) fn cmd_audit(args: &Args) -> R<()> {
         ),
         Scope::Space { space } => t("cli.audit.context.space", &[("space", space)]),
     };
-    let data = json!({"context": context, "decisions": list});
-    out(args, &data, || text(&context, &list));
+    let data =
+        json!({"context": context, "decisions": list, "checked": crate::reader::holds_key(&p)});
+    out(args, &data, || text(&p, &context, &list));
     Ok(())
 }
 
@@ -106,7 +110,7 @@ fn workspace_events(p: &crate::store::Project) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-fn text(context: &str, list: &[Value]) -> String {
+fn text(p: &crate::store::Project, context: &str, list: &[Value]) -> String {
     let mut s = format!("{context}\n");
     if list.is_empty() {
         s.push_str(&t("cli.audit.none", &[]));
@@ -123,11 +127,8 @@ fn text(context: &str, list: &[Value]) -> String {
                 l
             }
         };
-        s.push_str(&format!(
-            "\n{} {}\n",
-            r["day"].as_str().unwrap_or(""),
-            label
-        ));
+        let head = format!("{} {label}", r["day"].as_str().unwrap_or(""));
+        s.push_str(&format!("\n{}\n", crate::reader::mark(p, &head)));
         if r["no_message"] == true {
             s.push_str(&t("cli.audit.no_message", &[]));
             s.push('\n');
@@ -153,28 +154,6 @@ fn text(context: &str, list: &[Value]) -> String {
                 s.push_str(&t("cli.audit.ids", &[("ids", &ids.join(", "))]));
                 s.push('\n');
             }
-            if let Some(fate) = r["fate"].as_str() {
-                let what = match fate {
-                    "accepted" => t("cli.findings.accepted", &[]),
-                    "declined" => t(
-                        "cli.findings.declined",
-                        &[("reason", r["reason"].as_str().unwrap_or(""))],
-                    ),
-                    _ => t("cli.findings.to_fix", &[]),
-                };
-                s.push_str(&t(
-                    "cli.findings.audit.what",
-                    &[("id", &ids.join(", ")), ("what", &what)],
-                ));
-                s.push('\n');
-                // What the human gave with an accept, beside the outcome (R-109); an accept made before the
-                // change holds neither and adds nothing.
-                if fate == "accepted" {
-                    s.push_str(&crate::unitaccept::why::block_of_stored(
-                        r["reason"].as_str().unwrap_or(""),
-                    ));
-                }
-            }
             if let Some(read) = r["read_as"].as_array() {
                 let read: Vec<&str> = read.iter().filter_map(|x| x.as_str()).collect();
                 if !read.is_empty() {
@@ -183,24 +162,28 @@ fn text(context: &str, list: &[Value]) -> String {
                 }
             }
         }
-        if let Some(w) = r["wording"].as_str() {
-            s.push_str(&t("cli.audit.wording", &[("wording", w)]));
-            s.push('\n');
-        }
-        if let Some(w) = r["earlier"].as_str() {
-            s.push_str(&t("cli.audit.earlier", &[("wording", w)]));
-            s.push('\n');
-        }
         s.push_str(&t(
             "cli.audit.quote",
             &[("quote", r["quote"].as_str().unwrap_or(""))],
         ));
         s.push('\n');
+        if let Some(q) = r["question"].as_str() {
+            s.push_str(&t("cli.audit.question", &[("question", q)]));
+            s.push('\n');
+        }
         s.push_str(&t("cli.audit.message", &[]));
         s.push('\n');
         for line in r["message"].as_str().unwrap_or("").lines() {
             s.push_str("  ");
             s.push_str(line);
+            s.push('\n');
+        }
+        if let Some(c) = r["not_counted"].as_str() {
+            s.push_str(&t("cli.audit.not_counted", &[("why", c)]));
+            s.push('\n');
+        }
+        if let Some(c) = r["caution"].as_str() {
+            s.push_str(&t("cli.audit.caution", &[("caution", c)]));
             s.push('\n');
         }
     }

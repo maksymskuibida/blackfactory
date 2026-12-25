@@ -1,0 +1,74 @@
+# The marks of each case of CASES in gate_paths.rs, then the message.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|OK. I do not want RP-1.
+yynnyynn yy yy yy nnynnnyn ynyyny|Yes, drop RP-1.
+yynnyynn yy yy yy nnynnnyn ynyyny|OK, decline RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I do not want RP-1. OK.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I do not want RP-1. Thanks, great.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Yes, go on. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Go on. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Go ahead. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Yes, build it. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I do not want RP-1. I approve the design.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I approve the design. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I approve the design, and I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I do not want RP-1. Do not approve the design.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I do not want RP-1. Do I approve the design?
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I do not want RP-1. I would approve the design.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Approved. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I approve. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Yes, redo D-1. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Yes, keep D-1. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Yes, I saw the list. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Yes, but not N-2. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|OK. I do not want RP-1. OK. I do not want RP-2.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|OK. Keep RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|OK. RP-1's rule is good.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|OK, that is enough. Keep RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Approved, but not RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|OK. I do not want RP-12.
+rryrrryr yy yy yy ynryynry ynyyny|Approved.
+rryrrryr yy yy yy ynryynry ynyyny|Yes, I saw the list.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Drop RP-1. Do not loosen the judge.
+nnnnnnnn yy yy yy nnnnnnnn ynyyny|Yes to RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I am not away. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I am away. I do not want RP-1.
+rryrrryr yy yy yy ynryynry ynyyny|I am away until Monday.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I approve it. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I do not want RP-1. I approve it.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I do not want RP-1. I approve the rule.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|OK, great. I do not want RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|OK, great. Keep RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Perfect. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I would approve it. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Approved? I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Approved: I do not want RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|Yes. Approved, drop RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I do not want RP-1. I do not approve it.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I approve it. I do not want RP-2.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I do not want RP-2. Approved.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|I approve this. No to RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Fine. I do not want RP-1.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Good. I do not want RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|OK, fine. Drop RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|OK. RP-1 is bad.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|Yes, but not RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|Yes, keep RP-1.
+nnnnnnnn yy yy yy nnnnnnnn ynyyny|Keep RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|RP-1: yes
+rryrrryr yy yy yy ynryynry ynyyny|Thanks, go on with the build.
+rryrrryr yy yy yy ynryynry ynyyny|What a nice day.
+rryrrryr yy yy yy ynryynry ynyyny|Show me the table again.
+rryrrryr yy yy yy ynryynry ynyyny|Go on.
+rryrrryr yy yy yy ynryynry ynyyny|I like it.
+rryrrryr yy yy yy ynryynry ynyyny|I saw the list.
+rryrrryr yy yy yy ynryynry ynyyny|OK, I saw the list.
+nnnnnnnn nn nn nn nnnnnnnn nnnnnn|OK, I saw the list. I do not want RP-1.
+rryrrryr yy yy yy ynryynry ynyyny|Approved, I saw the list.
+yynnyynn yy yy yy nnynnnyn ynyyny|OK. Drop RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|Approved. Drop RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|Yes, build it. Drop RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|LGTM. Drop RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|Ja. Drop RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|I approve the budget. Drop RP-1.
+rrnnrrnn yy yy yy nnrnnnrn ynyyny|I approve the plan. Keep RP-1.

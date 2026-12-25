@@ -12,7 +12,7 @@ pub fn now() -> String {
 }
 
 pub fn now_secs() -> u64 {
-    // A test build may be told the time (C-3): a fixture made long ago is read at the minute it was
+    // A test build may be told the time: a fixture made long ago is read at the minute it was
     // made, so a unit in flight is not idle for the limit of its policy. A release build has no such
     // variable.
     #[cfg(feature = "test_seam")]
@@ -53,23 +53,46 @@ pub fn rfc3339(secs: u64) -> String {
     )
 }
 
-/// Parse the output of `rfc3339` back to seconds. Returns 0 when malformed.
-pub fn parse_rfc3339(s: &str) -> u64 {
-    let b = s.as_bytes();
-    if b.len() < 19 {
-        return 0;
+/// The seconds of a time as `rfc3339` writes it, or as a person does: a space for the `T`, no seconds, an offset
+/// from UTC. A time with no zone is one of UTC. `None` for any other text.
+pub fn secs_of(text: &str) -> Option<u64> {
+    let text = text.trim();
+    let (date, rest) = (text.get(..10)?, text.get(10..)?);
+    let number = |s: &str| -> Option<i64> {
+        let digits = !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        s.parse().ok().filter(|_| digits)
+    };
+    let mut parts = date.split('-').map(number);
+    let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
     }
-    let num = |a: usize, z: usize| s.get(a..z).and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
-    let (y, m, d) = (num(0, 4), num(5, 7), num(8, 10));
-    let (hh, mm, ss) = (num(11, 13), num(14, 16), num(17, 19));
-    let y2 = if m <= 2 { y - 1 } else { y };
-    let era = y2.div_euclid(400);
-    let yoe = y2.rem_euclid(400);
+    let rest = rest.strip_prefix(['T', 't', ' '])?;
+    let zone_at = rest.find(['Z', 'z', '+', '-', ' ']).unwrap_or(rest.len());
+    let (clock, zone) = (&rest[..zone_at], rest[zone_at..].trim());
+    let mut parts = clock.split('.').next()?.split(':').map(number);
+    let (hour, min) = (parts.next()??, parts.next()??);
+    let sec = parts.next().unwrap_or(Some(0))?;
+    if hour > 23 || min > 59 || sec > 60 {
+        return None;
+    }
+    let offset = match zone {
+        "" | "Z" | "z" | "UTC" => 0,
+        _ => {
+            let sign = if zone.starts_with('-') { -1 } else { 1 };
+            let digits = zone.strip_prefix(['+', '-'])?.replace(':', "");
+            let hours = number(digits.get(..2)?)?;
+            sign * (hours * 3600 + number(digits.get(2..)?).unwrap_or(0) * 60)
+        }
+    };
+    // Days-from-civil (Howard Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
     let mp = if m > 2 { m - 3 } else { m + 9 };
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + (153 * mp + 2) / 5 + d - 1;
     let days = era * 146_097 + doe - 719_468;
-    (days * 86_400 + hh * 3600 + mm * 60 + ss).max(0) as u64
+    u64::try_from(days * 86_400 + hour * 3600 + min * 60 + sec - offset).ok()
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -99,17 +122,6 @@ impl HmacKey {
         let mut outer = Sha256::new();
         outer.update(opad);
         HmacKey { inner, outer }
-    }
-
-    /// The tag of the parts of a message one after the other, as `hex` gives it for them joined.
-    pub fn hex_parts(&self, parts: &[&[u8]]) -> String {
-        let mut inner = self.inner.clone();
-        for part in parts {
-            inner.update(part);
-        }
-        let mut outer = self.outer.clone();
-        outer.update(inner.finalize());
-        hex(&outer.finalize())
     }
 
     /// The tag of a message, as hex; the same as `hmac_sha256_hex` with the key this was made from.
@@ -173,12 +185,18 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = path.with_extension(format!("tmp{}-{n}", std::process::id()));
-    {
+    let write = || -> io::Result<()> {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(bytes)?;
         f.flush()?;
+        Ok(())
+    };
+    // A write that did not come through leaves no file of its own beside the place.
+    let done = write().and_then(|()| fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
     }
-    fs::rename(&tmp, path)
+    done
 }
 
 /// `n` random bytes as hex, from the operating system.
@@ -187,75 +205,6 @@ pub fn random_hex(n: usize) -> io::Result<String> {
     let mut buf = vec![0u8; n];
     f.read_exact(&mut buf)?;
     Ok(hex(&buf))
-}
-
-/// Match a path against a simple pattern. `*` matches within a segment,
-/// `**` matches across segments, a trailing `/` means "everything below",
-/// and a plain path matches itself and anything below it.
-pub fn path_matches(pattern: &str, path: &str) -> bool {
-    let pattern = pattern.trim_start_matches("./");
-    let path = path.trim_start_matches("./");
-    if pattern.is_empty() || pattern == "." {
-        return true;
-    }
-    if !pattern.contains('*') {
-        let p = pattern.trim_end_matches('/');
-        return path == p || path.starts_with(&format!("{p}/"));
-    }
-    glob(pattern.as_bytes(), path.as_bytes())
-}
-
-fn glob(p: &[u8], s: &[u8]) -> bool {
-    if p.is_empty() {
-        return s.is_empty() || p.is_empty() && s.first() == Some(&b'/');
-    }
-    if p.starts_with(b"**") {
-        let rest = p[2..].strip_prefix(b"/").unwrap_or(&p[2..]);
-        for i in 0..=s.len() {
-            if glob(rest, &s[i..]) {
-                return true;
-            }
-        }
-        return false;
-    }
-    if p[0] == b'*' {
-        let mut i = 0;
-        loop {
-            if glob(&p[1..], &s[i..]) {
-                return true;
-            }
-            if i >= s.len() || s[i] == b'/' {
-                return false;
-            }
-            i += 1;
-        }
-    }
-    if !s.is_empty() && p[0] == s[0] {
-        return glob(&p[1..], &s[1..]);
-    }
-    false
-}
-
-/// Reduce a file scope to its literal folder prefix, for overlap tests.
-pub fn norm_scope(x: &str) -> String {
-    let x = x.trim_start_matches("./");
-    let cut = x.find('*').map(|i| &x[..i]).unwrap_or(x);
-    cut.trim_end_matches('/').to_string()
-}
-
-/// Do two normalised scopes overlap (one is the same as, or inside, the other)?
-pub fn norm_overlap(a: &str, b: &str) -> bool {
-    if a.is_empty() || b.is_empty() {
-        return true;
-    }
-    a == b
-        || (a.len() > b.len() && a.starts_with(b) && a.as_bytes()[b.len()] == b'/')
-        || (b.len() > a.len() && b.starts_with(a) && b.as_bytes()[a.len()] == b'/')
-}
-
-/// Do two file scopes overlap (one is the same as, or inside, the other)?
-pub fn scopes_overlap(a: &str, b: &str) -> bool {
-    norm_overlap(&norm_scope(a), &norm_scope(b))
 }
 
 pub fn median(v: &mut [f64]) -> f64 {
@@ -280,31 +229,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn time_roundtrip() {
-        for s in [0u64, 86_399, 1_700_000_000, 1_790_000_123] {
-            assert_eq!(parse_rfc3339(&rfc3339(s)), s);
-        }
+    fn a_time_is_written_as_the_logs_write_it() {
         assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339(1_700_000_000), "2023-11-14T22:13:20Z");
     }
 
     #[test]
-    fn globs() {
-        assert!(path_matches("src/", "src/a/b.rs"));
-        assert!(path_matches("src", "src/a.rs"));
-        assert!(!path_matches("src", "srcs/a.rs"));
-        assert!(path_matches("src/*.rs", "src/a.rs"));
-        assert!(!path_matches("src/*.rs", "src/x/a.rs"));
-        assert!(path_matches("src/**/*.rs", "src/x/y/a.rs"));
-        assert!(path_matches("**", "anything/at/all"));
-    }
-
-    #[test]
-    fn overlap() {
-        assert!(scopes_overlap("src/", "src/a.rs"));
-        assert!(scopes_overlap("src/a.rs", "src/a.rs"));
-        assert!(!scopes_overlap("src/a.rs", "src/b.rs"));
-        assert!(!scopes_overlap("docs/", "src/"));
-        assert!(scopes_overlap("src/**", "src/x/y.rs"));
+    fn a_time_is_read_as_the_logs_and_as_a_person_write_it() {
+        for at in [0, 951_782_399, 951_868_800, 1_700_000_000, 4_102_444_799] {
+            assert_eq!(secs_of(&rfc3339(at)), Some(at));
+        }
+        for same in [
+            "2023-11-14 22:13:20",
+            "2023-11-14T22:13:20.5Z",
+            "2023-11-14T23:13:20+01:00",
+            "2023-11-14T17:43:20 -0430",
+        ] {
+            assert_eq!(secs_of(same), Some(1_700_000_000), "{same}");
+        }
+        assert_eq!(secs_of("2023-11-14 22:13"), Some(1_699_999_980));
+        for none in [
+            "",
+            "today",
+            "2023-11-14",
+            "2023-13-14T00:00Z",
+            "2023-11-14T25:00Z",
+        ] {
+            assert_eq!(secs_of(none), None, "{none}");
+        }
     }
 
     #[test]

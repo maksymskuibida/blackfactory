@@ -1,0 +1,72 @@
+name: release
+
+# A version tag publishes the engine: the Linux x86-64 and the macOS program and one checksum file, attached to
+# the release of the tag. `bf cloud setup` downloads them by these names.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          # The older Linux image, so that the program also starts on machines with an older C library.
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Build the program
+        run: cargo build --release --locked -p bf --target "$TARGET"
+      - name: The tag names this version, and the program is no test build
+        run: |
+          "target/$TARGET/release/bf" --version --json | python3 -c '
+          import json, os, sys
+          v = json.load(sys.stdin)
+          tag = os.environ["GITHUB_REF_NAME"]
+          if v["test_seam"] is not False:
+              raise SystemExit("this is a test build")
+          if tag != "v" + v["version"]:
+              raise SystemExit("the tag " + tag + " does not name the version " + v["version"])
+          '
+          cp "target/$TARGET/release/bf" "bf-$TARGET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bf-${{ matrix.target }}
+          path: bf-${{ matrix.target }}
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bf-*
+          merge-multiple: true
+          path: out
+      - name: Attach the programs and their checksum file to the release of the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd out
+          sha256sum bf-x86_64-unknown-linux-gnu bf-aarch64-apple-darwin > SHA256SUMS
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes ""
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber bf-* SHA256SUMS

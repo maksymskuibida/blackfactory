@@ -1,7 +1,7 @@
-//! U-9 (C-4, D-49, D-50, TH-9, TH-11, R-10): the sealed log of each intent and of the workspace, their
+//! The sealed log of each intent and of the workspace, their
 //! heads and locks, the name inside the seal and the one order of the locks.
 
-mod common;
+use crate::common;
 use common::*;
 use serde_json::json;
 use std::fs;
@@ -39,7 +39,7 @@ fn intent_scope(n: &str) -> Scope {
 }
 
 fn say(p: &Project, n: &str, what: u64) {
-    events::append_to(
+    bf::context::record::append_to(
         p,
         &intent_scope(n),
         Event::new("cost.recorded", json!({"n": what})),
@@ -57,8 +57,9 @@ fn intent_logs_each_intent_holds_only_its_own_events() {
     let b = events::load_log(&ps[1]).unwrap();
     assert!(a.chain_ok && a.head_error.is_none(), "{:?}", a.chain_error);
     assert!(b.chain_ok && b.head_error.is_none(), "{:?}", b.chain_error);
-    assert_eq!(a.events.len(), 2);
-    assert_eq!(b.events.len(), 1);
+    // The first line of each says its format.
+    assert_eq!(a.events.len(), 3);
+    assert_eq!(b.events.len(), 2);
     assert!(a.events.iter().all(|e| e["_in"] == "default/alpha"));
     assert!(b.events.iter().all(|e| e["_in"] == "default/beta"));
     // The first intent's log is not touched.
@@ -73,7 +74,7 @@ fn intent_logs_an_intent_head_is_written_at_creation_with_a_count_of_zero() {
     assert_eq!(h.count, 0);
     assert!(h.last_hash.is_empty());
     say(&ps[0], "alpha", 1);
-    assert_eq!(events::read_head(&ps[0]).unwrap().count, 1);
+    assert_eq!(events::read_head(&ps[0]).unwrap().count, 2);
 }
 
 #[test]
@@ -87,7 +88,7 @@ fn intent_logs_no_limit_on_the_number_of_intents() {
     for p in &ps {
         let l = events::load_log(p).unwrap();
         assert!(l.chain_ok && l.head_error.is_none());
-        assert_eq!(l.events.len(), 1);
+        assert_eq!(l.events.len(), 2);
     }
 }
 
@@ -111,7 +112,7 @@ fn intent_logs_a_log_copied_into_another_intent_is_refused_with_its_place_named(
     fs::remove_file(ps[1].head_path()).unwrap();
     let l = events::load_log(&ps[1]).unwrap();
     assert!(l.head_error.is_some());
-    assert!(events::require_chain(&ps[1]).is_err());
+    assert!(bf::state::fold::require_chain(&ps[1]).is_err());
 }
 
 #[test]
@@ -120,7 +121,7 @@ fn intent_logs_an_unnamed_line_verifies_only_in_the_flat_place() {
     let flat = Project::discover(&ps[0].root).unwrap();
     let mut flat = flat;
     flat.state_base = ps[0].state_base.clone();
-    events::append(&flat, "note.x", json!({})).unwrap();
+    bf::context::record::append(&flat, "note.x", json!({})).unwrap();
     let l = events::load_log(&flat).unwrap();
     assert!(l.chain_ok && l.head_error.is_none(), "{:?}", l.chain_error);
     // The same unnamed log put in an intent's place is refused.
@@ -169,7 +170,7 @@ fn intent_logs_caller_data_with_a_name_key_never_breaks_the_flat_log() {
     let (_fx, ps) = with_intents(&["alpha"]);
     let mut flat = Project::discover(&ps[0].root).unwrap();
     flat.state_base = ps[0].state_base.clone();
-    events::append(&flat, "note.x", json!({"_in": "default/alpha"})).unwrap();
+    bf::context::record::append(&flat, "note.x", json!({"_in": "default/alpha"})).unwrap();
     let l = events::load_log(&flat).unwrap();
     assert!(l.chain_ok && l.head_error.is_none(), "{:?}", l.chain_error);
     assert!(l.events.iter().all(|e| e.get("_in").is_none()));
@@ -191,21 +192,21 @@ fn intent_logs_a_shared_hold_is_not_handed_back_as_an_exclusive_one() {
 #[test]
 fn intent_logs_the_workspace_log_is_its_own_chain_with_its_own_head() {
     let (_fx, ps) = with_intents(&["alpha"]);
-    assert_eq!(events::workspace_count(&ps[0]).unwrap(), 0);
-    assert!(!ps[0].workspace_log_path().exists());
-    events::append_to(
+    // `bf init` writes the one line the log begins with.
+    assert_eq!(bf::state::workspace::workspace_count(&ps[0]).unwrap(), 1);
+    bf::context::record::append_to(
         &ps[0],
         &Scope::Workspace,
         Event::new("space.created", json!({"space": "docs"})),
     )
     .unwrap();
-    events::append_to(
+    bf::context::record::append_to(
         &ps[0],
         &Scope::Workspace,
         Event::new("intent.created", json!({"space": "docs", "intent": "one"})),
     )
     .unwrap();
-    assert_eq!(events::workspace_count(&ps[0]).unwrap(), 2);
+    assert_eq!(bf::state::workspace::workspace_count(&ps[0]).unwrap(), 3);
     let w = events::load_workspace_log(&ps[0]).unwrap();
     assert!(w.chain_ok && w.head_error.is_none());
     assert!(w.events.iter().all(|e| e["_in"] == "workspace"));
@@ -222,7 +223,7 @@ fn intent_logs_the_workspace_log_is_its_own_chain_with_its_own_head() {
 fn intent_logs_a_workspace_log_that_is_shorter_than_its_head_is_refused() {
     let (_fx, ps) = with_intents(&["alpha"]);
     for i in 0..3 {
-        events::append_to(
+        bf::context::record::append_to(
             &ps[0],
             &Scope::Workspace,
             Event::new("space.created", json!({"space": format!("s{i}")})),
@@ -240,14 +241,14 @@ fn intent_logs_a_workspace_log_that_is_shorter_than_its_head_is_refused() {
 fn intent_logs_the_workspace_log_replays_the_state_of_the_spaces() {
     let (_fx, ps) = with_intents(&["alpha"]);
     let w = |k: &str, d: serde_json::Value| {
-        events::append_to(&ps[0], &Scope::Workspace, Event::new(k, d)).unwrap();
+        bf::context::record::append_to(&ps[0], &Scope::Workspace, Event::new(k, d)).unwrap();
     };
     w("space.created", json!({"space": "docs"}));
     w(
         "space.edit.listed",
         json!({"space": "docs", "change": "c1", "paths": ["a.md"]}),
     );
-    let st = events::replay_workspace(&ps[0]).unwrap();
+    let st = bf::state::workspace::replay_workspace(&ps[0]).unwrap();
     assert_eq!(st.waiting["docs"].paths, vec!["a.md".to_string()]);
     w(
         "space.edit.accepted",
@@ -258,7 +259,7 @@ fn intent_logs_the_workspace_log_replays_the_state_of_the_spaces() {
         json!({"space": "docs", "path": "b.md"}),
     );
     w("space.archived", json!({"space": "docs"}));
-    let st = events::replay_workspace(&ps[0]).unwrap();
+    let st = bf::state::workspace::replay_workspace(&ps[0]).unwrap();
     assert!(st.waiting.is_empty());
     assert_eq!(st.accepted["docs"]["a.md"], "h1");
     assert_eq!(st.put_back, vec![("docs".to_string(), "b.md".to_string())]);
@@ -272,7 +273,9 @@ fn intent_logs_the_old_project_log_still_verifies_in_place() {
     let p = fx.project();
     let l = events::load_log(&p).unwrap();
     assert!(l.chain_ok && l.head_error.is_none());
-    assert!(!p.workspace_log_path().exists());
+    // A project of an earlier engine has no workspace log.
+    fs::remove_file(p.workspace_log_path()).unwrap();
+    let _ = fs::remove_file(p.workspace_head_path());
     let o = fx.bf(&["log", "--verify", "--all"]);
     assert_eq!(o.code, 0, "{}", o.all());
 }
@@ -281,7 +284,7 @@ fn intent_logs_the_old_project_log_still_verifies_in_place() {
 fn intent_logs_the_log_of_all_verifies_every_intent_and_the_workspace() {
     let (fx, ps) = with_intents(&["alpha", "beta"]);
     say(&ps[0], "alpha", 1);
-    events::append_to(
+    bf::context::record::append_to(
         &ps[0],
         &Scope::Workspace,
         Event::new("space.created", json!({"space": "docs"})),
@@ -363,26 +366,6 @@ fn intent_logs_a_lock_held_by_no_engine_command_is_given_so_and_refused_with_tod
 }
 
 #[test]
-fn intent_logs_the_locks_are_taken_only_in_the_one_order() {
-    let (_fx, ps) = with_intents(&["alpha"]);
-    {
-        let _e = lock::engine(&ps[0], "x").unwrap();
-        let _r = lock::repo(&ps[0], "code", "x").unwrap();
-        let _w = lock::workspace(&ps[0], "x").unwrap();
-        let _l = lock::intent_log(&ps[0], "x").unwrap();
-        // The same lock again is the same hold.
-        let _l2 = lock::intent_log(&ps[0], "x").unwrap();
-    }
-    let _l = lock::intent_log(&ps[0], "x").unwrap();
-    let w = lock::workspace(&ps[0], "x");
-    assert!(w.is_err());
-    let e = lock::engine(&ps[0], "x");
-    assert!(e.is_err());
-    // An append still goes through under the log lock held by this thread.
-    say(&ps[0], "alpha", 1);
-}
-
-#[test]
 fn intent_logs_the_repository_locks_lie_under_the_locks_folder() {
     let (_fx, ps) = with_intents(&["alpha"]);
     let g = lock::repo(&ps[0], "code", "x").unwrap();
@@ -393,34 +376,6 @@ fn intent_logs_the_repository_locks_lie_under_the_locks_folder() {
     );
     assert!(lock::inspect(&path).held);
     drop(g);
-}
-
-#[test]
-fn intent_logs_an_intents_locks_lie_in_its_own_folder_and_the_old_intent_keeps_the_old_files() {
-    let (fx, ps) = with_intents(&["alpha"]);
-    let _g = lock::engine(&ps[0], "x").unwrap();
-    assert!(ps[0]
-        .engine_lock_file("engine.lock")
-        .starts_with(fx.root.join(".bf/intents/default/alpha")));
-    let flat = Project::discover(&fx.root).unwrap();
-    assert_eq!(
-        flat.engine_lock_file("engine.lock"),
-        fx.root.join(".bf/engine.lock")
-    );
-    assert_eq!(
-        flat.engine_lock_file("log.lock"),
-        fx.root.join(".bf/log.lock")
-    );
-    // Two intents' engine locks do not stop each other.
-    let _h = lock::engine(
-        &{
-            let mut q = Project::discover_in(&fx.root, "default", "alpha").unwrap();
-            q.state_base = ps[0].state_base.clone();
-            q
-        },
-        "x",
-    );
-    let _f = lock::engine(&flat, "x").unwrap();
 }
 
 #[test]
@@ -439,7 +394,7 @@ fn intent_logs_a_line_changed_after_it_was_sealed_breaks_the_chain() {
     say(&ps[0], "alpha", 2);
     assert!(events::load_log(&ps[0]).unwrap().chain_ok);
     let text = fs::read_to_string(ps[0].log_path()).unwrap();
-    let first = text.lines().next().unwrap();
+    let first = text.lines().nth(1).unwrap();
     assert!(first.contains("\"n\":1"), "{first}");
     // A field changed, the hash left as it was.
     fs::write(ps[0].log_path(), text.replacen("\"n\":1", "\"n\":9", 1)).unwrap();
@@ -456,4 +411,22 @@ fn intent_logs_a_line_changed_after_it_was_sealed_breaks_the_chain() {
     let bad = text.replacen(h, &format!("{flipped}{}", &h[1..]), 1);
     fs::write(ps[0].log_path(), bad).unwrap();
     assert!(!events::load_log(&ps[0]).unwrap().chain_ok);
+}
+
+/// The seal of a known line under a known key, reckoned outside the engine: HMAC-SHA256 over the seal before it, a
+/// line break and the line without its own seal, its fields in the order of their names. Another number here means that
+/// no log written until now can be checked.
+#[test]
+fn intent_logs_the_seal_of_a_known_line_never_changes() {
+    let mut line = json!({"seq": 2, "at": "2026-01-01T00:00:00Z", "kind": "note.x", "prev": "00ff",
+        "text": "a \"word\" – ü\n", "_in": "default/alpha"});
+    let seal = "b1ef4d564ad0a48c1b49ce3ef35f53b7e0d555c594512f7cbb2ff7cfc4e55cd0";
+    let of = |line: &serde_json::Value| {
+        events::event_hash("a known key", "00ff", line.as_object().unwrap())
+    };
+    assert_eq!(of(&line), seal);
+    line["h"] = json!(seal);
+    assert_eq!(of(&line), seal, "the seal is no part of what is sealed");
+    line["text"] = json!("a word");
+    assert_ne!(of(&line), seal);
 }

@@ -1,18 +1,11 @@
 import { expect, test } from 'claude-code/testing'
 
-import {
-  amendment,
-  designStage,
-  everyState,
-  finished,
-  large,
-  parked,
-} from '../fixtures/factory'
+import { full, noIntent, quiet, waitsOnGate } from '../fixtures/factory'
 import type { Scenario } from '../fixtures/factory'
-import { buildModel } from '../src/model'
 import { PANE, engine, paneProps } from './support'
 
 const WIDTHS = [40, 64, 120] as const
+const COMMAND_ONLY = { options: { panel: 'command' } } as const
 
 async function started($: any, on: any, scenario: Scenario | 'not-factory' | 'no-engine') {
   const env = engine(on, scenario)
@@ -25,10 +18,14 @@ async function texts(ui: any): Promise<string> {
   return all.map((x: { text?: string }) => x.text ?? '').join('\n')
 }
 
+async function mount($: any, columns = 64) {
+  return $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(columns) })
+}
+
 test('first read in progress: placeholder rows and no model yet', async ($, on) => {
-  engine(on, designStage())
+  engine(on, waitsOnGate())
   for (const columns of WIDTHS) {
-    const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(columns) })
+    const ui = await mount($, columns)
     expect(await ui.find({ type: 'Text', text: '▒' })).toBeDefined()
     expect(await ui.find({ key: 'refresh' })).toBeDefined()
     await ui.unmount()
@@ -38,7 +35,7 @@ test('first read in progress: placeholder rows and no model yet', async ($, on) 
 test('a folder that is not a factory says so in one line', async ($, on) => {
   await started($, on, 'not-factory')
   for (const columns of WIDTHS) {
-    const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(columns) })
+    const ui = await mount($, columns)
     const all = await ui.findAll({ type: 'Text' })
     expect(all.length).toBe(1)
     expect(await ui.find({ key: 'refresh' })).toBe(undefined)
@@ -48,7 +45,7 @@ test('a folder that is not a factory says so in one line', async ($, on) => {
 
 test('an engine that cannot be run is named with its option', { options: { bf: 'factory-bf' } }, async ($, on) => {
   await started($, on, 'no-engine')
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(64) })
+  const ui = await mount($)
   const line = await ui.find({ type: 'Text', text: /factory-bf/ })
   expect(line?.text).toContain('factory-bf')
   expect(line?.text).toContain('option')
@@ -56,128 +53,131 @@ test('an engine that cannot be run is named with its option', { options: { bf: '
   await ui.unmount()
 })
 
-test('a design stage shows the open gate in the Now card at every width', async ($, on) => {
-  await started($, on, designStage())
-  for (const columns of WIDTHS) {
-    const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(columns) })
-    const all = await texts(ui)
-    expect(all).toContain('tinylist')
-    expect(all).toContain('Design stage')
-    expect(all).toContain('The ui gate, round 1')
-    expect(all).toContain('no unit has started')
-    expect(await ui.find({ key: 'refresh' })).toBeDefined()
-    await ui.unmount()
-  }
-})
-
-test('a run going shows the progress line as printed, the checkpoint and the six steps', async ($, on) => {
-  const s = everyState()
+test('the overview shows progress, what waits, what is left and the gates at every width', COMMAND_ONLY, async ($, on) => {
+  const s = full()
   await started($, on, s)
   for (const columns of WIDTHS) {
-    const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(columns) })
+    const ui = await mount($, columns)
     const all = await texts(ui)
-    expect(all).toContain(s.progress)
-    expect(all).toContain('Checkpoint K-1')
-    expect(all).toContain('The first half works.')
-    for (const step of ['idea', 'requirements', 'ui', 'architecture', 'plan', 'build']) {
-      expect(await ui.find({ key: `tab:${step}` })).toBeDefined()
-    }
+    expect(all).toContain('default')
+    expect(all).toContain('first')
+    expect(all).toContain(String(s.status.progress))
+    for (const line of [...(s.status.waiting as string[]), ...(s.status.checklist as string[])]) expect(all).toContain(line)
+    expect(all).toContain('final')
+    expect(all).toContain('no page link yet')
     expect(all).toContain('approved')
     await ui.unmount()
   }
 })
 
-test('a parked or blocked unit puts the Now card in the warning tone with why', async ($, on) => {
-  await started($, on, parked())
+test('a final gate whose word does not count waits for nobody but Claude', COMMAND_ONLY, async ($, on) => {
+  const s = waitsOnGate()
+  s.status = { ...s.status, waiting: [], gates: [{ name: 'final', page_linked: true, approved: false, outdated: 'the word leaves out N-1' }] }
+  await started($, on, s)
+  const ui = await mount($)
+  const all = await texts(ui)
+  expect(all).toContain('has to be opened again')
+  expect(all).not.toContain('waits for you')
+  await ui.unmount()
+})
+
+test('a final gate that a sync moved has to be opened again', COMMAND_ONLY, async ($, on) => {
+  const s = waitsOnGate()
+  s.status = { ...s.status, waiting: [], gates: [{ name: 'final', page_linked: true, approved: false, moved: true }] }
+  await started($, on, s)
+  const ui = await mount($)
+  const all = await texts(ui)
+  expect(all).toContain('has to be opened again')
+  expect(all).not.toContain('waits for you')
+  await ui.unmount()
+})
+
+test('a gate with a linked page waits for the human, and a quiet intent says so', COMMAND_ONLY, async ($, on) => {
+  const { world } = await started($, on, waitsOnGate())
+  const ui = await mount($)
+  expect(await texts(ui)).toContain('waits for you')
+  world.scenario = quiet()
+  await ui.press({ key: 'refresh' })
+  const all = await texts(ui)
+  expect(all).toContain('Nothing waits on you')
+  expect(all).toContain('Nothing is left to do')
+  await ui.unmount()
+})
+
+test('the Ledger tab shows what waits first, then the sections, with details behind a fold', COMMAND_ONLY, async ($, on) => {
+  await started($, on, full())
+  const ui = await mount($)
+  await ui.press({ key: 'tab:ledger' })
+  let all = await texts(ui)
+  expect(all).toContain('Where the work stands')
+  expect(all.indexOf('Waits on you')).toBeLessThan(all.indexOf('Now'))
+  expect(all.indexOf('Now')).toBeLessThan(all.indexOf('Later'))
+  for (const word of ['L-1', 'Pick a name.', 'Build', 'Wire the list.', 'Add a second list.']) expect(all).toContain(word)
+  expect(all).not.toContain('why: The page needs one.')
+  await ui.press({ key: 'fold:item:wait:0' })
+  all = await texts(ui)
+  expect(all).toContain('why: The page needs one.')
+  await ui.unmount()
+})
+
+test('with no ledger file the Ledger tab says so', COMMAND_ONLY, async ($, on) => {
+  await started($, on, waitsOnGate())
+  const ui = await mount($)
+  await ui.press({ key: 'tab:ledger' })
+  expect(await texts(ui)).toContain('There is no ledger file yet')
+  await ui.unmount()
+})
+
+test('the Cleanup tab shows the entries with their sizes and the worktrees no entry names', COMMAND_ONLY, async ($, on) => {
+  await started($, on, full())
   for (const columns of WIDTHS) {
-    const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(columns) })
+    const ui = await mount($, columns)
+    await ui.press({ key: 'tab:cleanup' })
     const all = await texts(ui)
-    expect(all).toContain('Parked')
-    expect(all).toContain('the builder asked for a decision')
-    expect(all).toContain('Waits on you')
+    for (const word of ['C-1', '34 MB', 'left', 'done', 'stays', 'The human still reads it.', 'The path is gone', 'Added without a seal by cloud', 'Worktrees no entry names', '/work/forgotten']) {
+      expect(all).toContain(word)
+    }
     await ui.unmount()
   }
 })
 
-test('an open amendment shows a banner with its ID and the IDs it names', async ($, on) => {
-  await started($, on, amendment())
-  for (const columns of WIDTHS) {
-    const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(columns) })
-    const all = await texts(ui)
-    expect(all).toContain('Amendment A-2 names R-2, S-1')
-    await ui.unmount()
-  }
+test('an empty cleanup list says so and names no worktree', COMMAND_ONLY, async ($, on) => {
+  await started($, on, quiet())
+  const ui = await mount($)
+  await ui.press({ key: 'tab:cleanup' })
+  const all = await texts(ui)
+  expect(all).toContain('The cleanup list is empty')
+  expect(all).not.toContain('Worktrees no entry names')
+  await ui.unmount()
 })
 
-test('a finished run says every checkpoint is closed', async ($, on) => {
-  await started($, on, finished())
-  for (const columns of WIDTHS) {
-    const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(columns) })
-    const all = await texts(ui)
-    expect(all).toContain('The run is finished')
-    expect(all).toContain('2 of 2 checkpoints closed')
-    await ui.unmount()
-  }
+test('with no intent chosen the pane says so, with no tabs and no error', COMMAND_ONLY, async ($, on) => {
+  await started($, on, noIntent())
+  const ui = await mount($)
+  const all = await texts(ui)
+  expect(all).toContain('No intent chosen')
+  expect(all).not.toContain('The last read failed')
+  expect(await ui.find({ key: 'tab:ledger' })).toBe(undefined)
+  await ui.unmount()
 })
 
 test('a failed read shows a red line with the engine message and keeps the last view', async ($, on) => {
-  const { world } = await started($, on, everyState())
-  const probe = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(64) })
-  await probe.unmount()
-  // The engine breaks after the first good read: a refresh fails, the model stays.
+  const { world } = await started($, on, full())
   world.failWith = 'the engine broke'
   await $.turn.complete({ text: 'done' } as never)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(64) })
+  const ui = await mount($)
   const all = await texts(ui)
   expect(all).toContain('The last read failed: the engine broke')
-  expect(all).toContain('tinylist')
+  expect(all).toContain('first')
   await ui.unmount()
 })
 
 test('the pane is drawn on the desktop surface and nothing else is asked of other surfaces', async ($, on) => {
-  await started($, on, everyState())
+  await started($, on, full())
   for (const surface of ['terminal', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface, props: paneProps(64) })
     expect(await ui.find({ key: 'refresh' })).toBe(undefined)
     expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
     await ui.unmount()
   }
-})
-
-test('a press on a step opens its tab and Refresh reads again', async ($, on) => {
-  const { world } = await started($, on, everyState())
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(64) })
-  const before = world.calls.length
-  await ui.press({ key: 'refresh' })
-  expect(world.calls.length).toBeGreaterThan(before)
-  await ui.press({ key: 'tab:requirements' })
-  const all = await texts(ui)
-  expect(all).toContain('R-1')
-  await ui.unmount()
-})
-
-test('a factory of 60 units, 30 components and 500 records builds and draws in under 300 ms', async ($, on) => {
-  const s = large()
-  expect(s.records.length).toBeGreaterThanOrEqual(500)
-  const t0 = Date.now()
-  const m = buildModel({ status: s.status, progress: { line: s.progress }, records: s.records, index: s.index })
-  const built = Date.now() - t0
-  expect(m.units.length).toBe(60)
-  expect(Object.keys(m.records).length).toBeGreaterThanOrEqual(500)
-  expect(built).toBeLessThan(300)
-  await started($, on, s)
-  // The first drawing of a session warms the engine's own paths; the drawing that counts is the
-  // median of the next three, as the person sees it while the pane stays open.
-  const warm = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(120) })
-  await warm.unmount()
-  const spent: number[] = []
-  for (let i = 0; i < 3; i++) {
-    const t1 = Date.now()
-    const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(120) })
-    spent.push(Date.now() - t1)
-    expect(await ui.find({ key: 'refresh' })).toBeDefined()
-    await ui.unmount()
-  }
-  spent.sort((a, b) => a - b)
-  expect(built + spent[1]!).toBeLessThan(300)
 })

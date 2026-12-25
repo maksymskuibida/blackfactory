@@ -1,0 +1,68 @@
+# What is done in these places and nowhere else: what, file, function. A path or a name may change when the code
+# moves. A new line needs a reason that a reviewer accepts. See structure_ratchet.rs.
+
+# Writes the head of a log.
+head cli/init.rs cmd_init
+head cli/repo.rs note_main_branch
+head upkeep/take.rs accept_head
+head upkeep/take.rs accept_workspace
+head log/append.rs move_head
+head project/head.rs create_head
+head cli/init.rs ensure_head
+head project/head.rs update_head_by
+head project/head.rs write_head
+head project/head.rs write_head_at
+head upkeep/rebuild.rs not_after_a_new_key
+head upkeep/rebuild.rs write
+head events/takein.rs run
+head intents.rs create
+head remote/sync/moved.rs put_back
+head remote/sync/moved.rs put_heads
+
+# Writes a file in the code that keeps, joins or takes over logs, or writes a file and names a log.
+# These write or cut a log: append_lines, chain_again, take, put_back, drop_unfinished, put_logs, guard_beside,
+# move_logs. The others write notes, copies and lists.
+write log/append.rs append_lines
+write log/seals.rs chain_again
+write log/before_the_key.rs note
+write project/head.rs write_head_at
+write project/head.rs write_note_with
+write state/memo.rs remember
+write upkeep/catch_up.rs catch_up
+write upkeep/catch_up.rs of_message
+write upkeep/catch_up.rs renew_the_tables
+write upkeep/rebuild.rs put_back
+write upkeep/rebuild.rs take
+write upkeep/rebuild.rs write_mark
+write upkeep/rebuild.rs write_notes
+write log/sidecar.rs open_plain
+write remote/once.rs write
+write upkeep/told.rs write
+write remote/notice.rs remember_push
+write remote/sessions.rs settle
+write remote/sync/commit.rs commit
+write remote/sync/commit.rs commit_from
+write remote/sync/commit.rs commit_part
+write remote/sync/commit.rs commit_text
+write remote/sync/rebase.rs drop_copy
+write remote/sync/commit.rs drop_unfinished
+write remote/sync/state_branch.rs name_state_branch
+write remote/sync/rebase.rs put_logs
+write remote/sync/solved.rs write
+write remote/sync/beside.rs commit_beside
+write remote/sync/beside.rs guard_beside
+write remote/sync/beside.rs move_logs
+
+# Adds methods to a type of another box.
+method guardtable.rs Project
+
+# Starts a program, or fits one out.
+program around/actions.rs -
+program doctor.rs -
+program evidence.rs -
+program gitx.rs -
+program guard/process.rs -
+program key.rs -
+program sandbox.rs -
+program scan.rs -
+program base/home.rs -

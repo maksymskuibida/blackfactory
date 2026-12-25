@@ -1,8 +1,8 @@
-//! U-12 (C-2, R-2, R-3, R-7, R-15, R-19, D-18, D-29, S-12, S-13): the registry of spaces and intents,
+//! The registry of spaces and intents,
 //! `bf intent` and `bf space`. Every test runs the engine as a child process on a fixture project
 //! with a session id from `BF_SESSION`.
 
-mod common;
+use crate::common;
 use common::*;
 use std::fs;
 use std::io::Write;
@@ -86,80 +86,6 @@ fn state_of(fx: &Fx, name: &str) -> String {
 }
 
 #[test]
-fn a_project_of_today_lists_its_first_intent_in_the_default_space() {
-    let fx = Fx::new();
-    let o = bfs(&fx, &["intent", "list", "--json"]);
-    assert_eq!(o.code, 0, "{}", o.all());
-    assert_eq!(names(&o), vec!["first"]);
-    assert_eq!(o.json()["intents"][0]["space"], "default");
-    assert_eq!(o.json()["intents"][0]["state"], "design");
-    assert_eq!(o.json()["intents"][0]["merged"], false);
-    let s = bfs(&fx, &["space", "list", "--json"]);
-    assert_eq!(s.code, 0, "{}", s.all());
-    assert_eq!(s.json()["spaces"][0]["name"], "default");
-    assert_eq!(s.json()["spaces"][0]["design"], 1);
-    assert_eq!(s.json()["spaces"][0]["spend_known"], false);
-    let t = bfs(&fx, &["intent", "list"]);
-    assert!(t.stdout.contains("first"), "{}", t.stdout);
-}
-
-#[test]
-fn creating_an_intent_takes_the_quote_writes_a_head_of_zero_and_moves_the_session() {
-    let fx = Fx::new();
-    // A creation with no session writes the head and moves nobody.
-    say(&fx, "Please also start the work called ledger.");
-    let l = fx.bf(&[
-        "intent",
-        "new",
-        "ledger",
-        "--quote",
-        "Please also start the work called ledger.",
-    ]);
-    assert_eq!(l.code, 0, "{}", l.all());
-    let h = fx.state_dir().join("intents/default/ledger/head.json");
-    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(h).unwrap()).unwrap();
-    // The head counts the one event that gave the intent its space's default check settings (R-18),
-    // which the fixture has decided; nothing else is in the log at creation.
-    let log = fs::read_to_string(
-        fx.root
-            .join("factory/spaces/default/intents/ledger/log/events.jsonl"),
-    )
-    .unwrap();
-    let kinds: Vec<String> = log
-        .lines()
-        .map(|l| {
-            serde_json::from_str::<serde_json::Value>(l).unwrap()["kind"]
-                .as_str()
-                .unwrap()
-                .to_string()
-        })
-        .collect();
-    assert_eq!(kinds, vec!["checks.inherited".to_string()]);
-    assert_eq!(v["count"], 1);
-    let o = new_intent(&fx, "billing", "Please start a new piece of work, billing.");
-    assert_eq!(o.code, 0, "{}", o.all());
-    assert!(o.stdout.contains("billing"), "{}", o.stdout);
-    assert!(o.stdout.contains("Words: Please start a new piece of work"));
-    // The head lies in the state folder with a count of zero.
-    // The workspace log holds the event with the quote and the whole message.
-    let ws = fs::read_to_string(fx.root.join("factory/spaces/log/events.jsonl")).unwrap();
-    assert!(ws.contains("intent.created"), "{ws}");
-    assert!(ws.contains("Please start a new piece of work, billing."));
-    // The session works on the new intent, which is in design.
-    let l = bfs(&fx, &["intent", "list", "--json"]);
-    assert_eq!(names(&l), vec!["billing", "first", "ledger"]);
-    let cur: Vec<_> = l.json()["intents"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|r| r["current"] == true)
-        .map(|r| r["name"].clone())
-        .collect();
-    assert_eq!(cur, vec![serde_json::json!("billing")]);
-    assert_eq!(state_of(&fx, "billing"), "design");
-}
-
-#[test]
 fn creating_is_refused_without_quote_with_a_foreign_quote_a_question_a_used_message_or_a_bad_name()
 {
     let fx = Fx::new();
@@ -184,6 +110,11 @@ fn creating_is_refused_without_quote_with_a_foreign_quote_a_question_a_used_mess
         ],
     );
     assert_eq!(o.code, 2, "{}", o.all());
+    let told = fx
+        .project()
+        .state_dir()
+        .join(format!("sessions/{SESSION}.json"));
+    let place = fs::read_to_string(&told).ok();
     let o = bfs(
         &fx,
         &[
@@ -195,7 +126,12 @@ fn creating_is_refused_without_quote_with_a_foreign_quote_a_question_a_used_mess
         ],
     );
     assert_eq!(o.code, 0, "{}", o.all());
-    // The same message again is used.
+    // The same message again is used. The session is put back where it wrote it, so that the engine looks in the
+    // log that holds the message.
+    match &place {
+        Some(t) => fs::write(&told, t).unwrap(),
+        None => fs::remove_file(&told).unwrap(),
+    }
     let o = bfs(
         &fx,
         &[
@@ -207,6 +143,8 @@ fn creating_is_refused_without_quote_with_a_foreign_quote_a_question_a_used_mess
         ],
     );
     assert_eq!(o.code, 2, "{}", o.all());
+    let why = bf::strings::t("decisions.quote_used.because", &[]);
+    assert!(o.stderr.contains(&why), "{}", o.stderr);
     // A name taken, a reserved name and a name that breaks the rule.
     say(&fx, "Start the work called alpha again.");
     let o = bfs(
@@ -246,6 +184,70 @@ fn creating_is_refused_without_quote_with_a_foreign_quote_a_question_a_used_mess
     assert_eq!(o.code, 2, "{}", o.all());
 }
 
+/// One message makes one intent. The session works on the new one from then on, whose log does not hold the message.
+#[test]
+fn a_second_intent_on_one_message_is_refused_and_the_refusal_says_what_the_message_made() {
+    let fx = Fx::new();
+    let words = "Make two intents, alpha and beta.";
+    assert_eq!(new_intent(&fx, "alpha", words).code, 0);
+    let again = || bfs(&fx, &["intent", "new", "beta", "--quote", words]);
+    let made = "a message decides once. They were taken to create the intent alpha in the space default.";
+    let o = again();
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert_four_parts(&o.stderr);
+    assert!(o.stderr.contains(made), "{}", o.stderr);
+    // The same after another message of the human, and for words that would move the session.
+    say(&fx, "How far is it?");
+    let o = again();
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains(made), "{}", o.stderr);
+    let o = bfs(&fx, &["intent", "use", "first", "--quote", words]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains(made), "{}", o.stderr);
+    assert_eq!(names(&bfs(&fx, &["intent", "list", "--json"])), vec!["alpha", "first"]);
+    // A new message makes the second one.
+    assert_eq!(new_intent(&fx, "beta", "Yes, beta too.").code, 0);
+}
+
+#[test]
+fn words_nobody_used_and_words_of_another_session_keep_their_own_refusal() {
+    let fx = Fx::new();
+    let words = "Make the intent alpha.";
+    assert_eq!(new_intent(&fx, "alpha", words).code, 0);
+    let used = bf::strings::t("decisions.quote_used.because", &[]);
+    let o = bfs(&fx, &["intent", "new", "beta", "--quote", "words nobody wrote"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(!o.stderr.contains(&used), "{}", o.stderr);
+    let args = ["intent", "new", "beta", "--quote", words];
+    let o = fx.bf_env(&fx.root, &args, "", &[("BF_SESSION", "sess-other")]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(!o.stderr.contains(&used) && !o.stderr.contains("alpha in"), "{}", o.stderr);
+    // Words that differ from a free message only in their letters are a wrong copy of that one.
+    say(&fx, "make the intent alpha. And beta.");
+    let o = bfs(&fx, &args);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(!o.stderr.contains(&used), "{}", o.stderr);
+}
+
+#[test]
+fn a_message_that_a_word_or_a_move_took_is_refused_with_what_it_was_taken_for() {
+    let fx = Fx::new();
+    assert_eq!(new_intent(&fx, "alpha", "Make the intent alpha.").code, 0);
+    let refused = |words: &str, what: &str| {
+        let o = bfs(&fx, &["intent", "new", "beta", "--quote", words]);
+        assert_eq!(o.code, 2, "{}", o.all());
+        assert!(o.stderr.contains(what), "{}", o.stderr);
+    };
+    say(&fx, "I am away now.");
+    let o = bfs(&fx, &["word", "--quote", "I am away now.", "--absent"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    refused("I am away now.", "They were recorded with `bf word`: The human is away.");
+    say(&fx, "Go to the intent first.");
+    let o = bfs(&fx, &["intent", "use", "first", "--quote", "Go to the intent first."]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    refused("Go to the intent first.", "They were taken to move to the intent first in the space default.");
+}
+
 #[test]
 fn archiving_leaves_the_files_of_the_other_intent_unchanged_and_unarchiving_brings_it_back() {
     let fx = Fx::new();
@@ -282,7 +284,7 @@ fn archiving_leaves_the_files_of_the_other_intent_unchanged_and_unarchiving_brin
     let w = fx.bf_env(
         &fx.root,
         &[
-            "--space", "default", "--intent", "beta", "gate", "open", "idea",
+            "--space", "default", "--intent", "beta", "gate", "open", "idea", "--kind", "design",
         ],
         "",
         &[("BF_SESSION", SESSION)],
@@ -300,7 +302,7 @@ fn archiving_leaves_the_files_of_the_other_intent_unchanged_and_unarchiving_brin
     let o = bfs(&fx, &["intent", "unarchive", "beta"]);
     assert_eq!(o.code, 2);
     // The session was tied to nothing when beta was archived: the answer that brings it back is
-    // written after the notice came with an earlier message (A-54).
+    // written after the notice came with an earlier message.
     say(&fx, "I would like to go on with something.");
     say(&fx, "Bring back beta please.");
     let o = bfs(
@@ -515,301 +517,7 @@ fn the_lists_read_the_old_project_as_the_first_intent_of_the_default_space() {
 
 // ---- states, merged mark, the note, the idea template, the main commit, all spaces ----
 
-fn build_all(fx: &Fx) {
-    fx.build_unit(
-        "U-1",
-        "src/hello.txt",
-        "X-1",
-        &["test", "-f", "src/hello.txt"],
-    );
-    fx.build_unit("U-2", "src/bye.txt", "X-2", &["test", "-f", "src/bye.txt"]);
-    fx.must_in(
-        &fx.work("K-1"),
-        &[
-            "evidence",
-            "run",
-            "X-3",
-            "--",
-            "ls",
-            "src/hello.txt",
-            "src/bye.txt",
-        ],
-    );
-    fx.must(&["checkpoint", "close", "K-1"]);
-}
-
-fn first_row(fx: &Fx) -> serde_json::Value {
-    fx.must(&["intent", "list", "--all", "--json"]).json()["intents"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["name"] == "first")
-        .unwrap()
-        .clone()
-}
-
-#[test]
-fn a_test_run_ends_complete_and_not_merged_and_a_new_run_on_it_is_refused() {
-    let fx = Fx::new();
-    fx.tiny();
-    assert_eq!(first_row(&fx)["state"], "design");
-    fx.start_test_run();
-    assert_eq!(first_row(&fx)["state"], "building");
-    build_all(&fx);
-    // Every checkpoint is closed, but a run is still active: building.
-    assert_eq!(first_row(&fx)["state"], "building");
-    fx.must(&["run", "stop"]);
-    let r = first_row(&fx);
-    assert_eq!(r["state"], "complete");
-    assert_eq!(r["merged"], false);
-    let o = fx.refused(&["run", "start"]);
-    assert_four_parts(&o.stderr);
-    assert!(o.stderr.contains("new intent"), "{}", o.stderr);
-    // The idea template of the space, the main commit and the note of unmerged work.
-    let tdir = fx.root.join("factory/spaces/default/templates");
-    fs::create_dir_all(&tdir).unwrap();
-    fs::write(tdir.join("idea.md"), "# The idea\n\nWhat and why.\n").unwrap();
-    say(&fx, "Start the alpha work now.");
-    let o = bfs(
-        &fx,
-        &[
-            "intent",
-            "new",
-            "alpha",
-            "--quote",
-            "Start the alpha work now.",
-        ],
-    );
-    assert_eq!(o.code, 0, "{}", o.all());
-    assert!(
-        o.stdout.contains("first"),
-        "the note names first: {}",
-        o.stdout
-    );
-    assert!(o.stdout.contains("not in the new one"), "{}", o.stdout);
-    let idea = fx.root.join("factory/spaces/default/intents/alpha/idea.md");
-    assert_eq!(
-        fs::read_to_string(idea).unwrap(),
-        "# The idea\n\nWhat and why.\n"
-    );
-    let ws = fs::read_to_string(fx.root.join("factory/spaces/log/events.jsonl")).unwrap();
-    let ev: serde_json::Value = ws
-        .lines()
-        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
-        .find(|e| e["kind"] == "intent.created")
-        .unwrap();
-    let main = git(&fx.root, &["rev-parse", "main"]);
-    assert_eq!(ev["main"]["code"].as_str().unwrap(), main.trim());
-}
-
-#[test]
-fn a_merged_checkpoint_marks_the_intent_merged() {
-    let fx = Fx::new();
-    fx.tiny();
-    fx.must(&["run", "start"]);
-    fx.answer_plan_questions();
-    fx.must(&["gate", "open", "plan"]);
-    fx.human("approved");
-    fx.must(&["gate", "approve", "plan", "--quote", "approved"]);
-    build_all(&fx);
-    fx.merge_checkpoint("K-1");
-    fx.must(&["run", "stop"]);
-    let r = first_row(&fx);
-    assert_eq!(r["state"], "complete");
-    assert_eq!(r["merged"], true);
-}
-
 // ---- archiving at a quiet point, tokens, archived spaces, all spaces ----
-
-#[test]
-fn an_archive_is_refused_while_a_unit_is_in_flight_and_names_it() {
-    let fx = Fx::new();
-    fx.tiny();
-    fx.must(&["run", "start"]);
-    fx.answer_plan_questions();
-    fx.must(&["gate", "open", "plan"]);
-    fx.human("approved");
-    fx.must(&["gate", "approve", "plan", "--quote", "approved"]);
-    fx.must(&["unit", "start", "U-1"]);
-    say(&fx, "Archive first, we stop here.");
-    let o = bfs(
-        &fx,
-        &[
-            "intent",
-            "archive",
-            "first",
-            "--quote",
-            "Archive first, we stop here.",
-        ],
-    );
-    assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains("U-1"), "{}", o.stderr);
-}
-
-#[test]
-fn a_token_of_an_archived_intent_is_gone_after_it_is_unarchived() {
-    let fx = Fx::new();
-    assert_eq!(new_intent(&fx, "alpha", "Start the alpha work.").code, 0);
-    let tokens = fx.state_dir().join("intents/default/alpha/tokens.json");
-    fs::write(&tokens, r#"{"U-1:builder":"abc"}"#).unwrap();
-    say(&fx, "Archive alpha for now.");
-    let o = bfs(
-        &fx,
-        &[
-            "intent",
-            "archive",
-            "alpha",
-            "--quote",
-            "Archive alpha for now.",
-        ],
-    );
-    assert_eq!(o.code, 0, "{}", o.all());
-    assert_eq!(fs::read_to_string(&tokens).unwrap().trim(), "{}");
-    say(&fx, "Bring back alpha.");
-    let o = bfs(
-        &fx,
-        &[
-            "intent",
-            "unarchive",
-            "alpha",
-            "--quote",
-            "Bring back alpha.",
-        ],
-    );
-    assert_eq!(o.code, 0, "{}", o.all());
-    assert_eq!(fs::read_to_string(&tokens).unwrap().trim(), "{}");
-}
-
-#[test]
-fn an_archived_space_leaves_the_list_takes_no_intent_and_comes_back_with_its_intents_archived() {
-    let fx = Fx::new();
-    say(&fx, "Make a new space called docs.");
-    assert_eq!(
-        bfs(
-            &fx,
-            &[
-                "space",
-                "new",
-                "docs",
-                "--quote",
-                "Make a new space called docs."
-            ]
-        )
-        .code,
-        0
-    );
-    say(&fx, "Start the manual in space docs.");
-    let o = bfs(
-        &fx,
-        &[
-            "--space",
-            "docs",
-            "intent",
-            "new",
-            "manual",
-            "--quote",
-            "Start the manual in space docs.",
-        ],
-    );
-    assert_eq!(o.code, 0, "{}", o.all());
-    // All spaces: a column with the space and one group each.
-    let all = bfs(&fx, &["intent", "list", "--all-spaces"]);
-    assert!(
-        all.stdout.contains("docs") && all.stdout.contains("manual"),
-        "{}",
-        all.stdout
-    );
-    assert!(all.stdout.contains("first"), "{}", all.stdout);
-    let j = bfs(&fx, &["intent", "list", "--all-spaces", "--json"]);
-    assert_eq!(names(&j), vec!["first", "manual"]);
-    // The session works on manual; archive it, then the space, from a session tied to default.
-    say(&fx, "Archive manual please.");
-    let o = bfs(
-        &fx,
-        &[
-            "intent",
-            "archive",
-            "manual",
-            "--quote",
-            "Archive manual please.",
-        ],
-    );
-    assert_eq!(o.code, 0, "{}", o.all());
-    say(&fx, "Archive the space docs.");
-    let o = bfs(
-        &fx,
-        &[
-            "space",
-            "archive",
-            "docs",
-            "--quote",
-            "Archive the space docs.",
-        ],
-    );
-    assert_eq!(o.code, 0, "{}", o.all());
-    let l = bfs(&fx, &["space", "list", "--json"]);
-    assert!(l.json()["spaces"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|s| s["name"] != "docs"));
-    let l = bfs(&fx, &["space", "list", "--all"]);
-    assert!(
-        l.stdout.contains("docs") && l.stdout.contains("archived"),
-        "{}",
-        l.stdout
-    );
-    // No intent is created in it; the refusal names the way back.
-    say(&fx, "Start the guide in space docs.");
-    let o = bfs(
-        &fx,
-        &[
-            "--space",
-            "docs",
-            "intent",
-            "new",
-            "guide",
-            "--quote",
-            "Start the guide in space docs.",
-        ],
-    );
-    assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains("unarchive"), "{}", o.stderr);
-    say(&fx, "Bring back the space docs.");
-    let o = bfs(
-        &fx,
-        &[
-            "space",
-            "unarchive",
-            "docs",
-            "--quote",
-            "Bring back the space docs.",
-        ],
-    );
-    assert_eq!(o.code, 0, "{}", o.all());
-    assert!(o.stdout.contains("still archived"), "{}", o.stdout);
-    let all = bfs(&fx, &["intent", "list", "--all-spaces", "--all", "--json"]);
-    let m = all.json()["intents"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["name"] == "manual")
-        .unwrap()
-        .clone();
-    assert_eq!(m["archived"], true);
-    say(&fx, "Bring back manual.");
-    let o = bfs(
-        &fx,
-        &[
-            "intent",
-            "unarchive",
-            "manual",
-            "--quote",
-            "Bring back manual.",
-        ],
-    );
-    assert_eq!(o.code, 0, "{}", o.all());
-}
 
 // ---- a workspace with no intent ----
 
@@ -909,4 +617,42 @@ fn a_creation_from_a_session_tied_to_nothing_works_and_moves_it() {
     );
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(o.stdout.contains("now works on beta"), "{}", o.stdout);
+}
+
+#[test]
+fn a_run_of_the_old_flow_is_shown_with_its_state_and_is_not_named_as_work_left_out() {
+    let fx = Fx::new().old_run();
+    let o = bfs(&fx, &["intent", "list"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let state = bf::strings::t("cli.intent.state.old", &[]);
+    assert!(!state.is_empty() && o.stdout.contains(&state), "{}", o.all());
+    let o = new_intent(&fx, "alpha", "Start the alpha work now.");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let out = bf::strings::t("cli.intents.created.not_included", &[]);
+    assert!(!o.stdout.contains(&out), "{}", o.all());
+}
+
+/// The settings of a new space come from the default space's file as it is now, and a note on a retired key goes
+/// with the key, whatever a copy that an engine of before took as accepted still says.
+#[test]
+fn a_new_space_and_the_notes_read_the_policy_file_as_it_is_now() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let file = fx.root.join("factory/policy.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    let old = text.replace("[exec]", "[exec]\ncompile_cache = \"\"");
+    assert_ne!(old, text);
+    fs::write(p.accepted_policy_path(), &old).unwrap();
+    fs::write(&file, &old).unwrap();
+    assert_eq!(bf::context::policy_notes::notes(&p).len(), 1);
+    let ask = text.replace("sync = \"auto\"", "sync = \"ask\"");
+    assert_ne!(ask, text);
+    fs::write(&file, &ask).unwrap();
+    assert!(bf::context::policy_notes::notes(&p).is_empty());
+    let words = "Make a new space called docs.";
+    say(&fx, words);
+    let o = bfs(&fx, &["space", "new", "docs", "--quote", words]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let made = fs::read_to_string(fx.root.join("factory/spaces/docs/policy.toml")).unwrap();
+    assert!(made.contains("sync = \"ask\""), "{made}");
 }

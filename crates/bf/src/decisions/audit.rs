@@ -1,9 +1,11 @@
-//! The rows of the audit view (D-41, S-21): each decision the human's words made, read from the log.
+//! The rows of the audit view: each decision the human's words made, read from the log.
 //!
 //! A decision is an event that names the message it used (`turn`) and holds the quoted words (`quote`).
 //! A row says what was decided, the ids it settled, the recorded day, the quoted words and the whole
 //! message. A switch on the human's words is a row of the place it left and of the place it entered.
 
+pub use crate::state::rows::row_turn;
+use crate::state::rows::{is_switch, row_head};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -52,30 +54,18 @@ fn strs(v: &Value) -> Vec<String> {
 /// The ids a decision event settled.
 fn ids_of(ev: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    // The findings of a checkpoint's review settled by the human, each by an id that says its review:
-    // `K-1/r1.2` for the checkpoint's own review, `K-1/f1.2` for a fix's review (R-30).
-    if let (Some(k), Some(list)) = (
-        ev["checkpoint"].as_str(),
-        ev["ids"]
-            .as_array()
-            .or_else(|| ev["finding_ids"].as_array()),
-    ) {
-        let word = if ev["kind"]
-            .as_str()
-            .is_some_and(|x| x.contains("fix.finding"))
-        {
-            'f'
-        } else {
-            'r'
-        };
-        for x in list {
-            if let (Some(r), Some(i)) = (x["round"].as_u64(), x["index"].as_u64()) {
-                out.push(format!("{k}/{word}{r}.{i}"));
+    // A word of the human names what it settled in its acts: a gate, changes by id, entries of the list.
+    for act in ev["acts"].as_array().into_iter().flatten() {
+        for f in ["gate", "items", "entries"] {
+            // The word for a final gate that does not count settled no gate.
+            if f == "gate" && ev["not_counted"].is_string() {
+                continue;
             }
-        }
-        // The findings alone: the checkpoint they belong to is no id the decision settled.
-        if !out.is_empty() {
-            return out;
+            for id in strs(&act[f]) {
+                if !out.contains(&id) {
+                    out.push(id);
+                }
+            }
         }
     }
     for f in ID_FIELDS {
@@ -88,46 +78,6 @@ fn ids_of(ev: &Value) -> Vec<String> {
         }
     }
     out
-}
-
-fn is_switch(kind: &str) -> bool {
-    kind == "session.switched"
-}
-
-/// The head of a decision's row: whether the event used a picked fix's words, the sequence of the message
-/// it names and its quoted words. None when the event is no decision (a mark of a used message, an event
-/// that names no message, or one with no quote that is no switch).
-fn row_head(ev: &Value) -> Option<(bool, u64, &str)> {
-    let kind = ev["kind"].as_str().unwrap_or("");
-    // A mark of a used message is no decision: it never shows as a row.
-    if kind == "message.used" {
-        return None;
-    }
-    // A fix the human picked findings for names its words in `human` (R-30).
-    let picked = kind == "checkpoint.fix.open" && ev["human"]["turn"].is_u64();
-    let tseq = ev["turn"]
-        .as_u64()
-        .or_else(|| ev["message"].as_u64())
-        .or_else(|| ev["human"]["turn"].as_u64().filter(|_| picked))?;
-    let quote = if picked {
-        ev["human"]["quote"].as_str().unwrap_or("")
-    } else {
-        ev["quote"].as_str().unwrap_or("")
-    };
-    if quote.is_empty() && !is_switch(kind) {
-        return None;
-    }
-    Some((picked, tseq, quote))
-}
-
-/// Whether an event is a decision the audit view may show as a row: the test `rows` makes before it builds one.
-pub fn is_row_event(ev: &Value) -> bool {
-    row_head(ev).is_some()
-}
-
-/// The sequence of the message a row event names, none for an event that is no row event.
-pub fn row_turn(ev: &Value) -> Option<u64> {
-    row_head(ev).map(|(_, t, _)| t)
 }
 
 /// Every decision of the log that belongs to the scope, newest first, as fields.
@@ -143,7 +93,7 @@ pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
     let mut out = Vec::new();
     for ev in events.iter().rev() {
         let kind = ev["kind"].as_str().unwrap_or("");
-        let Some((picked, tseq, quote)) = row_head(ev) else {
+        let Some((tseq, quote)) = row_head(ev) else {
             continue;
         };
         // A creation, an archiving or an unarchiving of the registry stores the whole message with
@@ -161,7 +111,7 @@ pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
                 }
             };
             if belongs {
-                out.push(json!({
+                let mut row = json!({
                     "kind": kind,
                     "seq": ev["seq"],
                     "day": ev["at"].as_str().unwrap_or("").chars().take(10).collect::<String>(),
@@ -169,7 +119,11 @@ pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
                     "quote": quote,
                     "message": text,
                     "message_seq": tseq,
-                }));
+                });
+                if let Some(q) = ev["question"].as_str() {
+                    row["question"] = json!(q);
+                }
+                out.push(row);
             }
             continue;
         }
@@ -213,25 +167,18 @@ pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
             "message": turn["text"],
             "message_seq": tseq,
         });
+        let question = crate::gates::question_of(turn);
+        if !question.is_empty() {
+            row["question"] = json!(question);
+        }
+        if let Some(c) = ev["caution"].as_str().filter(|c| !c.is_empty()) {
+            row["caution"] = json!(c);
+        }
+        if let Some(c) = ev["not_counted"].as_str() {
+            row["not_counted"] = json!(c);
+        }
         if let Some(r) = ev.get("read_as") {
             row["read_as"] = r.clone();
-        }
-        // A finding the human filed or edited: its wording, and for an edit the wording it replaced.
-        if let Some(w) = ev["wording"].as_str().filter(|w| !w.is_empty()) {
-            row["wording"] = json!(w);
-        }
-        if let Some(b) = ev["before"]["text"].as_str() {
-            row["earlier"] = json!(b);
-        }
-        // What became of the findings the event settled (R-30).
-        let fate = ev["fate"].as_str().or(match kind {
-            "review.finding.accept" | "unit.finding.accept" => Some("accepted"),
-            "checkpoint.fix.open" if picked => Some("to_fix"),
-            _ => None,
-        });
-        if let Some(f) = fate {
-            row["fate"] = json!(f);
-            row["reason"] = ev["reason"].clone();
         }
         if is_switch(kind) {
             for f in ["from_space", "from_intent", "to_space", "to_intent"] {

@@ -1,6 +1,6 @@
 # Review of the legal records
 
-Read `SKILL.md` of this folder first. This part judges the markets record and the legal records, at the legal stage of an amendment or wherever the brief names them.
+Read `SKILL.md` of this folder first. This part judges the markets record and the legal records, at the legal stage of a design or of a change to one, or wherever your request names them.
 
 ## What to check
 
@@ -13,14 +13,14 @@ Read `SKILL.md` of this folder first. This part judges the markets record and th
 ## Order
 
 1. The output of the consistency script.
-2. The legal method as the brief names it (the lawyer's skill).
+2. The legal method as your request names it (`legal-design`).
 3. The human's answers to the stage's questions.
 4. The markets record, then each legal record, one ID at a time.
 5. The requirements and decisions that carry the legal records.
 
-## Commands
+## Tools
 
-- The commands of `SKILL.md`.
+- The tools of `SKILL.md`.
 
 ## A finding holds
 

@@ -1,16 +1,20 @@
-//! `bf space edit` (D-65, S-14): the edit copy of a space's files, the listing of its change, the
+//! `bf space edit`: the edit copy of a space's files, the listing of its change, the
 //! acceptance on the human's own words and the drop. The commands run only in a session tied to the space
 //! and no intent that carries no conductor mark, never in a working copy and never with a role token.
 
-use super::super::{out, real_zone, start_dir, token_place, Args};
-use crate::refusal::{from_key, R};
+use super::super::{out, start_dir, token_place, Args};
+use crate::cli::context_of;
+use crate::events;
+use crate::hook::MakeCx;
+use crate::refusal::{from_key, Refusal, R};
 use crate::session::{Ctx, Named};
 use crate::spacefiles::edit;
+use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::{self, t};
 use serde_json::{json, Value};
 
-pub(crate) fn cmd_edit(args: &Args) -> R<()> {
+pub(crate) fn cmd_edit(args: &Args, make_cx: &MakeCx) -> R<()> {
     let sub = args.pos.get(2).map(|x| x.as_str()).unwrap_or("");
     if !matches!(sub, "" | "diff" | "accept" | "drop") {
         return Err(from_key("cli.refusal.space_edit.usage", &[]));
@@ -18,21 +22,21 @@ pub(crate) fn cmd_edit(args: &Args) -> R<()> {
     let p = Project::discover_workspace(&start_dir(args))?;
     let ctx = session_of(&p, args)?;
     let space = ctx.space.clone();
+    let cx = &mut make_cx(&p);
     match sub {
-        "" => make(args, &p, &space),
-        "diff" => diff(args, &p, &space),
-        "accept" => accept(args, &p, &ctx, &space),
-        _ => drop_copy(args, &p, &space),
+        "" => make(args, cx, &space),
+        "diff" => diff(args, cx, &space),
+        "accept" => accept(args, cx, &ctx, &space),
+        _ => drop_copy(args, cx, &space),
     }
 }
 
 /// The session of the call, or the refusal that says why it may not change a space's files.
-fn session_of(p: &Project, args: &Args) -> R<Ctx> {
-    if real_zone(p).is_some() || args.flag("token").is_some() || token_place(args).is_some() {
-        crate::artifacts::require(p, crate::artifacts::SPACE_EDIT, &json!({}))?;
+fn session_of(_p: &Project, args: &Args) -> R<Ctx> {
+    if args.flag("token").is_some() || token_place(args).is_some() {
         return Err(from_key("cli.refusal.space_edit.wrong_session", &[]));
     }
-    let ctx = args.context()?;
+    let ctx = context_of(args)?;
     if ctx.intent.is_some() {
         return Err(from_key("cli.refusal.space_edit.wrong_session", &[]));
     }
@@ -45,8 +49,8 @@ fn session_of(p: &Project, args: &Args) -> R<Ctx> {
     Ok(ctx)
 }
 
-fn make(args: &Args, p: &Project, space: &str) -> R<()> {
-    let v = edit::make_copy(p, space)?;
+fn make(args: &Args, cx: &mut Cx, space: &str) -> R<()> {
+    let v = edit::make_copy(cx, space)?;
     out(args, &v, || {
         let first = if v["made"] == true {
             t(
@@ -71,10 +75,21 @@ fn make(args: &Args, p: &Project, space: &str) -> R<()> {
             first,
             t("cli.space_edit.made.note", &[]),
             t("cli.space_edit.next", &[]),
+            not_put_back_group(&v),
         ]
         .join("\n")
+        .trim_end()
+        .to_string()
     });
     Ok(())
+}
+
+/// The writes that the look could not undo, each as the refusal it is.
+fn not_put_back_group(v: &Value) -> String {
+    let all = v["not_put_back"].as_array().into_iter().flatten();
+    all.filter_map(Refusal::from_json)
+        .map(|r| r.text())
+        .collect()
 }
 
 fn put_back_group(v: &Value) -> String {
@@ -114,15 +129,19 @@ fn building_group(v: &Value) -> String {
     )
 }
 
-fn diff(args: &Args, p: &Project, space: &str) -> R<()> {
-    let v = edit::diff(p, space)?;
+fn diff(args: &Args, cx: &mut Cx, space: &str) -> R<()> {
+    let v = edit::diff(cx, space)?;
     out(args, &v, || {
         if v["none"] == true {
-            return [t("cli.space_edit.diff.none", &[]), put_back_group(&v)]
-                .into_iter()
-                .filter(|x| !x.is_empty())
-                .collect::<Vec<_>>()
-                .join("\n");
+            return [
+                t("cli.space_edit.diff.none", &[]),
+                not_put_back_group(&v),
+                put_back_group(&v),
+            ]
+            .into_iter()
+            .filter(|x| !x.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
         }
         let mut s = format!(
             "{}\n",
@@ -163,10 +182,11 @@ fn diff(args: &Args, p: &Project, space: &str) -> R<()> {
         }
         s.push('\n');
         s.push_str(&building_group(&v));
-        let pb = put_back_group(&v);
-        if !pb.is_empty() {
-            s.push('\n');
-            s.push_str(&pb);
+        for group in [not_put_back_group(&v), put_back_group(&v)] {
+            if !group.is_empty() {
+                s.push('\n');
+                s.push_str(&group);
+            }
         }
         s.push('\n');
         if v["relisted"] == true {
@@ -186,9 +206,13 @@ fn diff(args: &Args, p: &Project, space: &str) -> R<()> {
     Ok(())
 }
 
-fn accept(args: &Args, p: &Project, ctx: &Ctx, space: &str) -> R<()> {
+fn accept(args: &Args, cx: &mut Cx, ctx: &Ctx, space: &str) -> R<()> {
     let quote = args.flag("quote").unwrap_or("");
-    let v = edit::accept(p, ctx, space, quote)?;
+    let p = cx.project();
+    // Before the pass is spent.
+    events::require_writable(p, events::Place::Workspace)?;
+    crate::context::caller::take(p, args)?;
+    let v = edit::accept(cx, ctx, space, quote)?;
     out(args, &v, || {
         let rows: Vec<Vec<String>> = v["files"]
             .as_array()
@@ -229,7 +253,7 @@ fn accept(args: &Args, p: &Project, ctx: &Ctx, space: &str) -> R<()> {
             ),
             strings::group(&t("cli.space_edit.accepted.files", &[]), &rows),
             t(
-                "cli.space_edit.accepted.briefs_note",
+                "cli.space_edit.accepted.building_note",
                 &[("intents", &building)],
             ),
             t("cli.space_edit.accepted.done", &[]),
@@ -239,8 +263,8 @@ fn accept(args: &Args, p: &Project, ctx: &Ctx, space: &str) -> R<()> {
     Ok(())
 }
 
-fn drop_copy(args: &Args, p: &Project, space: &str) -> R<()> {
-    let v = edit::drop_copy(p, space)?;
+fn drop_copy(args: &Args, cx: &mut Cx, space: &str) -> R<()> {
+    let v = edit::drop_copy(cx, space)?;
     out(args, &json!(v), || {
         if v["dropped"] == true {
             t("cli.space_edit.dropped", &[])

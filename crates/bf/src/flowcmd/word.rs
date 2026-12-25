@@ -1,0 +1,367 @@
+//! `bf word`: one message of the human, with every act it carries, recorded once.
+//!
+//! The command finds the human's turn with the existing check of the engine (the message is the human's,
+//! of this session, not used before, spoken after the engine asked), asks the deciding function whether the
+//! acts take effect, and appends one `word.recorded` line. That line is the only way a human's word reaches
+//! the flow: a message from another session, a note of the host, a report of an agent or the text of a hook
+//! is no turn of the human, so no turn is found for it and nothing is recorded.
+//!
+//! The function decides what the acts do. This module only checks that what the human named exists (a gate
+//! that was opened, a change that is open, an entry that is on the list) and that the acts have an effect,
+//! by asking the function the same question with the word added.
+
+mod acts;
+mod asked;
+mod effect;
+mod names;
+mod refusals;
+mod whole;
+
+pub(crate) use super::clauses::{says_keep, sentences_of};
+use super::events::{reminder_given, REMINDER_GIVEN, WORD_RECORDED};
+use super::gather::{append, gather_any, gather_log, Want};
+use super::said::Said;
+use super::{declined, said};
+pub(crate) use crate::decisions::acts::act_text;
+use crate::flow::decide::{Act, Open, Outdated};
+use crate::refusal::{from_key, R};
+use crate::rulefiles::list::{self as rules, joins};
+use crate::rulefiles::quick;
+pub use crate::standing::openlist::CHANGE_PREFIX;
+use crate::standing::own;
+use crate::statecache::Cx;
+use crate::strings::t;
+pub(super) use acts::left_out_of;
+pub use acts::open_change;
+pub(super) use acts::refuse_ids;
+use asked::{Asked, Message};
+use effect::{newer_shown, refuse_later, refuse_renamed, unsealed_covered};
+use names::{ids_ever, is_said, Names};
+use refusals::refuse_seen_beyond;
+use serde_json::Value;
+
+/// What one message of the human settles.
+#[derive(Clone, Debug, Default)]
+pub struct WordIn {
+    /// The human's words, as they stand in the message.
+    pub quote: String,
+    /// A gate to approve and the promises the human leaves out of the approval.
+    pub gate: Option<(String, Vec<String>)>,
+    /// Open changes to approve, by id (a removed promise too).
+    pub changes: Vec<String>,
+    /// Entries of the list to keep as they are.
+    pub keep: Vec<String>,
+    /// Proposed changes of rule files that the human does not want. To close such an entry is to keep things as they are.
+    pub decline: Vec<String>,
+    /// Entries of the list to redo.
+    pub redo: Vec<String>,
+    /// The human says the open list was seen.
+    pub seen: bool,
+    /// The human allows the judge to be less strict.
+    pub loosen_mode: bool,
+    /// The human says they are away (`Some(true)`) or back (`Some(false)`).
+    pub absent: Option<bool>,
+}
+
+impl WordIn {
+    /// Whether the command names no act at all.
+    pub fn settles_nothing(&self) -> bool {
+        let none = |ids: &[String]| ids.is_empty();
+        self.gate.is_none()
+            && none(&self.changes)
+            && none(&self.keep)
+            && none(&self.redo)
+            && !self.seen
+            && !self.loosen_mode
+            && self.absent.is_none()
+    }
+}
+
+/// What `bf word` did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WordDone {
+    pub turn: u64,
+    pub acts: Vec<Act>,
+    /// The reminder to show the list first was handed over with this word.
+    pub reminder: bool,
+    /// What the word said was seen and what came after the message: these stay open.
+    pub came_later: Vec<String>,
+    /// Proposed rules that the gate or the list had shown and that these words do not answer: these stay open.
+    pub rules_left: declined::Left,
+    /// Promises of the gate that it does not approve, because a list or another page showed a newer text of them.
+    pub newer_shown: Vec<String>,
+    /// Entries the word keeps that the human asked to redo before: the redo stands until it is recorded.
+    pub redo_stands: Vec<String>,
+    /// The words that were taken, the message they stand in, and the caution.
+    pub said: Said,
+    /// The word is for a final gate, and the gate does not count: why.
+    pub outdated: Option<Outdated>,
+}
+
+/// The word with the ids of the entries as they were filed. A page shows an entry as `list.D-1` when a record
+/// of the page holds an item `D-1`, and the human names what the page shows.
+fn as_filed(w: &WordIn) -> WordIn {
+    let filed = |ids: &[String]| -> Vec<String> {
+        ids.iter()
+            .map(|id| id.strip_prefix("list.").unwrap_or(id).to_string())
+            .collect()
+    };
+    WordIn {
+        keep: filed(&[&w.keep[..], &w.decline].concat()),
+        decline: filed(&w.decline),
+        redo: filed(&w.redo),
+        ..w.clone()
+    }
+}
+
+/// Record one message of the human.
+pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
+    let w = &as_filed(w);
+    let mut asked = Asked::of(cx, w)?;
+    let m = asked.message(cx, w)?;
+    refuse_renamed(&asked.acts, &asked.lines, &cx.workspace_lines()?, m.turn)?;
+    let all_ids = ids_ever(&asked.g, &asked.before, &asked.others);
+    let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
+    asked.judge(cx, w, &m, &all_ids, &names)?;
+
+    // The question is Claude's, so an id in it alone is not named by the human. An entry that was never shown is kept by
+    // its id alone, not by the file that it is about.
+    for a in &mut asked.acts {
+        if let Act::Keep { entries, named } = a {
+            let named_here = entries.iter().filter(|id| names.by_id(&m.text, id));
+            *named = named_here.cloned().collect();
+        }
+    }
+    let (acts, before) = (&asked.acts, &asked.before);
+    let workspace = cx.workspace_lines()?;
+    let mut unsealed = unsealed_covered(acts, before, &asked.lines, &workspace, m.turn);
+    let rules_left = declined::left_open(cx, w, &mut unsealed, m.said_there(&asked.lines))?;
+    let then = asked.standing(m.turn);
+    refuse_later(acts, &then, &unsealed)?;
+    asked.refuse_from_elsewhere(cx, w, m.turn)?;
+    let redo_asked = then.redo_asked.iter().filter(|id| w.keep.contains(id));
+    let redo_stands: Vec<String> = redo_asked.cloned().collect();
+    // What the human said was seen is the list as it stood when they spoke.
+    let mut came_later: Vec<String> = Vec::new();
+    if w.seen {
+        came_later = declined::still_open(acts, before, &then, &unsealed);
+        let closed = declined::closed_as_seen(before, &came_later, &rules_left, w)?;
+        refuse_seen_beyond(&m.text, acts, &asked.g, &closed, &all_ids, &names)?;
+    }
+    came_later.retain(|id| !rules_left.contains(id));
+    let said = Said {
+        turn: m.turn,
+        quote: w.quote.trim().to_string(),
+        caution: declined::caution(cx.project(), &m.about, acts, &|c, id| {
+            is_said(&names, c, id)
+        }),
+        message: m.text.clone(),
+        question: m.question.clone(),
+    };
+    let outdated = w.gate.as_ref().and_then(|(name, _)| {
+        let info = then.gates.iter().find(|i| &i.name == name);
+        info?.outdated.clone()
+    });
+    // The reminder is due when this word ends the absent flag and something is left on the list, the lines
+    // without a seal included.
+    let is_left = |o: &Open| matches!(o, Open::Entry(id) if joins(id) && !unsealed.contains(id));
+    let left = !then.open_list.is_empty() || before.open_list.iter().any(is_left);
+    let reminder = then.back == Some(m.turn) && left;
+    let payload = asked.payload(&m, &said, outdated.as_ref(), &unsealed);
+    write(cx, w, &asked, &m, payload, &unsealed, reminder)?;
+    Ok(WordDone {
+        turn: m.turn,
+        reminder,
+        came_later,
+        rules_left,
+        newer_shown: newer_shown(acts, &asked.g, &then),
+        redo_stands,
+        outdated,
+        said,
+        acts: asked.acts,
+    })
+}
+
+/// Append the word, with the reminder that it makes due, and settle what it says of the rule files.
+fn write(
+    cx: &mut Cx,
+    w: &WordIn,
+    asked: &Asked,
+    m: &Message,
+    payload: Value,
+    unsealed: &[String],
+    reminder: bool,
+) -> R<()> {
+    let mut items = vec![(WORD_RECORDED.to_string(), payload)];
+    if reminder {
+        items.push((REMINDER_GIVEN.to_string(), reminder_given(m.turn)));
+    }
+    let stored = append(cx, items)?;
+    let seq = stored.first().and_then(|e| e["seq"].as_u64()).unwrap_or(0);
+    if !cx.state()?.human_words.contains(&seq) {
+        return Err(from_key("flowcmd.word.not_taken", &[]));
+    }
+    let is_message = |l: &&Value| l["seq"].as_u64() == Some(m.turn);
+    let message = asked.lines.iter().find(is_message);
+    let word = rules::Word {
+        covered: unsealed,
+        kept: &w.keep,
+        turn: m.turn,
+        at: message.map(quick::said_at).unwrap_or_default(),
+        session: m.session.clone(),
+        word: seq,
+    };
+    rules::settle_word(cx.project(), &word)
+}
+
+/// Whether the reminder to show the open list first is due, for the hook of a typed message that ended the
+/// absent flag. It is recorded as given, so that it is given once. What is open without a seal counts too.
+pub fn list_first(cx: &mut Cx) -> R<bool> {
+    let mut g = gather_any(cx, Want::default()).or_else(|_| gather_log(cx))?;
+    let Some(due) = own::standing(cx, &mut g)?.reminder else {
+        return Ok(false);
+    };
+    append(
+        cx,
+        vec![(REMINDER_GIVEN.to_string(), reminder_given(due.turn))],
+    )?;
+    Ok(true)
+}
+
+/// The words `bf word` prints: what was recorded, then the reminder when one is due.
+pub fn done_text(d: &WordDone) -> String {
+    let join = |v: &[String]| v.join(", ");
+    let mut lines = vec![t(
+        "flowcmd.word.done.recorded",
+        &[("turn", &d.turn.to_string())],
+    )];
+    lines.extend(said::lines(&d.said));
+    for a in &d.acts {
+        lines.push(match a {
+            Act::ApproveGate { gate, .. } if d.outdated.is_some() => {
+                said::outdated_line(gate, &d.outdated.clone().unwrap_or_default())
+            }
+            Act::Keep { entries, named } => {
+                let kept: Vec<String> = entries
+                    .iter()
+                    .filter(|e| !d.redo_stands.contains(e))
+                    .cloned()
+                    .collect();
+                if kept.is_empty() {
+                    continue;
+                }
+                act_text(&Act::Keep {
+                    entries: kept,
+                    named: named.clone(),
+                })
+            }
+            other => act_text(other),
+        });
+    }
+    if !d.redo_stands.is_empty() {
+        lines.push(t(
+            "flowcmd.word.done.redo_stands",
+            &[("ids", &join(&d.redo_stands))],
+        ));
+    }
+    if !d.newer_shown.is_empty() {
+        lines.push(t(
+            "flowcmd.word.done.newer_shown",
+            &[("ids", &join(&d.newer_shown))],
+        ));
+    }
+    if !d.came_later.is_empty() {
+        lines.push(t(
+            "flowcmd.word.done.came_later",
+            &[("ids", &join(&d.came_later))],
+        ));
+    }
+    lines.extend(d.rules_left.lines());
+    if d.reminder {
+        lines.push(t("flowcmd.word.done.reminder", &[]));
+    }
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refusals::refusals_in;
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn the_sentences_are_those_the_quoted_words_touch() {
+        let text = "Approve the plan, N-1.2 looks great: yes. Keep the guesses!";
+        let first = "Approve the plan, N-1.2 looks great: yes";
+        assert_eq!(sentences_of(text, "yes"), [first]);
+        assert_eq!(sentences_of(text, "the guesses"), [" Keep the guesses"]);
+        assert_eq!(sentences_of(text, text).len(), 2);
+        assert_eq!(sentences_of("Go", "Go"), ["Go"]);
+        assert!(sentences_of("Go", "Stop").is_empty());
+        assert_eq!(
+            sentences_of("Так, N-2 добре. Ні", "добре"),
+            ["Так, N-2 добре"]
+        );
+        assert_eq!(sentences_of("N-2:\nyes", "yes"), ["N-2:\nyes"]);
+        assert_eq!(sentences_of("Fine\nyes", "yes"), ["yes"]);
+        assert_eq!(sentences_of("N-1 yes,\nN-2 no", "N-1 yes"), ["N-1 yes,"]);
+        let clauses: Vec<&str> = super::super::clauses::split_at(first, ",;:")
+            .into_iter()
+            .map(|(_, c)| c)
+            .collect();
+        assert_eq!(clauses, ["Approve the plan", " N-1.2 looks great", " yes"]);
+    }
+
+    #[test]
+    fn a_word_that_joins_ids_names_its_ends_and_an_id_with_a_dash_stays_whole() {
+        let ids = ["N-1", "N-2", "N-3", "N-1.2", "N-1-2", "R2-1", "R2-2"];
+        let ids = ids.map(String::from);
+        let names = Names::new(ids.iter(), Default::default());
+        for (text, named) in [
+            ("N-1/N-2 are fine", &["N-1", "N-2"][..]),
+            ("(N-1/N-2)", &["N-1", "N-2"]),
+            ("N-1/3 are fine", &["N-1", "N-3"]),
+            ("N-1-N-3 are fine", &["N-1", "N-3"]),
+            ("N-1–N-3, yes", &["N-1", "N-3"]),
+            ("N-1/9 are fine", &["N-1"]),
+            ("R2-1/R2-2 are fine", &["R2-1", "R2-2"]),
+            ("R2-1/2 are fine", &["R2-1", "R2-2"]),
+            ("N-1-2 is fine", &["N-1-2"]),
+            ("chg-N-1 is fine", &["N-1"]),
+            ("list.N-2 is fine", &["N-2"]),
+            ("N-1.2 is fine", &["N-1.2"]),
+            ("N-2—yes", &["N-2"]),
+            ("N-9/N-2 are fine", &["N-2"]),
+            ("see docs/N-2/a.md", &[]),
+        ] {
+            let got: Vec<&String> = ids.iter().filter(|id| is_said(&names, text, id)).collect();
+            assert_eq!(got, named, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_clause_of_ids_alone_stands_beside_the_word_of_refusal_next_to_it() {
+        let ids: BTreeSet<String> = ["N-1", "N-2", "N-3"].map(String::from).into();
+        let names = Names::new(ids.iter(), Default::default());
+        let human = crate::policy::HumanPol::default();
+        for (text, beside) in [
+            ("N-1, N-2: no", &["N-1", "N-2"][..]),
+            ("N-1 and N-2: not ready", &["N-1", "N-2"]),
+            ("Yes, but redo N-1, N-2", &["N-1", "N-2"]),
+            ("Yes, but redo N-1, N-2 and N-3.", &["N-1", "N-2", "N-3"]),
+            ("Yes, but not yet: N-1", &["N-1"]),
+            ("N-1 is fine, N-2 not", &["N-2"]),
+            ("N-1 yes, N-2 no", &["N-2"]),
+            ("Yes, N-1. No", &["N-1"]),
+            ("No, look at N-1", &[]),
+        ] {
+            let found = refusals_in(text, &ids, &names, &human);
+            assert_eq!(found.len(), 1, "{text}");
+            let got: Vec<&String> = ids
+                .iter()
+                .filter(|id| is_said(&names, &found[0].1, id))
+                .collect();
+            assert_eq!(got, beside, "{text}");
+        }
+    }
+}

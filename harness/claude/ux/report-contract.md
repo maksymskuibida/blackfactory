@@ -1,6 +1,6 @@
 # Report contract
 
-The shape of the UI/UX verifier's last message. Written new for this harness; see `NOTICE.md`.
+The shape of the last message of a UI/UX verification. Written new for this harness; see `NOTICE.md`.
 
 ## Shape
 
@@ -21,4 +21,4 @@ verification: failed - 1 step failed, 1 state unreachable
 - The verification line is `met` only when every line above it is `met`.
 - A failed or unreachable line names the cause so the human can act: the tool missing, the state not reached, the text that differs.
 - No line quotes user-facing copy as a fixed text; it names the label by its variable.
-- The report claims nothing the receipts do not show.
+- The report claims nothing the evidence does not show.

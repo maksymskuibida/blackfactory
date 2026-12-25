@@ -1,0 +1,8 @@
+# Pairs of boxes that use each other. Only delete lines; see structure_ratchet.rs.
+
+# Pairs of top-level modules that use each other inside one box. Only delete lines, or carry one over in a move:
+# `module context guardtable (was guardtable statecache)` when a module has a new name, `module history remote (inside
+# remote)` when code of one module moved into the folder of its box.
+module gitx store
+module key store
+module policy store

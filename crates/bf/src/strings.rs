@@ -1,5 +1,5 @@
-//! The strings own every text the engine shows a human (C-12, D-62): the lookup with named places,
-//! and the terminal form of D-38. The table is merged from `strings/en/*.toml` by `build.rs` and
+//! The strings own every text the engine shows a human: the lookup with named places,
+//! and the terminal form. The table is merged from `strings/en/*.toml` by `build.rs` and
 //! compiled into the binary, so nothing is parsed at run time.
 
 include!(concat!(env!("OUT_DIR"), "/strings_table.rs"));
@@ -18,7 +18,7 @@ pub fn keys() -> impl Iterator<Item = &'static str> {
 }
 
 /// A value as text for a sentence of the terminal: a line break or a tab becomes one space, so
-/// that the words stay apart, and every other control character is stripped (TH-16).
+/// that the words stay apart, and every other control character is stripped.
 pub fn clean(value: &str) -> String {
     value
         .chars()
@@ -39,22 +39,8 @@ pub fn t(key: &str, values: &[(&str, &str)]) -> String {
     }
 }
 
-/// The filled text of a key whose values are blocks of lines (a diff, an output tail, a diff stat):
-/// the values are put in as they are, line breaks included. For briefs written to files, never for
-/// a sentence of the terminal.
-pub fn t_raw(key: &str, values: &[(&str, &str)]) -> String {
-    match raw(key) {
-        Some(text) => fill_with(text, values, false),
-        None => String::new(),
-    }
-}
-
 /// A text with its named places filled; `{{` and `}}` write a literal brace.
 pub fn fill(text: &str, values: &[(&str, &str)]) -> String {
-    fill_with(text, values, true)
-}
-
-fn fill_with(text: &str, values: &[(&str, &str)], clean_values: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -76,11 +62,7 @@ fn fill_with(text: &str, values: &[(&str, &str)], clean_values: bool) -> String 
                     name.push(n);
                 }
                 if let Some((_, v)) = values.iter().find(|(n, _)| *n == name) {
-                    if clean_values {
-                        out.push_str(&clean(v));
-                    } else {
-                        out.push_str(v);
-                    }
+                    out.push_str(&clean(v));
                 }
             }
             _ => out.push(c),
@@ -89,7 +71,7 @@ fn fill_with(text: &str, values: &[(&str, &str)], clean_values: bool) -> String 
     out
 }
 
-// The terminal form of D-38.
+// The terminal form.
 
 /// The context line: the space and the intent a command acted on, or an empty text for neither.
 pub fn context_line(space: Option<&str>, intent: Option<&str>) -> String {

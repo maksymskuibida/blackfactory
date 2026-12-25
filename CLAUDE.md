@@ -24,7 +24,7 @@ Keep private notes out of the repository. Write as if the reader knows nothing a
 
 ```bash
 CARGO_BUILD_JOBS=4 cargo build --release   # binary: target/release/bf
-CARGO_BUILD_JOBS=4 cargo nextest run       # default suite, about 90 s: everything except timing and documentation tests
+CARGO_BUILD_JOBS=4 cargo nextest run       # default suite, about 4.5 min on 4 cores, and as much again for the first build: everything except timing and documentation tests
 CARGO_BUILD_JOBS=4 cargo test --doc        # documentation tests
 CARGO_BUILD_JOBS=4 cargo nextest run --profile extended   # timing tests too, only on a quiet machine
 cargo fmt --check && cargo clippy          # style
@@ -32,18 +32,18 @@ cargo fmt --check && cargo clippy          # style
 
 Use nextest for the suite, as CI does. Plain `cargo test` also runs every timing test in one process and takes several minutes. See `crates/bf/tests/README.md`.
 
-Do not install anything globally. The engine makes no network call except `cargo` fetching crates and the `git fetch` of a code repository's own remote that `bf repo sync` and `bf checkpoint sync` make. Rust crates must be permissively licensed (MIT, Apache-2.0, BSD or similar) and listed in `NOTICE.md`.
+Do not install anything globally. The engine opens no network connection itself. Its only network traffic is git: `bf repo sync` fetches a code repository's own remote, `bf sync` fetches from and pushes to the remote of the factory's repository, and `bf watch --remote` fetches the branches of every repository. `cargo` fetches crates when you build. Rust crates must be permissively licensed (MIT, Apache-2.0, BSD or similar) and listed in `NOTICE.md`.
 
 ## Where things live
 
 | Path | What |
 |---|---|
 | `crates/` | The `bf` engine |
-| `harness/claude/` | Conductor skill, builder, reviewer, verifier, hook settings, `install.sh` |
-| `views/` | Page template and the page data contract |
+| `harness/claude/` | Skills of the main session and the conductor, knowledge skills, the five agent files, the page tool, UI/UX guides, the panel, hook settings, `install.sh`. See `harness/claude/README.md` |
+| `views/` | The tokens that the colours and sizes of the panel and of the gate page are made from |
 | `docs/` | `first-run.md`, `using.md`, `architecture.md`, `engine.md`, `records.md` |
 
-Rules belong in the engine, which refuses. The harness instructions only say how to call it. Target T-7: each file under `harness/claude/skills` and `harness/claude/agents` stays at most 200 lines, counted with `wc -l` before you add to one.
+What must hold is decided by the engine, and no text claims to enforce more than the engine does. The harness texts say how to call it, and hold advice, defaults and knowledge. Target T-7: each file under `harness/claude/skills` and `harness/claude/agents` stays at most 200 lines, counted with `wc -l` before you add to one.
 
 ## Wording
 

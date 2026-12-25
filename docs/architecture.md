@@ -1,205 +1,237 @@
 # Black Factory architecture
 
-This is the detailed form of the design, for agents and for anyone who wants to know how Black Factory works. It describes the design the first version is built to. Section 9 says what is not designed or built yet.
+This is the design of record, for agents and for anyone who wants to know how Black Factory works. It describes the one flow the engine has. Section 12 says what is not built.
 
-## 1. Principles
+## 1. What it is for
+
+Black Factory is a small engine, `bf`, and a set of instructions for Claude Code. The human says what they want. Claude plans and orders the work itself. The engine is Claude's own checklist: it remembers the few things that must stay honest, so that no session, conductor or agent forgets one along the way.
+
+Why this shape: current models plan well on their own. Strict steps and guards slow them down and drift from what the human wants. What the human needs is a result that is reviewed, tested and verified against their own rules. So the engine keeps six things in code, says "no" only to its own acts, and limits nothing else.
+
+There is one flow. No older flow runs beside it.
+
+## 2. Principles
 
 | # | Principle |
 |---|---|
-| P1 | **Guard where the action happens, and keep the guard cheap.** The costly thinking is done once, when state changes or a worker starts. The check at each tool call only reads the result. Nothing that runs per tool call starts a second process, calls git as a subprocess, or touches the network. |
-| P2 | **Only the engine changes state.** Agents ask and report. They never edit a record of what happened. |
-| P3 | **What can be data is data.** Stages, gates, roles, checks, policy and page layouts are files, so a plugin can change them without touching code. |
-| P4 | **Every record has two forms from one source.** Structured files for agents, a page for the human, both produced from the same data. |
-| P5 | **A refusal teaches.** Every refusal says what was refused and why, the steps to fix it, and how to tell it worked. |
-| P6 | **An approval is the human's own words, recorded.** Only a message the human typed counts. Text from another session, a subagent or the app never does. A simulated approval is a different kind of record. |
-| P7 | **Speed is tested, not promised.** Each class of command has a time budget checked in CI. |
+| P1 | **The human's word is recorded, never inferred.** Only what the human typed in the chat, or picked in a question box, counts. A message from another session, a note of the app, the text of a hook, the report of an agent and a mark on a page never do. |
+| P2 | **The engine limits no edit and no command.** Claude may change records, policy, instructions and rules. Claude Code's own permission checks and auto mode are the layer against deceptive behaviour. The one edit the engine takes back is a change of a rule file that the human's words did not ask for (section 3, point 2). The guard closes only the engine's own log, state and keys, and the ways of posing as the human (P10). A lead may put something off limits for the sessions and agents under it (`bf hooks add pre-tool --refuse`). That is a rule of the lead, and the engine sets none. |
+| P3 | **The engine says "no" only to its own acts:** opening a gate, recording a verification, calling an intent finished, and a hand-back that lacks a firm duty and gives no reason. The lead sets such a duty, the engine sets none. Everything else it offers is a tool Claude may use or leave. |
+| P4 | **What can be data is data.** Records, page data and the ledger share one text format. Claude writes them in any shape and edits them whenever it wants. Every record exists as data for agents and as a page for the human, and both are built from the same data. |
+| P5 | **One function decides.** Every rule of the six things lives in one module that reads no file, clock or network. Commands, status, checklist and pages show what it says. The kinds of step the engine asks of the human come from one registry that `bf next`, `bf status`, `bf waiting` and the pages all read. |
+| P6 | **A refusal teaches.** Every "no" says what, why, the steps to take and how to check. A plain input error names the place and is no rule. A refusal is never weakened to make a test pass. |
+| P7 | **Hooks are cheap.** An event with no entry costs one small file read. Nothing that runs per tool call calls git or touches the network, and only the guard starts a second process: it judges in one of its own, so that a judge that fails or hangs ends in a refusal. A hook waits for a lock only for a part of its own time limit, then answers nothing, so the harness never kills it. The hook that records the human's message writes it first, as one sealed file in the state folder, and only then does anything that can wait. |
+| P8 | **Speed is tested, not promised.** Each class of command has a budget. |
+| P9 | **Every word a human reads is in the strings files.** There is no copy in code as a fallback. The files are merged at build time, and the build fails for a doubled key, an empty text or a missing key. A missing key gives an empty text, never other words. |
+| P10 | **The sessions are trusted, and mistakes are guarded.** The main session, its agents and other sessions are trusted. A command that checks its caller refuses a plain call by another, on a machine that has the project's key. A disguised call is not defended against: the rule file of the harness forbids it, and [engine.md](engine.md#known-limits) names it. What stays guarded is the human's word, the sealed log, the state folder, the keys and plain direct mistakes. Nobody may pass words as the human, and a gate may be approved only by the human's own word on a machine with the key. The guard reads a plain line and refuses a plain mistake in it. What it cannot read plainly runs, with the exceptions below. Section 12 says what of this is not built. |
 
-## 2. Components
+**Plain.** A line is plain when the program, the subcommand and the paths that it touches are written out in it. A path in full and a path with a simple `*` are written out. A path made by a variable, a command substitution, braces or a bracket class is not. In program code, a path is written out when it stands in the call that reads, writes or deletes, and not in a variable, a file object or joined parts.
 
-### 2.1 Engine core (`bf`)
+**Commands that check their caller** (P10). Each refuses a plain call by the caller named here:
 
-One Rust binary. One short-lived process per command. No daemon. No network, except one `git fetch` of a code repository's own remote, made only by `bf repo sync` and the first step of `bf checkpoint sync` (D-15).
+- `bf verify record`: whoever asked for the verification. Anybody with the token may use `bf verify run`: it runs in a checkout that the engine makes, so who runs it says nothing about the result.
+- `bf verdict give`: anyone but the judge agent, and whoever asked for the verdict.
+- `bf oldrun ask` and `bf oldrun clear`: an agent.
+- `bf oldrun read`: a session or agent that asked for a reading of the run, and an agent of the type `migrator`.
+- `bf hooks add` with `--refuse`, `bf hooks remove` of a refusal, `bf duty add` and `bf duty drop`: an agent, and a session under another that the main session did not name. The human's recorded words with `--quote` let any caller.
+- `bf hooks setter add` and `drop`: an agent, a session under another, a session that was named, and a caller that the engine cannot tell.
+- `bf rule propose --level intent`: an agent and a session under another.
 
-| Part | Responsibility |
+A call is plain here when the line writes it out with its id or token: after `cd`, in a loop, and behind a program that runs it as it stands, such as `env`, `timeout` or `sh -c`. For `bf hooks`, `bf duty` and `bf rule propose` it is plain also when the id, the token, the level or the text of a refusal is a variable or a pattern. A call is not plain when a program such as `xargs` or `find -exec` may add words to it, when the subcommand is a variable, or when `cargo run` starts the engine.
+
+Other commands do not check which session or agent calls, and those that act on the human's word check the words. That holds also where [engine.md](engine.md#who-may-run-a-command) names the main session. `bf gate open`, `bf verify start`, `bf verify abandon` and `bf page set` are among these other commands.
+
+**Refused although the guard cannot read it plainly, or whatever the line says** (P10):
+
+- A command that needs the guard's pass and has none: `bf verify start` and `record`, `bf verdict ask` and `give`, `bf oldrun ask`, `read` and `clear`, `bf hooks setter` and `bf space edit accept`. Of these `verify start` and `record` and the three of `oldrun` stand alone on their line. While a longer line that writes such a call out is under way, the pass of another caller for the same call serves nobody.
+- A line that may pose as the human, such as a call of `bf` through another program whose subcommand is not written out.
+- A line that takes more steps or holds more substitutions than the guard's limits.
+- A judge of the guard that fails, hangs or is late (P7).
+- A guard table that was changed or put back from an older copy, and a hook payload that does not parse.
+
+## 3. What the engine remembers
+
+1. **The human's word.** It is what the human typed in a message or picked in a question box. Five acts count only from it, with the words quoted: approving a gate, approving changes by id, saying that the list was seen, making the judge less strict, and setting or clearing the absent flag. One message may carry several acts. The whole message is read by one rule: when it holds one of the policy's words of refusal or of putting off, it approves only the rest, only when it holds a word of approval too, and only through a command that names each id left out. The engine guesses no more of what a sentence means. It is recorded once, by one command (`bf word`), and the human is never asked twice. The engine checks every approval again when it replays its log, so a line forged into the log counts for nothing. What the human picks or types in a question box is a human turn too: the hook for an answered box records the answer, with the question in a field of its own, and nobody has to type it again. A message is not a human turn when the hook's payload is not a user prompt, has no session id, carries an agent mark, is a host message (a task notification, or a message from an agent or another session) or has an empty prompt. A rejected payload is logged with its reason. A quote check reads only the messages of the session that runs the command.
+2. **Promises.** A promise is an item of a record marked `promise`. A gate keeps a snapshot of the promises and their fingerprints, and the human's word approves it ("yes, except N-7" leaves N-7 out). A later edit to a promise is a difference. An edited promise needs a verdict from a one-shot judge agent: `fix` (a note) or `change` (open until the human's word covers it, with how to take it back and what a redo costs). An added or removed promise is a change at once. Work goes on while a change is open, as a marked guess. The engine says no to `gate open` and `verify start` while an edited promise has no verdict, and names the items. The **rule files** (the policy, the factory repository's instruction file, its rules folder and the paths the policy names) have an accepted text too, kept in the log. A judge says whether the human's words ask for a change. A change nobody asked for goes back at the end of the turn and waits as a proposal, and a sync carries none without a verdict. The section of the policy on the way of building is left out.
+3. **The final verification.** A verification is made by an identity other than the one that asked, on the content named at the start, with one result and one proof for each promise. The engine makes the checkout that the checks run in, from the commit and from what is on this machine, so a file that lies uncommitted in somebody's folder decides a result only when the command names it. The runs of one verification share it, so that build output is made once, and spoiling it on purpose is a disguise that P10 does not defend against. The engine runs a check's command itself and writes the receipt, which is sealed and bound to the files it ran on. The command is the one on the line of `bf verify run`, and section 12 says what comes next. A receipt proves only what its command ran: it is as good as the check, and a check that does not run the code under test proves little. It is current while the content and the promise set are as recorded. The engine cannot know who wrote the code, so "did not build it" means a fresh identity made for the check, and the record and the final page say who verified.
+4. **One design gate before the final gate.** Gates have free names and three kinds: `design`, `look` and `final`. A `final` gate opens only when a design gate was approved earlier, no edited promise lacks a verdict, no change is open, a current passing verification exists, and the folder is a clean checkout of what was verified. Its approval covers exactly the content and the promises that its page showed. The engine reads both again when the word is recorded. When they moved, when the checkout is not clean, when a later verification is under way or failed, or when the word leaves something out or asks for a redo, the word is recorded and covers the rest, and the gate does not count as approved. What changes after an approval that counts takes nothing back. Code written before the design gate is fine.
+5. **The absent flag and the list for the human.** The engine keeps two kinds of entries: for the human (every open change, every accepted change of the policy, every proposed change of a rule file, every decision filed as important) and notes (every fix and small decision). Only important decisions go in front of the human. The open list is shown on every gate page, in the status and in the checklist.
+6. **Cleanup.** The cleanup list holds everything the work put on the disk: worktrees, build folders, copies, clones, sessions, processes. Claude adds an entry, takes it off when the thing is gone, or marks it "stays" with a reason. The engine also lists git worktrees that no entry names. An intent is finished only when the final gate opened last is approved and nothing on the list is left without "stays", so a final gate that is opened again or a new entry makes it unfinished. Sizes are measured when the list is asked for, never inside a hook.
+
+## 4. The deciding function and its nine properties
+
+Input: the events of the intent in order, each human word with the answer of the check "is this the human's word"; the promises as they are now; the content as it is now; the judge mode. Output: a standing (design approved, edited promises without a verdict, open changes, the open list, whether the newest verification is current and passing, what is left to clean up, whether the intent is finished) and, for each act, "yes" or the reasons for "no". Each property is a plain function tested over random event sequences:
+
+1. The final gate opens only if an approved design gate comes earlier.
+2. The final gate opens only if the newest verification passed with exactly one passing item for every promise, on exactly the content now, for exactly the promise set now, recorded by the holder of its token, who is not the identity that asked. The newest is the one started last, and the verifier was given exactly those promises at its start.
+3. The final gate opens only if every promise now has the human's word at exactly its text, or a `fix` verdict from the text that word covered, and no promise that word covered is missing without that word.
+4. A word that is not the human's changes nothing.
+5. Every open change is on the open list until the human's word covers it, and every fix is among the notes.
+6. A verdict holds for one pair of fingerprints. After any further edit the promise is without a verdict again, and an edit taken back leaves no difference.
+7. One human turn is recorded at most once, whatever number of acts it carries.
+8. An intent is finished only if the final gate opened last is approved, on exactly the content and the promises that its page showed, and nothing on its cleanup list is left without "stays".
+9. A word never covers what came from another machine after the two logs parted.
+
+## 5. Where things live
+
+| What | Where |
 |---|---|
-| Record store | Reads and writes records as files. Validates each against its schema. Keeps an optional derived index that is never the truth. |
-| Ledger | Gives every designed part an ID. Holds links from IDs to units, handoffs, checks and evidence. Answers "what is unlinked" and "what is linked to these IDs". |
-| Plan and scheduler | Units, handoffs, checkpoints. Checks the graph. Says which units are ready and what each needs. |
-| Run | Append-only event log. The state of each unit. Resume after a dead session. Counts attempts and review rounds and parks a unit at the limit. Idle time is reported, never a reason to park. |
-| Evidence | Runs a check's command itself and writes the receipt, on macOS inside a sandbox with no state folder and no network (a Unix socket in the check's working copy or in `/tmp/bf-*` is allowed). Stores attached files by hash. A receipt is bound to the exact content it was run on. |
-| Gates and questions | Human gates and their rounds. Approvals with their proof. Questions and answers as data. Test mode. |
-| Cost policy | Layered settings. Stamps each piece of work with its model tier and limits. Keeps the budget count and refuses new work past the cap. |
-| View data | Builds the data behind every page from the records. |
-| Extension points | Loads plugin layers, calls plugin programs at named points, checks the approved plugin set. |
+| The records of an intent | Data files in the intent's `records/` folder, any depth, free names. One copy exists however many checkouts the work uses |
+| The ledger | `ledger.md` beside the records, in the same format, in a shape Claude picks |
+| What the engine writes | `data/` beside the records: page data of each gate, the final page data, the ledger as JSON |
+| The log | `log/events.jsonl` of the intent, sealed, first line `intent.begun`. It is append-only. State is replayed from it, so a command that is killed leaves nothing half-written |
+| The policy | `factory/policy.md`, a data file Claude may edit. The engine prints its text and enforces none of it |
+| The hook table | Sealed lines of the workspace log, one for each entry and one for its end. A hook reads a quick copy in the state folder and no log. A machine without the key shows the reminders and runs nothing |
+| The old-run state, the session ties, the current intent | Sealed lines too, each with its quick copy in the state folder |
+| The accepted text of the rule files | Sealed lines of the workspace log, with a quick copy in the state folder |
+| A lost state folder | Made again from the log on a machine that has the key: every seal is checked, and each log is compared with the history of the remote's state branch that the clone holds. Until that worked the machine is a reader |
+| The state folder and the keys | Closed to every session and agent by the guard and the permission rules, within what P10 and section 11 say. The key is a file there, or the variable `BF_PROJECT_KEY` of a cloud machine. A cloned project with neither is a reader: it reads the records, the status and the checklist and shows sealed lines as not checked, it can add a decision or a cleanup entry that is marked as not sealed, and every act that needs a seal is left to a machine with the key. Its old receipts cannot be verified, so its checks must be run again |
 
-### 2.2 Harness adapter (Claude Code first)
+A workspace holds spaces, and a space holds intents, as before. The layout is known to one component, which every other part asks for a path. The engine follows a git worktree to the main checkout, so one workspace has one record, and the worktree's own `factory/` copy is never read. A command finds its project by walking up to the folder that holds `factory/`, and a workspace above wins over a nearer folder, so a code repository that holds a `factory/` folder of its own is never taken for the project. A workspace's code repositories get nothing written into them but branches, worktrees and commits: no factory folder, no harness, no ignore entries. A repository inside the workspace is hidden from the workspace's git through the local `.git/info/exclude`, not `.gitignore`, and the engine makes no `git add` in the workspace. Every command that reads the records prints their folder, so a session in another checkout edits the right copy.
 
-Everything that depends on the AI tool in use sits here, behind one interface.
+**The record format.** A title, head lines, `## section`, `### group` and items written as `- ID | kind | One sentence.` with indented parts. Sections, groups, kinds and parts are free, and a part the engine does not know is kept as text. An item is a promise when its kind is `promise` or a kind that the head line `approve:` names. A promise is known by its id, and an id is unique in the intent, so a promise may move to another file. Its fingerprint is a SHA-256 over its id, kind, sentence and every part but `state`, after trimming and collapsing white space. Reordering items or parts changes nothing. A record that cannot be parsed, or an id used twice, is an input error that names the file and the line. Claude never tells the engine that it edited a record: the engine reads the records again when a gate opens, when a verification starts or is recorded, and for the checklist.
 
-| Part | Responsibility |
+## 6. Commands and hooks
+
+Commands are top-level verbs: `intent`, `word`, `gate`, `verdict`, `decision`, `verify`, `cleanup`, `ledger`, `job`, `duty`, `rule`, `sync`, `cloud`, `hooks`, `judge`, `harness`, `oldrun`, and the readers `next`, `status`, `waiting` and `progress`. [engine.md](engine.md) lists them. A command of an earlier flow answers in one sentence, from one place, that it is gone.
+
+`bf next` gives no directive. It prints what may have been forgotten: edited promises without a verdict, open changes, a stale or missing verification, an open list the human has not seen, a gate that waits, a gate whose page link is missing, what is left to clean up, an old run that is not migrated, a way of building that is not decided, rules worth keeping while a final gate waits, and the advisor's text of the policy. For a lead it adds a few sentences of advice: when to propose a rule, that the way of building is its own to decide, how heavy the checks are, and what wakes it.
+
+`bf pulse` says in numbers how the build is doing: what landed and how much of it in each of the last hours, what is finished and did not land and what that waits for, what waits, the longest wait, the checks and since when nothing moved. It writes nothing and judges nothing. `bf watch` is the pulse, waiting in the background until a slow place shows or, unless something else wakes the session by the clock, its time is up, so that the session that started it is woken. A watch that was stopped from outside wakes nobody, so the engine says in one line that it is gone. The session names with `--wake` what ends its watch: a slow place and the time, or a slow place alone where a scheduled task of the harness wakes it by the clock.
+
+A rule lives at one of three levels. A rule of the factory holds for every space and intent, and stands in the policy, the instruction files or the rules folder of the factory's repository. A rule of a space holds for the intents of that space, and stands in the space's one rule file, `rules.md`. A rule of an intent holds for that intent. An accepted space rule holds over a factory rule in its space. An intent rule adds to both and overrides no rule the human accepted, unless the human asked for that in words. The engine looks for no contradiction.
+
+A rule for the factory or a space is proposed with `bf rule propose` at any moment, and so is the change or the end of one. The proposal changes no file. It comes into force only when the human asks for it and the judge finds that their words do. A yes to a gate answers the gate only: the proposal stays on the list, and holds up neither the gate nor the work, until a plain no to it, a message that says only that the list was seen, or a verdict. A rule for one intent is set by the lead and holds at once: a limit, a duty, or an item of kind `rule` in the records, which shows on the list for the human. The rules of an archived space stay accepted and reach nobody, and its proposals and edits by hand wait until it is back.
+
+The harness installs its hooks once. The dispatcher reads one small table (`bf hooks list`) and does what it lists: a reminder handed back to Claude (once in a turn at most), a notice shown before a matching command (never blocking), a refusal that the lead set for the workers under it, an engine action such as writing the ledger JSON again, or any command. A hook may run anything, and every registered hook is listed. A refusal stops only what it matches and only a caller under another, and every fault lets the call through.
+
+A command takes its locks in one fixed order: the intent's engine lock, the repository locks, the workspace lock, the intent's log lock. A second command waits up to three minutes (`BF_LOCK_WAIT_MS` changes it) and is then refused cleanly. The operating system frees a lock when its holder dies. Two notices are always on and block nothing: a leak audit before a push to a public repository, and a cleanup reminder before a command that makes a worktree, a clone, a large copy or a build in a new place. Two more belong to the sync: one before a session is started on another machine while the remote lacks something, and one before the first `bf sync` to a remote.
+
+## 7. Roles in the harness
+
+| Role | What it does |
 |---|---|
-| Conductor | A loop: ask the engine what is next, start the workers it names, report back. It decides nothing. |
-| Workers | One agent per piece of work, started with the brief the engine prepared. |
-| Page publisher | Turns view data into pages the human opens. |
-| Question surface | Shows a question form and returns the answers to the engine. |
-| Guard | Three layers, cheapest first. (1) Permissions and a sandbox the engine computes once for each worker when it starts: what it may read, write and run. (2) One fast hook per tool call for what static rules cannot express. It only reads a small guard table the engine rewrites whenever state changes. (3) The engine's own commands. Guarding shell commands by reading their text is a heuristic, so read and write rules rest on the sandbox wherever the harness has one. |
+| Main session | The session the human types in. It designs, decides the top-level points and acts as the advisor. Skill `factory` |
+| Conductor | A session under the main session that runs one job and comes back with a verified result. None, one or several. Skill `conductor` |
+| Workers | Build, review and research as the conductor sees fit. No fixed list |
+| Verifier | Checks the final content against the promises. Never the builder and never the one that asked. Agent file `verifier` |
+| Judge | A one-shot agent that gets the two texts of an edited promise and nothing else. Agent file `judge` |
+| Migrator | Writes an old run in the new shape. Agent file `migrator` |
 
-The interface the engine expects from any harness: start a worker with a brief, a model and a working copy; report when it ends and what it used; show a page; ask the human; say how a human act is proven.
+The two session skills state their goal, what is fixed and what is the reader's call. Every instruction file stays at most 200 lines. The model and effort of every role is the human's setting. No skill names a model. An agent file carries a default, and the migrator's also sets the effort, because that agent needs a strong model.
 
-### 2.3 Host adapter (GitHub first)
+The craft knowledge of earlier work (how to design, review, build, verify and audit well, and the UI/UX guides) is kept as skills that a worker can load when it wants them. Nobody is told to follow them. Each of the two skills carries one short list of them.
 
-Everything that depends on where code is hosted sits here, behind one interface: open a change, read its checks, merge it, require checks, read who approved. It is used only at the points the delivery plan names. A local-git adapter with no host is the second implementation.
+## 8. Old runs
 
-### 2.4 Roles
+A run started on an earlier engine is detected by the hook that runs when a turn ends. In the main session of an old run that is neither migrated nor set aside, it holds the end of the turn once and hands Claude a text: make sure the harness is up to date (`bf harness check`), start the migrator for this run, have its files read by agents that did not write them, ask the human for what is needed, then continue the new way. The old log is never changed and never replayed.
 
-A role is data: a short prompt, the tools it may use, what it may read, and a model tier from the cost policy.
+The move makes new records out of the approved words, and the old approvals are not inherited. The engine compares each line with the units it names: a line that is their words is `kept`, and any other is `rewritten`. Rewriting changed the meaning of a few lines in a trial, and readers did not catch all of them. So a line is rewritten only where the old words cannot stand, and one more fresh agent judges the rewritten lines, which is a rule of the texts and not of the engine. That a kept line still holds after a later text is not proven. Each old claim record becomes one promise, with a new id, and its conditions as lines that name the units of the old text they keep. A unit is a sentence or a list entry that the engine numbers, and a short hash of the text pins the numbers. The engine refuses the check of a move unless every unit is named by an item of the new records or left out with a reason, so nothing is lost silently. Eight fields that only served the plan of the old flow, such as the links between its records, are the one exception. They count as such only when they hold exactly an id, a word of a fixed list, a number or a time. An entry for each record would put more than a hundred lines without meaning on the page that the human approves, in front of the few that matter. They need no entry, and the facts, the check and the page of the gate give their counts, the page with their values. A field that can limit a claim, such as its layer, is not among them ([engine.md](engine.md#bf-oldrun) has the list). It cannot see whether the words still say what a unit said, so readers compare each item with the units it names. A promise that names units needs two readers in the first round. The first does not see which units a line names, and the engine compares what they assign with the brackets, because a reader who sees them first tends to agree. The second sees them and quotes the words that keep each unit. Two approved texts that contradict each other are an entry of the records with exact quotes, which the engine checks and the human sees first on the gate. The reading stays because a unit that is named is not yet a unit that is kept.
 
-| Role | Works from | May not |
-|---|---|---|
-| Builder | The unit's brief | Edit records, gates or policy |
-| Reviewer (cold) | Brief, diff, receipts. Nothing from the builder's session. | Write code |
-| Verifier (UI/UX, code, performance) | The contract and the built result | Read source, for the checks declared blind |
-| Security expert and auditor | Threat model, diff, scan output. At a checkpoint an auditor files its findings through its audit round (`bf report <K> --role <role> --check <X>`) | Write code (auditor) |
-| Lawyer and legal auditor | Design records, market list, sources fetched on demand | Write anywhere except findings |
-| Planner | Approved design records | Change design records |
-| Amendment evaluator | The engine's impact set | Widen the set |
+The engine calls the run moved only when every item was read and passed and nothing of the move waits for the human: a design gate is approved with every promise as it stands, each proposed rule is answered, each entry that says what is not carried was on a gate, and approved files that no branch of the project has were put before them. An agent of another type that wrote the files looks like any other to the engine, so that the writer does not read is a rule for the agents. The migrator alone compares the findings, unrecorded messages, open amendments, verdicts of the judge and steps that wait for the human. Once the run is marked as moved, the migrator may remove the old record files, in one commit that a revert brings back. At the end of a turn in a project with no old run, the detector reads one small file and nothing else.
 
-"May not" is enforced by the worker's permissions, sandbox and the guard hook, not by the prompt.
-
-### 2.5 Plugins
-
-Three layers, weakest first:
-
-1. **Data layers.** A plugin adds or overrides files: stage and gate definitions, role definitions, check kinds, policy defaults, page layouts, legal presets. Order: core, then plugins, then the project.
-2. **Programs at named points.** The engine starts a plugin's executable at a named point (a new check kind, a new view, before or after a command) and exchanges data with it. Any language.
-3. **Patches.** A plugin may carry a source patch to the engine. The engine is rebuilt with it into a binary pinned for that project. This is how a plugin fixes a bug or changes engine behaviour.
-
-The engine holds a record of the approved plugin set: which plugins, at which content, and whether any of them touches a gate. It refuses to run when the set on disk differs from the approved one. Approving a set that loosens a gate needs the human.
-
-## 3. Records
-
-All records are structured files inside the project's repository, one record per file, under one directory (`factory/`). Logs are append-only lines. Nothing is read out of prose.
-
-| Record | Written by | Changes after approval |
-|---|---|---|
-| Requirement, with its ID and acceptance checks | Agent drafts, human approves at the Requirements gate | Only by amendment |
-| Design part: component, screen, journey, target, threat, decision | Agent drafts, human approves at its gate | Only by amendment |
-| Unit: what it delivers (IDs), what it depends on, files it may touch, estimate | Planner, approved at the Delivery plan gate | By amendment or re-plan |
-| Handoff: from, to, the thing handed over, its contract | Planner | By amendment |
-| Checkpoint: after which units, which IDs it proves, its checks, human step, and whether it stops for the human or has no stop, with one sentence why | Planner, approved at the Delivery plan gate | By amendment |
-| Check: a command, an agent task or a human step, and the IDs it proves | Planner; plugins add kinds | By amendment |
-| Receipt: check, content it ran on, exit code, output hash, attached files | Engine only | Never |
-| Finding: stable id, severity, where, required action, outcome | Reviewer through the engine | Outcome only |
-| Outcome of a checkpoint finding: a fix that ends makes it answered, and it holds the close until the next round of its source confirms it (fixed) or names it still open; a finding the human filed is confirmed by the checkpoint review; it rests on the human's recorded words, either as the finding itself or as the go-ahead for wording agreed with them, and the human can have it edited while it is open (R-81) | Engine, from the rounds | Never |
-| Gate and approval: kind, round, proof, real or simulated | Engine, on a human act | Never |
-| Question and answer | Engine | Never |
-| Amendment: changed IDs, impact set, what re-opens | Engine and evaluator, approved by the human | Never |
-| Run event | Engine only | Never |
-| Policy | Human | By the human |
-| Approved plugin set | Engine, on a human act | By a new approval |
-
-ID families: `R` requirement, `C` component, `S` screen, `J` journey, `T` target, `TH` threat, `D` decision, `U` unit, `H` handoff, `K` checkpoint, `X` check, `F` finding, `Q` question.
-
-## 4. How a unit moves
-
-1. The scheduler marks a unit ready: everything it depends on has landed, and every handoff it receives has a receipt.
-2. The conductor asks what is next and gets a directive: role, unit, model tier, working copy, and a brief. The brief is the exact context: the unit record, the parts of the design it delivers, the contracts it receives. No other reading is required.
-3. The builder works in its own working copy and branch.
-4. Checks run through the engine, which writes receipts bound to the content they ran on.
-5. The cold reviewer gets brief, diff and receipts. It verifies receipts instead of re-running them. Findings get ids that never change.
-6. Fix rounds, up to the policy's limit. Past it, the unit is parked and the human is told. Only the human releases it.
-7. Land locally. An engine command merges the unit's branch into the local branch of its checkpoint and refuses unless every receipt matches the content. No network. Units land on their checkpoint's branch, never on main.
-8. The ledger's links are updated from the unit record.
-9. When a checkpoint's units have landed, its checks run: verifiers, experts, and any human step. `close` refuses unless every ID the checkpoint names has a receipt at that content or an amendment approved by the human. Where the plan says so, the checkpoint's branch becomes a pull request, its required checks re-verify every receipt, and main moves only when it merges.
-10. A checkpoint either stops and waits for the human or has no stop, as the plan said. The agent proposes which on the plan approval page, and approving the plan approves the proposal. There is no third form.
-
-At the end the whole result is verified again, and the ledger refuses to close while any ID lacks a link.
-
-## 5. Human gates
-
-There are five, and a product with no interface has four. Each gate is a page in the same shape: a verdict, the items most likely to be wrong, the rules checked, the stage's own picture, a digest with one sentence per item, and the full records folded shut. On a later round the page shows what changed, in place. A round is put to the human only once its page is published, and an approved amendment that changes a record an open round shows closes that round, so the human never decides on a page older than the records.
-
-| Gate | What the human decides |
-|---|---|
-| Idea and evaluation | Go, go with changes, or stop |
-| Requirements | That this is what gets built. From here every ID is tracked to done. |
-| UI design | The look and the flows |
-| Architecture | Structure, targets and security posture |
-| Delivery plan | Start construction. After this the factory runs alone until a planned human step. |
-
-A stage asks its questions first, on a form of its own, only for decisions the agent cannot make. The approval page is built after the answers and holds no open question. The decision is said in chat, in the human's own words.
-
-## 6. Decisions
+## 9. Decisions
 
 | # | Decision | Chosen | Rejected, and why |
 |---|---|---|---|
-| D-1 | Engine process model | One short process per command | A background service: faster for hooks, but a second thing that can die, and P1 removes most hooks |
-| D-2 | Where state lives | Structured files in git, one record per file, evidence files included; append-only run log. Two layouts, one code path: a project folder, where the factory's files sit in the code repository, and a workspace, a folder of its own (normally a private repository) that points at one or more code repositories, which by default sit inside the workspace folder and are ignored locally by its git, so that the workspace is the one root the human opens. In a workspace nothing but branches, worktrees and commits is written into the code repositories. Records outside git: later | A database file: fast, but cannot be reviewed or merged in a pull request. Markdown: must be parsed by pattern. A store outside git for large evidence files. Factory files inside a public code repository |
-| D-3 | Where rules are enforced | In three layers: per-worker permissions and sandbox computed once at start; one fast guard hook reading a table the engine writes on state change; the engine's own commands | No guard at the tool call: a verifier that has read the source, a deleted file or a pushed branch cannot be undone by a later check. A guard that loads the whole engine on each call: seconds per tool call, against about 2 ms for a guard that reads one small file |
-| D-4 | Protecting gates, policy and plugins from the agent | Denied in every worker's permissions and by the guard hook; the engine checks the approved set; the checkpoint's pull request needs the human's approval on any change to them | Relying on the host alone: with pull requests only at checkpoints that is too late |
-| D-5 | How the human approves | In the human's own words in chat. The harness adapter reports the human's typed message. The conductor reads it and passes the words it took as the decision; the engine stores that quote with the whole message, checks that the quote is in the message and is not a question, and shows both beside the decision for the human to audit. A message from another session, a subagent or the app is never recorded as a human turn. The guard denies agents the command that records a turn | A separate factory identity on the host; a prompt on the human's machine; the engine judging the sentence |
-| D-6 | Who drives a run | First a conductor session the human can watch, starting workers as sessions. Later also a supervisor command that starts unattended workers and restarts dead ones | Supervisor only; conductor only |
-| D-7 | Plugins in a compiled engine | Data layers, programs at named points, patches with a rebuild | An embedded scripting or WebAssembly runtime: more moving parts, and a patch covers the same need. Revisit if rebuilds prove slow |
-| D-8 | Context for a worker | A brief built by the engine for that unit and role | Shared project documents every role reads: they grow past what an agent can read |
+| D-1 | Engine process model | One short process per command, no daemon and no background work | A background service: a second thing that can die |
+| D-2 | Where state lives | Data files in git, one log per intent. Two layouts, one code path: a project folder, and a workspace of its own that points at code repositories, so that a public project keeps its factory files private. A workspace may have a private remote of its own, and `bf sync` carries the factory's own files there and back when a session runs it | A database file: cannot be reviewed or merged in a pull request |
+| D-5 | How the human approves | In their own words in chat. The engine stores the quote with the whole message and checks it again on replay. A message from another session, a subagent, a hook or the app is never a human turn | A separate identity on the host; the engine judging the sentence |
 | D-9 | One run of tests | A receipt is reusable by anyone for the same content | Each role re-running the suite |
-| D-10 | Isolation of parallel units | One working copy and branch per unit; units in one wave may not share files | A shared checkout |
-| D-11 | Test mode | Enabled by a human act, recorded as a grant for one run, given in the human's own words like any approval. Approvals in it are stored as simulated. Inside a granted test run they satisfy every gate so the run completes end to end. Such a run cannot land on the main branch | Trusting a flag in a prompt |
-| D-12 | Cost | Layered policy (project, developer, checkout); each directive carries tier and limits; the engine refuses past the cap | Leaving model choice to each agent |
-| D-13 | Amendments | Engine computes everything linked to the changed IDs; an agent narrows it with reasons; the human approves one impact page | Re-opening every later stage |
-| D-14 | Team work | Not built; nothing in the record model forbids several people | Claims and merges of shared state |
-| D-15 | Remote git | Local first. The engine reaches the network in one place: a `git fetch` of a code repository's own remote, followed by a fast-forward of its main branch, made only by `bf repo sync` (and the first step of `bf checkpoint sync`), by the engine and not by the conductor's own git, at the points where a stage needs the newer commit (design start, a rewrite of the code knowledge note, before a checkpoint is merged) or when asked. It cannot lose work: a branch that is not a straight line is named and left alone. Nothing is pushed. The policy's `[repo] sync` may ask the human's word once. Every other command, every hook and the guard make no network call | Checking the remote on every command: built for teams, wasted on one developer |
-| D-16 | Where merges and pull requests happen | Units land locally on their checkpoint's branch. Checkpoints are stacked in plan order: each branch is cut from the one before, so a run flows through all of them and the last holds the whole result. Main moves once, at the end, by the human's go-ahead, in every repository involved. Opening pull requests from the plan is not built yet | A pull request per unit: a network round trip and a CI run for every unit |
-| D-17 | How the engine uses git | The engine calls the `git` program, a few times per command that needs git (the content hash, creating a working copy, landing) and never from the guard, the human-turn hook or record queries. Every call runs with a cleaned environment: no `GIT_*` variables from the caller, a fixed `git` program and no user or system git configuration. An in-process git library was considered and left for later | A git subprocess per question; a library now, which adds many dependencies for the few operations needed |
-| D-18 | Skills from other sources | Skills from the harness vendor and other vendors are depended on where installed, behind the role and check-kind interfaces, so another source can stand in later | Copying them |
-| D-19 | Questions and approval | Two pages. A stage asks its questions on a form first; the approval page is built after the answers and holds no open question. The decision is said in chat (D-5) | Questions, answers and the gate answer on one page |
-| D-20 | Page design | Pages follow one visual language defined in `views/`: one line per row, a read mark per row tied to a hash of its text, the detail folded, changes between rounds shown in place | Ad hoc page formats |
-| D-21 | What the design-stage UI/UX verification judges | At the design stage nothing is built, so the verifier drives nothing: it judges the screen and journey records, their states and the mockup snapshot against the journey contract and the accessibility checklist, and each step is met or failed. The engine refuses an unreachable outcome on `design-uiux-verification`, so a screen's `interface` kind never holds the ui gate | Driving each screen kind at the design stage, which made a kind with no driver unreachable and refused the ui gate |
-| D-22 | How a screen kind with no driver guide is driven | A driver decision (a decision record with `driver`, `tools` and the steps in `chosen`) proposes command-line tools for each such kind at the ui stage; the ui gate shows it and approving the gate approves the tools; the engine refuses the ui gate without one while the built-result verification is on, and the verifier uses only the approved tools through the default driver guide | Leaving such a kind unreachable on every run; letting the verifier choose its own tools without the human |
-| D-23 | Who decides while the human is away | While the run's human-absent flag is on, the judge, a separate agent with a one-use token, takes the human's step on low and medium findings (accept, send to a fix, or keep) and on the release of a parked or blocked unit, a parked review and a parked fix, within a bound per absence, and the conductor must start it whenever the engine offers it. Gates, pushes and syncs to main, high and critical findings and amendments with a design part stay the human's. Every judged act is logged with its reasons and listed until the human says they saw it, and the policy turns each off | The conductor deciding from its own reading of the human's earlier words; stopping the run for every low finding |
+| D-15 | Remote git | Local first. The engine opens no connection of its own and reaches the network only through git: `bf repo sync` fetches a code repository's own remote, and `bf sync` fetches from and pushes to the remote of the factory's repository. `bf watch --remote` fetches the branches of every repository and moves nothing, because a lead cannot see otherwise what sessions on other machines did. `bf repo sync` moves the local main branch only when that is a straight line forward, so it cannot lose work. A branch that has diverged is named and left alone, and it pushes nothing and adds no remote. It runs where a stage needs the newer commit, or when asked | Checking the remote on every command |
+| D-17 | How the engine uses git | The `git` program, a few times per command that needs it, with a cleaned environment (no `GIT_*` variables from the caller, a fixed `git` program, no user or system git configuration), never from the guard or the human-turn hook | A library: many dependencies for few operations |
+| D-20 | Page design | One visual language: one line per row, a read mark per row tied to a hash of its text, detail folded, changes shown in place | Ad hoc pages |
+| D-24 | One flow | The engine has one flow. The earlier flow's commands, rules and guard tables do not run in it | A second flow beside it: two sets of rules to keep honest |
+| D-25 | Records | Free data files with fingerprints of promises | A fixed schema of record kinds: slow to change and drifts from the project |
+| D-26 | Who decides | One module with no I/O, tested over random event sequences | Rules spread over commands |
+| D-27 | Edits to approved text | A one-shot judge agent sorts each edit into `fix` or `change`; in doubt it says `change`. The strict mode makes every edit a change | The engine comparing texts |
+| D-28 | Who verifies | A fresh identity, never the asker, by default a separate session the human can watch | Letting the asker verify its own request |
+| D-29 | Cleanup | A fixed thing: the list, "stays", and the finished rule | A tool only |
+| D-30 | Hooks | Sealed lines of the workspace log. A hook reads a quick copy of them in the state folder, and only a line with a good seal runs, so a cloned project cannot bring hooks that run commands | A table in the repository |
+| D-31 | Old runs | An agent migrates them and the human's one word covers the result | A command with a fixed mapping |
+| D-32 | The new log | The same path as every intent's log, first line `intent.begun`. An old run is told by its first line | A second log file: a rewrite of the log layer |
+| D-33 | Two machines, one log | A machine with the key puts its lines after the remote's with new numbers and seals, and a word covers nothing that came from the other machine | Stopping the sync: a cloud machine is thrown away with its lines |
+| D-34 | Who is trusted | The main session, its agents and other sessions. The guard and the commands refuse plain mistakes and keep the human's word, the sealed log, the state folder and the keys. A write to the log, and any access to the state folder or a key, by a written-out path stays refused, inside program code too (P10) | Defending against a disguised call: a script file already gets past a reader of command lines, and each form that is read adds code and refusals of honest lines |
+| D-35 | Who chooses the command of a check, not built (section 12) | The main session registers it under a name, and the engine runs it | The command on the line of each run: the guard has to read it and find out who ran it |
+| D-36 | Where the checks of a verification run | In one checkout for each verification, which the engine makes from the objects on this machine and keeps until the result is recorded | A folder the caller names: a file that git ignores can decide the result there, so the engine had to ask who runs the check. A checkout for each run: every check builds from nothing. A linked worktree: it takes over a sparse checkout and shares branches, hooks and settings with the project |
 
-## 7. Targets
+**Retired:** units, waves, checkpoints, amendments, review rounds, the five fixed design gates and their stage rules, check records, the cost cap and model tiers (the model is the human's setting), test mode (no flag, variable or mode makes an approval count without a recorded human turn), the guard's rules for working copies, records and instructions, plugins as a layer, and judging done by the engine while the human is away. The engine no longer turns the end of a turn back while the human is away: a reminder of that kind is one Claude registers itself in the hook table.
 
-Each becomes a checkpoint criterion with its own check.
+### Rows of the hard core list that later removals retire
+
+Under D-34, parts of the guard that only read lines that are not plain may be removed, each in its own change. No row of `crates/bf/tests/hard_core.txt` is retired before the change that removes what its test holds.
+
+A retired row keeps its first part, and its name stays in `hard_core_names.txt`. It is written `<old name> -> retired -> rule dropped by the design (D-34: <what the guard no longer reads>)`, and no live test keeps that old name. A test that also holds a plain refusal keeps that part. Its row keeps its status, and words in brackets say which cases went and why.
+
+<details>
+<summary>The rows that removals are expected to change, by the test that each row names today</summary>
+
+"Part stays" means that the test holds a plain refusal, so its row is not retired. "May retire" means that no refusal in it is a plain one as P10 defines it. Removing the reading of shell variables, those that the line sets and those that name the state folder, is not planned, so the rows that hold it are not listed.
+
+Patterns and braces:
+
+- `guard_core::a_write_target_that_could_land_in_a_protected_place_is_refused`: part stays.
+- `guard_writers::guard_intents_a_group_too_big_to_list_that_could_spell_the_engines_folder_is_refused`: part stays.
+- `guard_writers::guard_intents_a_pattern_cannot_name_the_lock_folder_or_a_lock_file`: part stays.
+- `guard_writers::guard_intents_brace_lists_and_bracket_classes_cannot_name_a_lock`: part stays, for its line with a shell variable.
+
+The reading of `mktemp`:
+
+- `src/guard/mod.rs::mktemp_is_judged_by_the_new_file_not_by_the_folder_it_is_made_in`: part stays.
+- `src/guard/mod.rs::the_words_of_mktemp_are_read_as_gnu_and_bsd_read_them`: part stays.
+
+The list is read from the names and texts of the tests, with nothing removed to try it, so a removal checks each row again. No row names a test of `caller_lines`. The rows about posing as the human stay. The rows about the second process of the guard and its step budget are not covered by D-34, because P7 asks for that process.
+
+</details>
+
+## 10. Targets
+
+Each is a check, not a promise.
 
 | ID | Target | Check |
 |---|---|---|
-| T-1 | Queries and state changes on a project of 1,000 records: median 50 ms and 150 ms, 99th percentile 200 ms and 500 ms | Timing test in CI |
-| T-2 | A run killed at any point resumes without redoing a landed unit | Kill test at each step |
-| T-3 | The ledger cannot close with an unlinked ID | Attack test |
-| T-4 | A checkpoint cannot close without a receipt or an approved amendment for each ID | Attack test |
+| T-1 | Queries and state changes on a project of 1,000 records: median 50 ms and 150 ms, 99th percentile 200 ms and 500 ms | Timing test |
+| T-2 | A run killed at any point resumes without redoing finished work | Crash test (`BF_CRASH_AT` kills the engine at a named point) |
 | T-5 | A receipt for other content is rejected | Attack test |
-| T-6 | Every refusal has the four parts of P5 | Test over all refusals |
-| T-7 | Each harness instruction file stays at most 200 lines | Checked in CI and by a test |
-| T-8 | Core commands make no network call; the one fetch of a repository's own remote is `bf repo sync` and the first step of `bf checkpoint sync` | Test with the network denied |
-| T-9 | Outside a granted test run a simulated approval satisfies nothing; inside one the whole run completes with simulated approvals and cannot land on the main branch | Attack test, and a full run in test mode |
-| T-10 | The engine refuses to run with an unapproved plugin set | Attack test |
-| T-11 | Every gate page is built from records in under one second | Timing test |
-| T-12 | The guard hook: median 30 ms at normal load, 99th percentile 100 ms, one process per tool call, one small file read | Timing test in CI, and on the developer's machine |
-| T-13 | Only a message the human typed counts as an approval; text from another session, a subagent or the app never does | Attack test with each of the three |
+| T-6 | Every refusal has the four parts of P6 | Test over all refusals |
+| T-7 | Each harness instruction file stays at most 200 lines | CI and a test |
+| T-8 | Core commands make no network call; git fetches only in `bf repo sync`, `bf sync` and `bf watch --remote`, and pushes only in `bf sync`, which the end of a turn also runs on a machine that has the key from its environment | Test with the network denied |
+| T-11 | Every gate page is built from the records in under one second | Timing test |
+| T-12 | The guard hook: median 30 ms, 99th percentile 100 ms with its second process, one small file read | Timing test |
+| T-13 | Only a message the human typed counts as an approval | Attack test with a message from another session, an agent's report and a hook's text |
+| T-14 | The nine properties of section 4 hold | Tests over random event sequences |
+| T-15 | Every "no" of the engine has a test | One test for each |
+| T-16 | A command of an earlier flow answers one sentence from one place and changes nothing | Test over every old command word |
+| T-17 | No skill names a model. The agent files carry the models the tests pin | Test |
+| T-18 | A hook call is fast. The numbers for the old and the new engine are written down | Measurement |
+| T-19 | On a machine with the key, each command that checks its caller refuses a plain call by the caller that P10 names, also after `cd`, behind `env`, `timeout` or `sh -c`, in every round of a loop, and for `bf hooks`, `bf duty` and `bf rule propose` with the id in a variable. A command that needs a pass is refused without one, and while another caller's longer line that holds the same call is under way | Test |
+| T-20 | A check of a verification runs in a checkout of the engine that holds exactly the content of the start, its submodules and Git LFS files included as far as this machine holds them, and what is missing is named in the receipt and at the top of the final page. A receipt of any other run is rejected | Test |
 
-The 30 ms target for the guard rests on the hook reading one small file, not on the language. Measured on the engine: the guard takes about 2 ms per call as a separate process, and queries on a project of 1,000 records take about 20 to 40 ms.
+## 11. Threat sketch
 
-## 8. Threat sketch
-
-What is protected: the gates, the approvals, the evidence, the project's secrets, the budget.
+What is protected: the human's word, the approvals, the evidence, the project's secrets. The sessions and agents are trusted (P10), so a threat from one of them is a mistake and not a disguise.
 
 | ID | Threat | Mitigation |
 |---|---|---|
-| TH-1 | An agent claims a check passed | The engine runs checks and writes receipts; landing re-verifies them locally and the checkpoint's pull request re-verifies them all (T-5) |
-| TH-2 | An agent approves its own gate | Only a message the human typed is recorded as an approval (D-5, T-13); the guard denies agents the command that records one |
-| TH-3 | An agent edits a gate, the policy or a plugin | D-4 |
-| TH-4 | Text fetched from the internet or found in the repository instructs an agent | Research roles have no write tools; what they fetch is stored as data with its source |
-| TH-5 | Cost runs away | Hard cap and stop switch in the engine (D-12) |
-| TH-6 | A plugin runs harmful code | The plugin set is approved by the human, shown as a diff, before the engine will run it (T-10) |
-| TH-7 | A secret reaches a public repository | Secret scan as a required check |
-| TH-8 | A blind verifier reads the source | The worker's tool permissions, not its prompt |
+| TH-1 | An agent claims a check passed | The engine runs checks and writes sealed receipts bound to the content (T-5) |
+| TH-2 | An agent approves its own gate | Only the human's word approves (P1, T-13), and replay ignores a forged line |
+| TH-3 | Text of a hook or an agent's report poses as the human | It is never recorded as a human turn: only the engine's own hook writes one, and the guard refuses a plain call that writes the log |
+| TH-4 | The asker verifies its own request | `verify record` says no to the identity that asked, as the guard's pass names it |
+| TH-5 | A secret or private text reaches a public repository | A notice before a push to a public repository |
+| TH-6 | A cloned project brings hooks that run commands | An entry runs a command only on a machine with the key, and only when this project's key sealed its line. A log that the human takes under a new key loses every entry that runs something |
+| TH-7 | A migrator changes an old run | The old log is never replayed or changed, and the migrator may not write there |
+| TH-8 | Text fetched from the internet instructs an agent | Research stays data: it is stored with its source, and research roles have no write tools. The auto mode of Claude Code is the layer against a deceptive agent |
 
-## 9. Not designed or not built yet
+A script file that takes up a session, or types into a false terminal, can still pose as the human. The engine does not judge whether a human sat at the keyboard: an installed rule forbids it, and [engine.md](engine.md#known-limits) lists this with the other known limits.
 
-The UI/UX mode, the security and legal roles, and the operations phase have a place in this structure (roles, check kinds, plugin layers) and no design of their own yet. Each needs its own pass.
+The state folder is closed to the guarded tools and by permission rules, not against an unrestricted shell under the same account. For real separation use Claude Code's sandbox and a host where only the human merges.
 
-The first version builds the engine core, the conductor instructions for Claude Code, and the pages. Plugins, the supervisor command, opening pull requests, other harnesses, other hosts and team work are designed for but not built. Records outside git, and one unit that changes two repositories, are not covered. `docs/using.md` lists what works today.
+## 12. Not built
 
-## 10. Spaces and intents
+Plugins, an unattended supervisor, opening pull requests from the engine, other harnesses and other code hosts, team work, records outside git, and the operations phase (deploy and observe), which has no design yet. The final page shows when the verifier's session was first seen, and the engine checks nothing about it.
 
-A workspace holds spaces, and a space holds intents. A space owns its policy sections that steer the work, its layers of rules, templates, knowledge documents, note of code knowledge, cap and cost. An intent owns its records, receipts, log, working copies and branches. The layout is known to one component, which every other part asks for a path; it also carries a folder in a git worktree's copy of the workspace to the same folder of the main checkout, so one workspace has one factory record. What a role of a session in such a worktree writes by hand does not go to the main checkout, since the host refuses those writes: its drafts, its pages and its idea lie in the worktree, at the same place below `.bf/` (which git ignores), in folders the engine makes and names (`bf hand-in`); the command that takes a hand-in reads it there and writes the record in the main checkout, and the guard opens exactly those worktree folders to the sessions that may write them in the main checkout. The working copies its roles write and build in follow the same rule: a copy that a command of a worktree session makes (a unit's, a checkpoint's, a review or wave copy) lies below that worktree's `.bf/work`, at the same place as in the main checkout, and is still a git worktree of its code repository. The engine records the real path of such a copy in the intent's state folder, so every later command, from any session or checkout, finds it there; the log, the records, the heads and the locks stay in the main checkout. The guard gives a builder in such a copy exactly the rights it has in a copy of the main checkout. A copy that lies where its session cannot write, or one whose worktree is gone, is made again where the session writes by `bf repair copy <id> --move`, which logs the move and the files nobody committed; committed work stays on the copy's branch. A quote check reads only the messages of the session that runs the command. The events that belong to no intent are in a workspace log of their own, sealed with the same key. Locks are taken in one order: the intent's engine lock, the repository locks, the workspace lock, the intent's log lock. The policy is split into the workspace's sections (the machine, the human, the guard) and each space's own. Every text the engine shows is a key of the strings, merged at build time. The kinds of step the engine asks of the human come from one registry that `bf next`, `bf status`, `bf waiting` and the pages all read. Every project, new or old, starts with one intent, `first`, in the default space, which a session reaches only on the human's words and which is never current by itself; a project made before spaces keeps working the same way, with the defaults listed in [records.md](records.md). A session that works on no intent is tied only by the human's answer to the hook's notice, which asks which intent to choose, so that words that only describe work are never read as a choice of intent. The one exception is a message written before the notice that holds a clause saying only to use a named intent, as in use intent first, work on first or switch to intent first: it ties the session at once, and words that name the intent while they describe work, as in the first page is slow, are still refused. The guard is there so a run forgets nothing, not to fence a session that runs nothing: a session the table ties to no intent is not guarded at all (D-53), and the guard judges every call only from a session tied to an intent. The commands are `bf intent`, `bf space`, `bf waiting`, `bf knowledge`, `bf rules` and `bf audit`, with the flags `--space` and `--intent`, described in [engine.md](engine.md).
+Checks registered by name come next and are not built (D-35). The main session registers a verification command under a name, the engine runs it itself with `bf verify run <name>`, and only the engine's receipts count. Today `bf verify run` takes the command on its line, and an item may name `steps:` as its proof. The change that builds the names says what becomes of `steps:`.
+
+The narrower guard of P10 is not built either. Today the guard also reads and refuses lines that are not plain, such as a path made with braces (D-34). In program code it reads only what is written out: the path in a call that writes or deletes, a line that the code hands to a shell, and every full path to the state folder or a key.
+
+The driver of a run (D-6) is first a main session the human can watch. The supervisor is a later command that starts unattended workers and restarts dead ones. Team work is not built, and nothing in the record model forbids several people. `docs/using.md` lists what works today.

@@ -1,297 +1,54 @@
 //! The hook table: the entries Claude registers, and which of them an event calls for.
 //!
-//! The table is one small file in the project's state folder, written only by the commands that add and
-//! remove entries, and never read from the repository: a cloned project cannot bring a hook that runs a
-//! command. This module takes the state folder as a parameter and looks nowhere else.
+//! The entries are sealed lines of the workspace log (`events::hooklog`). What a hook reads is a quick copy of
+//! them, one small file in the project's state folder. An older engine kept the table in that folder alone, in
+//! `FILE`: it is read until its entries have their lines. This module takes the state folder as a parameter and
+//! looks nowhere else, so a cloned project cannot bring a hook that runs a command.
 //!
 //! The reading path is the fast path of every hook call: a missing file is no table, and nothing here
 //! locks, writes or replays a log to find that out.
 
-use crate::shellparse;
-use crate::strings::t;
+pub use crate::base::names::safe_name;
+use crate::shell::path_patterns;
+use crate::shell::words::word_fits;
+pub use crate::shell::words::{command_words, pattern_words, words_fit};
+pub use crate::state::hooks::{
+    add, as_json, copy_path, entries, entry_json, entry_of, is_there, is_tool_event, parsed, path,
+    read, read_copy, remove, write, write_copy, Action, AddError, End, Entry, Line, New, QuickCopy,
+    Read, Scope, Table, COPY, ENGINE_ACTIONS, EVENTS, FILE, MAX_COMMAND, MAX_ENTRIES, MAX_TEXT,
+    MUTE_EVENTS, OLDEST_VERSION, PULSE, VERSION, WATCH,
+};
+pub use crate::state::reached::{mark_reached, never_called};
 use crate::util;
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// The file of the table, in the state folder.
-pub const FILE: &str = "hooks.table.json";
-/// The version of the format this engine writes and reads.
-pub const VERSION: u32 = 1;
-/// The most entries a table holds.
-pub const MAX_ENTRIES: usize = 200;
-/// The longest text of a reminder or a notice, in characters.
-pub const MAX_TEXT: usize = 2000;
-/// The longest command of a command action, in characters.
-pub const MAX_COMMAND: usize = 2000;
 /// A stop of one session within this many seconds of one that was turned back is let through.
 pub const STOP_GAP_SECS: u64 = 5;
 
-/// The events an entry may name: the engine's names for the harness's hooks.
-pub const EVENTS: &[&str] = &[
-    "permission",
-    "elicitation",
-    "stop",
-    "subagent-stop",
-    "ask-answer",
-    "idle",
-    "start",
-    "prompt",
-    "pre-tool",
-    "post-tool",
-    "pre-compact",
-    "session-end",
-];
-
-/// The events whose answer carries no text to Claude, so a reminder or a notice on them says nothing.
-pub const MUTE_EVENTS: &[&str] = &["permission", "elicitation", "idle", "session-end"];
-
-/// The engine actions an entry may name.
-pub const ENGINE_ACTIONS: &[&str] = &["ledger", "checklist", "cleanup-list"];
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum Action {
-    /// A text handed back to Claude in the event's own form.
-    Reminder { text: String },
-    /// A text shown when a matching command is about to run. Never blocks.
-    Notice { text: String },
-    /// An action of the engine by name.
-    Engine { name: String },
-    /// Any command, run by the shell in the project folder.
-    Command { argv: String },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum Scope {
-    Everyone,
-    Session { id: String },
-    Role { role: String },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum End {
-    /// Removed when it has fired.
-    Once,
-    /// Until the named gate is approved.
-    Gate {
-        name: String,
-    },
-    Always,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Entry {
-    pub id: String,
-    pub event: String,
-    /// A tool name, or several joined by `|`. Empty: any tool.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub tool: String,
-    /// A pattern over the words of one command (`git push*`). Empty: any command.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub command: String,
-    pub action: Action,
-    pub scope: Scope,
-    pub end: End,
-    /// The intent the entry was added for, as `space/intent`; empty when added with no intent.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub intent: String,
-    /// Who added it: the identity the engine saw.
-    pub by: String,
-    pub at: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Table {
-    pub version: u32,
-    /// The number the next entry takes.
-    pub next: u64,
-    pub entries: Vec<Entry>,
-}
-
-impl Default for Table {
-    fn default() -> Table {
-        Table {
-            version: VERSION,
-            next: 1,
-            entries: Vec::new(),
-        }
-    }
-}
-
-/// What reading the table file gave.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Read {
-    /// No file: the empty table.
-    Missing,
-    Table(Table),
-    /// A file of another version or that does not parse: ignored, with the reason for `hooks list`.
-    Ignored(String),
-}
-
-/// The path of the table.
-pub fn path(state: &Path) -> PathBuf {
-    state.join(FILE)
-}
-
-/// Reads the table of a state folder. One `open` and a read of a small file; nothing else.
-pub fn read(state: &Path) -> Read {
-    let text = match std::fs::read_to_string(path(state)) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Read::Missing,
-        Err(e) => {
-            return Read::Ignored(t(
-                "around.hooks.table.unreadable",
-                &[("why", &e.to_string())],
-            ))
-        }
-    };
-    match serde_json::from_str::<Table>(&text) {
-        Ok(tb) if tb.version == VERSION => Read::Table(tb),
-        Ok(tb) => Read::Ignored(t(
-            "around.hooks.table.version",
-            &[("version", &tb.version.to_string())],
-        )),
-        Err(e) => Read::Ignored(t("around.hooks.table.broken", &[("why", &e.to_string())])),
-    }
-}
-
-/// The entries a hook call may use: none for a missing or ignored table.
-pub fn entries(state: &Path) -> Vec<Entry> {
-    match read(state) {
-        Read::Table(t) => t.entries,
-        _ => Vec::new(),
-    }
-}
-
-/// Writes the table atomically. The caller holds the table's lock.
-pub fn write(state: &Path, table: &Table) -> std::io::Result<()> {
-    let text = serde_json::to_string_pretty(table).map_err(std::io::Error::other)?;
-    util::atomic_write(&path(state), text.as_bytes())
-}
-
-/// Why an entry was not added. A plain input error names the thing; none of these is a rule.
-#[derive(Debug, PartialEq, Eq)]
-pub enum AddError {
-    UnknownEvent(String),
-    /// A reminder or a notice on an event whose answer carries no text.
-    MuteEvent(String),
-    /// A notice on an event that is not before a tool call.
-    NoticeNeedsPreTool,
-    EmptyText,
-    TextTooLong(usize),
-    UnknownEngineAction(String),
-    EmptyCommand,
-    CommandTooLong(usize),
-    TableFull(usize),
-    /// A pattern or a tool name that cannot be read.
-    BadMatch(String),
-    /// A match on an event that has no tool or command.
-    MatchNeedsToolEvent(String),
-}
-
-/// What a new entry is, before it has an id.
-#[derive(Debug, Clone)]
-pub struct New {
-    pub event: String,
-    pub tool: String,
-    pub command: String,
-    pub action: Action,
-    pub scope: Scope,
-    pub end: End,
-    pub intent: String,
-    pub by: String,
-    pub at: String,
-}
-
-/// Whether the event names a tool call, so a match on a tool or a command means something.
-pub fn is_tool_event(event: &str) -> bool {
-    matches!(
-        event,
-        "pre-tool" | "post-tool" | "permission" | "ask-answer"
-    )
-}
-
-/// Checks a new entry and puts it in the table with the next id. Returns the id.
-pub fn add(table: &mut Table, new: New) -> Result<String, AddError> {
-    if !EVENTS.contains(&new.event.as_str()) {
-        return Err(AddError::UnknownEvent(new.event));
-    }
-    if table.entries.len() >= MAX_ENTRIES {
-        return Err(AddError::TableFull(MAX_ENTRIES));
+/// What this engine reads and does not act on yet: the command that adds entries turns it away as unknown, so
+/// that nobody registers an entry that does nothing. Each `OFFERED` stands in the file of its part.
+pub fn not_offered(new: &New) -> Option<AddError> {
+    if new.event == WATCH && !crate::around::watch::OFFERED {
+        return Some(AddError::UnknownEvent(new.event.clone()));
     }
     match &new.action {
-        Action::Reminder { text } | Action::Notice { text } => {
-            if MUTE_EVENTS.contains(&new.event.as_str()) {
-                return Err(AddError::MuteEvent(new.event));
-            }
-            if text.trim().is_empty() {
-                return Err(AddError::EmptyText);
-            }
-            let n = text.chars().count();
-            if n > MAX_TEXT {
-                return Err(AddError::TextTooLong(n));
-            }
-            if matches!(new.action, Action::Notice { .. }) && new.event != "pre-tool" {
-                return Err(AddError::NoticeNeedsPreTool);
-            }
+        Action::Engine { name } if name == PULSE && !crate::around::pulse::OFFERED => {
+            Some(AddError::UnknownEngineAction(name.clone()))
         }
-        Action::Engine { name } => {
-            if !ENGINE_ACTIONS.contains(&name.as_str()) {
-                return Err(AddError::UnknownEngineAction(name.clone()));
-            }
-        }
-        Action::Command { argv } => {
-            if argv.trim().is_empty() {
-                return Err(AddError::EmptyCommand);
-            }
-            let n = argv.chars().count();
-            if n > MAX_COMMAND {
-                return Err(AddError::CommandTooLong(n));
-            }
-        }
+        _ => None,
     }
-    if (!new.tool.is_empty() || !new.command.is_empty()) && !is_tool_event(&new.event) {
-        return Err(AddError::MatchNeedsToolEvent(new.event));
-    }
-    if !new.tool.is_empty() && !tool_name_ok(&new.tool) {
-        return Err(AddError::BadMatch(new.tool));
-    }
-    if !new.command.is_empty() && pattern_words(&new.command).is_empty() {
-        return Err(AddError::BadMatch(new.command));
-    }
-    let id = format!("H-{}", table.next);
-    table.next += 1;
-    table.entries.push(Entry {
-        id: id.clone(),
-        event: new.event,
-        tool: new.tool,
-        command: new.command,
-        action: new.action,
-        scope: new.scope,
-        end: new.end,
-        intent: new.intent,
-        by: new.by,
-        at: new.at,
-    });
-    Ok(id)
 }
 
-/// Takes an entry out. Returns whether it was there.
-pub fn remove(table: &mut Table, id: &str) -> bool {
-    let before = table.entries.len();
-    table.entries.retain(|e| e.id != id);
-    table.entries.len() != before
+/// The events the command names, in the order of the document.
+pub fn offered_events() -> Vec<&'static str> {
+    let watch = crate::around::watch::OFFERED.then_some(WATCH);
+    EVENTS.iter().copied().chain(watch).collect()
 }
 
-fn tool_name_ok(s: &str) -> bool {
-    s.split('|').all(|t| {
-        !t.is_empty()
-            && t.chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '*' | ':' | '.'))
-    })
+/// The engine actions the command names.
+pub fn offered_actions() -> Vec<&'static str> {
+    let offered = |a: &&str| *a != PULSE || crate::around::pulse::OFFERED;
+    ENGINE_ACTIONS.iter().copied().filter(offered).collect()
 }
 
 /// What a hook call knows about itself. Everything is plain data the dispatcher already has.
@@ -301,99 +58,16 @@ pub struct Call<'a> {
     pub tool: &'a str,
     /// The command line of a Bash-like call; empty for other tools.
     pub command: &'a str,
+    /// The file the call writes, relative to each folder it may be named from (`paths::written`); empty for a
+    /// call that writes none, a shell command included.
+    pub paths: &'a [String],
     pub session: &'a str,
+    /// The id of the agent that makes the call; empty for a session.
+    pub agent: &'a str,
     /// The role of the agent that makes the call, when the dispatcher resolved one.
     pub role: &'a str,
     /// The intent the session is tied to, as `space/intent`.
     pub intent: &'a str,
-}
-
-/// The words of a pattern: whitespace apart. A word is text with `*` standing for any run of characters.
-pub fn pattern_words(pattern: &str) -> Vec<&str> {
-    pattern.split_whitespace().collect()
-}
-
-/// Whether one word of a command fits one word of a pattern.
-fn word_fits(pattern: &str, word: &str) -> bool {
-    if !pattern.contains('*') {
-        return pattern == word;
-    }
-    let parts: Vec<&str> = pattern.split('*').collect();
-    let (first, last) = (parts[0], parts[parts.len() - 1]);
-    if !word.starts_with(first) || word.len() < first.len() + last.len() {
-        return false;
-    }
-    if !word.ends_with(last) {
-        return false;
-    }
-    let mut at = first.len();
-    let end = word.len() - last.len();
-    for mid in &parts[1..parts.len() - 1] {
-        match word[at..end].find(mid) {
-            Some(i) => at += i + mid.len(),
-            None => return false,
-        }
-    }
-    true
-}
-
-/// Whether the words of one command fit a pattern. The pattern's words are matched from the program word
-/// on; a last pattern word of `*` alone fits any rest, none included.
-pub fn words_fit(pattern: &str, words: &[String]) -> bool {
-    let pw = pattern_words(pattern);
-    if pw.is_empty() {
-        return false;
-    }
-    let words = command_words(words);
-    let open_end = pw.last() == Some(&"*");
-    let fixed = if open_end { pw.len() - 1 } else { pw.len() };
-    if words.len() < fixed || (!open_end && words.len() != fixed) {
-        return false;
-    }
-    pw[..fixed].iter().zip(&words).all(|(p, w)| word_fits(p, w))
-}
-
-/// The words of a simple command from its program word on, with the options of `git` that come before
-/// its subcommand left out (`git -C dir push` reads as `git push`).
-pub fn command_words(words: &[String]) -> Vec<String> {
-    let start = shellparse::program_index(words).unwrap_or(0);
-    let rest = &words[start.min(words.len())..];
-    let program = rest
-        .first()
-        .map(|w| w.rsplit('/').next().unwrap_or(w).to_string())
-        .unwrap_or_default();
-    let mut out = vec![program.clone()];
-    let mut i = 1;
-    if program == "git" {
-        while i < rest.len() {
-            let w = rest[i].as_str();
-            match w {
-                "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" => i += 2,
-                _ if w.starts_with("--git-dir=")
-                    || w.starts_with("--work-tree=")
-                    || w.starts_with("--namespace=")
-                    || w == "--no-pager"
-                    || w == "--no-replace-objects"
-                    || w == "--bare"
-                    || w == "--paginate"
-                    || w == "-P"
-                    || w == "-p" =>
-                {
-                    i += 1
-                }
-                _ => break,
-            }
-        }
-    }
-    out.extend(rest.iter().skip(i).cloned());
-    out
-}
-
-/// Whether any command of the line fits the pattern.
-pub fn line_fits(pattern: &str, line: &str) -> bool {
-    shellparse::commands(line)
-        .iter()
-        .any(|p| words_fit(pattern, &p.words))
 }
 
 fn tool_fits(tools: &str, tool: &str) -> bool {
@@ -409,37 +83,79 @@ pub fn scope_fits(scope: &Scope, call: &Call) -> bool {
     }
 }
 
-/// Whether an entry applies to the call: the event, the tool, the command, the scope, the end.
-/// `gate_approved` says whether a named gate is approved; it is asked only for an entry that ends at one.
-pub fn applies(e: &Entry, call: &Call, gate_approved: &dyn Fn(&str) -> bool) -> bool {
+/// Whether an entry is about the call: the event, the tool, the command, the path, the scope, the intent. Whether
+/// it has ended is not asked here. `line` is the command line the entry is held against.
+fn matches(e: &Entry, call: &Call, line: &Line) -> bool {
     if e.event != call.event || !scope_fits(&e.scope, call) {
         return false;
     }
     if !tool_fits(&e.tool, call.tool) {
         return false;
     }
-    if !e.command.is_empty() && (call.command.is_empty() || !line_fits(&e.command, call.command)) {
+    if !e.command.is_empty() && !line.fits(&e.command) {
+        return false;
+    }
+    if !e.path.is_empty() && !call.paths.iter().any(|p| path_patterns::fits(&e.path, p)) {
         return false;
     }
     // An entry made for one intent speaks only in a session tied to it.
-    if !e.intent.is_empty() && !call.intent.is_empty() && e.intent != call.intent {
-        return false;
-    }
-    match &e.end {
-        End::Gate { name } => !gate_approved(name),
-        _ => true,
-    }
+    e.intent.is_empty() || call.intent.is_empty() || e.intent == call.intent
 }
 
-/// The entries of the table that fire for a call, in table order.
+/// Whether an entry applies to the call: it is about the call and has not ended. `gate_approved` says whether a
+/// named gate is approved; it is asked only for an entry that ends at one.
+fn applies(
+    e: &Entry,
+    call: &Call,
+    line: &Line,
+    gate_approved: &dyn Fn(&Entry, &str) -> bool,
+) -> bool {
+    matches(e, call, line)
+        && match &e.end {
+            End::Gate { name } => !gate_approved(e, name),
+            _ => true,
+        }
+}
+
+/// The first refusing entry that stops a call, in table order. One with a field this engine does not know refuses
+/// nothing.
+///
+/// `gate_approved` gets the entry whose gate it is, because the gate is one of the entry's intent and not of the
+/// caller's. `None` is a gate that could not be looked up, and lets the call through. `free` says whether the
+/// caller is free of this one entry, for example because it set it: the entries after it are still asked. Both are
+/// asked only for an entry that matches. An entry that ends `once` is taken out by whoever acts on the answer.
+///
+/// `lines` are the command lines the call runs, one of which has to fit; one empty line for a call that runs none.
+pub fn refusing<'a>(
+    table: &'a [Entry],
+    call: &Call,
+    lines: &[Line],
+    gate_approved: &mut dyn FnMut(&Entry, &str) -> Option<bool>,
+    free: &mut dyn FnMut(&Entry) -> bool,
+) -> Option<&'a Entry> {
+    table
+        .iter()
+        .filter(|e| e.may_stop() && lines.iter().any(|l| matches(e, call, l)))
+        .find(|e| {
+            let stands = match &e.end {
+                End::Gate { name } => gate_approved(e, name) == Some(false),
+                _ => true,
+            };
+            stands && !free(e)
+        })
+}
+
+/// The entries of the table that fire for a call, in table order. A refusing entry never fires: it answers
+/// before the call (`hook::refuse`).
 pub fn select<'a>(
     table: &'a [Entry],
     call: &Call,
-    gate_approved: &dyn Fn(&str) -> bool,
+    gate_approved: &dyn Fn(&Entry, &str) -> bool,
 ) -> Vec<&'a Entry> {
+    let line = Line::new(call.command);
     table
         .iter()
-        .filter(|e| applies(e, call, gate_approved))
+        .filter(|e| !e.is_refusal() && applies(e, call, &line, gate_approved))
         .collect()
 }
 
@@ -469,13 +185,9 @@ pub fn stop_may_turn_back(
     }
 }
 
-/// A session id as a file name: letters, digits, `-` and `_` only, or `None`.
-pub fn safe_name(s: &str) -> Option<&str> {
-    (!s.is_empty()
-        && s.len() <= 128
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-    .then_some(s)
+/// Whether the text can be the type of an agent. One that came with a plugin holds a colon.
+pub fn is_role(s: &str) -> bool {
+    s.split(':').all(|part| safe_name(part).is_some())
 }
 
 /// The mark of a stop turned back: the second of the day it happened, kept in `stop-fired/<session>`.
@@ -498,40 +210,34 @@ pub fn write_stop_mark(state: &Path, session: &str, now_secs: u64) -> std::io::R
     )
 }
 
-/// Marks that the harness called an event, once. One `stat` when it is marked already.
-pub fn mark_reached(state: &Path, event: &str) {
-    let Some(name) = safe_name(event) else {
-        return;
-    };
-    let dir = state.join("hooks.reached");
-    let file = dir.join(name);
-    if file.exists() {
-        return;
+/// Keeps that the command of an entry ran past its time, for `bf hooks list`.
+pub fn mark_stopped(state: &Path, id: &str) {
+    if let Some(name) = safe_name(id) {
+        let _ = util::atomic_write(&state.join("hooks.stopped").join(name), b"");
     }
-    let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(file);
 }
 
-/// The events that the harness has never called, among the engine's own.
-pub fn unreached(state: &Path, events: &[&'static str]) -> Vec<&'static str> {
-    events
-        .iter()
-        .copied()
-        .filter(|e| !state.join("hooks.reached").join(e).exists())
-        .collect()
+/// The command ran to its end this time.
+pub fn clear_stopped(state: &Path, id: &str) {
+    if let Some(name) = safe_name(id) {
+        let _ = std::fs::remove_file(state.join("hooks.stopped").join(name));
+    }
 }
 
-/// The ids of the gates of a set, for callers that hold the approved names as a set.
-pub fn approved_in(set: &BTreeSet<String>) -> impl Fn(&str) -> bool + '_ {
-    move |g| set.contains(g)
+pub fn was_stopped(state: &Path, id: &str) -> bool {
+    safe_name(id).is_some_and(|n| state.join("hooks.stopped").join(n).exists())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
+    use std::path::PathBuf;
+
+    /// Whether any command of the line fits the pattern.
+    fn line_fits(pattern: &str, line: &str) -> bool {
+        Line::new(line).fits(pattern)
+    }
 
     fn words(s: &str) -> Vec<String> {
         s.split_whitespace().map(String::from).collect()
@@ -542,6 +248,7 @@ mod tests {
             event: event.into(),
             tool: String::new(),
             command: String::new(),
+            path: String::new(),
             action,
             scope: Scope::Everyone,
             end: End::Always,
@@ -562,7 +269,7 @@ mod tests {
         }
     }
 
-    fn never(_: &str) -> bool {
+    fn never(_: &Entry, _: &str) -> bool {
         false
     }
 
@@ -798,19 +505,19 @@ mod tests {
         };
         add(&mut t, e).unwrap();
         let asked = std::cell::Cell::new(0);
-        let open = |_: &str| {
+        let open = |_: &Entry, _: &str| {
             asked.set(asked.get() + 1);
             false
         };
         assert_eq!(select(&t.entries, &call("stop"), &open).len(), 1);
         assert_eq!(asked.get(), 1);
-        let done = |g: &str| g == "design";
+        let done = |_: &Entry, g: &str| g == "design";
         assert!(select(&t.entries, &call("stop"), &done).is_empty());
         // An entry with no gate never asks.
         let mut u = Table::default();
         add(&mut u, new("stop", rem("a"))).unwrap();
         let asked = std::cell::Cell::new(0);
-        let open = |_: &str| {
+        let open = |_: &Entry, _: &str| {
             asked.set(asked.get() + 1);
             false
         };
@@ -853,11 +560,14 @@ mod tests {
     #[test]
     fn an_event_is_marked_reached_once_and_listed_until_then() {
         let dir = tempdir("reached");
-        assert_eq!(unreached(&dir, &["stop", "start"]), vec!["stop", "start"]);
+        assert_eq!(
+            never_called(&dir, &["stop", "start"]),
+            vec!["stop", "start"]
+        );
         mark_reached(&dir, "stop");
         mark_reached(&dir, "stop");
         mark_reached(&dir, "../bad");
-        assert_eq!(unreached(&dir, &["stop", "start"]), vec!["start"]);
+        assert_eq!(never_called(&dir, &["stop", "start"]), vec!["start"]);
     }
 
     fn tempdir(name: &str) -> PathBuf {
@@ -867,5 +577,257 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    fn refuse(tool: &str, command: &str, path: &str) -> New {
+        let mut n = new("pre-tool", Action::Refuse { text: "off".into() });
+        (n.tool, n.command, n.path) = (tool.into(), command.into(), path.into());
+        n
+    }
+
+    #[test]
+    fn a_table_of_version_1_reads_and_the_next_write_gives_it_todays_version() {
+        let dir = tempdir("v1");
+        let old = r#"{"version":1,"next":5,"entries":[{"id":"H-4","event":"stop",
+            "action":{"kind":"reminder","text":"x"},"scope":{"kind":"everyone"},
+            "end":{"kind":"always"},"by":"s","at":"2026-01-01T00:00:00Z"}]}"#;
+        std::fs::write(path(&dir), old).unwrap();
+        let Read::Table(mut t) = read(&dir) else {
+            panic!("a table of version 1 reads")
+        };
+        assert_eq!((t.version, t.entries[0].id.as_str()), (VERSION, "H-4"));
+        assert_eq!(select(&t.entries, &call("stop"), &never).len(), 1);
+        assert_eq!(add(&mut t, refuse("Bash", "", "")).unwrap(), "H-5");
+        write(&dir, &t).unwrap();
+        assert_eq!(read(&dir), Read::Table(t));
+    }
+
+    #[test]
+    fn a_refusing_entry_needs_a_text_a_match_and_the_event_before_a_tool() {
+        let mut t = Table::default();
+        assert_eq!(
+            add(&mut t, refuse("", "", "")),
+            Err(AddError::RefuseNeedsMatch)
+        );
+        let mut n = refuse("Bash", "", "");
+        n.action = Action::Refuse { text: " ".into() };
+        assert_eq!(add(&mut t, n), Err(AddError::EmptyText));
+        let mut n = refuse("Bash", "", "");
+        n.event = "post-tool".into();
+        assert_eq!(add(&mut t, n), Err(AddError::RefuseNeedsPreTool));
+        assert_eq!(
+            add(&mut t, refuse("", "", "../up")),
+            Err(AddError::BadMatch("../up".into()))
+        );
+        for n in [
+            refuse("Bash", "", ""),
+            refuse("", "git push *", ""),
+            refuse("", "", "crates/bf"),
+        ] {
+            add(&mut t, n).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_command_pattern_that_begins_with_a_wildcard_is_no_entry() {
+        let mut t = Table::default();
+        for p in ["*frozen*", "*", " * push", "*/git push"] {
+            let no = Err(AddError::OpenMatch(p.into()));
+            assert_eq!(add(&mut t, refuse("Bash", p, "")), no, "{p}");
+        }
+        assert!(t.entries.is_empty());
+        for p in ["touch frozen*", "touch *frozen*", "c*go build"] {
+            add(&mut t, refuse("", p, "")).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_command_pattern_that_no_command_fits_is_no_entry_and_the_form_that_works_is_named() {
+        for (p, forms) in [
+            ("/usr/bin/git push*", &["git push*"][..]),
+            ("./build.sh *", &["build.sh *"]),
+            ("cd src && git push*", &["cd src", "git push*"]),
+            ("make x; make x", &["make x"]),
+            ("git -C src push*", &["git push*"]),
+            ("FOO=1 make*", &["make*"]),
+            ("echo x > frozen*", &["echo x"]),
+            ("git commit -m 'a; b'*", &["git commit -m a**b*"]),
+            ("scripts/*", &[]),
+        ] {
+            let mut t = Table::default();
+            let forms: Vec<String> = forms.iter().map(|f| f.to_string()).collect();
+            let no = Err(AddError::DeadMatch(p.into(), forms.clone()));
+            assert_eq!(add(&mut t, refuse("", p, "")), no, "{p}");
+            // No command does fit it, and each form that is named is taken and fits the line.
+            assert!(!line_fits(p, p), "{p}");
+            for f in forms {
+                assert!(line_fits(&f, p), "{f}");
+                add(&mut t, refuse("", &f, "")).unwrap();
+            }
+        }
+        for p in [
+            "git push *",
+            "git push*",
+            "git --version",
+            "git *",
+            "make",
+            "npm run *:prod",
+            "rm -rf src/*",
+            "bf verify run *",
+            "cargo test -- --ignored*",
+            "echo $HOME*",
+            "ls [ab]*",
+            "MAKE*",
+        ] {
+            assert!(add(&mut Table::default(), refuse("", p, "")).is_ok(), "{p}");
+        }
+    }
+
+    /// The entry that stops a call of somebody who is free of none.
+    fn stopped<'a>(table: &'a [Entry], c: &Call) -> Option<&'a Entry> {
+        refusing(
+            table,
+            c,
+            &[Line::new(c.command)],
+            &mut |_, _| Some(false),
+            &mut |_| false,
+        )
+    }
+
+    #[test]
+    fn a_caller_free_of_one_entry_is_stopped_by_the_next() {
+        let mut t = Table::default();
+        add(&mut t, refuse("Bash", "", "")).unwrap();
+        add(&mut t, refuse("Bash", "git push *", "")).unwrap();
+        let mut c = call("pre-tool");
+        c.tool = "Bash";
+        c.command = "git push origin";
+        let gate = &mut |_: &Entry, _: &str| Some(false);
+        let hit = refusing(&t.entries, &c, &[Line::new(c.command)], gate, &mut |e| {
+            e.id == "H-1"
+        });
+        assert_eq!(hit.unwrap().id, "H-2");
+        assert!(refusing(&t.entries, &c, &[Line::new(c.command)], gate, &mut |_| true).is_none());
+    }
+
+    #[test]
+    fn a_refusing_entry_stands_only_while_its_gate_is_known_to_be_open() {
+        let mut t = Table::default();
+        let mut n = refuse("Bash", "", "");
+        n.end = End::Gate {
+            name: "design".into(),
+        };
+        n.intent = "default/first".into();
+        add(&mut t, n).unwrap();
+        let mut c = call("pre-tool");
+        c.tool = "Bash";
+        for (approved, stops) in [(Some(false), true), (Some(true), false), (None, false)] {
+            let hit = refusing(
+                &t.entries,
+                &c,
+                &[Line::new(c.command)],
+                &mut |e, gate| {
+                    assert_eq!((e.intent.as_str(), gate), ("default/first", "design"));
+                    approved
+                },
+                &mut |_| false,
+            );
+            assert_eq!(hit.is_some(), stops, "{approved:?}");
+        }
+    }
+
+    #[test]
+    fn no_option_of_git_hides_its_subcommand() {
+        for line in [
+            "git --no-optional-locks push o",
+            "git --exec-path=/x push o",
+            "git --literal-pathspecs push o",
+            "git --no-advice push o",
+            "git --config-env=a=b push o",
+        ] {
+            assert!(line_fits("git push *", line), "{line}");
+        }
+        assert!(line_fits("git --version", "git --version"));
+    }
+
+    #[test]
+    fn a_refusing_entry_answers_for_what_it_matches_and_never_fires_as_a_notice() {
+        let mut t = Table::default();
+        add(&mut t, refuse("", "", "crates/bf")).unwrap();
+        add(&mut t, refuse("", "git push *", "")).unwrap();
+        let mut c = call("pre-tool");
+        c.tool = "Write";
+        let inside = ["crates/bf/src/a.rs".to_string()];
+        c.paths = &inside;
+        assert_eq!(stopped(&t.entries, &c).unwrap().id, "H-1");
+        assert!(select(&t.entries, &c, &never).is_empty());
+        let outside = ["docs/a.md".to_string()];
+        c.paths = &outside;
+        assert!(stopped(&t.entries, &c).is_none());
+        // A shell command names no file, so a path never matches it.
+        c.paths = &[];
+        c.tool = "Bash";
+        c.command = "git push origin";
+        assert_eq!(stopped(&t.entries, &c).unwrap().id, "H-2");
+    }
+
+    #[test]
+    fn an_entry_with_an_unknown_field_refuses_nothing_and_keeps_the_field() {
+        let dir = tempdir("unknown");
+        let mut t = Table::default();
+        add(&mut t, refuse("Bash", "", "")).unwrap();
+        t.entries[0]
+            .unknown
+            .insert("only_on".into(), serde_json::json!("Monday"));
+        write(&dir, &t).unwrap();
+        assert_eq!(read(&dir), Read::Table(t));
+        let mut c = call("pre-tool");
+        c.tool = "Bash";
+        assert!(stopped(&entries(&dir), &c).is_none());
+        // The same inside each part that is an object of its own.
+        for part in ["action", "scope", "end"] {
+            let mut t = Table::default();
+            add(&mut t, refuse("Bash", "", "")).unwrap();
+            assert!(stopped(&t.entries, &c).is_some());
+            let mut v = as_json(&t).unwrap();
+            v["entries"][0][part]["only_on"] = serde_json::json!("Monday");
+            std::fs::write(path(&dir), v.to_string()).unwrap();
+            let Read::Table(t) = read(&dir) else {
+                panic!("{part}: the table still reads")
+            };
+            assert!(stopped(&t.entries, &c).is_none(), "{part}");
+            write(&dir, &t).unwrap();
+            let kept: Value =
+                serde_json::from_str(&std::fs::read_to_string(path(&dir)).unwrap()).unwrap();
+            assert_eq!(kept, v, "{part}");
+        }
+    }
+
+    #[test]
+    fn the_watch_takes_reminders_and_commands_and_the_pulse_belongs_to_the_stop() {
+        let mut t = Table::default();
+        let engine = |name: &str| Action::Engine { name: name.into() };
+        add(&mut t, new(WATCH, rem("look at the disk"))).unwrap();
+        add(&mut t, new(WATCH, Action::Command { argv: "df".into() })).unwrap();
+        assert_eq!(
+            add(&mut t, new(WATCH, engine("ledger"))),
+            Err(AddError::WatchAction)
+        );
+        assert_eq!(
+            add(&mut t, new(WATCH, Action::Notice { text: "x".into() })),
+            Err(AddError::NoticeNeedsPreTool)
+        );
+        add(&mut t, new("stop", engine(PULSE))).unwrap();
+        assert_eq!(
+            add(&mut t, new("start", engine(PULSE))),
+            Err(AddError::PulseNeedsStop("start".into()))
+        );
+    }
+
+    #[test]
+    fn a_star_at_the_end_of_a_pattern_takes_the_rest_of_the_line() {
+        assert!(line_fits("git push*", "git push origin main"));
+        assert!(line_fits("git push*", "git -C dir push"));
+        assert!(!line_fits("git push*", "git pull origin"));
     }
 }

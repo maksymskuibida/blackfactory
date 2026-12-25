@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a covered line holds a private name or path of a list kept outside git (C-44).
+"""Fail when a covered line holds a private name or path of a list kept outside git.
 
     python3 tools/harness-scan/private_names.py <engine repo> <workspace> <names file>
 

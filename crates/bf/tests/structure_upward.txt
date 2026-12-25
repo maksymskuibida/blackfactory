@@ -1,0 +1,3 @@
+# How many items of higher boxes each file uses. Only lower or delete. `old.rs 9: old.rs 5, new.rs 4` records that a
+# part moved to `new.rs`: the parts add up to the ceiling, which never rises. A
+# function that is cut in parts which use the same items ends the line with `(+2 cut name)`. See structure_ratchet.rs.

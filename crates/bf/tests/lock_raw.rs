@@ -1,7 +1,7 @@
-//! U-204 (C-48, D-244): the holds the log's own code takes, moved into `lock::raw`, keep their rank,
+//! The holds the log's own code takes, moved into `lock::raw`, keep their rank,
 //! their wait and their holder note.
 
-mod common;
+use crate::common;
 use common::*;
 use std::fs;
 
@@ -25,8 +25,7 @@ fn fixture() -> (Fx, Project) {
 fn lock_raw_the_holds_keep_the_one_order() {
     let (_fx, p) = fixture();
     {
-        let _e = lock::engine(&p, "x").unwrap();
-        let _r = raw::repo(&p, "code", "x").unwrap();
+        let _r = lock::repo(&p, "code", "x").unwrap();
         let _w = raw::workspace(&p, "x").unwrap();
         let _l = raw::intent_log(&p, "x").unwrap();
         // The same lock again is the same hold.
@@ -36,8 +35,7 @@ fn lock_raw_the_holds_keep_the_one_order() {
     let _l = raw::intent_log(&p, "x").unwrap();
     assert!(raw::workspace(&p, "x").is_err());
     assert!(raw::workspace_shared(&p, "x").is_err());
-    assert!(raw::repo(&p, "code", "x").is_err());
-    assert!(lock::engine(&p, "x").is_err());
+    assert!(lock::repo(&p, "code", "x").is_err());
 }
 
 #[test]
@@ -67,7 +65,7 @@ fn lock_raw_the_holds_share_the_file_of_the_base_locks() {
     let w2 = lock::workspace(&p, "x").unwrap();
     drop(w2);
     drop(w);
-    let r = raw::repo(&p, "code", "x").unwrap();
+    let r = lock::repo(&p, "code", "x").unwrap();
     assert!(lock::inspect(&p.repo_lock_path("code")).held);
     drop(r);
     assert!(!lock::inspect(&p.repo_lock_path("code")).held);

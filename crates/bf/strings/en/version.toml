@@ -1,5 +1,5 @@
 # Strings of the group `version`: keys are quoted and flat, `"cli.version.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
 "cli.version.test_seam_build" = "This is a test build: the account's home can be replaced by BF_TEST_ACCOUNT_HOME. It is not for real work."
 "cli.doctor.test_seam_build" = "This is a test build: the account's home can be replaced by BF_TEST_ACCOUNT_HOME. It is not for real work."

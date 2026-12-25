@@ -3,326 +3,105 @@
 //! Each command lives in a module of its own under `cli/`; this file keeps the argument type, the entry
 //! point, `dispatch` and the helpers several commands share.
 
+/// `println!`, `print!`, `eprintln!` and `eprint!` for the commands. Those of the standard library stop the program
+/// with a panic when the reader is gone (`bf log | head -1`). Here what the reader does not take is dropped, and the
+/// command goes on to its own end and exit code.
+macro_rules! println {
+    ($($part:tt)*) => { $crate::cli::write_out(&mut ::std::io::stdout(), format_args!($($part)*), "\n") };
+}
+macro_rules! print {
+    ($($part:tt)*) => { $crate::cli::write_out(&mut ::std::io::stdout(), format_args!($($part)*), "") };
+}
+macro_rules! eprintln {
+    ($($part:tt)*) => { $crate::cli::write_out(&mut ::std::io::stderr(), format_args!($($part)*), "\n") };
+}
+macro_rules! eprint {
+    ($($part:tt)*) => { $crate::cli::write_out(&mut ::std::io::stderr(), format_args!($($part)*), "") };
+}
+
 mod absent;
-mod amend;
-mod ask;
-mod brief;
-mod checkpoint;
-mod clean;
-mod cost;
+mod answers;
+pub(crate) mod cleanup_cmd;
+mod cloud;
 mod doctor;
-mod evidence;
-mod gate;
+mod duty_cmd;
+mod flow_cmd;
+
 mod group;
 mod guard;
-mod handin;
+mod handback_cmd;
+pub(crate) mod harness_cmd;
 mod head;
 mod help;
-mod hook;
-mod human_turn;
-mod id;
+pub(crate) mod hook;
+mod hooks_cmd;
+pub(crate) mod human_turn;
 mod init;
-mod ledger;
+mod job_cmd;
+pub(crate) mod ledger_cmd;
 mod log;
-mod map;
-mod mockup;
-mod next;
+mod oldrun;
 mod page;
-mod plan;
-mod policy;
-mod record;
-mod repair;
+mod pulse_cmd;
 mod repo;
-mod report;
-mod review;
-mod run;
+mod rule_cmd;
 mod status;
-mod stuck;
-mod test_mode;
-mod unit;
-mod view;
+pub(crate) mod sync_cmd;
+pub(crate) mod table;
+mod verify;
 
 mod audit;
 mod intent;
-mod knowledge;
-mod rules;
 mod space;
-mod waiting;
+pub(crate) mod views_cmd;
+mod watch_cmd;
 
+pub use crate::base::args::Args;
+pub(crate) use crate::base::args::{pretty, read_stdin, start_dir, what};
+use crate::base::commands::{self, Session};
 use crate::events;
-use crate::refusal::{refuse, Fail, R};
-use crate::schema;
+use crate::hook::MakeCx;
+use crate::refusal::{Fail, R};
+use crate::statecache::Cx;
 use crate::store::Project;
+use crate::verify::tokens;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::Read;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const VALUE_FLAGS: &[&str] = &[
-    "file",
-    "dir",
-    "changes",
-    "kind",
-    "unit",
-    "result",
-    "role",
-    "check",
-    "note",
-    "findings",
-    "cost",
-    "ref",
-    "template",
-    "covers",
-    "canvas",
-    "out",
-    "checkpoint",
-    "tail",
-    "name",
-    "outcome",
-    "says",
-    "branch",
-    "stage",
-    "subject",
-    "title",
-    "context",
-    "options",
-    "reason",
-    "judgment",
-    "why",
-    "word",
-    "scope",
-    "quote",
-    "for",
-    "token",
-    "model",
-    "attempt",
-    "judge",
-    "accept",
-    "rerun",
-    "skip",
-    "flaky",
-    "decline",
-    "fix-findings",
-    "answers",
-    "severity",
-    "text",
-    "edit",
-    "resolve",
-    "fix-quote",
-    "need-files",
-    "verdict",
-    "revert",
-    "wave",
-    "root",
-    "space",
-    "intent",
-    "C",
-    "put-back",
-    "count",
-    "read",
-    "follow-up",
-];
-
-#[derive(Clone, Debug)]
-pub struct Args {
-    pub pos: Vec<String>,
-    pub flags: HashMap<String, String>,
-    pub bools: HashSet<String>,
-    /// Every value of each value flag, in order, for a flag that may be given more than once.
-    pub multi: HashMap<String, Vec<String>>,
-    pub rest: Vec<String>,
-    /// The context of the command: the space and the intent it acts on, set once before it runs.
-    pub ctx: Option<crate::session::Ctx>,
+/// The context of a command. `main_with` sets it before any command runs; an `Args` made by hand has the one the
+/// flags give, over no workspace.
+pub fn context_of(args: &Args) -> R<crate::session::Ctx> {
+    match &args.ctx {
+        Some(c) => Ok(c.clone()),
+        None => resolve_ctx(args),
+    }
 }
 
-impl Args {
-    pub fn parse(raw: &[String]) -> Args {
-        let mut a = Args {
-            pos: vec![],
-            flags: HashMap::new(),
-            bools: HashSet::new(),
-            multi: HashMap::new(),
-            rest: vec![],
-            ctx: None,
-        };
-        let mut i = 0;
-        while i < raw.len() {
-            let x = &raw[i];
-            if x == "--" {
-                a.rest = raw[i + 1..].to_vec();
-                break;
-            }
-            if let Some(f) = x.strip_prefix("--") {
-                if let Some((k, v)) = f.split_once('=') {
-                    a.flags.insert(k.to_string(), v.to_string());
-                    a.multi
-                        .entry(k.to_string())
-                        .or_default()
-                        .push(v.to_string());
-                } else if VALUE_FLAGS.contains(&f)
-                    && i + 1 < raw.len()
-                    // `--judge` is a switch of the judge's findings turn when a flag follows it.
-                    && !(f == "judge" && raw[i + 1].starts_with("--"))
-                {
-                    a.flags.insert(f.to_string(), raw[i + 1].clone());
-                    a.multi
-                        .entry(f.to_string())
-                        .or_default()
-                        .push(raw[i + 1].clone());
-                    i += 1;
-                } else {
-                    a.bools.insert(f.to_string());
-                }
-            } else if x == "-C" && i + 1 < raw.len() {
-                a.flags.insert("C".into(), raw[i + 1].clone());
-                i += 1;
-            } else {
-                a.pos.push(x.clone());
-            }
-            i += 1;
-        }
-        a
-    }
-    pub(crate) fn flag(&self, k: &str) -> Option<&str> {
-        self.flags.get(k).map(|x| x.as_str())
-    }
-    /// The context of this command. `main_with` sets it before any command runs; an `Args` made
-    /// by hand has the one the flags give, over no workspace.
-    pub fn context(&self) -> R<crate::session::Ctx> {
-        match &self.ctx {
-            Some(c) => Ok(c.clone()),
-            None => resolve_ctx(self),
+/// Write a text to the reader of the command. A reader that is gone is no failure; any other error stops the program,
+/// as the macros of the standard library do.
+pub(crate) fn write_out(to: &mut dyn Write, text: std::fmt::Arguments, end: &str) {
+    if let Err(e) = to.write_fmt(format_args!("{text}{end}")) {
+        if e.kind() != std::io::ErrorKind::BrokenPipe {
+            panic!("{e}");
         }
     }
-    pub(crate) fn has(&self, k: &str) -> bool {
-        self.bools.contains(k)
-    }
-    pub(crate) fn need(&self, k: &str, what: &str) -> R<&str> {
-        self.flag(k).ok_or_else(|| {
-            crate::refusal::from_key("cli.need_flag", &[("flag", k), ("what", what)])
-        })
-    }
-    pub(crate) fn pos_at(&self, i: usize, what: &str) -> R<&str> {
-        self.pos
-            .get(i)
-            .map(|x| x.as_str())
-            .ok_or_else(|| crate::refusal::from_key("cli.need_arg", &[("what", what)]))
-    }
-}
-
-/// What a missing flag or argument is, named by its key `cli.what.<name>`.
-pub(crate) fn what(name: &str) -> String {
-    crate::strings::t(&format!("cli.what.{name}"), &[])
-}
-
-/// The judge's turn on findings (R-75): `--judge --list --token T` prints the token's findings, and
-/// `--judge --file - --token T --model M` takes the verdict.
-pub(crate) fn judge_findings(
-    p: &Project,
-    args: &Args,
-    command_kind: &str,
-    subject: &str,
-) -> R<Value> {
-    let token = args.flag("token");
-    if args.has("list") {
-        return crate::judge::findings::list(p, subject, token);
-    }
-    let source = args.need(
-        "file",
-        &crate::strings::t("judge_findings.cli.need_file", &[]),
-    )?;
-    let model = args.need(
-        "model",
-        &crate::strings::t("judge_findings.cli.need_model", &[]),
-    )?;
-    crate::artifacts::require(
-        p,
-        crate::artifacts::VERDICT_FINDINGS,
-        &json!({"file": source, "model": model}),
-    )?;
-    crate::judge::findings::verdict(p, command_kind, subject, source, token, model)
-}
-
-/// The judge's forms of `bf unit release <U-n>` and `bf checkpoint release <K-n>` (R-75): `--judge --list
-/// --token T`, or the verdict with `--judge --file - --token T --model M`.
-pub(crate) fn judge_release(
-    p: &Project,
-    args: &Args,
-    command_kind: &str,
-    subject: &str,
-) -> R<Value> {
-    if !args.has("judge") {
-        return Err(refuse(
-            crate::strings::t("sweep_cli.join.judge_release.1", &[("command_kind", command_kind), ("subject", subject)]),
-            crate::strings::t("sweep_cli.join.judge_release.2", &[]),
-            &["Release a parked review or fix in the human's words with `bf checkpoint review <K> --release --quote \"<their words>\"` or `bf checkpoint fix <K> --release --quote \"<their words>\"`."],
-            crate::strings::t("sweep_cli.join.result_printed", &[]),
-        ));
-    }
-    let token = args.flag("token");
-    if args.has("list") {
-        return crate::judge::release::list(p, subject, token);
-    }
-    let source = args.need(
-        "file",
-        &crate::strings::t("judge_findings.cli.need_file", &[]),
-    )?;
-    let model = args.need(
-        "model",
-        &crate::strings::t("judge_findings.cli.need_model", &[]),
-    )?;
-    crate::artifacts::require(
-        p,
-        crate::artifacts::VERDICT_RELEASE,
-        &json!({"file": source, "model": model}),
-    )?;
-    crate::judge::release::verdict(p, command_kind, subject, source, token, model)
-}
-
-pub(crate) fn read_stdin() -> String {
-    let mut s = String::new();
-    let _ = std::io::stdin().read_to_string(&mut s);
-    s
-}
-
-pub(crate) fn read_data_in(p: &Project, path: &str) -> R<Value> {
-    let safe = p.safe_input(Path::new(path))?;
-    read_data(&safe.to_string_lossy())
-}
-
-pub(crate) fn read_data(path: &str) -> R<Value> {
-    let text = fs::read_to_string(path).map_err(|e| {
-        crate::refusal::from_key(
-            "cli.read_data.unreadable",
-            &[("path", path), ("error", &e.to_string())],
-        )
-    })?;
-    if path.ends_with(".json") {
-        serde_json::from_str(&text).map_err(|e| {
-            crate::refusal::from_key(
-                "cli.read_data.json",
-                &[("path", path), ("error", &e.to_string())],
-            )
-        })
-    } else {
-        toml::from_str(&text).map_err(|e| {
-            crate::refusal::from_key(
-                "cli.read_data.toml",
-                &[("path", path), ("error", &e.to_string())],
-            )
-        })
-    }
-}
-
-pub(crate) fn pretty(v: &Value) -> String {
-    serde_json::to_string_pretty(v).unwrap_or_default()
 }
 
 /// Entry point used by the binary and by in-process tests. Returns the exit code.
 pub fn main_with(raw: Vec<String>) -> i32 {
     let mut args = Args::parse(&raw);
     let json_mode = args.has("json");
+    // A word of the old flow gets the one answer of the table before anything else is read or resolved.
+    if let Some(sentence) = table::old_answer(&args).filter(|_| !help::asked_of_a_command(&args)) {
+        if json_mode {
+            println!("{}", pretty(&json!({"ok": false, "refused": sentence})));
+        } else {
+            eprintln!("{sentence}");
+        }
+        return 2;
+    }
     // The harness ends a hook at its limit (5 s for the prompt hook): every lock the hook takes, from its
     // first step on, waits within one shared part of that limit.
     let cap = match args.pos.first().map(|x| x.as_str()) {
@@ -334,8 +113,10 @@ pub fn main_with(raw: Vec<String>) -> i32 {
         crate::turn_spool::note_start();
     }
     let _cap = cap.map(crate::lock::cap_wait);
-    // Every command asks the account database once, through the resolver, whatever its path (T-16).
+    // Every command asks the account database once, through the resolver, whatever its path.
     let _ = crate::session::home::account_home();
+    // The ties of the sessions and the current intent, which say what the command acts on, may have to come first.
+    state_ready(&args);
     let code = match resolve_ctx(&args) {
         Ok(c) => {
             args.ctx = Some(c);
@@ -346,6 +127,10 @@ pub fn main_with(raw: Vec<String>) -> i32 {
             fail_code(&args, json_mode, f)
         }
     };
+    for line in crate::project::kept::to_say() {
+        eprintln!("{line}");
+    }
+    heard(&args, code);
     #[cfg(feature = "test_seam")]
     seam_stats();
     code
@@ -353,12 +138,12 @@ pub fn main_with(raw: Vec<String>) -> i32 {
 
 /// A test build writes the count of log loads and of real reads to the file `BF_TEST_LOAD_STATS` names.
 /// It also writes the count of calls to the account database and the time of the call to the file
-/// `BF_TEST_ACCOUNT_STATS` names, for the timing test of T-16.
+/// `BF_TEST_ACCOUNT_STATS` names, for the timing test of the lookup.
 #[cfg(feature = "test_seam")]
 fn seam_stats() {
     use crate::session::home;
     if let Some(path) = std::env::var_os("BF_TEST_LOAD_STATS") {
-        let (loads, reads) = crate::events::remembered::counts();
+        let (loads, reads) = crate::log::remembered::counts();
         let mut v = crate::loadstats::totals();
         v["loads"] = json!(loads);
         v["reads"] = json!(reads);
@@ -376,78 +161,43 @@ fn seam_stats() {
     let _ = fs::write(path, v.to_string());
 }
 
-/// The briefs folder's files with their modified time and size, before a command runs.
-type BriefSnap = HashMap<PathBuf, (Option<std::time::SystemTime>, u64)>;
-
-fn brief_snapshot(dir: &Path) -> BriefSnap {
-    let mut m = HashMap::new();
-    if let Ok(rd) = fs::read_dir(dir) {
-        for e in rd.flatten() {
-            let path = e.path();
-            if path.extension().and_then(|x| x.to_str()) != Some("md") {
-                continue;
-            }
-            if let Ok(md) = e.metadata() {
-                m.insert(path, (md.modified().ok(), md.len()));
-            }
-        }
+/// Note which messages of the human were there when a command said "no" to a log.
+fn heard(args: &Args, code: i32) {
+    if !commands::is_heard(args) {
+        return;
     }
-    m
+    if let Ok(p) = project_unchecked(args) {
+        crate::upkeep::told::after_a_command(&p, code != 0);
+    }
 }
 
-/// Runs a command; while the run's human-absent flag is on after it, each brief the command wrote
-/// carries the engine's instruction (R-74). The hook commands are left alone.
-fn dispatch_stamped(args: &Args) -> R<()> {
+/// Bring the state folder to what the log says before anything reads it: made again when it says nothing of the
+/// project, and with the lines that came from elsewhere since the last command. Whatever goes wrong here is no
+/// failure of the command: a machine whose rebuild failed answers as a reader and says why, and a log that does not
+/// verify is refused by what rests on it.
+fn state_ready(args: &Args) {
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    if matches!(
-        cmd,
-        "" | "guard" | "human-turn" | "init" | "help" | "version" | "map"
-    ) {
-        return dispatch(args);
+    if !commands::readies_the_state(args) {
+        return;
     }
-    // The briefs of the intent the command acts on, not of the one the folder alone would give.
-    let opened = match args.ctx.as_ref() {
-        // A token command acts on the intent the token was issued for (D-54, R-4).
-        _ if token_place(args).is_some() => {
-            let (space, intent) = token_place(args).unwrap_or_default();
-            Project::discover_in(&start_dir(args), &space, &intent)
-        }
-        Some(c) if c.intent.is_some() => Project::discover_in(
-            &start_dir(args),
-            &c.space,
-            c.intent.as_deref().unwrap_or_default(),
-        ),
-        _ => Project::discover(&start_dir(args)),
+    let Some(p) = workspace_root(&start_dir(args))
+        .and_then(|root| Project::discover_workspace(&root).ok())
+        .filter(|p| !p.config.project_id.is_empty() && p.read_key().is_some())
+    else {
+        return;
     };
-    let Ok(p) = opened else {
-        return dispatch(args);
-    };
-    let dir = p.briefs_dir();
-    let before = brief_snapshot(&dir);
-    let r = dispatch(args);
-    // A command that changed what the map shows says so when the map is behind. `bf next` carries
-    // the same note in its own answer.
-    if events::take_map_touched() && cmd != "next" {
-        if let Ok(st) = events::replay(&p) {
-            if st.map_behind().is_some() {
-                eprintln!("{}", crate::strings::t("pages.map_behind.note", &[]));
+    match crate::upkeep::rebuild::run(&p) {
+        Ok(Some(done)) if args.has("json") => eprintln!("{}", done.line()),
+        Ok(Some(done)) => println!("{}", done.line()),
+        Ok(None) => {
+            let _ = events::takein::run(&p);
+            // A sync carries what an older engine kept in the state folder alone.
+            if cmd == "sync" && !args.has("check") {
+                let _ = crate::context::hook_table::settle(&p);
             }
         }
+        Err(_) => {}
     }
-    let after = brief_snapshot(&dir);
-    let wrote: Vec<PathBuf> = after
-        .iter()
-        .filter(|(k, v)| before.get(*k) != Some(v))
-        .map(|(k, _)| k.clone())
-        .collect();
-    if !wrote.is_empty() {
-        if let Ok(st) = events::replay(&p) {
-            if crate::absent::is_on(&st) {
-                let _ = crate::absent::stamp_briefs(&wrote);
-            }
-        }
-    }
-    r
 }
 
 /// The workspace folder above the start directory, found by the file that makes a workspace, with
@@ -457,130 +207,58 @@ fn workspace_root(start: &Path) -> Option<PathBuf> {
     crate::store::layout::project_root(&start)
 }
 
-/// The context of the command in the order of D-51: the working copy the process runs in names the
-/// intent that owns it (D-54); else the flags `--space` and `--intent` name what the call acts on; with
+/// The context of the command in its order: the working copy the process runs in names the
+/// intent that owns it; else the flags `--space` and `--intent` name what the call acts on; with
 /// none, the session's own file names it; and only a command with no session id falls to the
 /// workspace's current intent. A session with an id and no file is tied to nothing. A worker's token
 /// names its own intent when the project is opened (`project_unchecked`).
 fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
     let root = workspace_root(&start_dir(args));
-    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
+    let from = commands::session_from(args);
     // These take their session from a payload or from nothing, or must never be blocked by the
     // session's id: the hooks, the guard, help and the version.
-    if args.has("version")
-        || matches!(
-            cmd,
-            "" | "help" | "version" | "guard" | "human-turn" | "hook" | "init"
-        )
-    {
-        let plain = args.has("version") || matches!(cmd, "" | "help" | "version" | "guard");
-        return if plain {
-            crate::session::Ctx::resolve_plain(
-                root.as_deref(),
-                args.flag("space"),
-                args.flag("intent"),
-            )
-        } else {
-            crate::session::Ctx::resolve(root.as_deref(), args.flag("space"), args.flag("intent"))
-        };
+    if from == Session::Nothing {
+        return crate::session::resolve_plain(
+            root.as_deref(),
+            args.flag("space"),
+            args.flag("intent"),
+        );
+    }
+    if from == Session::Payload {
+        return crate::session::resolve(root.as_deref(), args.flag("space"), args.flag("intent"));
     }
     let mut resolved = crate::session::current().clone();
     if let Some(r) = &resolved.refusal {
         // `bf doctor` and `bf status` run with the id unknown, whatever the refusal but that of the
-        // name rule, and read no session's state (D-51, TH-5, TH-10).
-        if matches!(cmd, "doctor" | "status" | "progress") && r.spared() {
+        // name rule, and read no session's state.
+        if from == Session::Spared && r.spared() {
             resolved.id = None;
             resolved.source = crate::session::SessionSource::None;
         } else {
             return Err(crate::session::refusal_for(r));
         }
     }
-    let c = crate::session::Ctx::resolve_for(
+    crate::session::resolve_for(
         root.as_deref(),
         args.flag("space"),
         args.flag("intent"),
         &resolved,
-    )?;
-    owned_by_copy(args, root.as_deref(), c)
-}
-
-/// The space, the intent and the id of the working copy the process runs in, from its own current
-/// directory alone (D-54): a flag, a session's file or the workspace's current intent never moves it.
-fn copy_owner(root: Option<&Path>) -> Option<(String, String, String)> {
-    use crate::store::layout;
-    let cwd = fs::canonicalize(std::env::current_dir().ok()?).ok()?;
-    let (owner, id) = layout::copy_of(&fs::canonicalize(root?).ok()?, &cwd)?;
-    let (space, intent) = owner.unwrap_or_else(|| {
-        (
-            layout::DEFAULT_SPACE.to_string(),
-            layout::FIRST_INTENT.to_string(),
-        )
-    });
-    Some((space, intent, id))
-}
-
-/// A command run inside the working copy of a unit or a checkpoint acts on the intent that owns the
-/// copy, whatever the session is tied to, and is refused when its flags name another intent (R-4, D-54).
-fn owned_by_copy(
-    args: &Args,
-    root: Option<&Path>,
-    mut c: crate::session::Ctx,
-) -> R<crate::session::Ctx> {
-    let Some((space, intent, id)) = copy_owner(root) else {
-        return Ok(c);
-    };
-    let other = args.flag("space").is_some_and(|s| s != space)
-        || args.flag("intent").is_some_and(|i| i != intent);
-    if other {
-        let named = match (args.flag("space"), args.flag("intent")) {
-            (Some(s), Some(i)) => format!("{s}/{i}"),
-            (Some(s), None) => s.to_string(),
-            (None, i) => i.unwrap_or_default().to_string(),
-        };
-        return Err(crate::refusal::from_key(
-            "layout.copy.other_intent",
-            &[
-                ("named", &named),
-                ("copy", &id),
-                ("space", &space),
-                ("intent", &intent),
-            ],
-        ));
-    }
-    c.space = space;
-    c.intent = Some(intent);
-    c.named = crate::session::Named::Flags;
-    c.no_space = false;
-    Ok(c)
+    )
 }
 
 /// What a refusal raised while the context resolves still names: the working copy's own intent, else
-/// what the flags name, else the workspace's current intent (R-4).
+/// what the flags name, else the workspace's current intent.
 fn fallback_ctx(args: &Args) -> Option<crate::session::Ctx> {
     let root = workspace_root(&start_dir(args));
-    if let Some((space, intent, _)) = copy_owner(root.as_deref()) {
-        let mut c = crate::session::Ctx::resolve_plain(root.as_deref(), Some(&space), None).ok()?;
-        c.intent = Some(intent);
-        c.named = crate::session::Named::Flags;
-        return Some(c);
-    }
-    crate::session::Ctx::resolve_plain(root.as_deref(), args.flag("space"), args.flag("intent"))
-        .ok()
+    crate::session::resolve_plain(root.as_deref(), args.flag("space"), args.flag("intent")).ok()
 }
 
 /// A state folder that cannot serve the command is refused before the command reads or writes
-/// anything (C-3, D-48): no state folder at all (only `bf doctor` is spared), and a key missing for a
-/// project whose log or head exists (`bf doctor` and `bf status` are spared). The hooks and the
-/// guard, help and the version never wait on it.
+/// anything: no state folder at all (only `bf doctor` is spared), and a key missing for a
+/// project whose log or head exists (`bf doctor` and `bf status` are spared).
 fn state_gate(args: &Args) -> R<()> {
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    if args.has("version")
-        || args.has("help")
-        || matches!(
-            cmd,
-            "" | "help" | "version" | "guard" | "human-turn" | "hook" | "doctor"
-        )
-    {
+    if !commands::needs_the_state(args) {
         return Ok(());
     }
     if let Some(f) = crate::session::state::folder_none() {
@@ -590,25 +268,33 @@ fn state_gate(args: &Args) -> R<()> {
         }
         return Ok(());
     }
-    if matches!(cmd, "init" | "status" | "progress") {
-        return Ok(());
-    }
-    if let Ok(p) = Project::discover(&start_dir(args)) {
-        if let Some(f) = crate::session::state::key_missing(&p) {
-            return Err(f);
-        }
-    }
-    Ok(())
+    reader_gate(args, cmd)
 }
 
-/// The two switching commands are refused by the engine from a working copy (C-3, D-51).
-fn switch_zone_gate(args: &Args) -> R<()> {
-    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
-    if matches!(cmd, "intent" | "space") && sub == "use" {
-        if let Ok(p) = Project::discover(&start_dir(args)) {
-            crate::session::refuse_switch_in_working_copy(&p)?;
-        }
+/// A machine without the key is a reader: what reads or writes its own file runs, with one line at the top
+/// that says so, and what needs a seal gets one "no".
+fn reader_gate(args: &Args, cmd: &str) -> R<()> {
+    let Ok(p) = Project::discover_workspace(&start_dir(args)) else {
+        return Ok(());
+    };
+    if !crate::reader::is_reader(&p) {
+        return Ok(());
+    }
+    // `bf init` says it in its own words, and `bf doctor` in its own line.
+    if cmd == "init" || commands::row_for(args).is_gone {
+        return Ok(());
+    }
+    let words: Vec<&str> = args.pos.iter().map(|w| w.as_str()).collect();
+    let takes_the_logs =
+        words.starts_with(&["head", "accept"]) && crate::upkeep::rebuild::may_be_taken();
+    if let Some(act) = crate::reader::sealed_act(&words).filter(|_| !takes_the_logs) {
+        return Err(crate::reader::sealed_no(&p, &act));
+    }
+    if args.has("json") {
+        eprintln!("{}", crate::reader::banner(&p));
+    } else if cmd != "progress" {
+        // The status line is one line: it carries the words itself.
+        println!("{}", crate::reader::banner(&p));
     }
     Ok(())
 }
@@ -617,25 +303,81 @@ fn run_command(args: &Args, json_mode: bool) -> i32 {
     match state_gate(args)
         .and_then(|_| spool_ready(args))
         .and_then(|_| whole_check_gate(args))
-        .and_then(|_| dispatch_stamped(args).and(events::after_command()))
+        .and_then(|_| dispatch(args, Part::Command).and(crate::context::record::after_command()))
+        .and_then(|_| dispatch(args, Part::Waiting))
     {
         Ok(()) => 0,
         Err(f) => fail_code(args, json_mode, f),
     }
 }
 
-/// Whether the command is a signed step that takes the whole check of the logs (D-229) and is gated here:
-/// every step of `events::WHOLE_CHECK_STEPS` but the log check and the rotation, which read the log whole
-/// themselves.
-pub fn whole_check_gate_applies(args: &Args) -> bool {
-    let words: Vec<&str> = args.pos.iter().map(|w| w.as_str()).collect();
-    words.first() != Some(&"log") && events::is_whole_check_step(&words)
+/// What the dispatch does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// The command itself.
+    Command,
+    /// What waits for the first command that went through: it goes on the list for the human, and never fails it.
+    Waiting,
 }
 
-/// Until the signed steps take the context's cold form (U-240), each takes the whole check of the
+fn file_what_waits(args: &Args, make_cx: &MakeCx) {
+    let root = workspace_root(&start_dir(args));
+    let Some(state) = root.and_then(|r| Project::state_dir_of_root(&r)) else {
+        return;
+    };
+    tell_of_an_unread_table(args, &state, make_cx);
+    if !crate::oldrun::state::unfiled(&state).is_empty() {
+        if let Ok(p) = project_unchecked(args) {
+            oldrun::file_waiting_asides(&mut make_cx(&p));
+        }
+    }
+}
+
+/// An old hook table that could not be carried over goes on the list for the human, with the first command that
+/// has an intent in hand.
+fn tell_of_an_unread_table(args: &Args, state: &Path, make_cx: &MakeCx) {
+    use crate::events::hooklog;
+    if !hooklog::is_unread_in(state) {
+        return;
+    }
+    let Ok(p) = project_unchecked(args) else {
+        return;
+    };
+    let mut cx = make_cx(&p);
+    let Some((path, why)) = hooklog::unread(&p).filter(|_| oldrun::takes_entries(&mut cx)) else {
+        return;
+    };
+    let words = |part: &str| {
+        let key = ["rebuild.hooks.unread", part].join(".");
+        crate::strings::t(&key, &[("path", &path), ("why", &why)])
+    };
+    let entry = crate::flowcmd::decision::NewDecision {
+        important: true,
+        what: words("what"),
+        why: words("why"),
+        undo: words("undo"),
+        redo_cost: words("cost"),
+        who: words("who"),
+    };
+    if crate::flowcmd::decision::add(&mut cx, entry).is_ok() {
+        hooklog::told(&p);
+    }
+}
+
+/// Whether the whole check of the logs is taken here, before the command: of every step that takes it but the log
+/// check and the rotation, which read the log whole themselves.
+pub fn whole_check_gate_applies(args: &Args) -> bool {
+    commands::whole_check_first(args)
+}
+
+/// Until the signed steps take the context's cold form, each takes the whole check of the
 /// workspace log here, so a workspace event changed in place is found as it was before the memo.
 fn whole_check_gate(args: &Args) -> R<()> {
-    if !whole_check_gate_applies(args) {
+    if !whole_check_gate_applies(args) || args.has("help") {
+        return Ok(());
+    }
+    // A reader cannot check a log; what it prints says so.
+    if Project::discover_workspace(&start_dir(args)).is_ok_and(|p| crate::reader::is_reader(&p)) {
         return Ok(());
     }
     match project_unchecked(args) {
@@ -655,11 +397,10 @@ fn whole_check_gate(args: &Args) -> R<()> {
 /// which is also refused while the human's last message in its session has no record at all (its hook
 /// was stopped before it wrote it). Words are never taken from an older message then.
 fn spool_ready(args: &Args) -> R<()> {
-    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    if matches!(
-        cmd,
-        "" | "help" | "version" | "guard" | "human-turn" | "hook" | "init"
-    ) {
+    if !commands::empties_the_spool(args) {
+        return Ok(());
+    }
+    if Project::discover_workspace(&start_dir(args)).is_ok_and(|p| crate::reader::is_reader(&p)) {
         return Ok(());
     }
     // Every way a command takes the human's words: `--quote`, and the human's findings of a checkpoint
@@ -680,7 +421,7 @@ fn spool_ready(args: &Args) -> R<()> {
         let Ok(p) = project_unchecked(args) else {
             return Ok(());
         };
-        let drained = crate::turn_spool::drain_all(&p);
+        let drained = crate::context::drain::drain_all(&p);
         if quote {
             drained?;
         }
@@ -696,8 +437,8 @@ fn fail_code(args: &Args, json_mode: bool, f: Fail) -> i32 {
             if json_mode {
                 println!("{}", pretty(&with_context(args, &r.to_json())));
             } else {
-                // The first part names the space and the intent the command acted on (S-20, D-38).
-                let ctx = context_raw(args);
+                // The first part names the space and the intent the command acted on.
+                let ctx = context_text(args);
                 if !ctx.is_empty() {
                     r.refused = crate::strings::t(
                         "cli.refusal.with_context",
@@ -760,45 +501,13 @@ pub(crate) fn out(args: &Args, v: &Value, human: impl FnOnce() -> String) {
     }
 }
 
-/// The context line of D-38 for the command's output: the space and the intent it acted on, or the
+/// The context line for the command's output: the space and the intent it acted on, or the
 /// word for a session tied to no space. It is the first line of every output that prints data.
 fn context_text(args: &Args) -> String {
-    if one_value_output(args) {
-        return String::new();
-    }
-    context_raw(args)
-}
-
-/// The first line of a human output that prints data by its own print, not through `out` (D-38).
-pub(crate) fn print_context_line(args: &Args) {
-    let ctx = context_text(args);
-    if !ctx.is_empty() {
-        println!("{ctx}");
-    }
-}
-
-/// The data form of an output printed by its own print: the object with its two context fields. An
-/// array is wrapped as an object with the list under `items` (D-38, R-4).
-pub(crate) fn data_pretty(args: &Args, v: &Value) -> String {
-    pretty(&with_context(args, v))
-}
-
-/// The outputs whose whole answer is one value a caller reads from the output as it stands: the path
-/// `bf brief` prints, the id `bf id` and `bf gate open` print. Their human form carries no context
-/// line, since a first line would break the caller; their data form carries the two fields. This list
-/// departs from D-38 and waits for the human's decision (raised through `bf ask`).
-fn one_value_output(args: &Args) -> bool {
-    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
-    matches!((cmd, sub), ("brief", _) | ("id", _) | ("gate", "open"))
-}
-
-/// The context of the command in words, whatever the command.
-fn context_raw(args: &Args) -> String {
     let Some(c) = &args.ctx else {
         return String::new();
     };
-    if let Some((space, intent)) = worker_place(args) {
+    if let Some((space, intent)) = token_place(args) {
         return crate::strings::context_line(Some(&space), Some(&intent));
     }
     if c.no_space {
@@ -807,9 +516,23 @@ fn context_raw(args: &Args) -> String {
     crate::strings::context_line(Some(&c.space), c.intent.as_deref())
 }
 
-/// The data form of an output with the two fields `space` and `intent` of the context (D-38, R-4).
+/// The first line of a human output that prints data by its own print, not through `out`.
+pub(crate) fn print_context_line(args: &Args) {
+    let ctx = context_text(args);
+    if !ctx.is_empty() {
+        println!("{ctx}");
+    }
+}
+
+/// The data form of an output printed by its own print: the object with its two context fields. An
+/// array is wrapped as an object with the list under `items`.
+pub(crate) fn data_pretty(args: &Args, v: &Value) -> String {
+    pretty(&with_context(args, v))
+}
+
+/// The data form of an output with the two fields `space` and `intent` of the context.
 fn with_context(args: &Args, v: &Value) -> Value {
-    // A list is an object with the two fields and the list under the key `items` (D-38, R-4).
+    // A list is an object with the two fields and the list under the key `items`.
     if let (Some(_), Value::Array(_)) = (&args.ctx, v) {
         return with_context(args, &json!({ "items": v }));
     }
@@ -817,7 +540,7 @@ fn with_context(args: &Args, v: &Value) -> Value {
         return v.clone();
     };
     let mut m = m.clone();
-    let place = worker_place(args);
+    let place = token_place(args);
     if !m.contains_key("space") {
         m.insert(
             "space".into(),
@@ -842,75 +565,6 @@ fn with_context(args: &Args, v: &Value) -> Value {
     Value::Object(m)
 }
 
-pub(crate) fn start_dir(args: &Args) -> PathBuf {
-    args.flag("C")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
-}
-
-/// Where the process really runs: inside a unit's or a checkpoint's working copy, by its own current
-/// directory (not by `-C`). ("unit" | "checkpoint", id)
-pub(crate) fn real_zone(p: &Project) -> Option<(&'static str, String)> {
-    // The copy comes from the path alone, never from the intent in hand: a project opened for the
-    // workspace, or for another intent than the copy's, finds the same zone (D-54, R-4).
-    let cwd = fs::canonicalize(std::env::current_dir().ok()?).ok()?;
-    let (_, id) = crate::store::layout::copy_of(&fs::canonicalize(&p.root).ok()?, &cwd)?;
-    Some((
-        if id.starts_with("K-") {
-            "checkpoint"
-        } else {
-            "unit"
-        },
-        id,
-    ))
-}
-
-/// A command run from inside a working copy is a worker's or a verifier's: it may report, run
-/// evidence and read state, nothing else. This is the engine's own check; it does not rely on the hook.
-pub(crate) fn enforce_zone(p: &Project, args: &Args) -> R<()> {
-    let Some((zone, id)) = real_zone(p) else {
-        return Ok(());
-    };
-    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
-    let evidence_ok = ["run", "verify", "fail", "unreachable", "attach"];
-    let ok = match (zone, cmd) {
-        (_, "status") => true,
-        (_, "evidence") => evidence_ok.contains(&sub),
-        (_, "ask") => true,
-        // A checkpoint's working copy reports on an open sync, or as a role with its token, and puts
-        // records only with a role's token (the engine checks both).
-        ("checkpoint", "report") => true,
-        ("unit", "report") => true,
-        // The writer of a note of code knowledge hands it in from its detached copy (C-14). A working copy
-        // does not read a note: nothing in the build reads it (R-24, D-22).
-        ("unit", "knowledge") => sub == "put",
-        // A builder puts a file it changed by mistake back to its base (U-103).
-        ("unit", "unit") => matches!(sub, "restore" | "owns"),
-        // A checkpoint fix's builder asks whether a path is inside its recommended list (R-48).
-        ("checkpoint", "unit") => sub == "owns",
-        (_, "record") => matches!(sub, "get" | "list" | "put"),
-        // A checkpoint's copy reaches `bf legal finding` only to be refused with the audit round named (D-164).
-        ("checkpoint", "legal") => sub == "finding",
-        // A scan runs where its check runs: its receipt is for the content of this working copy.
-        (_, "scan") => matches!(sub, "secrets" | "licences" | "licenses"),
-        _ => false,
-    };
-    if ok {
-        return Ok(());
-    }
-    let t = crate::strings::t;
-    Err(refuse(
-        t("cli.zone.refused", &[("cmd", cmd), ("id", &id)]),
-        t("cli.zone.because", &[]),
-        &[
-            t("cli.zone.do_this.1", &[]).as_str(),
-            t("briefs_roles.zone.step_from_copy", &[]).as_str(),
-        ],
-        t("cli.zone.worked_when", &[]),
-    ))
-}
-
 /// Whether the context is a session's space with no intent.
 pub(crate) fn session_without_intent(args: &Args) -> bool {
     use crate::session::Named;
@@ -920,13 +574,13 @@ pub(crate) fn session_without_intent(args: &Args) -> bool {
 }
 
 pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
-    // The context says where the call acts (D-51): the intent a worker's token names comes first (D-54);
+    // The context says where the call acts: the intent a worker's token names comes first;
     // then an intent the context names, by a flag or by the session's file or, for a command with no
     // session id, the workspace's current intent, is opened; a session with no intent opens the
     // workspace; the arm at the end opens the project as found from the start directory, which for an
     // old project is its flat first intent, and which no session or command reaches by itself.
-    let token_at = token_place(args);
-    if let (Some((space, intent)), Some(key)) = (&token_at, token_key(args)) {
+    let token_at = token_owner_place(args);
+    if let Some((space, intent, key)) = &token_at {
         let other = args.flag("space").is_some_and(|s| s != space)
             || args.flag("intent").is_some_and(|i| i != intent);
         if other {
@@ -939,7 +593,7 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
                 "layout.token.other_intent",
                 &[
                     ("named", &named),
-                    ("key", &key),
+                    ("key", key),
                     ("space", space),
                     ("intent", intent),
                 ],
@@ -948,7 +602,7 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
     }
     let p = match args.ctx.as_ref() {
         _ if token_at.is_some() => {
-            let (space, intent) = token_at.unwrap_or_default();
+            let (space, intent, _) = token_at.unwrap_or_default();
             Project::discover_in(&start_dir(args), &space, &intent)?
         }
         Some(c) if c.intent.is_some() => Project::discover_in(
@@ -967,342 +621,132 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
             p
         }
         // A session in a space with no intent opens the workspace of that space with no intent and
-        // the space's own policy, never the first intent of the default space (D-51, R-15).
+        // the space's own policy, never the first intent of the default space.
         // The default space is treated the same: its session with no intent reads the workspace, not
-        // default/first. A worker's command from inside its working copy acts on the intent that owns
-        // the copy (`owned_by_copy` sets it, so it takes the second arm); a worker's token command that fits the command opens the
-        // intent the token was issued for in the first arm, whatever the session is tied to.
-        Some(c) if session_without_intent(args) && !worker_form(args) => {
+        // default/first. A command that consumes a token opens the token's intent in the first arm.
+        Some(c) if session_without_intent(args) && token_place(args).is_none() => {
             let mut p = Project::discover_workspace(&start_dir(args))?;
-            enforce_zone(&p, args)?;
             // The policy of the default space was read when the workspace opened, against the head of the
             // flat first intent of an old project, or by its file alone when there is none: it stays.
             p.layout.space = c.space.clone();
             p.layout.intent = None;
             if c.space != crate::store::layout::DEFAULT_SPACE {
-                let (pol, state) = crate::policy::space::load_space(&p)?;
-                p.policy = pol;
-                p.policy_state = state;
+                p.policy = crate::policy::space::load_space(&p);
             }
             return Ok(p);
         }
-        _ => Project::discover(&start_dir(args))?,
+        // A project of the one flow may hold no intent yet: what works on the project alone goes on.
+        _ => Project::discover_workspace(&start_dir(args))?,
     };
-    enforce_zone(&p, args)?;
     Ok(p)
 }
 
-/// The commands that answer for a session tied to nothing with no intent in hand: they read, and name
-/// that no intent is chosen (S-11, D-51). `status`, `next` and `log` answer from the workspace alone
-/// (`no_intent_answer`); `progress` and `doctor` only read.
-const READS_WITH_NO_INTENT: &[&str] = &[
-    "status", "progress", "next", "doctor", "log", "policy", "waiting",
-];
-
-/// The key of the token in the tokens file (`<subject>:<role>[:...]`), when the file holds it.
-fn token_owner(p: &Project, token: &str) -> Option<String> {
-    crate::run::read_tokens(p)
-        .as_object()?
-        .iter()
-        .find(|(_, v)| v.as_str() == Some(token))
-        .map(|(k, _)| k.clone())
+fn is_verdict_give(args: &Args) -> bool {
+    let word = |i: usize| args.pos.get(i).map(|x| x.as_str());
+    (word(0), word(1)) == (Some("verdict"), Some("give"))
 }
 
-/// Whether the check the attach names is the review check the token's subject and kind own: a gate's
-/// own `<gate>-review` for the design token of that gate (naming no amendment); for an amendment's
-/// design token the `amendment-review` or, for a stage kind, that stage's review, naming no other
-/// amendment; for the UI/UX verifier's token the design UI/UX verification, naming no other amendment (the
-/// token itself names its amendment: `--amendment` is no value flag, only its `=` form is read).
-fn owns_review_check(p: &Project, args: &Args, subject: &str, role: &str, kind: &str) -> bool {
-    let Some(id) = args.pos.get(2) else {
-        return false;
-    };
-    let Some(rec) = p.get_record(id).ok().flatten() else {
-        return false;
-    };
-    if rec.get("kind").and_then(|v| v.as_str()) != Some("check") {
-        return false;
-    }
-    let named = rec.get("named").and_then(|v| v.as_str()).unwrap_or("");
-    let amendment = args.flag("amendment");
-    let stage_review = format!("{kind}-review");
-    if role == "uiux-verifier" {
-        return named == "design-uiux-verification" && amendment.is_none_or(|a| a == subject);
-    }
-    if subject == crate::roles::DESIGN {
-        return amendment.is_none() && named == stage_review;
-    }
-    amendment.is_none_or(|a| a == subject)
-        && (named == crate::checks::AMENDMENT_REVIEW
-            || (kind != "amendment" && named == stage_review))
-}
-
-/// Whether the command is one of the few forms that consume a role token, for the subject and the
-/// role the token was issued for (D-51, R-4). Each form names the subject it acts on and the roles
-/// that run it. A form whose subject or role is not matched here is no exempt form: every `record
-/// put`, `checkpoint` and `amend` form, `review` and `unit accept` are refused with the steps.
-/// `record put` stays refused for every token, the design reviewer's finding included (F-932): the
-/// token proves a subject and a role, not the kind of the record the file holds, so no form of it is
-/// matched here; a worker whose conductor is tied to nothing reports blocked first, and stops and
-/// says so in its final answer only when that report is refused, or when it is the design reviewer
-/// or an amendment's stage agent, who have no blocked report.
-fn token_fits_command(p: &Project, args: &Args, key: &str) -> bool {
-    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
-    let mut parts = key.split(':');
-    let subject = parts.next().unwrap_or("");
-    let role = parts.next().unwrap_or("");
-    if subject.is_empty() || role.is_empty() {
-        return false;
-    }
-    // The subject flags the command names must all be the token's subject.
-    let flags_fit = |names: &[&str]| {
-        names
-            .iter()
-            .filter_map(|f| args.flag(f))
-            .all(|n| n == subject)
-    };
-    // A role the command names must be the token's own.
-    if args.flag("role").is_some_and(|r| r != role) {
-        return false;
-    }
-    match cmd {
-        // The report of the token's own unit or checkpoint, in the token's own role.
-        "report" => {
-            args.pos.get(1).map(|x| x.as_str()) == Some(subject)
-                && flags_fit(&["unit", "subject", "checkpoint", "amendment"])
-        }
-        // The engine's evidence commands, only when a flag names the token's own subject: a form
-        // that names none (`--probe`) is matched to nothing and is refused.
-        "evidence" => {
-            // The design reviewer and the UI/UX verifier work in the main checkout and attach their
-            // own review with `bf evidence attach <check> <file> --token <t>`, which names no unit
-            // (token key `<subject>:<role>:<kind>`). Only that one subcommand, only for those two
-            // roles, only on the review check the token's own subject and kind own (the record
-            // named on the command is read, never trusted by its ID), and a kind or an amendment
-            // the command names must be the token's own.
-            if sub == "attach" && matches!(role, "design-reviewer" | "uiux-verifier") {
-                let kind = parts.next().unwrap_or("");
-                return args.flag("unit").is_none()
-                    && args.flag("checkpoint").is_none()
-                    && args.flag("kind").is_none_or(|k| k == kind)
-                    && owns_review_check(p, args, subject, role, kind);
-            }
-            matches!(sub, "run" | "verify" | "fail" | "unreachable" | "attach")
-                && matches!(role, "builder" | "verifier")
-                && ["unit", "checkpoint"]
-                    .iter()
-                    .any(|f| args.flag(f).is_some())
-                && flags_fit(&["unit", "checkpoint"])
-        }
-        // The writer of a note hands in the note of its own repository with its token (C-14).
-        "knowledge" => {
-            sub == "put"
-                && role == crate::knowledge::ROLE
-                && subject.strip_prefix("KN-") == args.pos.get(2).map(|x| x.as_str())
-        }
-        // An agent claims the kind of work its token names, whichever key the token holds (C-28).
-        "roles" => sub == "claim",
-        // The proposer of rules hands in its proposals with its own token and no other command.
-        "rules" => {
-            sub == "propose" && role == crate::rules::ROLE && subject == crate::rules::SUBJECT
-        }
-        // A builder starts or restores a file of its own unit.
-        "unit" => {
-            matches!(sub, "start" | "restore")
-                && role == "builder"
-                && args.pos.get(2).map(|x| x.as_str()) == Some(subject)
-                && flags_fit(&["unit", "subject"])
-        }
-        _ => false,
-    }
-}
-
-/// The intent a worker's command belongs to, found from the path of its working copy or from the token it
-/// carries, and never from the flat first intent in hand: the project opened on that intent, and the key of
-/// the token when the command carries one the intent holds (D-51, D-54, R-4). A working copy is the one
-/// the process runs in, not one that `-C` names from elsewhere.
-fn worker_intent(args: &Args) -> Option<(Project, Option<String>)> {
-    let p = Project::discover_workspace(&start_dir(args)).ok()?;
-    if args.flag("C").is_none() {
-        let cwd = fs::canonicalize(std::env::current_dir().ok()?).ok()?;
-        if let Some((owner, _)) =
-            crate::store::layout::copy_of(&fs::canonicalize(&p.root).ok()?, &cwd)
-        {
-            let q = match owner {
-                Some((space, intent)) => p.clone().with_intent(&space, &intent).ok()?,
-                None if p.layout.has_intent() => p,
-                None => return None,
-            };
-            return Some((q, None));
-        }
-    }
+/// The space and the intent the token of the command was issued for, with the token's key, when the
+/// command is one that consumes it: the one place such a command opens, prints and logs in, whatever the
+/// session is tied to.
+fn token_owner_place(args: &Args) -> Option<(String, String, String)> {
     let token = args
         .flag("token")
         .map(str::trim)
-        .filter(|t| !t.is_empty())?;
+        .filter(|t| !t.is_empty() && commands::takes_a_token(args))?;
+    let p = Project::discover_workspace(&start_dir(args)).ok()?;
     crate::store::layout::intents_of(&p.root)
         .into_iter()
         .find_map(|(space, intent)| {
             let q = p.clone().with_intent(&space, &intent).ok()?;
-            let key = token_owner(&q, token)?;
-            Some((q, Some(key)))
+            let key = if is_verdict_give(args) {
+                crate::flowcmd::verdict::named_in(&q, token)?
+            } else {
+                tokens::key(tokens::named_in(&q, token)?)
+            };
+            Some((q.space().to_string(), q.intent().to_string(), key))
         })
 }
 
-/// Whether the command is a worker's, whose intent is not the session's: it runs from inside a
-/// working copy, which belongs to the intent that owns it, or it consumes a role token the intent
-/// issued, for that token's own unit or checkpoint and role (D-51, R-4). Nothing else counts.
-fn worker_form(args: &Args) -> bool {
-    match worker_intent(args) {
-        Some((_, None)) => true,
-        Some((q, Some(key))) => token_fits_command(&q, args, &key),
-        None => false,
-    }
-}
-
-/// The space and the intent a role token that fits the command was issued for: the one place a token
-/// command opens, prints and logs in, whatever the session is tied to (D-54, R-4).
+/// The space and the intent of the token's verification or ask, when the command consumes the token.
 fn token_place(args: &Args) -> Option<(String, String)> {
-    args.flag("token")?;
-    match worker_intent(args) {
-        Some((q, Some(key))) if token_fits_command(&q, args, &key) => {
-            Some((q.space().to_string(), q.intent().to_string()))
-        }
-        _ => None,
-    }
-}
-
-/// The key of the token in hand, when it fits the command.
-fn token_key(args: &Args) -> Option<String> {
-    match worker_intent(args) {
-        Some((q, Some(key))) if token_fits_command(&q, args, &key) => Some(key),
-        _ => None,
-    }
-}
-
-/// The space and the intent a worker's command acts on, when the session is tied to nothing: the
-/// intent whose working copy or token it is (D-51, D-38).
-fn worker_place(args: &Args) -> Option<(String, String)> {
-    // A token command acts on the token's intent, whatever the session is tied to.
-    if let Some(place) = token_place(args) {
-        return Some(place);
-    }
-    no_intent_ctx(args)?;
-    let (q, key) = worker_intent(args)?;
-    if key.is_some_and(|k| !token_fits_command(&q, args, &k)) {
-        return None;
-    }
-    Some((q.space().to_string(), q.intent().to_string()))
-}
-
-/// `bf view` and `bf render` of a page that belongs to no intent: the workspace, space and rules pages
-/// read the whole workspace, so they answer with no intent in hand and while a policy waits (S-1, S-3, S-4).
-fn reads_workspace_page(args: &Args) -> bool {
-    matches!(
-        args.pos.first().map(|x| x.as_str()),
-        Some("view" | "render")
-    ) && args
-        .pos
-        .get(1)
-        .is_some_and(|k| crate::view::workspace::handles(k))
-}
-
-/// `bf roles list` and `bf roles show` print the catalogue of roles, which belongs to no intent, so
-/// they answer with no intent in hand.
-fn reads_roles_catalogue(args: &Args) -> bool {
-    args.pos.first().map(|x| x.as_str()) == Some("roles")
-        && matches!(args.pos.get(1).map(|x| x.as_str()), Some("list" | "show"))
+    token_owner_place(args).map(|(space, intent, _)| (space, intent))
 }
 
 /// The context of a call that works on no intent: a session with an id and no intent in its file acts
 /// in none, whatever the workspace's current intent and however many intents are open; a command with no
-/// session id acts in none when no intent is current (D-51).
+/// session id acts in none when no intent is current.
 fn no_intent_ctx(args: &Args) -> Option<&crate::session::Ctx> {
     let c = args.ctx.as_ref()?;
-    // A command with no session id and no current intent acts in none either (D-51).
+    // A command with no session id and no current intent acts in none either.
     if c.from_flags() || c.intent.is_some() {
         return None;
     }
     Some(c)
 }
 
+/// Whether the call works on no intent and is no worker's, whose working copy or token names one.
+/// The one intent a session reads by default on a machine without the key is not named by the call either.
+pub(crate) fn has_no_intent(args: &Args) -> bool {
+    let by_default = args.ctx.as_ref().is_some_and(|c| {
+        c.session_id.is_some() && c.intent.is_some() && c.named == crate::session::Named::Workspace
+    });
+    (by_default || no_intent_ctx(args).is_some()) && token_place(args).is_none()
+}
+
 /// A call that works on no intent (`no_intent_ctx`) acts in none: a command that needs an intent is
-/// refused with the steps before the project opens on any intent (D-51). A worker's command
-/// (`worker_form`) acts on its working copy's or its token's intent, and the reads that answer for no
+/// refused with the steps before the project opens on any intent. A worker's command
+/// (`token_place`) acts on its working copy's or its token's intent, and the reads that answer for no
 /// intent are spared.
-pub(crate) fn refuse_no_intent(args: &Args) -> R<()> {
+pub(crate) fn refuse_no_intent(args: &Args, make_cx: &MakeCx) -> R<()> {
     if no_intent_ctx(args).is_none() {
         return Ok(());
     }
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    // `bf log` of no intent is the workspace's log; the forms that read an intent's own log need one.
-    let reads_intent_log =
-        cmd == "log" && (args.has("whole") || (args.has("verify") && !args.has("all")));
-    let policy_accept = cmd == "policy" && args.pos.get(1).map(|x| x.as_str()) == Some("accept");
-    if (READS_WITH_NO_INTENT.contains(&cmd)
-        || reads_workspace_page(args)
-        || reads_roles_catalogue(args))
-        && !reads_intent_log
-        && !policy_accept
-    {
+    if commands::needs_no_intent(args) && !commands::reads_an_intents_log(args) {
         return Ok(());
     }
-    if worker_form(args) {
+    if token_place(args).is_some() {
         return Ok(());
     }
     // A command with no session id and no current intent, as in the human's own terminal: the steps
-    // name `--intent` and never `bf intent use` (D-51, S-20).
+    // name `--intent` and never `bf intent use`.
     if no_intent_ctx(args).is_some_and(|c| c.session_id.is_none()) {
         // Where no workspace lies the command's own refusal says so.
         if Project::discover_workspace(&start_dir(args)).is_err() {
             return Ok(());
         }
-        return Err(no_id_refusal(args, cmd));
+        return Err(no_id_refusal(args, cmd, make_cx));
     }
-    // A policy is accepted for a space the session works in (D-52): a session in a space with no intent
-    // takes the policy of that space, and the policy of the default space is held by an intent's log.
-    if cmd == "policy" {
-        if session_without_intent(args) {
-            let space = args
-                .ctx
-                .as_ref()
-                .map(|c| c.space.as_str())
-                .unwrap_or_default();
-            if space != crate::store::layout::DEFAULT_SPACE {
-                return Ok(());
-            }
-            return Err(crate::refusal::from_key(
-                "layout.space.session_needs_intent",
-                &[("space", space)],
-            ));
-        }
-        return Err(crate::refusal::from_key(
-            "decisions.turn.tied_to_nothing",
-            &[("space", crate::store::layout::DEFAULT_SPACE)],
-        ));
+    Err(without_intent(args, cmd))
+}
+
+/// The refusal of a command in a session that works on no intent. A machine without the key can tie no session, so
+/// its steps name `--intent`.
+fn without_intent(args: &Args, cmd: &str) -> crate::refusal::Fail {
+    let here = Project::discover_workspace(&start_dir(args));
+    if here.is_ok_and(|p| crate::reader::is_reader(&p)) {
+        return crate::refusal::from_key("reader.no_intent", &[("command", cmd)]);
     }
-    Err(crate::refusal::from_key(
-        "cli.refusal.session_no_intent",
-        &[("command", cmd)],
-    ))
+    crate::refusal::from_key("cli.refusal.session_no_intent", &[("command", cmd)])
 }
 
 /// The open intents of the workspace of the command, by space and name, with their states, or none
 /// when the workspace cannot be read.
-fn open_with_states(args: &Args) -> Vec<(String, String, String)> {
+fn open_with_states(args: &Args, make_cx: &MakeCx) -> Vec<(String, String, String)> {
     let Ok(p) = Project::discover_workspace(&start_dir(args)) else {
         return Vec::new();
     };
-    let open = crate::session::notice::open_intents(&p).unwrap_or_default();
-    states_of(&p, open)
+    let mut cx = make_cx(&p);
+    let open = crate::session::notice::open_intents_cx(&mut cx).unwrap_or_default();
+    states_of(&mut cx, open)
 }
 
 /// The open intents with the state of each, from the list already read.
-fn states_of(p: &Project, open: Vec<(String, String)>) -> Vec<(String, String, String)> {
+fn states_of(cx: &mut Cx, open: Vec<(String, String)>) -> Vec<(String, String, String)> {
     open.into_iter()
         .map(|(s, i)| {
-            let st = crate::intents::derive(p, &s, &i)
+            let st = crate::intents::derive(cx, &s, &i)
                 .map(|d| intent::state_text(d.state))
                 .unwrap_or_default();
             (s, i, st)
@@ -1311,10 +755,10 @@ fn states_of(p: &Project, open: Vec<(String, String)>) -> Vec<(String, String, S
 }
 
 /// The refusal of a command that needs an intent when it carries no session id and no intent is
-/// current: the reason says so, and the steps list the open intents and name `--intent` (S-20).
-fn no_id_refusal(args: &Args, cmd: &str) -> crate::refusal::Fail {
+/// current: the reason says so, and the steps list the open intents and name `--intent`.
+fn no_id_refusal(args: &Args, cmd: &str, make_cx: &MakeCx) -> crate::refusal::Fail {
     use crate::strings::t;
-    let open = open_with_states(args);
+    let open = open_with_states(args, make_cx);
     let list = open
         .iter()
         .map(|(s, i, _)| {
@@ -1335,11 +779,11 @@ fn no_id_refusal(args: &Args, cmd: &str) -> crate::refusal::Fail {
 
 /// The answer of `bf status` and `bf next` for a session that works on no intent: the open intents of
 /// the workspace, by name and space, and nothing of any intent's run. It opens no intent, writes to no
-/// intent's log and issues no token (D-51, S-11).
-fn no_intent_answer(args: &Args) -> R<()> {
+/// intent's log and issues no token.
+fn no_intent_answer(args: &Args, make_cx: &MakeCx) -> R<()> {
     let p = Project::discover_workspace(&start_dir(args))?;
-    enforce_zone(&p, args)?;
-    let open = crate::session::notice::open_intents(&p)?;
+    let mut cx = make_cx(&p);
+    let open = crate::session::notice::open_intents_cx(&mut cx)?;
     if let Some(c) = &args.ctx {
         let _ = crate::session::settle(&p, c);
     }
@@ -1349,109 +793,162 @@ fn no_intent_answer(args: &Args) -> R<()> {
         .filter(|c| !c.no_space)
         .map(|c| c.space.clone());
     let no_id = args.ctx.as_ref().is_some_and(|c| c.session_id.is_none());
-    let rows = states_of(&p, open.clone());
-    let v = json!({
+    let rows = states_of(&mut cx, open.clone());
+    let reader = crate::reader::is_reader(&p);
+    let mut v = json!({
+        "checked": !reader,
         "open_intents": open.iter().map(|(s, i)| json!({"space": s, "intent": i})).collect::<Vec<_>>(),
         "intents": rows.iter().map(|(s, i, st)| json!({"space": s, "intent": i, "state": st, "current": false})).collect::<Vec<_>>(),
         "state": if open.is_empty() { "empty" } else if no_id { "none-chosen-no-id" } else { "none-chosen" },
     });
     let cmd_status = args.pos.first().map(|x| x.as_str()) == Some("status");
+    // What others took off is told to a lead that works on no intent too.
+    let who = views_cmd::who_runs(args);
+    let off = crate::around::limits::taken_off(&mut cx, &who);
+    // The refusing entries that hold here stand with it: they stop a worker tied to no intent too.
+    let rules = crate::around::duties::rules(&mut cx, &who, false);
+    let rules = crate::around::checklist::rule_lines(&rules);
+    let mut told: Vec<String> = rules
+        .iter()
+        .map(crate::around::checklist::sentence)
+        .collect();
+    told.extend(off.sentences());
+    for line in &mut told {
+        *line = crate::reader::mark(&p, line);
+    }
+    let bad_log = cmd_status
+        .then(|| crate::upkeep::take::workspace_line(&p))
+        .flatten();
+    if cmd_status {
+        v["workspace_log"] = json!(bad_log);
+    }
+    let worker = crate::context::caller::who::under_another(&mut cx, &who);
+    v["checklist"] = json!(told);
+    if !args.has("json") {
+        crate::around::limits::seen(&p, &who, &off);
+    }
+    let with_told = |text: String| {
+        let all = std::iter::once(text).chain(bad_log.clone());
+        let all = all.chain(told.iter().cloned());
+        all.collect::<Vec<_>>().join("\n")
+    };
     out(args, &v, || {
-        let tt = crate::strings::t;
-        let chosen = cmd_status && !open.is_empty() && (no_id || space.is_none());
-        if !chosen {
-            return crate::session::notice::lines(
-                &crate::strings::t,
-                Some(&open),
-                space.as_deref(),
-            )
-            .join("\n");
-        }
-        // none-chosen and none-chosen-no-id: the open intents by name, space and state, none marked
-        // as current or as a default (S-11).
-        let mut lines: Vec<String> = Vec::new();
-        if no_id {
-            lines.push(tt("cli.status.no_intent_chosen.no_id", &[]));
-        } else {
-            lines.push(tt("cli.status.no_space", &[]));
-            lines.push(tt("cli.status.no_intent_chosen", &[]));
-        }
-        for (s, i, st) in &rows {
-            lines.push(tt(
-                "cli.status.no_intent_chosen.item",
-                &[("name", i), ("space", s), ("state", st)],
-            ));
-        }
-        if no_id {
-            lines.push(tt("cli.status.no_intent_chosen.no_id.way", &[]));
-        }
-        lines.retain(|l| !l.trim().is_empty());
-        lines.join("\n")
+        with_told((|| {
+            let tt = crate::strings::t;
+            let chosen = cmd_status && !open.is_empty() && (no_id || space.is_none());
+            if !chosen {
+                let mut lines = crate::session::notice::lines(
+                    &crate::strings::t,
+                    Some(&open),
+                    space.as_deref(),
+                );
+                // A worker does not tie its session: it names the intent of its task.
+                // Neither does a session on a machine without the key, where nothing can be tied.
+                if let (true, Some(first)) = (worker || reader, lines.first_mut()) {
+                    *first = match reader {
+                        true => tt("cli.hook.no_intent_notice.reader", &[]),
+                        false => tt("cli.hook.no_intent_notice.worker", &[]),
+                    };
+                }
+                return lines.join("\n");
+            }
+            // none-chosen and none-chosen-no-id: the open intents by name, space and state, none marked
+            // as current or as a default.
+            let mut lines: Vec<String> = Vec::new();
+            if no_id {
+                lines.push(tt("cli.status.no_intent_chosen.no_id", &[]));
+            } else if reader {
+                lines.push(tt("cli.hook.no_intent_notice.reader", &[]));
+            } else {
+                lines.push(tt("cli.status.no_space", &[]));
+                lines.push(tt("cli.status.no_intent_chosen", &[]));
+            }
+            for (s, i, st) in &rows {
+                let parts = [("name", i.as_str()), ("space", s), ("state", st)];
+                let line = tt("cli.status.no_intent_chosen.item", &parts);
+                lines.push(crate::reader::mark(&p, &line));
+            }
+            if no_id {
+                lines.push(tt("cli.status.no_intent_chosen.no_id.way", &[]));
+            }
+            lines.retain(|l| !l.trim().is_empty());
+            lines.join("\n")
+        })())
     });
     Ok(())
 }
 
+/// Refuses an intent that nothing here knows, so that a mistyped name is no empty intent. A reader may hold a copy
+/// of the records with no folder for the intent yet. The workspace log names it there, and only the two views that
+/// show what the folder holds are refused.
+pub(crate) fn refuse_unknown(cx: &mut Cx, cmd: &str) -> R<()> {
+    let p = &cx.project().clone();
+    let folder = crate::store::layout::intents_of(&p.root)
+        .iter()
+        .any(|(s, i)| s == p.space() && i == p.intent());
+    if folder {
+        return Ok(());
+    }
+    let mut in_the_log = || {
+        let known = cx.registry();
+        known.is_ok_and(|r| r.intent(p.space(), p.intent()).is_some())
+    };
+    let shows_the_folder = matches!(cmd, "waiting" | "status");
+    if crate::reader::is_reader(p) && !shows_the_folder && in_the_log() {
+        return Ok(());
+    }
+    Err(crate::refusal::from_key(
+        "cli.intents.unknown",
+        &[("space", p.space()), ("name", p.intent())],
+    ))
+}
+
 /// The project, after checking that the log is intact and matches the state head: every command
 /// that reads or changes state goes through this, so a rolled-back or damaged log is refused.
-pub(crate) fn project(args: &Args) -> R<Project> {
-    refuse_no_intent(args)?;
+pub(crate) fn project(args: &Args, make_cx: &MakeCx) -> R<Project> {
+    Ok(checked(args, make_cx)?.project().clone())
+}
+
+/// `project`, with the context the command goes on with: its asks answer from the read that checked the log.
+pub(crate) fn checked(args: &Args, make_cx: &MakeCx) -> R<Cx> {
+    refuse_no_intent(args, make_cx)?;
     let p = project_unchecked(args)?;
+    let mut cx = make_cx(&p);
     // A project with no intent in hand can build no path of an intent: a command that is no read of
     // the workspace is refused with the steps, never run on it.
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    if !p.layout.has_intent()
-        && !READS_WITH_NO_INTENT.contains(&cmd)
-        && !reads_workspace_page(args)
-        && !reads_roles_catalogue(args)
-    {
-        return Err(crate::refusal::from_key(
-            "cli.refusal.session_no_intent",
-            &[("command", cmd)],
-        ));
+    if !p.layout.has_intent() && !commands::needs_no_intent(args) {
+        return Err(without_intent(args, cmd));
     }
     // A session in a space with no intent opens no intent: it has no log to check.
     if p.layout.has_intent() {
-        refuse_archived(args, &p)?;
-        // `bf waiting` and `bf status` print the hold of a policy that waits, so they are not refused by it.
-        if matches!(cmd, "waiting" | "status") || reads_workspace_page(args) {
-            // The refusal of the policy was also what turned away an intent that does not exist.
-            let known = crate::store::layout::intents_of(&p.root)
-                .iter()
-                .any(|(s, i)| s == p.space() && i == p.intent());
-            if !known {
-                return Err(crate::refusal::from_key(
-                    "cli.intents.unknown",
-                    &[("space", p.space()), ("name", p.intent())],
-                ));
-            }
-        } else {
-            require_policy(&p)?;
+        refuse_archived(args, &mut cx)?;
+        refuse_unknown(&mut cx, cmd)?;
+        // The log of a run of the old flow is never read: what works on the workspace goes on, and what
+        // would act on the run is told the way on.
+        let old_run = crate::hook::shape::is_old_run(&p);
+        if old_run && !commands::goes_on_beside_an_old_run(args) {
+            return Err(crate::refusal::from_key("events.old_run", &[]));
         }
-        events::require_chain(&p)?;
+        // A reader has no key to check the seals with; its banner says so, and it cannot do a sealed act.
+        if !(old_run || crate::reader::is_reader(&p)) {
+            cx.require_whole()?;
+        }
     }
     if let Some(c) = &args.ctx {
         let _ = crate::session::settle(&p, c);
     }
-    Ok(p)
+    Ok(cx)
 }
 
 /// An archived intent takes no engine work: the work commands are refused and name the way to
-/// unarchive it. The commands that only read still answer (R-7).
-fn refuse_archived(args: &Args, p: &Project) -> R<()> {
-    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
-    let work = match cmd {
-        "next" | "report" => true,
-        "record" => matches!(sub, "put" | "apply"),
-        "gate" => matches!(sub, "open" | "approve"),
-        "run" | "unit" => sub == "start",
-        "amend" => sub == "open",
-        _ => false,
-    };
-    if !work {
+/// unarchive it. The commands that only read still answer.
+fn refuse_archived(args: &Args, cx: &mut Cx) -> R<()> {
+    let p = &cx.project().clone();
+    if !commands::is_work(args) {
         return Ok(());
     }
-    let reg = crate::intents::Registry::load(p)?;
+    let reg = cx.registry()?;
     if reg
         .intent(p.space(), p.intent())
         .is_some_and(|i| i.archived)
@@ -1464,20 +961,11 @@ fn refuse_archived(args: &Args, p: &Project) -> R<()> {
     Ok(())
 }
 
-/// Every command runs on the policy the human accepted. A file on disk that differs is refused.
-/// The refusal is the hold of the kind `policy`, built by the wait registry (D-61).
-fn require_policy(p: &Project) -> R<()> {
-    match crate::waits::policy_refusal(p) {
-        Some(f) => Err(f),
-        None => Ok(()),
-    }
-}
-
-/// Whether this build is the test build of C-3 (the cargo feature `test_seam`).
+/// Whether this build is the test build (the cargo feature `test_seam`).
 pub const TEST_SEAM: bool = cfg!(feature = "test_seam");
 
 /// `bf --version` and `bf version`: the version, and in `--json` the fixed field `test_seam`. A test
-/// build says so to the human too (TH-5).
+/// build says so to the human too.
 fn print_version(args: &Args) {
     if args.has("json") {
         println!(
@@ -1493,12 +981,12 @@ fn print_version(args: &Args) {
             &[("version", env!("CARGO_PKG_VERSION"))]
         )
     );
-    // The line and its key exist only in a build with the feature (C-3, TH-5).
+    // The line and its key exist only in a build with the feature.
     #[cfg(feature = "test_seam")]
     println!("{}", crate::strings::t("cli.version.test_seam_build", &[]));
 }
 
-/// The test build acts on no project that has a folder in the real state folder (C-3), and only
+/// The test build acts on no project that has a folder in the real state folder, and only
 /// while `BF_TEST_ACCOUNT_HOME` is set. The real state folder is the one the resolver's single
 /// lookup gave; nothing here asks the account database again.
 #[cfg(feature = "test_seam")]
@@ -1523,7 +1011,7 @@ fn seam_refuse_real_project(args: &Args) -> R<()> {
 }
 
 /// What `bf doctor` of a test build adds to its answer: the field `test_seam_checked_state_folder`
-/// and, for the human, the line `cli.doctor.test_seam_build` (C-3, TH-5). The doctor's own output is
+/// and, for the human, the line `cli.doctor.test_seam_build`. The doctor's own output is
 /// the engine's, not copied.
 #[cfg(feature = "test_seam")]
 fn seam_doctor(args: &Args, v: &Value) -> Option<(Value, String)> {
@@ -1538,7 +1026,15 @@ fn seam_doctor(args: &Args, v: &Value) -> Option<(Value, String)> {
     Some((v, crate::strings::t("cli.doctor.test_seam_build", &[])))
 }
 
-fn dispatch(args: &Args) -> R<()> {
+/// The one place that makes the contexts of a command. What opens its project itself is handed the way to make one:
+/// `cold` reads the logs, `warm` starts from what the last command left in the state folder and leaves its own there.
+fn dispatch(args: &Args, part: Part) -> R<()> {
+    let cold = |p: &Project| Cx::uncached(p);
+    let warm = |p: &Project| Cx::new(p);
+    if part == Part::Waiting {
+        file_what_waits(args, &cold);
+        return Ok(());
+    }
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
     // `bf --version` is the one command a test build answers anywhere.
     if args.has("version") && args.pos.is_empty() {
@@ -1549,96 +1045,53 @@ fn dispatch(args: &Args) -> R<()> {
     {
         seam_refuse_real_project(args)?;
     }
-    switch_zone_gate(args)?;
-    // `--help` and `-h` anywhere print the usage.
-    if args.has("help") || args.pos.iter().any(|x| x == "-h") {
-        println!("{}", help::help_text());
+    // `--help` and `-h` anywhere print the help, of the command when one is named.
+    if help::asked(args) {
+        println!("{}", help::help_for(args));
         return Ok(());
     }
-    // A session that works on no intent opens none for its reads (D-51).
-    if matches!(cmd, "status" | "next") && no_intent_ctx(args).is_some() && !worker_form(args) {
+    // A session that works on no intent opens none for its reads.
+    if commands::answers_for_no_intent(args)
+        && no_intent_ctx(args).is_some()
+        && token_place(args).is_none()
+    {
         // `bf next` with no session id and no current intent is refused with the `--intent` step.
         if cmd == "next" && args.ctx.as_ref().is_some_and(|c| c.session_id.is_none()) {
-            return Err(no_id_refusal(args, cmd));
+            let here = Project::discover_workspace(&start_dir(args));
+            return Err(match here.is_ok_and(|p| crate::reader::is_reader(&p)) {
+                true => without_intent(args, cmd),
+                false => no_id_refusal(args, cmd, &cold),
+            });
         }
-        return no_intent_answer(args);
+        return no_intent_answer(args, &cold);
     }
-    match cmd {
-        "" | "help" | "--help" | "-h" => {
-            println!("{}", help::help_text());
-            Ok(())
-        }
-        "version" => {
-            print_version(args);
-            Ok(())
-        }
-        "guard" => guard::cmd_guard(args),
-        "init" => init::cmd_init(args),
-        "human-turn" => human_turn::cmd_human_turn(args),
-        "hook" => hook::cmd_hook(args),
-        "id" => id::cmd_id(args),
-        "record" => record::cmd_record(args),
-        "checks" | "scan" | "legal" | "preset" | "uiux" | "roles" => group::cmd_group(args, cmd),
-        "ledger" => ledger::cmd_ledger(args),
-        "plan" => plan::cmd_plan(args),
-        "run" => run::cmd_run(args),
-        "status" => status::cmd_status(args),
-        "progress" => status::cmd_progress(args),
-        "log" => log::cmd_log(args),
-        "next" => next::cmd_next(args),
-        "report" => {
-            report::cmd_report(args)?;
-            // A report closes the work of a binding made with no token (D-198); the table is rewritten.
-            if let Ok(p) = project(args) {
-                let _ = crate::guard::bind::tokens_changed(&p);
-            }
-            Ok(())
-        }
-        "review" => review::cmd_review(args),
-        "brief" => brief::cmd_brief(args),
-        "unit" => unit::cmd_unit(args),
-        "evidence" => evidence::cmd_evidence(args),
-        "checkpoint" => checkpoint::cmd_checkpoint(args),
-        "gate" => gate::cmd_gate(args),
-        "test-mode" => test_mode::cmd_test_mode(args),
-        "mockup" => mockup::cmd_mockup(args),
-        "view" => view::cmd_view(args),
-        "render" => view::cmd_render(args),
-        "ask" => ask::cmd_ask(args),
-        "answer" => ask::cmd_answer(args),
-        "questions" => ask::cmd_questions(args),
-        "amend" => amend::cmd_amend(args),
-        "cost" => cost::cmd_cost(args),
-        "repo" => repo::cmd_repo(args),
-        "repair" => repair::cmd_repair(args),
-        "page" => page::cmd_page(args),
-        "hand-in" => handin::cmd_hand_in(args),
-        "map" => map::cmd_map(args),
-        "stuck" => stuck::cmd_stuck(args),
-        "policy" => policy::cmd_policy(args),
-        "head" => head::cmd_head(args),
-        "absent" => absent::cmd_absent(args),
-        "doctor" => doctor::cmd_doctor(args),
-        "clean" => clean::cmd_clean(args),
-        "intent" => intent::cmd_intent(args),
-        "space" => space::cmd_space(args),
-        "waiting" => waiting::cmd_waiting(args),
-        "knowledge" => knowledge::cmd_knowledge(args),
-        "rules" => rules::cmd_rules(args),
-        "audit" => audit::cmd_audit(args),
-        other => Err(crate::refusal::from_key(
+    if views_cmd::answered_for_old_run(args) {
+        return Ok(());
+    }
+    let Some(handler) = table::handler(args) else {
+        return Err(crate::refusal::from_key(
             "cli.unknown_command",
-            &[("command", other)],
-        )),
+            &[("command", cmd)],
+        ));
+    };
+    match handler {
+        table::Handler::Args(f) => f(args),
+        table::Handler::Opens(f) => f(args, &cold),
+        table::Handler::OpensWarm(f) => f(args, &warm),
+        table::Handler::Hook(f) => f(args, &cold, &warm),
+        table::Handler::Context(f) => f(args, &mut checked(args, &cold)?),
+        table::Handler::Workspace(f) => {
+            let p = Project::discover_workspace(&start_dir(args))?;
+            f(args, &mut cold(&p))
+        }
+        table::Handler::Line(f) => match status::line_context(args, &cold) {
+            Ok(mut cx) => f(args, &mut cx),
+            Err(_) => Ok(()),
+        },
     }
 }
 
 /// The answer of a command group this version names and does not build: one refusal, one key.
 pub(crate) fn not_built(command: &str) -> Fail {
     crate::refusal::from_key("cli.not_built", &[("command", command)])
-}
-
-pub(crate) fn kind_arg(name: &str) -> R<&'static schema::Kind> {
-    schema::kind_by_name(name)
-        .ok_or_else(|| crate::refusal::from_key("cli.kind_arg", &[("name", name)]))
 }

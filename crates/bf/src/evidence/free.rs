@@ -1,20 +1,32 @@
-//! A verifier's receipt: the engine runs a command in a folder and seals the result under a free name.
+//! A receipt of a verifier, or of a worker for a duty: the engine runs a command in a folder and seals the result
+//! under a free name.
 //!
 //! There is no check record and no unit. The receipt names the verification and the intent it was made for,
 //! the repository the folder is, and the content of that folder's files when the command started. Where a
 //! receipt counts is judged elsewhere, from those sealed fields.
 
 use super::{
-    exec_capture_cache, failing_tests, keep_outputs_bounded, machine_load, sandbox_name,
+    exec_capture, failing_tests, keep_outputs_bounded, machine_load, sandbox_name,
     shell_operator_word, write_output_ignore, write_receipt, CHECK_SHELL,
 };
 use crate::refusal::{refuse, R};
+use crate::state::duties::Duty;
 use crate::statecache::Cx;
 use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
+
+/// The checkout that the engine made for a run.
+#[derive(Clone, Copy)]
+pub struct Made<'a> {
+    pub commit: &'a str,
+    /// The hash of its files before the command starts.
+    pub files: &'a str,
+    /// What it lacks because this machine does not hold it, in words.
+    pub gaps: &'a [String],
+}
 
 /// What a verifier asks the engine to run.
 pub struct FreeRun<'a> {
@@ -28,23 +40,65 @@ pub struct FreeRun<'a> {
     pub argv: &'a [String],
     /// The folder to run in.
     pub dir: &'a Path,
+    /// The checkout that the engine made for this run. A run for a duty has none: it runs where the worker is.
+    pub made: Option<Made<'a>>,
+    /// Who runs it for a duty, as the guard saw the call; empty when that is not known.
+    pub by: &'a str,
+}
+
+/// The hash of the folder's files, taken as a verification takes it.
+fn files_of(p: &crate::store::Project, dir: &Path) -> R<String> {
+    crate::verify::content::disk_hash(dir, p.workspace)
 }
 
 /// Run `ask.argv` in `ask.dir` and write a sealed receipt. The command runs the way a check's does (no
 /// network, the sandbox where there is one). A command that changes the files of the folder while it runs
 /// is refused: the receipt would not describe the content it started on.
 pub fn run(cx: &mut Cx, ask: &FreeRun) -> R<Value> {
-    let p = &cx.project().clone();
-    let name = ask.name.trim();
+    run_with(cx, ask, &[])
+}
+
+/// The same for a duty: the receipt names the duty, the line of the log that set it and the checkout. It names
+/// no verification, so no verification counts it.
+pub fn run_for_duty(cx: &mut Cx, ask: &FreeRun, duty: &Duty) -> R<Value> {
+    let checkout = crate::state::duties::checkout_id(ask.dir);
+    let ask = FreeRun {
+        verification: "",
+        ..*ask
+    };
+    let more = [
+        ("duty", json!(duty.name)),
+        ("duty_set", json!(duty.set)),
+        ("duty_line", json!(duty.seal())),
+        ("checkout", json!(checkout)),
+        ("duty_branch", json!(branch_of(ask.dir))),
+    ];
+    run_with(cx, &ask, &more)
+}
+
+/// The branch a checkout is on, or its commit when it is on none. Empty when git cannot say.
+fn branch_of(dir: &Path) -> String {
+    let said = |args: &[&str]| {
+        let out = crate::gitx::run(dir, args, &[]).ok().filter(|o| o.ok)?;
+        Some(out.stdout.trim().to_string()).filter(|s| !s.is_empty())
+    };
+    said(&["symbolic-ref", "--short", "-q", "HEAD"])
+        .or_else(|| said(&["rev-parse", "--short", "HEAD"]))
+        .unwrap_or_default()
+}
+
+/// Refuses a name and a command that cannot be run, before anything is made for them.
+pub fn fits(name: &str, argv: &[String]) -> R<()> {
+    let name = name.trim();
     if name.is_empty() || name.contains(char::is_whitespace) || name.contains('/') {
         return Err(refuse(
             strings::t("verify.run.no_name.refused", &[]),
-            strings::t("verify.run.no_name.because", &[("name", ask.name)]),
+            strings::t("verify.run.no_name.because", &[("name", name)]),
             &[&strings::t("verify.run.no_name.step", &[])],
             strings::t("verify.run.no_name.worked", &[]),
         ));
     }
-    if ask.argv.is_empty() {
+    if argv.is_empty() {
         return Err(refuse(
             strings::t("verify.run.no_command.refused", &[]),
             strings::t("verify.run.no_command.because", &[]),
@@ -52,7 +106,14 @@ pub fn run(cx: &mut Cx, ask: &FreeRun) -> R<Value> {
             strings::t("verify.run.no_command.worked", &[]),
         ));
     }
-    if let Some(w) = shell_operator_word(ask.argv, false) {
+    if argv
+        .iter()
+        .any(|w| w.contains(crate::state::receipts::SEPARATOR))
+        || name.contains(crate::state::receipts::SEPARATOR)
+    {
+        return Err(crate::refusal::from_key("verify.run.separator", &[]));
+    }
+    if let Some(w) = shell_operator_word(argv, false) {
         return Err(refuse(
             strings::t("verify.run.operator.refused", &[("name", name)]),
             strings::t("verify.run.operator.because", &[("word", &w)]),
@@ -60,13 +121,28 @@ pub fn run(cx: &mut Cx, ask: &FreeRun) -> R<Value> {
             strings::t("verify.run.operator.worked", &[]),
         ));
     }
-    let before = p.content_hash(ask.dir)?;
+    Ok(())
+}
+
+fn run_with(cx: &mut Cx, ask: &FreeRun, more: &[(&str, Value)]) -> R<Value> {
+    let p = &cx.project().clone();
+    fits(ask.name, ask.argv)?;
+    let name = ask.name.trim();
+    let before = match ask.made {
+        Some(made) => made.files.to_string(),
+        None => files_of(p, ask.dir)?,
+    };
     let (load, cores) = machine_load();
-    let program_note = crate::programs::verify(p, name, &ask.argv[0])?;
+    // The pinned programs live in the state folder: a reader has none to compare with.
+    let program_note = if crate::reader::is_reader(p) {
+        None
+    } else {
+        crate::programs::verify(p, name, &ask.argv[0])?
+    };
     if let Some(n) = &program_note {
         eprintln!(
             "{}",
-            strings::t("sweep_core.evidence.run_with.25", &[("n", &n.to_string())])
+            strings::t("verify.run.program_note", &[("n", &n.to_string())])
         );
     }
     let started = std::time::Instant::now();
@@ -75,16 +151,14 @@ pub fn run(cx: &mut Cx, ask: &FreeRun) -> R<Value> {
     let pending = p
         .receipts_dir()
         .join(format!(".output-{}.txt", std::process::id()));
-    let (exit, tail, out_hash, total, sandboxed) = exec_capture_cache(
+    let (exit, tail, out_hash, total, sandboxed) = exec_capture(
         p,
         ask.dir,
         ask.argv,
         p.policy.evidence.tail_bytes,
         Some(&pending),
-        None,
-        None,
     )?;
-    let after = p.content_hash(ask.dir)?;
+    let after = files_of(p, ask.dir)?;
     if before != after {
         let _ = fs::remove_file(&pending);
         return Err(refuse(
@@ -116,15 +190,16 @@ pub fn run(cx: &mut Cx, ask: &FreeRun) -> R<Value> {
         .strip_prefix(&p.root)
         .map(|r| r.to_string_lossy().to_string())
         .unwrap_or_default();
-    let v = json!({
+    let mut v = json!({
         "type": "run",
         "check": name,
         "intent": ask.intent,
         "verification": ask.verification,
         "repo": ask.repo,
+        "ran_by": ask.by,
         "command": ask.argv.join(" "),
         "program": CHECK_SHELL,
-        "sandbox": sandbox_name(sandboxed, false),
+        "sandbox": sandbox_name(sandboxed),
         "program_note": program_note.unwrap_or_default(),
         "exit": exit,
         "content_hash": before,
@@ -139,5 +214,26 @@ pub fn run(cx: &mut Cx, ask: &FreeRun) -> R<Value> {
         "cores": cores,
         "folder": folder,
     });
-    write_receipt(p, v)
+    if let Some(made) = &ask.made {
+        v["commit"] = json!(made.commit);
+        v["gaps"] = json!(made.gaps.join("; "));
+    }
+    for (key, value) in more {
+        v[*key] = value.clone();
+    }
+    if crate::reader::is_reader(p) {
+        write_unsealed(p, v)
+    } else {
+        write_receipt(p, v)
+    }
+}
+
+/// A reader's receipt: no seal, it says so, and its name cannot meet a sealed receipt's or another clone's.
+fn write_unsealed(p: &crate::store::Project, mut v: Value) -> R<Value> {
+    v["id"] = json!(["from", &util::random_hex(4)?].join("-"));
+    v["sealed"] = json!(false);
+    let file = [v["id"].as_str().unwrap_or(""), "toml"].join(".");
+    let text = toml::to_string_pretty(&crate::store::strip_nulls(v.clone()))?;
+    fs::write(p.receipts_dir().join(file), text)?;
+    Ok(v)
 }

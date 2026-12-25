@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cold-build measurement (D-233, D-225): clones the engine repository locally under a temporary
+# Cold-build measurement: clones the engine repository locally under a temporary
 # folder at the commit in hand, measures the clone, cold debug and release test builds and a no-op
 # rebuild, with the size of the copy and of its build folder, the free disk and the load average
 # before and after each step, prints one table and removes the clone. The archives are written

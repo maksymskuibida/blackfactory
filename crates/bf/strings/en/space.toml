@@ -1,5 +1,5 @@
 # Strings of the group `space`: keys are quoted and flat, `"cli.space.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
 "cli.spaces.usage.refused" = "run `bf space` with no subcommand"
 "cli.spaces.usage.because" = "the subcommand is missing or unknown"
@@ -15,6 +15,12 @@
 "cli.spaces.name_taken.because" = "a space of that name exists, archived or not"
 "cli.spaces.name_taken.do_this.1" = "Choose another name; `bf space list --all` shows the spaces."
 "cli.spaces.name_taken.worked_when" = "The command creates the space."
+
+"cli.spaces.folder_used.refused" = "create the space {name}"
+"cli.spaces.folder_used.because" = "its folder `{folder}` is not empty, for example `{file}`, and a new space would write over files there"
+"cli.spaces.folder_used.do_this.1" = "Move what you want to keep out of `{folder}` and remove the rest, or choose another name."
+"cli.spaces.folder_used.do_this.2" = "Run the same command again."
+"cli.spaces.folder_used.worked_when" = "The command creates the space."
 
 "cli.spaces.unknown.refused" = "act on the space {name}"
 "cli.spaces.unknown.because" = "no space of that name exists"
@@ -51,14 +57,9 @@
 "cli.spaces.col.design" = "design"
 "cli.spaces.col.building" = "building"
 "cli.spaces.col.complete" = "complete"
-"cli.spaces.col.cap" = "cap"
-"cli.spaces.col.spend" = "spend"
 "cli.spaces.sign.current" = "*"
 "cli.spaces.current" = "this session"
-"cli.spaces.no_cap" = "no cap"
-"cli.spaces.spend_unknown" = "unknown"
 "cli.spaces.archived" = "archived"
-"cli.spaces.policy_waits" = "policy change waits"
 "cli.spaces.change_waits" = "file change waits"
 "cli.spaces.footer" = "{count} listed. `--all` adds the archived spaces."
 

@@ -1,4 +1,6 @@
-# Known holes: bf commands that leave an agent's tied session untied (R-126, D-223, TH-31).
-# One line per command: `<command> | <note>`. The note says the owner's question is pending.
+# Known holes: bf commands that leave an agent's tied session untied.
+# One line per command: `<command> | <note>`. The note says that it is still open whether the command should untie.
 # The test fails on a command that unties and is not listed, and on a listed command that no longer unties.
-intent archive billing --quote | an agent archives the intent its own session is tied to; the guard lets it through and the engine removes the session file (intents.rs drop_sessions_of), so the session ends untied; the owner's question is pending
+intent archive billing --quote | an agent archives the intent its own session is tied to; the guard lets it through and the engine removes the session file (intents.rs drop_sessions_of), so the session ends untied; still open whether it should
+space use alpha --quote | an agent moves the session it works in to a space on real words of the human; the guard refused it while it had rules for a kind of agent and lets it through since; still open whether it should
+space use default --quote | the same, for the default space; still open whether it should

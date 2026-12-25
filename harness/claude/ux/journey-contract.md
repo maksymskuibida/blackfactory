@@ -1,6 +1,6 @@
 # Journey contract
 
-What a journey record promises and how the verifier proves it. Written new for this harness; see `NOTICE.md`.
+What a journey record promises and how it is proved. Written new for this harness; see `NOTICE.md`.
 
 ## A journey
 
@@ -15,7 +15,7 @@ A journey `J` is a list of steps. Each step says what the user does and what mus
 1. Start from the state the step needs (the previous step's result, or the start of the journey).
 2. Act as the step says, with the driver of the screen's interface.
 3. Capture one file that shows the result (a screenshot, a text dump, a transcript).
-4. Settle the step: `bf evidence attach <check> <file> --outcome met|failed|unreachable --says "<J-id> step <n>: <what was seen>" --token <token>`.
+4. Settle the step with one outcome and one sentence: `<J-id> step <n>: <what was seen>`.
 
 ## Outcomes
 
@@ -31,4 +31,4 @@ Every screen is also checked in each state the contract names: empty, loading, f
 
 - One file and one outcome for one step. Do not bundle steps.
 - Evidence comes from outside the built product: capture into a scratch folder, never into the checked-out result.
-- A journey is done only when every step has a `met` receipt at the current content.
+- A journey is done only when every step is `met`, with its file, at the current content.

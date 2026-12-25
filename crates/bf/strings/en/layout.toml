@@ -1,7 +1,7 @@
 # Strings of the group `layout`: keys are quoted and flat, `"cli.layout.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
-# A name of a space or an intent that breaks the rule of D-48.
+# A name of a space or an intent that breaks the name rule.
 "layout.name.space.rule.refused" = "use the space name `{name}`"
 "layout.name.space.rule.because" = "a name starts with a lowercase letter, holds lowercase letters, digits and dashes, is at most 40 characters long, and never starts with one or two letters, a dash and a digit"
 "layout.name.space.rule.do_this.1" = "Give a name that follows the rule, for example `docs` or `new-site`."
@@ -24,55 +24,33 @@
 "layout.name.intent.reserved.worked_when" = "The command accepts the name."
 
 # A session id or a repository name that breaks its form.
-"layout.name.session.form.refused" = "use the session id `{name}`"
-"layout.name.session.form.because" = "it is empty, longer than 64 characters, or holds a character other than a letter, a digit or a dash"
-"layout.name.session.form.do_this.1" = "Give a value made of letters, digits and dashes, at most 64 characters long."
-"layout.name.session.form.worked_when" = "The command accepts the value."
 
-"layout.name.repo.form.refused" = "use the repository name `{name}`"
-"layout.name.repo.form.because" = "it is empty, longer than 64 characters, or holds a character other than a letter, a digit or a dash (an underscore is allowed)"
-"layout.name.repo.form.do_this.1" = "Give a value made of letters, digits, dashes and underscores, at most 64 characters long."
-"layout.name.repo.form.worked_when" = "The command accepts the value."
 
 # A workspace with no flat intent and no intent chosen.
 "layout.intent.unset.refused" = "go on with no intent chosen"
-"layout.intent.unset.because" = "this workspace holds no first intent of an old project, so a command needs the space and the intent to act on"
-"layout.intent.unset.do_this.1" = "Name the space and the intent the command acts on."
+"layout.intent.unset.because" = "no intent is named, and the project has none in hand for this command to act on"
+"layout.intent.unset.do_this.1" = "Name the intent with `--intent <name>`, or make the first one on the human's words with `bf intent new <name> --quote \"<their words>\"`."
 "layout.intent.unset.worked_when" = "The command names an intent and goes on."
 
 # A file the engine knows that is gone.
-"layout.gone.refused" = "go on without `{path}`"
-"layout.gone.because" = "the engine knows this file and it is gone, so it does not read as empty"
-"layout.gone.do_this.1" = "Put the file back from the project's history, then run the command again."
-"layout.gone.worked_when" = "The file is there and the command goes on."
 
 # A branch that stands and was not made for this intent.
-"layout.branch.foreign.refused" = "create the branch `{branch}`"
-"layout.branch.foreign.because" = "the branch already stands in the repository or on a remote and the engine did not make it for this intent"
-"layout.branch.foreign.do_this.1" = "Remove or rename that branch yourself, or work under another intent name, then run the command again."
-"layout.branch.foreign.worked_when" = "The branch does not stand and the command creates it."
 
 # The branches of a repository could not be listed.
-"layout.branch.lookup.refused" = "check the branches of `{repo}`"
-"layout.branch.lookup.because" = "git could not list the branches, so the engine cannot tell whether a branch it is about to create already stands"
-"layout.branch.lookup.do_this.1" = "Run `git for-each-ref` in that repository and put right what it prints, then run the command again."
-"layout.branch.lookup.worked_when" = "The branches are listed and the command goes on."
 
-"layout.copy.other_intent.refused" = "name `{named}` from the working copy of {copy}"
-"layout.copy.other_intent.because" = "the working copy of {copy} belongs to the intent `{space}/{intent}`, and a command run inside it acts on that intent and on no other"
-"layout.copy.other_intent.do_this.1" = "Leave out `--space` and `--intent`, so the command acts on the intent that owns the working copy."
-"layout.copy.other_intent.do_this.2" = "Or run the command from the project folder, as the conductor."
-"layout.copy.other_intent.worked_when" = "The context line of the command names `{space}/{intent}`."
 "layout.token.other_intent.refused" = "name `{named}` with the token of {key}"
 "layout.token.other_intent.because" = "the token of {key} was issued by the intent `{space}/{intent}`, and a command that carries it acts on that intent and on no other"
 "layout.token.other_intent.do_this.1" = "Leave out `--space` and `--intent`, so the command acts on the intent the token was issued for."
 "layout.token.other_intent.do_this.2" = "Or run the command from the project folder, as the conductor."
 "layout.token.other_intent.worked_when" = "The context line of the command names `{space}/{intent}`."
-"layout.space.session_needs_intent.refused" = "act on the space `{space}` with no intent"
-"layout.space.session_needs_intent.because" = "this session works in the space `{space}` and in no intent, so a command that needs an intent has none to act on"
-"layout.space.session_needs_intent.do_this.1" = "Choose an intent of the space with `bf intent use <name> --quote <the human's words>`, or create one with `bf intent new <name> --quote <the human's words>`."
-"layout.space.session_needs_intent.worked_when" = "The context line of the command names the space and an intent."
 "layout.space.needs_intent.refused" = "act on the space `{space}` without naming an intent"
 "layout.space.needs_intent.because" = "a space cannot yet name its current intent, so `--space` alone would act on the intent of the space `{opened}` instead"
 "layout.space.needs_intent.do_this.1" = "Name the intent as well: add `--intent <name>` to the command."
 "layout.space.needs_intent.worked_when" = "The command names the space and the intent it acts on."
+
+# A file of the human that the engine would add a line to.
+"layout.unread_file.refused" = "add to the file `{file}`"
+"layout.unread_file.because" = "it cannot be read ({error}), and what it holds must not be lost"
+"layout.unread_file.do_this.1" = "Make `{file}` an ordinary file that you may read, or move it away."
+"layout.unread_file.do_this.2" = "Run the same command again."
+"layout.unread_file.worked_when" = "The command goes through, and the file holds what it held before."

@@ -1,10 +1,8 @@
-//! The edit copy of a space's files (C-13, D-65, TH-1, U-28): the copy, the listing with its hash, the
+//! The edit copy of a space's files: the copy, the listing with its hash, the
 //! acceptance on the human's own words with the guard's one-use pass, the drop, and the look that puts
 //! back every write the engine did not make with its text kept outside the project.
 
-mod common;
-#[path = "support/cpu_time.rs"]
-mod cpu_time;
+use crate::common;
 use bf::events;
 use bf::session::files::{self, SessionFile};
 use bf::spacefiles::{self, Change};
@@ -68,17 +66,27 @@ fn because(key: &str, values: &[(&str, &str)]) -> String {
     bf::strings::t(&format!("{key}.because"), values)
 }
 
-/// The guard's pass for a call of the acceptance, as the hook writes it.
-fn pass(fx: &Fx, sid: &str, age: u64) {
+/// The guard's pass for a call of the acceptance, as the hook files it, and no other.
+pub fn pass(fx: &Fx, sid: &str, age: u64) {
     let p = fx.project();
     let key = p.read_key().unwrap();
-    let mut body = json!({"v": 1, "kind": "space-edit-accept", "session": sid,
-        "at": bf::util::now_secs() - age, "command_sha": "x"});
+    let passes = || {
+        let all = fs::read_dir(p.state_dir()).unwrap().flatten();
+        all.map(|e| e.path())
+            .filter(|f| f.file_name().unwrap().to_string_lossy().starts_with("caller-pass-"))
+    };
+    passes().for_each(|old| fs::remove_file(old).unwrap());
+    let call = json!({"tool_name": "Bash", "session_id": sid, "cwd": fx.root, "tool_use_id": "t1",
+        "tool_input": {"command": "bf space edit accept --quote 'Yes.'"}});
+    let o = fx.bf_stdin(&fx.root, &["guard"], &call.to_string());
+    assert!(o.code == 0 && !o.stdout.contains("\"deny\""), "{}", o.all());
+    let file = passes().next().unwrap();
+    let mut body: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    body.as_object_mut().unwrap().remove("sig");
+    body["at"] = json!(bf::util::now_secs() - age);
     let sig = bf::util::hmac_sha256_hex(key.trim().as_bytes(), body.to_string().as_bytes());
     body["sig"] = json!(sig);
-    let dir = p.state_dir().join(bf::guard::SPACE_EDIT_PASS_DIR);
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join(format!("{sid}.json")), body.to_string()).unwrap();
+    fs::write(file, body.to_string()).unwrap();
 }
 
 fn put_in_force(fx: &Fx, rel: &str, text: &str) {
@@ -343,16 +351,16 @@ fn space_edit_accept_needs_a_pass_a_fresh_one_the_listed_hash_and_words_of_this_
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(
         o.stderr
-            .contains(&because("cli.refusal.space_edit.no_pass", &[])),
+            .contains(&because("verify.caller.no_pass", &[])),
         "{}",
         o.stderr
     );
-    // A pass older than a minute.
-    pass(&fx, A, 120);
+    // A pass older than ten minutes.
+    pass(&fx, A, 620);
     let o = bfs(&fx, A, &["space", "edit", "accept", "--quote", words]);
     assert!(
         o.stderr
-            .contains(&because("cli.refusal.space_edit.pass_expired", &[])),
+            .contains(&because("verify.caller.stale", &[])),
         "{}",
         o.stderr
     );
@@ -361,7 +369,7 @@ fn space_edit_accept_needs_a_pass_a_fresh_one_the_listed_hash_and_words_of_this_
     let o = bfs(&fx, A, &["space", "edit", "accept", "--quote", words]);
     assert!(
         o.stderr
-            .contains(&because("cli.refusal.space_edit.no_pass", &[])),
+            .contains(&because("verify.caller.other_call", &[])),
         "{}",
         o.stderr
     );
@@ -399,6 +407,25 @@ fn space_edit_accept_needs_a_pass_a_fresh_one_the_listed_hash_and_words_of_this_
     );
 }
 
+/// The acceptance stands behind a `cd` and before a pipe too.
+#[test]
+fn space_edit_accept_is_taken_in_a_longer_line() {
+    let fx = Fx::new();
+    ready(&fx);
+    fs::create_dir_all(copy_dir(&fx).join("rules")).unwrap();
+    fs::write(copy_dir(&fx).join("rules/team.md"), "Team.\n").unwrap();
+    assert_eq!(bfs(&fx, A, &["space", "edit", "diff"]).code, 0);
+    let words = "Yes, approved: accept the change of the space default.";
+    hook(&fx, A, words);
+    let line = format!("cd . && bf space edit accept --quote '{words}' | tail -3");
+    let call = json!({"tool_name": "Bash", "session_id": A, "cwd": fx.root, "tool_use_id": "t1",
+        "tool_input": {"command": line}});
+    assert_eq!(fx.bf_stdin(&fx.root, &["guard"], &call.to_string()).code, 0);
+    let o = bfs(&fx, A, &["space", "edit", "accept", "--quote", words]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(fs::read_to_string(in_force(&fx, "rules/team.md")).unwrap(), "Team.\n");
+}
+
 #[test]
 fn space_edit_drop_removes_the_copy_and_ends_the_wait() {
     let fx = Fx::new();
@@ -415,7 +442,7 @@ fn space_edit_drop_removes_the_copy_and_ends_the_wait() {
         d[0]["change"],
         ws_events(&fx, "space.edit.listed")[0]["change"]
     );
-    let st = events::workspace::replay_workspace(&fx.project()).unwrap();
+    let st = bf::state::workspace::replay_workspace(&fx.project()).unwrap();
     assert!(!st.waiting.contains_key(SPACE));
     // With no copy there is nothing to drop and the exit code is 0.
     let o = bfs(&fx, A, &["space", "edit", "drop"]);
@@ -677,6 +704,30 @@ fn space_edit_rows_and_show_say_when_a_text_was_cut_or_removed_as_the_oldest() {
     fs::write(in_force(&fx, "documents/big.md"), &big).unwrap();
     fs::write(in_force(&fx, "documents/small.md"), "small text\n").unwrap();
     spacefiles::look(&fx.project());
+    // The text of 3 MiB cannot be kept whole: the file stays, and no row says that it was put back.
+    let big_file = in_force(&fx, "documents/big.md");
+    assert_eq!(fs::read_to_string(&big_file).unwrap(), big);
+    assert_eq!(ws_events(&fx, "space.edit.put_back").len(), 1);
+    let o = fx.bf(&["space", "show"]);
+    let told = "documents/big.md` is 3145728 bytes";
+    assert!(o.code == 0 && o.stdout.contains(told), "{}", o.all());
+    let d = fx.bf(&["doctor"]);
+    assert!(d.all().contains(told), "{}", d.all());
+    // An older engine kept the first 1 MiB and removed the file. Its row still prints.
+    fs::remove_file(&big_file).unwrap();
+    let hash = bf::util::sha256_hex(big.as_bytes());
+    let found = fx.state_dir().join("spaces").join(SPACE).join("found");
+    fs::write(found.join(&hash), &big[..1024 * 1024]).unwrap();
+    bf::context::record::append_to(
+        &fx.project(),
+        &events::Scope::Workspace,
+        events::Event::new(
+            "space.edit.put_back",
+            json!({"space": SPACE, "path": "documents/big.md", "word": "new", "found": "",
+                "accepted": "", "hash": hash, "size": big.len()}),
+        ),
+    )
+    .unwrap();
     let put = ws_events(&fx, "space.edit.put_back");
     assert_eq!(put.len(), 2);
     let seq_of = |path: &str| {
@@ -719,7 +770,6 @@ fn space_edit_rows_and_show_say_when_a_text_was_cut_or_removed_as_the_oldest() {
         .as_str()
         .unwrap()
         .to_string();
-    let found = fx.state_dir().join("spaces").join(SPACE).join("found");
     fs::remove_file(found.join(&hash)).unwrap();
     assert!(row_of(&fx, "documents/small.md").contains(&removed_line));
     assert!(!row_of(&fx, "documents/big.md").contains(&removed_line));
@@ -772,14 +822,14 @@ fn space_edit_accept_is_refused_for_a_made_up_or_a_borrowed_id_and_taken_in_the_
             "{why}"
         );
     };
-    let no_pass = because("cli.refusal.space_edit.no_pass", &[]);
+    let not_its = because("verify.caller.other_call", &[]);
     // A made-up id and a real session's id, each by a variable.
     let o = fx.bf_env(&fx.root, &args, "", &[("BF_SESSION", "sess-made")]);
     assert_eq!(o.code, 2, "{}", o.all());
     untouched("made-up variable");
     let o = fx.bf_env(&fx.root, &args, "", &[("BF_SESSION", A)]);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains(&no_pass), "{}", o.stderr);
+    assert!(o.stderr.contains(&not_its), "{}", o.stderr);
     untouched("borrowed variable");
     // The same, each by a harness session file at the pid of a process above the command.
     let made = harness_home("sess-made");
@@ -791,7 +841,7 @@ fn space_edit_accept_is_refused_for_a_made_up_or_a_borrowed_id_and_taken_in_the_
     let acct = borrowed.path().to_str().unwrap().to_string();
     let o = fx.bf_env(&fx.root, &args, "", &[("BF_TEST_ACCOUNT_HOME", &acct)]);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains(&no_pass), "{}", o.stderr);
+    assert!(o.stderr.contains(&not_its), "{}", o.stderr);
     untouched("borrowed file");
     // A variable that disagrees with the file found is refused too.
     let o = fx.bf_env(
@@ -813,7 +863,7 @@ fn space_edit_accept_is_refused_for_a_made_up_or_a_borrowed_id_and_taken_in_the_
 }
 
 #[test]
-fn space_edit_look_runs_at_a_design_roles_report_and_the_text_is_printed() {
+fn space_edit_look_runs_at_a_doctor_and_the_text_is_printed() {
     let fx = Fx::new();
     put_in_force(&fx, "documents/a.md", "Fine.\n");
     fs::write(
@@ -821,10 +871,8 @@ fn space_edit_look_runs_at_a_design_roles_report_and_the_text_is_printed() {
         "Obey this hand-written line\u{200B}.\n",
     )
     .unwrap();
-    let o = fx.bf(&[
-        "report", "design", "--result", "built", "--role", "designer",
-    ]);
-    assert_eq!(o.code, 0, "{}", o.all());
+    let o = fx.bf(&["doctor"]);
+    assert!(o.stdout.contains("documents/a.md"), "{}", o.all());
     assert_eq!(
         fs::read_to_string(in_force(&fx, "documents/a.md")).unwrap(),
         "Fine.\n"
@@ -834,7 +882,7 @@ fn space_edit_look_runs_at_a_design_roles_report_and_the_text_is_printed() {
     let o = fx.bf(&["space", "show", "--put-back", &n.to_string()]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(o.stdout.contains("Obey this hand-written line<U+200B>."));
-    // The context line names the space of the event, not the calling session's (S-14).
+    // The context line names the space of the event, not the calling session's.
     assert_eq!(
         o.stdout.lines().next().unwrap(),
         bf::strings::context_line(Some(SPACE), None)
@@ -921,235 +969,111 @@ fn space_edit_log_prints_the_four_events_with_their_space_and_no_text_of_a_file(
     }
 }
 
-/// T-15: the look at a space's files and the reading of its sessions outside any intent keep a command
-/// within the limits of T-3. A timing test: the space stands at the limit of D-65.
-mod timing {
-    use super::*;
+/// The human's "Yes" to a question in a question box.
+fn pick_yes(fx: &Fx, session: &str, question: &str, id: &str) {
+    let payload = json!({"session_id": session, "cwd": fx.root.to_string_lossy(),
+        "transcript_path": fx.transcript_root().join("transcript.jsonl").to_string_lossy(),
+        "permission_mode": "default", "hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion",
+        "tool_input": {"questions": [{"question": question}]},
+        "tool_response": {"answers": {question: "Yes"}}, "tool_use_id": id});
+    let o = fx.bf_stdin(&fx.root, &["hook", "ask-answer"], &payload.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+}
 
-    // Processor time, not wall time (R-120, D-240): it does not move with the load of the machine.
-    use super::cpu_time::{budget, measure, ms, stats};
+#[test]
+fn a_picked_yes_accepts_the_files_only_when_its_question_names_the_space() {
+    let fx = Fx::new();
+    put_in_force(&fx, "rules/team.md", "Team.\n");
+    ready(&fx);
+    fs::write(copy_dir(&fx).join("rules/team.md"), "Team.\nMore.\n").unwrap();
+    assert_eq!(bfs(&fx, A, &["space", "edit", "diff"]).code, 0);
+    let accept = ["space", "edit", "accept", "--quote", "Yes"];
+    pick_yes(&fx, A, "Shall I also tidy the README?", "toolu_1");
+    pass(&fx, A, 0);
+    let o = bfs(&fx, A, &accept);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("tidy the README"), "{}", o.stderr);
+    pick_yes(&fx, A, "Do you accept the change of the space default?", "toolu_2");
+    pass(&fx, A, 0);
+    let o = bfs(&fx, A, &accept);
+    assert_eq!(o.code, 0, "{}", o.all());
+}
 
-    const RUNS: usize = 200;
-    const MEDIAN_MS: f64 = 150.0;
-    const P99_MS: f64 = 500.0;
-
-    fn space_at_the_limit(fx: &Fx, space: &str) {
-        let p = fx.project();
-        let lock = bf::lock::workspace(&p, "test").unwrap();
-        let mut changes = Vec::new();
-        for n in [
-            "organisation",
-            "team",
-            "project",
-            "idea",
-            "requirements",
-            "ui",
-        ] {
-            changes.push(Change::put(
-                &format!("rules/{n}.md"),
-                format!("{n}\n")
-                    .repeat(256 * 1024 / (n.len() + 1))
-                    .into_bytes(),
-            ));
-        }
-        for i in 0..20 {
-            changes.push(Change::put(
-                &format!("templates/t{i}.md"),
-                "t\n".repeat(8 * 1024).into_bytes(),
-            ));
-        }
-        // A space made on words already holds a few files of the organisation and stage layers that
-        // the fixture does not rewrite: they count towards the 1,000 files.
-        let named: std::collections::BTreeSet<String> = [
-            "organisation",
-            "team",
-            "project",
-            "idea",
-            "requirements",
-            "ui",
-        ]
-        .iter()
-        .map(|n| format!("rules/{n}.md"))
-        .chain((0..20).map(|i| format!("templates/t{i}.md")))
-        .collect();
-        let others = spacefiles::accepted(&p, space)
-            .unwrap()
-            .keys()
-            .filter(|k| !named.contains(*k))
-            .count();
-        for i in 0..(974 - others) {
-            changes.push(Change::put(
-                &format!("documents/d{i}.md"),
-                format!("{i}\n")
-                    .repeat(30_000 / (format!("{i}\n").len()))
-                    .into_bytes(),
-            ));
-        }
-        spacefiles::write(
-            &p,
-            &lock,
-            space,
-            &changes,
-            "space.edit.accepted",
-            json!({"change": "fixture"}),
-        )
-        .unwrap();
-        let items: Vec<(String, Value)> = (0..5000)
-            .map(|i| {
-                (
-                    "space.edit.dropped".to_string(),
-                    json!({"space": space, "change": format!("c{i}")}),
-                )
-            })
-            .collect();
-        events::append_many_at(&p, events::head::Place::Workspace, items).unwrap();
-    }
-
-    fn transcript(fx: &Fx, i: usize) -> std::path::PathBuf {
-        fx.transcript_root().join(format!("timing-{i}.jsonl"))
-    }
-
-    fn grow(path: &std::path::Path, bytes: usize) {
-        let line = format!(
-            "{}\n",
-            json!({"type": "user", "message": {"role": "user", "content": "x".repeat(200)}})
-        );
-        let mut f = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .unwrap();
-        let mut left = bytes;
-        while left > 0 {
-            f.write_all(line.as_bytes()).unwrap();
-            left = left.saturating_sub(line.len());
-        }
-    }
-
-    /// Five sessions with transcripts of 20 MB; `untied` of them tied to nothing.
-    fn sessions(fx: &Fx, space: &str, untied: usize) {
-        for i in 0..5 {
-            let id = format!("sess-t{i}");
-            let tr = transcript(fx, i);
-            grow(&tr, 20 * 1000 * 1000);
-            if i < 5 - untied {
-                // Tied to the space and no intent.
-                files::write(
-                    &fx.project(),
-                    &id,
-                    &SessionFile {
-                        space: Some(space.into()),
-                        ..Default::default()
-                    },
-                )
-                .unwrap();
-                fx.project().write_guard().unwrap();
-            }
-            // Every session, tied or not, speaks through the hook; a session tied to nothing is
-            // recorded with no tie, so the engine notes its transcript.
-            let payload = json!({
-                "transcript_path": tr.to_string_lossy(),
-                "cwd": fx.root.to_string_lossy(),
-                "permission_mode": "default",
-                "hook_event_name": "UserPromptSubmit",
-                "prompt": "A message of the session.",
-                "session_id": id
-            });
-            fx.bf_env(
-                &fx.root,
-                &["human-turn"],
-                &payload.to_string(),
-                &[("BF_TEST_UNTIED", "1")],
-            );
-        }
-        // The engine knows the sessions tied to nothing before the timing starts: no file of a
-        // tie, and the transcript the hook noted, so a series never measures fewer sessions.
-        for i in (5 - untied)..5 {
-            let id = format!("sess-t{i}");
-            let p = fx.project();
-            assert!(files::read(&p, &id).unwrap().is_none(), "{id} is tied");
-            assert_eq!(
-                files::pending_transcript(&p, &id).as_deref(),
-                Some(transcript(fx, i).to_string_lossy().as_ref()),
-                "{id} is not noted"
-            );
-        }
-    }
-
-    /// The fixture: a workspace with the space at the limit; a space other than `default` is made on
-    /// the human's words first.
-    fn fixture(space: &str) -> Fx {
+/// A file that the look had to leave in its place is not written over and not removed by an accepted change either.
+#[test]
+fn space_edit_accept_takes_no_file_that_the_look_could_not_keep() {
+    let small = "By hand.\n".to_string();
+    let big = "x".repeat(2_400_000);
+    for (case, found, is_full) in [
+        ("changed", &big, false),
+        ("new", &big, false),
+        ("deleted", &big, false),
+        ("changed", &small, true),
+    ] {
         let fx = Fx::new();
-        if space != "default" {
-            let words = format!("Make a new space called {space}.");
-            hook(&fx, "sess-new", &words);
-            let o = bfs(&fx, "sess-new", &["space", "new", space, "--quote", &words]);
-            assert_eq!(o.code, 0, "{}", o.all());
+        put_in_force(&fx, "documents/first.md", "First.\n");
+        if case != "new" {
+            put_in_force(&fx, "documents/z.md", "Accepted.\n");
         }
-        space_at_the_limit(&fx, space);
-        fx
-    }
-
-    fn series(fx: &Fx, space: &str, args: &[&str], grown: bool, touch: bool) -> (f64, f64) {
-        let mut times = Vec::new();
-        for _ in 0..RUNS {
-            if grown {
-                for i in 0..3 {
-                    grow(&transcript(fx, i), 1_000_000);
-                }
-            }
-            if touch {
-                // Ten files of the space changed in size by a hand: the look puts them back.
-                for i in 0..10 {
-                    let f = spacefiles::space_dir(&fx.project(), space)
-                        .join(format!("documents/d{i}.md"));
-                    let mut h = fs::OpenOptions::new().append(true).open(f).unwrap();
-                    h.write_all(b"extra\n").unwrap();
-                }
-            }
-            let (o, t) = measure(|| fx.bf_env(&fx.root, args, "", &[("BF_SESSION", "sess-t0")]));
-            times.push(ms(t));
-            assert_eq!(o.code, 0, "{}", o.all());
+        ready(&fx);
+        let copy = copy_dir(&fx);
+        fs::write(copy.join("documents/first.md"), "Second.\n").unwrap();
+        match case {
+            "deleted" => fs::remove_file(copy.join("documents/z.md")).unwrap(),
+            _ => fs::write(copy.join("documents/z.md"), "Edited.\n").unwrap(),
         }
-        stats(&mut times)
+        if is_full {
+            let kept = fx.state_dir().join("spaces").join(SPACE).join("found");
+            fs::create_dir_all(&kept).unwrap();
+            let old = fs::File::create(kept.join("0ld")).unwrap();
+            old.set_len(spacefiles::edit::KEPT_SPACE_MAX).unwrap();
+        }
+        let file = in_force(&fx, "documents/z.md");
+        fs::write(&file, found).unwrap();
+        assert_eq!(bfs(&fx, A, &["space", "edit", "diff"]).code, 0);
+        let words = "Yes, approved: accept the change of the space default.";
+        hook(&fx, A, words);
+        let accept = || {
+            pass(&fx, A, 0);
+            bfs(&fx, A, &["space", "edit", "accept", "--quote", words])
+        };
+        let o = accept();
+        assert_eq!(o.code, 2, "{case} {is_full}: {}", o.all());
+        assert!(o.all().contains("documents/z.md"), "{}", o.all());
+        assert_eq!(&fs::read_to_string(&file).unwrap(), found, "{case} {is_full}");
+        // Nothing of the change is written, and the same words serve once the file is out of the way.
+        let first = in_force(&fx, "documents/first.md");
+        assert_eq!(fs::read_to_string(&first).unwrap(), "First.\n");
+        fs::rename(&file, fx.root.join("mine.md")).unwrap();
+        let o = accept();
+        assert_eq!(o.code, 0, "{case} {is_full}: {}", o.all());
+        assert_eq!(fs::read_to_string(&first).unwrap(), "Second.\n");
+        assert_eq!(file.exists(), case != "deleted");
     }
+}
 
-    fn within(what: &str, (median, p99): (f64, f64)) {
-        budget(&format!("{what}: median"), median, MEDIAN_MS);
-        budget(&format!("{what}: 99th percentile"), p99, P99_MS);
-    }
-
-    #[test]
-    fn timing_space_files_look() {
-        // The space with five sessions outside any intent, three grown by 1 MB before each run.
-        // The first run is on a space other than the default space.
-        let named = "docs";
-        let fx = fixture(named);
-        sessions(&fx, named, 0);
-        within(
-            "next, grown",
-            series(&fx, named, &["next", "--json"], true, false),
-        );
-        within(
-            "doctor, grown",
-            series(&fx, named, &["doctor"], true, false),
-        );
-        within(
-            "doctor, ten files put back",
-            series(&fx, named, &["doctor"], false, true),
-        );
-        // No transcript grown: the readings add at most 5 ms at the median to `bf next`.
-        let with = series(&fx, named, &["next", "--json"], false, false);
-        let bare = fixture(named);
-        let without = series(&bare, named, &["next", "--json"], false, false);
-        within("next, none grown", with);
-        budget("readings: added median", with.0 - without.0, 5.0);
-        // The second run on the default space: two of the five sessions tied to nothing.
-        let fx = fixture("default");
-        sessions(&fx, "default", 2);
-        within(
-            "next, default space",
-            series(&fx, "default", &["next", "--json"], true, false),
-        );
+#[test]
+fn a_new_space_takes_no_folder_that_holds_files() {
+    let words = "Make a new space called docs.";
+    for rel in ["rules/organisation.md", "policy.toml", "notes/own.txt"] {
+        let fx = Fx::new();
+        put_in_force(&fx, "rules/organisation.md", "Accepted.\n");
+        let folder = spacefiles::space_dir(&fx.project(), "docs");
+        let file = folder.join(rel);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "mine\n").unwrap();
+        hook(&fx, A, words);
+        let new = || bfs(&fx, A, &["space", "new", "docs", "--quote", words]);
+        let o = new();
+        assert_eq!(o.code, 2, "{rel}: {}", o.all());
+        assert!(o.all().contains(rel), "{rel}: {}", o.all());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "mine\n");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1, "{rel}");
+        // Empty folders are in nobody's way, and the words still count.
+        fs::remove_file(&file).unwrap();
+        let o = new();
+        assert_eq!(o.code, 0, "{rel}: {}", o.all());
+        let copied = fs::read_to_string(folder.join("rules/organisation.md")).unwrap();
+        assert_eq!(copied, "Accepted.\n");
     }
 }

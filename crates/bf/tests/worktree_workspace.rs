@@ -1,9 +1,9 @@
-//! A session started in a git worktree of a workspace (C-1): the engine resolves the workspace through
+//! A session started in a git worktree of a workspace: the engine resolves the workspace through
 //! git's common folder to the main checkout and acts there, its `factory/`, its state folder, its code
 //! repositories and its human turns. It never reads the worktree's copy of `factory/`, and the guard
 //! protects that copy like the real one.
 
-mod common;
+use crate::common;
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -182,31 +182,10 @@ fn read_commands_from_a_worktree_answer_as_from_the_main_checkout() {
 fn write_commands_from_a_worktree_change_the_main_checkout_only() {
     let (fx, wt) = with_worktree();
     let before_copy = log_lines(&wt);
-    let file = fx.root.parent().unwrap().join("r1.toml");
-    fs::write(
-        &file,
-        "id=\"R-1\"\nkind=\"requirement\"\ntitle=\"x\"\nacceptance=[\"y\"]\n",
-    )
-    .unwrap();
-    let o = fx.bf_in(
-        &wt,
-        &[
-            "record",
-            "put",
-            "requirement",
-            "--file",
-            &file.to_string_lossy(),
-        ],
-    );
+    let before_main = log_lines(&fx.root);
+    let o = fx.bf_in(&wt, &["page", "set", "plan", "https://example.com/pages/plan"]);
     assert_eq!(o.code, 0, "{}", o.all());
-    assert_eq!(
-        fx.must(&["record", "get", "R-1", "--json"]).json()["id"],
-        "R-1"
-    );
-    assert!(
-        !git(&fx.root, &["status", "--porcelain", "factory"]).is_empty(),
-        "the record is not in the main checkout"
-    );
+    assert!(log_lines(&fx.root) > before_main, "not in the main log");
     assert_eq!(log_lines(&wt), before_copy);
     // `bf init` again from the worktree is `bf init` of the main checkout.
     let o = fx.bf_in(&wt, &["init", "--workspace"]);
@@ -218,14 +197,9 @@ fn write_commands_from_a_worktree_change_the_main_checkout_only() {
 #[test]
 fn a_human_turn_from_a_worktree_is_recorded_in_the_main_checkout_and_quoted_there() {
     let (fx, wt) = with_worktree();
-    // The human edits the policy; the conductor in the worktree shows the difference.
-    let pol = fx.root.join("factory/policy.toml");
-    let t = fs::read_to_string(&pol).unwrap();
-    fs::write(&pol, format!("{t}\n[disk]\nwarn_gb = 30\n")).unwrap();
-    assert_eq!(fx.bf_in(&wt, &["policy", "diff"]).code, 0);
     let before_main = log_lines(&fx.root);
     let before_copy = log_lines(&wt);
-    let o = human_in(&fx, &wt, "Yes, I accept the new policy.");
+    let o = human_in(&fx, &wt, "I am away from now on.");
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(log_lines(&fx.root) > before_main, "not in the main log");
     assert_eq!(log_lines(&wt), before_copy, "written into the copy");
@@ -233,17 +207,12 @@ fn a_human_turn_from_a_worktree_is_recorded_in_the_main_checkout_and_quoted_ther
     assert!(log.contains("human.turn"), "{log}");
     assert!(!log.contains("human.turn.rejected"), "{log}");
     // The decision from the worktree quotes the turn recorded there.
-    let o = fx.bf_in(
-        &wt,
-        &[
-            "policy",
-            "accept",
-            "--quote",
-            "Yes, I accept the new policy.",
-        ],
-    );
+    let o = fx.bf_in(&wt, &["word", "--absent", "--quote", "I am away from now on."]);
     assert_eq!(o.code, 0, "{}", o.all());
-    assert_eq!(fx.must(&["policy", "diff"]).code, 0);
+    // The flag stands in the main checkout.
+    let st = bf::state::fold::replay(&fx.project()).unwrap();
+    assert!(st.absent.on, "the flag is not set in the main checkout");
+    assert!(st.turns.iter().any(|t| t.used), "the turn is not used");
     copy_untouched(&wt);
 }
 
@@ -283,13 +252,13 @@ fn every_hook_from_a_worktree_answers_as_from_the_main_checkout() {
 #[test]
 fn the_guard_from_a_worktree_uses_the_main_checkouts_table() {
     let (fx, wt) = with_worktree();
-    // The main checkout's records stay protected for a session in the worktree.
+    // The main checkout's log stays protected for a session in the worktree.
     let (d, _) = guard(
         &fx,
         &wt,
         &wt,
         "Write",
-        json!({"file_path": fx.root.join("factory/records/R-9.toml").to_string_lossy(), "content": "x"}),
+        json!({"file_path": fx.root.join("factory/log/events.jsonl").to_string_lossy(), "content": "x"}),
     );
     assert_eq!(d, "deny");
     // The main checkout's table judged it: the state folder is refused as the table names it, and no
@@ -320,12 +289,9 @@ fn the_guard_from_a_worktree_uses_the_main_checkouts_table() {
 fn the_guard_protects_the_worktrees_copy_of_factory_like_the_real_one() {
     let (fx, wt) = with_worktree();
     for rel in [
-        "factory/records/R-9.toml",
         "factory/log/events.jsonl",
-        "factory/idea.md",
-        "factory/policy.toml",
+        "factory/receipts/rc-1.toml",
         ".bf/guard.json",
-        ".claude/settings.json",
     ] {
         let file = wt.join(rel).to_string_lossy().to_string();
         // From the worktree's own session, and from a session in the main checkout.
@@ -347,7 +313,7 @@ fn the_guard_protects_the_worktrees_copy_of_factory_like_the_real_one() {
         &wt,
         &wt,
         "Edit",
-        json!({"file_path": "factory/idea.md"}),
+        json!({"file_path": "factory/log/events.jsonl"}),
     );
     assert_eq!(d, "deny", "{why}");
     // Removing a whole worktree folder takes nothing the engine reads.
@@ -359,14 +325,83 @@ fn the_guard_protects_the_worktrees_copy_of_factory_like_the_real_one() {
         assert_ne!(d, "deny", "{cmd}: {why}");
     }
     for cmd in [
-        "echo x > factory/idea.md",
+        "echo x > factory/log/events.jsonl",
         "rm -rf factory",
         "rm factory/log/events.jsonl",
-        "cp /dev/null .claude/settings.json",
+        "cp /dev/null .bf/guard.json",
     ] {
         let (d, _) = guard(&fx, &wt, &wt, "Bash", json!({ "command": cmd }));
         assert_eq!(d, "deny", "{cmd}");
     }
+}
+
+/// The passes that say who runs a command, wherever the state folder keeps them.
+fn passes(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(passes(&p));
+        } else if e.file_name().to_string_lossy().starts_with("caller-pass-") {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// A worktree whose workspace names a project id of its own is the project the engine works on there. The guard
+/// closes that one and leaves the passes for it, and the main checkout stays closed too.
+#[test]
+fn the_guard_judges_a_worktree_that_is_a_workspace_of_its_own() {
+    let (fx, _) = with_worktree();
+    let own = add_worktree(&fx, ".claude/worktrees/w2", "w2");
+    let cfg = own.join("factory/config.toml");
+    let id = fx.project().config.project_id;
+    let text = fs::read_to_string(&cfg).unwrap();
+    assert!(text.contains(&id), "{text}");
+    fs::write(&cfg, text.replace(&id, "00aa00aa00aa00aa")).unwrap();
+    let o = fx.bf_in(&own, &["init", "--workspace", "--new-key"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let state = fx.state_base.join("00aa00aa00aa00aa");
+    assert!(state.join("key").exists());
+    let ask = |rooted: bool, tool: &str, input: Value| {
+        if rooted {
+            return guard(&fx, &own, &own, tool, input).0;
+        }
+        let payload = json!({"tool_name": tool, "tool_input": input,
+            "cwd": own.to_string_lossy(), "session_id": SESSION});
+        let o = fx.bf_stdin(&own, &["guard"], &payload.to_string());
+        let denied = o.stdout.contains("\"deny\"");
+        String::from(if denied { "deny" } else { "pass" })
+    };
+    for rooted in [true, false] {
+        for root in [&own, &fx.root] {
+            for rel in [
+                "factory/log/events.jsonl",
+                "factory/receipts/rc-1.toml",
+                ".bf/guard.json",
+            ] {
+                let file = root.join(rel).to_string_lossy().to_string();
+                let write = json!({"file_path": file, "content": "x"});
+                assert_eq!(ask(rooted, "Write", write), "deny", "{rooted} {file}");
+                let shell = json!({"command": format!("echo x > {file}")});
+                assert_eq!(ask(rooted, "Bash", shell), "deny", "{rooted} {file}");
+            }
+        }
+        let note = own.join("notes.md").to_string_lossy().to_string();
+        assert_ne!(ask(rooted, "Write", json!({"file_path": note})), "deny");
+        passes(&state).iter().for_each(|f| fs::remove_file(f).unwrap());
+        assert_ne!(
+            ask(rooted, "Bash", json!({"command": "bf verify start"})),
+            "deny"
+        );
+        assert!(!passes(&state).is_empty(), "no pass for the project of the worktree");
+        assert!(passes(&fx.state_dir()).is_empty(), "a pass for the main checkout, which the call is not about");
+    }
+    // The harness may name the main checkout while the session works in the worktree.
+    let file = own.join("factory/log/events.jsonl").to_string_lossy().to_string();
+    let write = json!({"file_path": file, "content": "x"});
+    assert_eq!(guard(&fx, &fx.root, &own, "Write", write).0, "deny");
 }
 
 #[test]
@@ -385,7 +420,7 @@ fn a_worktree_beside_the_workspace_resolves_the_same_way() {
         &side,
         &side,
         "Write",
-        json!({"file_path": side.join("factory/idea.md").to_string_lossy(), "content": "x"}),
+        json!({"file_path": side.join("factory/log/events.jsonl").to_string_lossy(), "content": "x"}),
     );
     assert_eq!(d, "deny");
     copy_untouched(&side);

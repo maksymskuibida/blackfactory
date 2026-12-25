@@ -1,7 +1,7 @@
-//! The space folders (component C-13, D-12, D-64, D-65): the folders of rules, templates, knowledge
+//! The space folders: the folders of rules, templates, knowledge
 //! documents and code knowledge of a space under `factory/spaces/<space>/`, the accepted hash and
 //! size of each file in force, and the one function every write into those files goes through.
-//! A missing folder or file reads as empty and the engine never makes one by itself (R-9, D-64).
+//! A missing folder or file reads as empty and the engine never makes one by itself.
 //!
 //! The edit copy and the look at the files belong to `edit`, the reading of layers into briefs to
 //! `layers`; this file declares both so their units change no other file.
@@ -10,8 +10,7 @@ pub mod edit;
 pub mod layers;
 pub mod rules;
 
-pub use edit::{look, look_quiet, look_state};
-pub use layers::brief_sections;
+pub use edit::{look, look_cx, look_quiet, look_state};
 
 use crate::events::{self, Event, Scope};
 use crate::refusal::{from_key, R};
@@ -21,27 +20,16 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The most files the files in force of a space may hold (H-11).
+/// The most files the files in force of a space may hold.
 pub const MAX_FILES: usize = 1000;
-/// The most bytes the files in force of a space may hold: 32 MiB (H-11).
+/// The most bytes the files in force of a space may hold: 32 MiB.
 pub const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The folders of a space that hold files in force: rules, templates, knowledge documents and code
-/// knowledge (D-12, D-64, D-66).
+/// knowledge.
 pub const FOLDERS: [&str; 4] = ["rules", "templates", "documents", "code"];
 
-/// The layers of the rules, one file each, in the fixed order of a brief (D-64).
-pub const LAYERS: [&str; 9] = [
-    "organisation",
-    "team",
-    "project",
-    "idea",
-    "requirements",
-    "ui",
-    "architecture",
-    "plan",
-    "build",
-];
+pub use crate::state::rulefiles::layer::LAYERS;
 
 /// The folder of a space's files in force.
 pub fn space_dir(p: &Project, space: &str) -> PathBuf {
@@ -78,15 +66,15 @@ pub struct Accepted {
 }
 
 /// The accepted hash and size of each file in force of a space, as the engine last wrote it, from
-/// the state of the workspace log and with no walk of the disk (H-11, D-49).
+/// the state of the workspace log and with no walk of the disk.
 pub fn accepted(p: &Project, space: &str) -> R<BTreeMap<String, Accepted>> {
-    let st = events::workspace::replay_workspace(p)?;
+    let st = crate::state::workspace::replay_workspace(p)?;
     Ok(accepted_in(&st, space))
 }
 
 /// The same, from a state already replayed.
 pub fn accepted_in(
-    st: &events::workspace::WorkspaceState,
+    st: &crate::state::workspace::WorkspaceState,
     space: &str,
 ) -> BTreeMap<String, Accepted> {
     let sizes = st.accepted_sizes.get(space);
@@ -127,45 +115,6 @@ pub fn accepted_text_of(
     (util::sha256_hex(&bytes) == want.hash).then_some(bytes)
 }
 
-/// The accepted text of a layer, empty when the layer has none (a missing file is an empty layer).
-pub fn layer_text(p: &Project, space: &str, layer: &str) -> String {
-    layer_path(layer)
-        .and_then(|rel| accepted_text(p, space, &rel))
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default()
-}
-
-/// The regular files that lie in the folders of a space, with their sizes, walked without following
-/// a link. A missing folder is empty. Links and files that are not regular are left out here.
-pub fn files_on_disk(p: &Project, space: &str) -> Vec<(String, u64)> {
-    let root = space_dir(p, space);
-    let mut out = Vec::new();
-    for f in FOLDERS {
-        walk(&root, &root.join(f), &mut out);
-    }
-    out.sort();
-    out
-}
-
-fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for e in rd.flatten() {
-        let path = e.path();
-        let Ok(m) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if m.is_dir() {
-            walk(root, &path, out);
-        } else if m.is_file() {
-            if let Ok(rel) = path.strip_prefix(root) {
-                out.push((rel.to_string_lossy().replace('\\', "/"), m.len()));
-            }
-        }
-    }
-}
-
 /// One change to a file in force: new bytes, or `None` to remove the file.
 #[derive(Clone, Debug)]
 pub struct Change {
@@ -189,7 +138,7 @@ impl Change {
 }
 
 /// The count and the bytes the files in force of a space would hold after the changes, from the
-/// accepted sizes (T-15).
+/// accepted sizes.
 pub fn totals_after(accepted: &BTreeMap<String, Accepted>, changes: &[Change]) -> (usize, u64) {
     let mut sizes: BTreeMap<&str, u64> =
         accepted.iter().map(|(k, v)| (k.as_str(), v.size)).collect();
@@ -206,7 +155,7 @@ pub fn totals_after(accepted: &BTreeMap<String, Accepted>, changes: &[Change]) -
     (sizes.len(), sizes.values().sum())
 }
 
-/// Refuse a change after which the files in force of the space would pass the limit (H-11).
+/// Refuse a change after which the files in force of the space would pass the limit.
 pub fn check_limit(p: &Project, space: &str, changes: &[Change]) -> R<()> {
     check_limit_in(&accepted(p, space)?, changes)
 }
@@ -269,6 +218,35 @@ fn check_folders(root: &Path, rel: &str) -> R<()> {
     Ok(())
 }
 
+/// Refuse changes at a place where something stands that would be lost: a folder, a link, or a file with a text that is neither
+/// the accepted one nor the one to write. The look puts such a file back and keeps its text, or says why it cannot.
+pub fn check_places(
+    p: &Project,
+    space: &str,
+    accepted: &BTreeMap<String, Accepted>,
+    changes: &[Change],
+) -> R<()> {
+    let root = space_dir(p, space);
+    for c in changes {
+        let full = root.join(&c.path);
+        let Ok(m) = std::fs::symlink_metadata(&full) else {
+            continue;
+        };
+        if m.is_dir() {
+            return Err(from_key("spacefiles.folder_in_place", &[("path", &c.path)]));
+        }
+        let there = m.is_file().then(|| std::fs::read(&full).ok()).flatten();
+        let is_known = there.is_some_and(|bytes| {
+            c.bytes.as_ref() == Some(&bytes)
+                || accepted.get(&c.path).map(|a| &a.hash) == Some(&util::sha256_hex(&bytes))
+        });
+        if !is_known {
+            return Err(from_key("spacefiles.would_be_lost", &[("path", &c.path)]));
+        }
+    }
+    Ok(())
+}
+
 fn c_writes(changes: &[Change]) -> bool {
     changes.iter().any(|c| c.bytes.is_some())
 }
@@ -277,7 +255,7 @@ fn c_writes(changes: &[Change]) -> bool {
 /// block and the creation of a space. It checks the limit against the accepted sizes, writes each file
 /// as a new file renamed over the old one in folders that are no links, keeps the text of each by its
 /// hash, and appends the event the caller names with the hashes, sizes and removed paths added. The
-/// caller holds the workspace lock, which the argument shows (H-11, T-15).
+/// caller holds the workspace lock, which the argument shows.
 pub fn write(
     p: &Project,
     _lock: &crate::lock::EngineLock,
@@ -291,14 +269,17 @@ pub fn write(
             return Err(from_key("spacefiles.bad_path", &[("path", &c.path)]));
         }
     }
-    check_limit(p, space, changes)?;
+    let in_force = accepted(p, space)?;
+    check_limit_in(&in_force, changes)?;
     let root = space_dir(p, space);
     let seen = seen_dir(p, space);
+    events::require_writable(p, events::Place::Workspace)?;
     // Every refusal runs before the first byte is written: the folders of each change, a removal's
-    // included, and the folder of the kept texts (D-65).
+    // included, and the folder of the kept texts.
     for c in changes {
         check_folders(&root, &c.path)?;
     }
+    check_places(p, space, &in_force, changes)?;
     if c_writes(changes) {
         check_folders(&root, "seen/x")?;
     }
@@ -333,7 +314,7 @@ pub fn write(
     data.insert("hashes".into(), json!(w.hashes));
     data.insert("sizes".into(), json!(w.sizes));
     data.insert("removed".into(), json!(w.removed));
-    events::append_to(
+    crate::context::record::append_to(
         p,
         &Scope::Workspace,
         Event::new(event_kind, Value::Object(data)),
@@ -342,7 +323,7 @@ pub fn write(
 }
 
 /// The copy a new space gets of the default space's organisation and stage layers, as changes taken
-/// from the accepted text, so the copy passes the limit as any write does (R-20, D-65).
+/// from the accepted text, so the copy passes the limit as any write does.
 pub fn new_space_copy(p: &Project) -> Vec<Change> {
     let from = crate::store::layout::DEFAULT_SPACE;
     LAYERS
@@ -351,18 +332,6 @@ pub fn new_space_copy(p: &Project) -> Vec<Change> {
         .filter_map(|l| {
             let rel = layer_path(l)?;
             accepted_text(p, from, &rel).map(|b| Change::put(&rel, b))
-        })
-        .collect()
-}
-
-/// What a space holds, for `bf space show`: each layer with whether it is empty.
-pub fn layer_rows(p: &Project, space: &str) -> Vec<(String, bool)> {
-    let acc = accepted(p, space).unwrap_or_default();
-    LAYERS
-        .iter()
-        .map(|l| {
-            let rel = layer_path(l).unwrap_or_default();
-            (l.to_string(), acc.get(&rel).is_none_or(|a| a.size == 0))
         })
         .collect()
 }

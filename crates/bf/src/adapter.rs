@@ -1,4 +1,4 @@
-//! The harness adapter data (component: the harness adapter, C-24): what the engine knows of the
+//! The harness adapter data (component: the harness adapter): what the engine knows of the
 //! harness, compiled into the binary by `build.rs` from `harness/claude/adapter.toml`.
 
 /// A tool of the harness and the input field that carries its text; an empty field means every text
@@ -8,7 +8,15 @@ pub struct ToolField {
     pub field: &'static str,
 }
 
-/// One of the harness's hooks that the engine answers with its hook command (R-74, D-96).
+/// A tool call that starts a session on another machine: the tool and, when `field` is set, the input
+/// field that says so, with one of `values`, or any text when `values` is empty.
+pub struct RemoteTool {
+    pub tool: &'static str,
+    pub field: &'static str,
+    pub values: &'static [&'static str],
+}
+
+/// One of the harness's hooks that the engine answers with its hook command.
 pub struct HookEvent {
     /// The engine's name of the event: the argument of the hook command.
     pub event: &'static str,
@@ -44,13 +52,13 @@ pub struct Data {
     pub packages: &'static [&'static str],
     /// The folder of the transcripts.
     pub transcript_dir: &'static str,
-    /// The forms of the command that sets the human-absent flag (R-72); the first is the one named.
+    /// The forms of the command that sets the human-absent flag; the first is the one named.
     pub absent_commands: &'static [&'static str],
-    /// The forms a started session's first message begins with (D-94).
+    /// The forms a started session's first message begins with.
     pub nested_forms: &'static [&'static str],
     /// The permission modes in which a tool asks before it runs.
     pub ask_modes: &'static [&'static str],
-    /// The tools that plan mode is entered or left with (R-74).
+    /// The tools that plan mode is entered or left with.
     pub plan_tools: &'static [&'static str],
     /// The tools that ask the human for access.
     pub access_tools: &'static [&'static str],
@@ -60,6 +68,10 @@ pub struct Data {
     pub command_tools: &'static [ToolField],
     /// The tools that type into an app or send a message to a session.
     pub input_tools: &'static [ToolField],
+    /// The tool calls that start a session on another machine.
+    pub remote_session_tools: &'static [RemoteTool],
+    /// The command lines that do, as word patterns (`around::hooktable::words_fit`).
+    pub remote_session_commands: &'static [&'static str],
     /// The hooks of the harness other than the tool hook and the prompt hook.
     pub hook_events: &'static [HookEvent],
 }
@@ -69,4 +81,10 @@ include!(concat!(env!("OUT_DIR"), "/adapter_data.rs"));
 /// The name of the session file of a process.
 pub fn session_file_name(pid: u32) -> String {
     DATA.session_file.replace("<pid>", &pid.to_string())
+}
+
+/// Whether the adapter names the event, or it is one the dispatcher answers with nothing: a stop of the
+/// unit map, or a wider event of the harness.
+pub fn knows(event: &str) -> bool {
+    DATA.hook_events.iter().any(|e| e.event == event)
 }

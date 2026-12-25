@@ -1,12 +1,20 @@
-//! The load counters (C-47, D-243): how many loads, reads, replays, scans, parses, hashes and walks a
+//! The load counters: how many loads, reads, replays, scans, parses, hashes and walks a
 //! command does. They count in memory in every build, one set per thread; a command's counts are the
 //! sum over its threads. Only a test-seam build writes them out (see `cli::seam_stats`).
 
-use crate::events::Place;
 use serde_json::{json, Map, Value};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
+
+/// Whose log a count is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// The log of an intent.
+    Intent,
+    /// The log of the workspace.
+    Workspace,
+}
 
 /// What is counted. The first five kinds are kept apart for the intent's logs and the workspace log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,7 +26,7 @@ pub enum Kind {
     /// Events checked and parsed after a cached head.
     LogEventsAfterHead,
     /// Bytes read from closed log parts. Nothing counts it yet: the read of closed parts comes with
-    /// U-207 (K-23), which counts each read through C-47, so a zero here is no measurement.
+    /// the warm read of the log, which counts each read, so a zero here is no measurement.
     LogBytesClosed,
     /// Bytes of a log read or hashed before its cached length.
     LogBytesBeforeCached,
@@ -107,10 +115,10 @@ impl Kind {
 
 const SLOTS: usize = ALL.len() * 2;
 
-fn slot(kind: Kind, place: Place) -> usize {
+fn slot(kind: Kind, side: Side) -> usize {
     let i = ALL.iter().position(|k| *k == kind).unwrap_or(0);
-    match (place, kind.placed()) {
-        (Place::Workspace, true) => ALL.len() + i,
+    match (side, kind.placed()) {
+        (Side::Workspace, true) => ALL.len() + i,
         _ => i,
     }
 }
@@ -145,13 +153,14 @@ thread_local! {
 
 /// Count `by` of a kind that is not kept apart by place.
 pub fn bump(kind: Kind, by: u64) {
-    bump_at(kind, Place::Intent, by);
+    bump_at(kind, Side::Intent, by);
 }
 
 /// Count `by` of a kind for a place (the place matters for the log counters only).
-pub fn bump_at(kind: Kind, place: Place, by: u64) {
+pub fn bump_at(kind: Kind, side: impl Into<Side>, by: u64) {
+    let side = side.into();
     MINE.with(|c| {
-        c.n[slot(kind, place)].fetch_add(by, Relaxed);
+        c.n[slot(kind, side)].fetch_add(by, Relaxed);
     });
     if kind == Kind::LogEventsAfterHead {
         HOLD.with(|h| {
@@ -214,12 +223,13 @@ impl Drop for HoldGuard {
 
 /// This thread's count of a kind (a log kind at the intent's place).
 pub fn get(kind: Kind) -> u64 {
-    get_at(kind, Place::Intent)
+    get_at(kind, Side::Intent)
 }
 
 /// This thread's count of a kind at a place.
-pub fn get_at(kind: Kind, place: Place) -> u64 {
-    MINE.with(|c| c.n[slot(kind, place)].load(Relaxed))
+pub fn get_at(kind: Kind, side: impl Into<Side>) -> u64 {
+    let side = side.into();
+    MINE.with(|c| c.n[slot(kind, side)].load(Relaxed))
 }
 
 /// The counts of every thread, summed, as the JSON object the stats file holds: the workspace log's

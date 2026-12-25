@@ -7,7 +7,9 @@ use crate::strings;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
+#[derive(Clone)]
 pub struct Out {
     pub ok: bool,
     pub stdout: String,
@@ -63,25 +65,474 @@ pub fn run_net(dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> R<Out> {
     run_with(dir, args, envs, true)
 }
 
-fn run_with(dir: &Path, args: &[&str], envs: &[(&str, &str)], net: bool) -> R<Out> {
-    if let Some(o) = memo::answer(dir, args, envs) {
-        return Ok(o);
-    }
-    let o = run_git(dir, args, envs, net)?;
-    memo::learn(dir, args, envs, &o);
-    Ok(o)
+/// How a git call of the sync of the factory's own files differs from any other.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct How {
+    /// The call reaches the remote: the network is open, and git reads the person's own configuration and
+    /// sign-in, as for a push by hand.
+    pub remote: bool,
+    /// The call may write the files under `factory/`.
+    pub writes_factory: bool,
+    /// The output is taken as it is, with the blank space at its ends.
+    pub whole: bool,
 }
 
-fn run_git(dir: &Path, args: &[&str], envs: &[(&str, &str)], net: bool) -> R<Out> {
+/// A git call of the sync. A pinned git program that is not on this machine (a clone of the project on
+/// another one) gives way to the `git` on the path.
+pub fn run_how(dir: &Path, args: &[&str], how: How) -> R<Out> {
+    run_git(dir, args, &[], Call::Sync(how))
+}
+
+/// The same with an index of the caller's own, so that the one of the repository is not touched.
+pub fn run_at_index(dir: &Path, index: &Path, args: &[&str]) -> R<Out> {
+    let index = index.to_string_lossy();
+    let envs = [("GIT_INDEX_FILE", &*index)];
+    run_git(dir, args, &envs, Call::Sync(How::default()))
+}
+
+// ---- answers kept while one piece of work reads the history ----
+
+type Question = (std::path::PathBuf, Vec<String>, bool);
+
+thread_local! {
+    /// How many hold [`remember`], and what was answered since the last change.
+    static KEPT: std::cell::RefCell<(usize, std::collections::HashMap<Question, Out>)> =
+        Default::default();
+}
+
+/// While it lives, a question to git that was asked before is answered from memory. The making of the state folder
+/// asks the same things of the same history again for each log and each message, and every question is a process.
+/// Any other git call, and a lock that had to be waited for, forget the answers.
+pub struct Remember(());
+
+pub fn remember() -> Remember {
+    KEPT.with(|k| k.borrow_mut().0 += 1);
+    Remember(())
+}
+
+impl Drop for Remember {
+    fn drop(&mut self) {
+        KEPT.with(|k| {
+            let mut k = k.borrow_mut();
+            k.0 -= 1;
+            if k.0 == 0 {
+                k.1.clear();
+            }
+        });
+    }
+}
+
+/// Somebody was waited for, and they or the person may have changed anything meanwhile: nothing that was answered counts.
+pub fn forget_after_a_wait() {
+    forget();
+    SETTLED.with(|s| s.borrow_mut().clear());
+}
+
+/// Another process may have changed the repository: what was answered is asked again.
+pub fn forget() {
+    KEPT.with(|k| k.borrow_mut().1.clear());
+}
+
+fn answered(q: &Question) -> Option<Out> {
+    KEPT.with(|k| k.borrow().1.get(q).cloned())
+}
+
+fn answer(q: Question, out: &Out) {
+    KEPT.with(|k| {
+        let mut k = k.borrow_mut();
+        if k.0 > 0 {
+            k.1.insert(q, out.clone());
+        }
+    });
+}
+
+// ---- answers that nothing changes while one piece of work runs ----
+
+/// How much of the answers of [`settled`] is held at most, in bytes. What does not fit is asked again.
+const SETTLED_BYTES: usize = 32 << 20;
+
+#[derive(Default)]
+struct Settled {
+    holders: usize,
+    /// How many of them hold the person's ignore setting too.
+    of_the_setting: usize,
+    bytes: usize,
+    answers: std::collections::HashMap<(std::path::PathBuf, Vec<String>), Out>,
+}
+
+impl Settled {
+    fn clear(&mut self) {
+        self.answers.clear();
+        self.bytes = 0;
+    }
+}
+
+thread_local! {
+    static SETTLED: std::cell::RefCell<Settled> = Default::default();
+}
+
+/// While it lives, the few questions of [`is_settled`] are asked once. Unlike [`Remember`] it keeps their answers through
+/// a commit and a fetch, and it never keeps what a branch or a file of the working tree says. A wait for a lock forgets
+/// them all.
+pub struct Settle {
+    has_setting: bool,
+}
+
+pub fn settled() -> Settle {
+    hold(false)
+}
+
+/// The same with the person's own ignore setting, which they can change at any time. Hold it only while one look is taken,
+/// and never over a lock, a fetch or a push: what the person ignores by then must not be sent.
+pub fn settled_for_one_look() -> Settle {
+    hold(true)
+}
+
+fn hold(has_setting: bool) -> Settle {
+    SETTLED.with(|s| {
+        let mut s = s.borrow_mut();
+        s.holders += 1;
+        s.of_the_setting += usize::from(has_setting);
+    });
+    Settle { has_setting }
+}
+
+impl Drop for Settle {
+    fn drop(&mut self) {
+        SETTLED.with(|s| {
+            let mut s = s.borrow_mut();
+            s.holders -= 1;
+            s.of_the_setting -= usize::from(self.has_setting);
+            if s.holders == 0 {
+                s.clear();
+            } else if s.of_the_setting == 0 {
+                s.answers.retain(|(_, args), _| *args != IGNORE_FILE);
+            }
+        });
+    }
+}
+
+/// The question for the person's own ignore file.
+pub const IGNORE_FILE: [&str; 4] = ["config", "--path", "--get", "core.excludesFile"];
+
+/// The questions whose answers may be held: the top of the repository, what is named by the whole id of a commit or a blob,
+/// and the person's own ignore file, which only [`settled_for_one_look`] holds.
+fn is_settled(args: &[&str]) -> bool {
+    let is_id = |x: &str| {
+        matches!(x.len(), 40 | 64) && x.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    match args {
+        ["rev-parse", "--show-toplevel"] => true,
+        ["rev-parse", "--verify", "--quiet", name] => {
+            name.strip_suffix("^{commit}").is_some_and(is_id)
+        }
+        ["cat-file", "blob", name] => is_id(name.split_once(':').map_or(name, |(id, _)| id)),
+        _ => *args == IGNORE_FILE,
+    }
+}
+
+/// Whether an answer may be kept: a "no" can turn into a "yes" when a fetch brings the object. That the person names no
+/// ignore file is an answer without a word.
+fn is_final(args: &[&str], out: &Out) -> bool {
+    out.ok || (*args == IGNORE_FILE && out.stderr.is_empty())
+}
+
+fn settled_answer(q: &(std::path::PathBuf, Vec<String>)) -> Option<Out> {
+    SETTLED.with(|s| s.borrow().answers.get(q).cloned())
+}
+
+fn settle(q: (std::path::PathBuf, Vec<String>), out: &Out) {
+    SETTLED.with(|s| {
+        let mut s = s.borrow_mut();
+        let bytes = s.bytes + out.stdout.len();
+        let is_held = match q.1 == IGNORE_FILE {
+            true => s.of_the_setting > 0,
+            false => s.holders > 0,
+        };
+        if is_held && bytes <= SETTLED_BYTES {
+            s.bytes = bytes;
+            s.answers.insert(q, out.clone());
+        }
+    });
+}
+
+/// Whether a call only reads refs, objects or settings. A call that reads the files of the working tree is not one.
+fn is_a_read(args: &[&str]) -> bool {
+    let mut words = args.iter().copied();
+    let command = loop {
+        match words.next() {
+            Some("-c") => {
+                words.next();
+            }
+            Some(w) if w.starts_with('-') => {}
+            w => break w.unwrap_or_default(),
+        }
+    };
+    match command {
+        "rev-parse" | "rev-list" | "log" | "cat-file" | "ls-tree" | "show-ref" | "for-each-ref"
+        | "merge-base" => true,
+        "config" => args.contains(&"--get"),
+        "symbolic-ref" => args.contains(&"--quiet"),
+        _ => false,
+    }
+}
+
+/// Who calls git: any part of the engine, with the network closed or open, or the sync.
+#[derive(Clone, Copy)]
+enum Call {
+    Engine { net: bool },
+    Sync(How),
+}
+
+/// When the calls that reach a remote have to be over, for a hook with a limit of its own.
+static REMOTE_END: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+/// Whether git may ask the remote for old contents that a partial clone lacks.
+static MAY_FETCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// While it lives, every git call may do that. Only the exchange of a sync holds one: it reaches the remote anyway,
+/// and what it fetched comes without its contents in such a clone.
+pub struct MayFetch(bool);
+
+pub fn may_fetch() -> MayFetch {
+    MayFetch(MAY_FETCH.swap(true, std::sync::atomic::Ordering::Relaxed))
+}
+
+impl Drop for MayFetch {
+    fn drop(&mut self) {
+        MAY_FETCH.store(self.0, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// While it lives, a git call that reaches a remote is ended at the time it was made with.
+pub struct RemoteEnd(Option<Instant>);
+
+pub fn end_remote_calls_at(end: Instant) -> RemoteEnd {
+    let mut held = REMOTE_END.lock().unwrap_or_else(|e| e.into_inner());
+    RemoteEnd(held.replace(end))
+}
+
+impl Drop for RemoteEnd {
+    fn drop(&mut self) {
+        *REMOTE_END.lock().unwrap_or_else(|e| e.into_inner()) = self.0;
+    }
+}
+
+fn remote_end() -> Option<Instant> {
+    *REMOTE_END.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Refuse to start on files when a hook has less than `ms` left.
+pub fn time_for(ms: u64) -> R<()> {
+    let needed = Duration::from_millis(ms);
+    match remote_end() {
+        Some(end) if end.saturating_duration_since(Instant::now()) < needed => {
+            Err(crate::refusal::from_key("join.refuse.late", &[]))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Run a command that has to be over at `end`; it is killed then, and its answer says why.
+fn output_until(mut c: Command, end: Instant) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    let mut child = c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (mut o, mut e) = (child.stdout.take(), child.stderr.take());
+    // What git started may hold the pipes open longer than git lives, so nothing waits for these for ever.
+    let err_tx = tx.clone();
+    std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = o.as_mut().map(|o| o.read_to_end(&mut all));
+        let _ = tx.send((true, all));
+    });
+    std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = e.as_mut().map(|e| e.read_to_end(&mut all));
+        let _ = err_tx.send((false, all));
+    });
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        if Instant::now() >= end {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let Some(status) = status else {
+        return Err(std::io::Error::other(strings::t("join.turn.late", &[])));
+    };
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    for _ in 0..2 {
+        if let Ok((out, all)) = rx.recv_timeout(Duration::from_secs(2)) {
+            *(if out { &mut stdout } else { &mut stderr }) = all;
+        }
+    }
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+/// The variables that would point git at another repository or index than the one the call names.
+const REPO_VARS: [&str; 7] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+];
+
+fn run_with(dir: &Path, args: &[&str], envs: &[(&str, &str)], net: bool) -> R<Out> {
+    run_git(dir, args, envs, Call::Engine { net })
+}
+
+/// Run a git call that only reads, give it `input`, and hand what it prints to `read` while it prints it, so that a
+/// long answer is held nowhere whole. `read` may stop early. How git ended is not looked at.
+pub fn stream(
+    dir: &Path,
+    args: &[&str],
+    input: String,
+    read: impl FnOnce(&mut dyn std::io::BufRead) -> std::io::Result<()>,
+) -> R<()> {
+    use std::io::Write;
+    let mut c = git_command(dir, args, &[], Call::Sync(How::default()));
+    c.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = c.spawn()?;
+    let given = child.stdin.take().map(|mut to| {
+        std::thread::spawn(move || {
+            let _ = to.write_all(input.as_bytes());
+        })
+    });
+    let done = match child.stdout.take() {
+        Some(out) => read(&mut std::io::BufReader::with_capacity(1 << 16, out)),
+        None => Ok(()),
+    };
+    // One that was not read to its end is not waited for.
+    let _ = child.kill();
+    let _ = child.wait();
+    if let Some(given) = given {
+        let _ = given.join();
+    }
+    Ok(done?)
+}
+
+fn run_git(dir: &Path, args: &[&str], envs: &[(&str, &str)], call: Call) -> R<Out> {
+    let plain = matches!(call, Call::Sync(how) if !how.remote && !how.writes_factory);
+    let whole = matches!(call, Call::Sync(How { whole: true, .. }));
+    // A question that only the history, the refs or the settings of the repository answer.
+    let asked = (plain && envs.is_empty() && is_a_read(args)).then(|| {
+        let args = args.iter().map(|a| a.to_string()).collect();
+        (dir.to_path_buf(), args, whole)
+    });
+    if let Some(out) = asked.as_ref().and_then(answered) {
+        return Ok(out);
+    }
+    if matches!(call, Call::Sync(how) if how.writes_factory) {
+        // The settings can name a file of the working tree.
+        SETTLED.with(|s| s.borrow_mut().clear());
+    }
+    let keeps = matches!(call, Call::Sync(_)) && envs.is_empty() && is_settled(args);
+    let kept = keeps.then(|| {
+        let args = args.iter().map(|a| a.to_string()).collect();
+        (dir.to_path_buf(), args)
+    });
+    let out = match kept.as_ref().and_then(settled_answer) {
+        Some(out) => {
+            if !plain {
+                // As the call itself would have done.
+                forget();
+            }
+            out
+        }
+        None => {
+            // Kept as it is, with the blank space at its ends, for both ways to ask.
+            let out = start_git(dir, args, envs, if keeps { with_ends(call) } else { call })?;
+            if let Some(kept) = kept.filter(|_| is_final(args, &out)) {
+                settle(kept, &out);
+            }
+            out
+        }
+    };
+    let out = match keeps && !whole {
+        true => Out {
+            stdout: out.stdout.trim().to_string(),
+            ..out
+        },
+        false => out,
+    };
+    if let Some(asked) = asked {
+        answer(asked, &out);
+    }
+    Ok(out)
+}
+
+/// The same call with its output taken as it is.
+fn with_ends(call: Call) -> Call {
+    match call {
+        Call::Sync(how) => Call::Sync(How { whole: true, ..how }),
+        engine => engine,
+    }
+}
+
+fn start_git(dir: &Path, args: &[&str], envs: &[(&str, &str)], call: Call) -> R<Out> {
+    let remote = matches!(call, Call::Sync(how) if how.remote);
+    let mut c = git_command(dir, args, envs, call);
+    let done = match remote_end().filter(|_| remote) {
+        Some(end) => output_until(c, end),
+        None => c.output(),
+    };
+    let o = done.map_err(|e| {
+        err(strings::t(
+            "sweep_core.gitx.run_git.2",
+            &[("e", &e.to_string())],
+        ))
+    })?;
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    let whole = matches!(call, Call::Sync(How { whole: true, .. }));
+    Ok(Out {
+        ok: o.status.success(),
+        stdout: if whole { &stdout } else { stdout.trim() }.to_string(),
+        stderr: String::from_utf8_lossy(&o.stderr).trim().to_string(),
+    })
+}
+
+/// The command of a git call, ready to run.
+fn git_command(dir: &Path, args: &[&str], envs: &[(&str, &str)], call: Call) -> Command {
+    // What git is asked to do may change what it answers.
+    if !is_a_read(args) || matches!(call, Call::Sync(how) if how.remote) {
+        forget();
+    }
     let cfg = GIT_CFG.lock().unwrap().clone().unwrap_or_default();
-    let profile = profile_of(&cfg);
-    let (prog, path) = (cfg.git, cfg.path);
-    let profile = if net {
+    let remote = matches!(call, Call::Sync(how) if how.remote);
+    let profile = match call {
+        Call::Sync(how) if how.writes_factory => {
+            profile_of(&cfg).map(|_| crate::sandbox::git_write_profile(&cfg.state_dir))
+        }
+        _ => profile_of(&cfg),
+    };
+    let profile = if matches!(call, Call::Engine { net: true }) || remote {
         profile.map(|p| crate::sandbox::allow_network(&p))
     } else {
         profile
     };
-    let program = if prog.is_empty() {
+    let (prog, mut path) = (cfg.git, cfg.path);
+    // What signs in to a remote is found on the caller's path, as for a push by hand.
+    if remote && !path.is_empty() {
+        if let Ok(own) = std::env::var("PATH") {
+            path = format!("{path}:{own}");
+        }
+    }
+    let gone = matches!(call, Call::Sync(_)) && prog.contains('/') && !Path::new(&prog).is_file();
+    let program = if prog.is_empty() || gone {
         "git".to_string()
     } else {
         prog
@@ -122,30 +573,34 @@ fn run_git(dir: &Path, args: &[&str], envs: &[(&str, &str)], net: bool) -> R<Out
     // A clean environment for git: the caller's GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and the
     // like must not decide which repository is read; the user's and the system's git config do not apply.
     for (k, _) in std::env::vars_os().filter_map(|(k, v)| k.to_str().map(|k| (k.to_string(), v))) {
-        if k.starts_with("GIT_") {
+        let drop = if remote {
+            REPO_VARS.contains(&k.as_str())
+        } else {
+            k.starts_with("GIT_")
+        };
+        if drop {
             c.env_remove(k);
         }
     }
     if !path.is_empty() {
         c.env("PATH", &path);
     }
-    c.env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    c.env("GIT_TERMINAL_PROMPT", "0");
+    if !remote {
+        c.env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    }
+    let may_fetch = MAY_FETCH.load(std::sync::atomic::Ordering::Relaxed);
+    if !remote && !may_fetch && !matches!(call, Call::Engine { net: true }) {
+        // A clone that lacks old contents would fetch them on the way.
+        c.env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_ALLOW_PROTOCOL", "");
+    }
     for (k, v) in envs {
         c.env(k, v);
     }
-    let o = c.output().map_err(|e| {
-        err(strings::t(
-            "sweep_core.gitx.run_git.2",
-            &[("e", &e.to_string())],
-        ))
-    })?;
-    Ok(Out {
-        ok: o.status.success(),
-        stdout: String::from_utf8_lossy(&o.stdout).trim().to_string(),
-        stderr: String::from_utf8_lossy(&o.stderr).trim().to_string(),
-    })
+    crate::key::hide(&mut c);
+    c
 }
 
 pub fn must(dir: &Path, args: &[&str]) -> R<String> {
@@ -163,228 +618,6 @@ pub fn must(dir: &Path, args: &[&str]) -> R<String> {
     }
 }
 
-/// `must` for a write whose reach the caller names: the branches it moves, and whether it may change
-/// the files of the working copy `dir` (or its index). The landing's memo forgets exactly that; a write
-/// that goes through `must` or `run` instead makes the memo forget everything it holds.
-pub fn must_moving(dir: &Path, args: &[&str], moves: &[&str], files: bool) -> R<String> {
-    memo::declared(moves, files, || must(dir, args))
-}
-
-/// The landing's memo (U-118, D-140, D-143). It lives for one call of `bf unit land`, from
-/// `memo::begin` until the scope it returns is dropped, and holds what git answered while the engine
-/// has written nothing that could change the answer:
-///
-/// - a content hash by working copy, read again only through `workdir_hash_memo`, which no check run
-///   and no comparison with a review uses (TH-13): every other hash is taken anew and only stored;
-/// - the branches and tags of a repository (`for-each-ref`), which also answer `show-ref` of a branch;
-/// - `rev-list --count` of a range.
-///
-/// Each engine write clears it: a write through `must_moving` clears the hash of its working copy (when
-/// it may change files) and the branches it names; any other git call that is not a read clears every
-/// hash, every branch read and every count. Outside a landing the memo is off and every call runs.
-pub mod memo {
-    use super::Out;
-    use std::cell::RefCell;
-    use std::collections::{HashMap, HashSet};
-    use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
-
-    /// The format `gitx::heads` reads the branches and tags with.
-    pub(super) const HEADS_FORMAT: &str = "--format=%(objectname) %(refname)";
-
-    #[derive(Default)]
-    struct Memo {
-        /// Content hashes by working copy folder and whether `factory/` is left out.
-        hashes: HashMap<(PathBuf, bool), String>,
-        /// The `for-each-ref` output by repository folder, with the branches moved since it was read.
-        refs: HashMap<PathBuf, (String, HashSet<String>)>,
-        /// `rev-list --count` answers by folder and range.
-        counts: HashMap<(PathBuf, String), String>,
-    }
-
-    static MEMO: Mutex<Option<Memo>> = Mutex::new(None);
-
-    thread_local! {
-        /// The reach of the write `must_moving` runs now: the branches it moves and whether it may
-        /// change files.
-        static DECLARED: RefCell<Option<(Vec<String>, bool)>> = const { RefCell::new(None) };
-    }
-
-    /// While this lives, the memo is on; dropping it turns the memo off and forgets everything.
-    pub struct Scope(());
-
-    impl Drop for Scope {
-        fn drop(&mut self) {
-            *MEMO.lock().unwrap() = None;
-        }
-    }
-
-    /// Turn the memo on for one landing. Test seam: `BF_TEST_NO_LAND_MEMO` keeps it off.
-    pub fn begin() -> Scope {
-        #[cfg(feature = "test_seam")]
-        if std::env::var_os("BF_TEST_NO_LAND_MEMO").is_some() {
-            return Scope(());
-        }
-        *MEMO.lock().unwrap() = Some(Memo::default());
-        Scope(())
-    }
-
-    /// A range between two full commit ids: its count can never change, whoever writes.
-    fn fixed(range: &str) -> bool {
-        let hex = |s: &str| s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit());
-        range
-            .split_once("..")
-            .is_some_and(|(a, b)| hex(a) && hex(b))
-    }
-
-    /// The engine lock is let go or taken again: another process may have moved a branch or written a
-    /// working copy meanwhile. Every branch read and count goes (a count between two commit ids stays),
-    /// and every hash but those of `keep`, the checkpoint's copy that the landing turn's own lock keeps
-    /// to this process; a check run in it is judged by hashes taken anew, which are stored here.
-    pub fn unlocked(keep: &Path) {
-        if let Some(m) = MEMO.lock().unwrap().as_mut() {
-            m.refs.clear();
-            m.counts.retain(|(_, r), _| fixed(r));
-            m.hashes.retain(|(d, _), _| d.starts_with(keep));
-        }
-    }
-
-    pub(super) fn declared<T>(moves: &[&str], files: bool, f: impl FnOnce() -> T) -> T {
-        let moves: Vec<String> = moves.iter().map(|s| s.to_string()).collect();
-        let old = DECLARED.with(|d| d.replace(Some((moves, files))));
-        let r = f();
-        DECLARED.with(|d| *d.borrow_mut() = old);
-        r
-    }
-
-    /// A git call that writes no ref, no file of a working copy and no real index. A call on a
-    /// temporary index (the content hash) is one.
-    fn is_read(args: &[&str], envs: &[(&str, &str)]) -> bool {
-        if envs.iter().any(|(k, _)| *k == "GIT_INDEX_FILE") {
-            return true;
-        }
-        matches!(
-            args.first().copied(),
-            Some(
-                "for-each-ref"
-                    | "rev-list"
-                    | "rev-parse"
-                    | "show-ref"
-                    | "merge-base"
-                    | "symbolic-ref"
-                    | "status"
-                    | "log"
-                    | "diff"
-                    | "ls-files"
-                    | "ls-tree"
-                    | "cat-file"
-                    | "show"
-                    | "merge-tree"
-            )
-        )
-    }
-
-    /// The answer the memo holds for this call, if it may be used.
-    pub(super) fn answer(dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> Option<Out> {
-        if !envs.is_empty() {
-            return None;
-        }
-        let g = MEMO.lock().unwrap();
-        let m = g.as_ref()?;
-        let out = |ok: bool, stdout: &str| Out {
-            ok,
-            stdout: stdout.to_string(),
-            stderr: String::new(),
-        };
-        match args {
-            ["for-each-ref", f, "refs/heads/", "refs/tags/"] if *f == HEADS_FORMAT => {
-                let (raw, moved) = m.refs.get(dir)?;
-                moved.is_empty().then(|| out(true, raw))
-            }
-            ["show-ref", "--verify", "--quiet", r] => {
-                let name = r.strip_prefix("refs/heads/")?;
-                let (raw, moved) = m.refs.get(dir)?;
-                if moved.contains(name) {
-                    return None;
-                }
-                let has = raw
-                    .lines()
-                    .any(|l| l.split_once(' ').is_some_and(|(_, x)| x == *r));
-                Some(out(has, ""))
-            }
-            ["rev-list", "--count", range] => m
-                .counts
-                .get(&(dir.to_path_buf(), range.to_string()))
-                .map(|c| out(true, c)),
-            _ => None,
-        }
-    }
-
-    fn forget_hashes_of(m: &mut Memo, dir: &Path) {
-        m.hashes
-            .retain(|(d, _), _| !(d.starts_with(dir) || dir.starts_with(d)));
-    }
-
-    /// Keep what a read answered; forget what a write may have changed.
-    pub(super) fn learn(dir: &Path, args: &[&str], envs: &[(&str, &str)], o: &Out) {
-        let mut g = MEMO.lock().unwrap();
-        let Some(m) = g.as_mut() else {
-            return;
-        };
-        if is_read(args, envs) {
-            if !o.ok || !envs.is_empty() {
-                return;
-            }
-            match args {
-                ["for-each-ref", f, "refs/heads/", "refs/tags/"] if *f == HEADS_FORMAT => {
-                    m.refs
-                        .insert(dir.to_path_buf(), (o.stdout.clone(), HashSet::new()));
-                }
-                ["rev-list", "--count", range] => {
-                    m.counts
-                        .insert((dir.to_path_buf(), range.to_string()), o.stdout.clone());
-                }
-                _ => {}
-            }
-            return;
-        }
-        match DECLARED.with(|d| d.borrow().clone()) {
-            Some((moves, files)) => {
-                for (_, moved) in m.refs.values_mut() {
-                    moved.extend(moves.iter().cloned());
-                }
-                if !moves.is_empty() {
-                    m.counts.retain(|(_, r), _| fixed(r));
-                }
-                if files {
-                    forget_hashes_of(m, dir);
-                }
-            }
-            None => {
-                m.refs.clear();
-                m.counts.retain(|(_, r), _| fixed(r));
-                m.hashes.clear();
-            }
-        }
-    }
-
-    pub(super) fn store_hash(dir: &Path, exclude_factory: bool, h: &str) {
-        if let Some(m) = MEMO.lock().unwrap().as_mut() {
-            m.hashes
-                .insert((dir.to_path_buf(), exclude_factory), h.to_string());
-        }
-    }
-
-    pub(super) fn hash(dir: &Path, exclude_factory: bool) -> Option<String> {
-        MEMO.lock()
-            .unwrap()
-            .as_ref()?
-            .hashes
-            .get(&(dir.to_path_buf(), exclude_factory))
-            .cloned()
-    }
-}
-
 /// The local branches of a repository with their commits, and its tags with their ids, from one call.
 #[derive(Default, Clone, Debug)]
 pub struct Heads {
@@ -393,11 +626,6 @@ pub struct Heads {
 }
 
 impl Heads {
-    /// What `branch_exists` answers.
-    pub fn has(&self, branch: &str) -> bool {
-        self.branches.contains_key(branch)
-    }
-
     /// What `rev-parse <name>` gives for a branch: a tag of the same name is taken first.
     pub fn tip(&self, branch: &str) -> Option<String> {
         self.tags
@@ -414,7 +642,7 @@ pub fn heads(dir: &Path) -> Heads {
         dir,
         &[
             "for-each-ref",
-            memo::HEADS_FORMAT,
+            "--format=%(objectname) %(refname)",
             "refs/heads/",
             "refs/tags/",
         ],
@@ -479,14 +707,6 @@ pub fn current_branch(dir: &Path) -> Option<String> {
         .map(|o| o.stdout)
 }
 
-pub fn head_short(dir: &Path) -> String {
-    run(dir, &["rev-parse", "--short", "HEAD"], &[])
-        .ok()
-        .filter(|o| o.ok)
-        .map(|o| o.stdout)
-        .unwrap_or_default()
-}
-
 pub fn is_repo(dir: &Path) -> bool {
     run(dir, &["rev-parse", "--git-dir"], &[])
         .map(|o| o.ok)
@@ -520,52 +740,9 @@ fn run_owned(dir: &Path, args: &[String], envs: &[(&str, &str)]) -> R<Out> {
     run(dir, &a, envs)
 }
 
-/// `git add -A` of the whole working copy, leaving the OS junk out (used before the landing commit).
-pub fn add_all_without_junk(dir: &Path) -> R<()> {
-    // It writes the index of `dir` and moves no branch.
-    let o = memo::declared(&[], true, || {
-        run_owned(dir, &with_junk(&["add", "-A"], &["."]), &[])
-    })?;
-    if o.ok {
-        Ok(())
-    } else {
-        Err(err(strings::t(
-            "sweep_core.gitx.add_all_without_junk.1",
-            &[("stderr", &o.stderr.to_string())],
-        )))
-    }
-}
-
-/// Content hash of a working copy.
-///
-/// It is the git tree-object hash of every file under the working copy's top
-/// folder that is tracked, staged, or untracked and not ignored, taken as the
-/// files are on disk right now, leaving out the folders `factory/` and `.bf/`.
-/// It is computed in a temporary copy of the index, so the real index and the
-/// repository history are not touched. Three git calls: `add -A`,
-/// `rm --cached` (drops stale tracked `factory/` and `.bf/` entries), `write-tree`.
-pub fn content_hash(top: &Path) -> R<String> {
-    content_hash_with(top, true)
-}
-
 /// The hash of a working copy, or, for a folder that holds one working copy per repository (a
 /// checkpoint over several repositories), a hash of their hashes by repository name.
 pub fn workdir_hash(dir: &Path, exclude_factory: bool) -> R<String> {
-    let h = workdir_hash_fresh(dir, exclude_factory)?;
-    memo::store_hash(dir, exclude_factory, &h);
-    Ok(h)
-}
-
-/// `workdir_hash` from the landing's memo when it holds one for `dir`, else taken anew. Never for the
-/// hash right before or after a check run, nor for one compared with what a review judged (TH-13).
-pub fn workdir_hash_memo(dir: &Path, exclude_factory: bool) -> R<String> {
-    match memo::hash(dir, exclude_factory) {
-        Some(h) => Ok(h),
-        None => workdir_hash(dir, exclude_factory),
-    }
-}
-
-fn workdir_hash_fresh(dir: &Path, exclude_factory: bool) -> R<String> {
     if dir.join(".git").exists() {
         return content_hash_with(dir, exclude_factory);
     }
@@ -594,6 +771,11 @@ fn workdir_hash_fresh(dir: &Path, exclude_factory: bool) -> R<String> {
 #[cfg(feature = "test_seam")]
 use std::time::SystemTime;
 
+/// Whether git's ignore rules cover `path`, whatever the index holds.
+fn ignores(top: &Path, path: &str) -> bool {
+    run(top, &["check-ignore", "-q", "--no-index", path], &[]).is_ok_and(|o| o.ok)
+}
+
 fn content_hash_with(top: &Path, exclude_factory: bool) -> R<String> {
     crate::loadstats::bump(crate::loadstats::Kind::ContentHashes, 1);
     crate::loadstats::bump(crate::loadstats::Kind::GitCalls, 3);
@@ -607,7 +789,7 @@ fn content_hash_with(top: &Path, exclude_factory: bool) -> R<String> {
     let real = gitdir.join("index");
     if real.is_file() {
         fs::copy(&real, &tmp)?;
-        // Test seam (C-3): make the copy look newer, as a copy that does not keep times does.
+        // Test seam: make the copy look newer, as a copy that does not keep times does.
         #[cfg(feature = "test_seam")]
         if std::env::var_os("BF_TEST_INDEX_COPY_FORWARD").is_some() {
             fs::OpenOptions::new()
@@ -633,7 +815,13 @@ fn content_hash_with(top: &Path, exclude_factory: bool) -> R<String> {
         } else {
             &["."]
         };
-        let o = run_owned(top, &with_junk(&["add", "-A"], lead), &envs)?;
+        let mut o = run_owned(top, &with_junk(&["add", "-A"], lead), &envs)?;
+        // Git refuses a pathspec that names an ignored path, the exclusion of `factory` too. A project
+        // that ignores the folder needs no exclusion: what is ignored is not added, and what is tracked
+        // there is taken out below.
+        if !o.ok && exclude_factory && ignores(top, "factory") {
+            o = run_owned(top, &with_junk(&["add", "-A"], &["."]), &envs)?;
+        }
         if !o.ok {
             return Err(err(strings::t(
                 "sweep_core.gitx.content_hash_with.2",
@@ -674,17 +862,168 @@ fn content_hash_with(top: &Path, exclude_factory: bool) -> R<String> {
     result
 }
 
-/// Whether a working copy holds changes that are not committed, or its state cannot be read (a broken
-/// link to the repository, a failed `git status`): what cannot be read is taken as work worth keeping.
-pub fn uncommitted_or_unreadable(dir: &Path) -> bool {
-    match run_owned(dir, &with_junk(&["status", "--porcelain"], &["."]), &[]) {
-        Ok(o) => !o.ok || !o.stdout.is_empty(),
-        Err(_) => true,
-    }
-}
-
 pub fn has_uncommitted(dir: &Path) -> bool {
     run_owned(dir, &with_junk(&["status", "--porcelain"], &["."]), &[])
         .map(|o| !o.stdout.is_empty())
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod remembered {
+    use super::*;
+
+    #[test]
+    fn a_question_is_asked_once_until_something_may_have_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        // git run by the test itself, which the engine does not see.
+        let by_hand = |args: &[&str]| {
+            let o = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .current_dir(dir.path())
+                .output()
+                .unwrap();
+            assert!(o.status.success(), "{args:?}");
+        };
+        let commit = || by_hand(&["commit", "-q", "--allow-empty", "-m", "x"]);
+        let ask = || {
+            run_how(dir.path(), &["rev-parse", "HEAD"], How::default())
+                .unwrap()
+                .stdout
+        };
+        by_hand(&["init", "-q"]);
+        commit();
+        let kept = remember();
+        let first = ask();
+        commit();
+        assert_eq!(ask(), first, "answered from memory");
+        // A call that is no question forgets the answers.
+        run_how(dir.path(), &["status"], How::default()).unwrap();
+        let second = ask();
+        assert_ne!(second, first);
+        commit();
+        drop(kept);
+        assert_ne!(ask(), second, "nothing is kept once the work is over");
+    }
+
+    #[test]
+    fn only_a_question_that_nothing_changes_is_settled() {
+        let id = "0123456789abcdef0123456789abcdef01234567";
+        let of = |id: &str| format!("{id}^{{commit}}");
+        assert!(is_settled(&["rev-parse", "--show-toplevel"]) && is_settled(&IGNORE_FILE));
+        assert!(is_settled(&["rev-parse", "--verify", "--quiet", &of(id)]));
+        assert!(is_settled(&["cat-file", "blob", id]));
+        assert!(is_settled(&["cat-file", "blob", &format!("{id}:a:b")]));
+        for name in ["HEAD", "refs/heads/main", &id[..39], &id.to_uppercase()] {
+            assert!(!is_settled(&["cat-file", "blob", &format!("{name}:a")]));
+            assert!(!is_settled(&[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &of(name)
+            ]));
+        }
+        assert!(!is_settled(&["rev-parse", "HEAD"]));
+        assert!(!is_settled(&["config", "--get", "branch.main.remote"]));
+    }
+
+    #[test]
+    fn the_ignore_setting_is_held_for_one_look_and_nothing_over_a_wait_for_a_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        run_how(dir.path(), &["init", "-q"], How::default()).unwrap();
+        let ask = |args: &[&str]| run_how(dir.path(), args, How::default()).unwrap().stdout;
+        let names = |file: &str| {
+            run_how(
+                dir.path(),
+                &["config", "core.excludesFile", file],
+                How::default(),
+            )
+            .unwrap();
+        };
+        names("one");
+        let work = settled();
+        assert_eq!(ask(&IGNORE_FILE), "one");
+        names("two");
+        assert_eq!(ask(&IGNORE_FILE), "two", "a longer work does not hold it");
+        let look = settled_for_one_look();
+        assert_eq!(ask(&IGNORE_FILE), "two");
+        names("three");
+        assert_eq!(ask(&IGNORE_FILE), "two");
+        drop(look);
+        assert_eq!(ask(&IGNORE_FILE), "three");
+        drop(work);
+
+        let _look = settled_for_one_look();
+        let lock = dir.path().join("a.lock");
+        let wait = |held: std::fs::File| {
+            let free = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                held.unlock().unwrap();
+            });
+            crate::lock::on_folder(&lock, false, None, "x").unwrap();
+            free.join().unwrap();
+        };
+        let top = ["rev-parse", "--show-toplevel"];
+        assert!(!ask(&top).is_empty() && ask(&IGNORE_FILE) == "three");
+        names("four");
+        let held = std::fs::File::create(&lock).unwrap();
+        held.lock().unwrap();
+        wait(held);
+        assert!(!ask(&top).is_empty() && ask(&IGNORE_FILE) == "four");
+        std::fs::rename(dir.path().join(".git"), dir.path().join("away")).unwrap();
+        assert!(!ask(&top).is_empty(), "held until the next wait");
+        let held = std::fs::File::create(&lock).unwrap();
+        held.lock().unwrap();
+        wait(held);
+        assert_eq!(ask(&top), "");
+    }
+
+    #[test]
+    fn a_settled_answer_stays_through_a_commit_and_a_no_does_not_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let ask = |args: &[&str], whole: bool| {
+            let how = How {
+                whole,
+                ..How::default()
+            };
+            run_how(dir.path(), args, how).unwrap()
+        };
+        let top = ["rev-parse", "--show-toplevel"];
+        let kept = settled();
+        assert!(!ask(&top, false).ok, "no repository yet");
+        ask(&["init", "-q"], false);
+        let first = ask(&top, false);
+        assert!(first.ok, "a no is asked again");
+        let file = dir.path().join("a");
+        let blob_of = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            ask(&["hash-object", "a"], false).stdout
+        };
+        let id = blob_of("\none\n\n");
+        let blob = ["cat-file", "blob", id.as_str()];
+        assert!(!ask(&blob, false).ok, "the object is not there yet");
+        ask(&["hash-object", "-w", "a"], false);
+        // Without the repository, only memory can answer.
+        let hide = |from: &str, to: &str| {
+            std::fs::rename(dir.path().join(from), dir.path().join(to)).unwrap()
+        };
+        assert_eq!(ask(&blob, false).stdout, "one");
+        hide(".git", "away");
+        assert_eq!(ask(&top, false).stdout, first.stdout);
+        assert_eq!(ask(&blob, false).stdout, "one");
+        assert_eq!(ask(&blob, true).stdout, "\none\n\n");
+        // A call that writes the working tree forgets, and so does the end of the work.
+        let writes = How {
+            writes_factory: true,
+            ..How::default()
+        };
+        run_how(dir.path(), &["status"], writes).unwrap();
+        assert!(!ask(&blob, false).ok);
+        hide("away", ".git");
+        assert!(ask(&blob, false).ok);
+        hide(".git", "away");
+        assert!(ask(&blob, false).ok);
+        drop(kept);
+        assert!(!ask(&blob, false).ok);
+    }
 }

@@ -1,10 +1,9 @@
 //! `bf doctor`: health checks and `--perf` timings.
 
-use crate::events;
 use crate::evidence;
 use crate::guard;
-use crate::plan;
 use crate::refusal::R;
+use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings;
 use crate::util;
@@ -53,7 +52,7 @@ pub fn checkout(p: &Project, start: &std::path::Path) -> (Vec<(String, String)>,
                 &[
                     ("count", &differ.len().to_string()),
                     ("files", &files),
-                    ("copy", &copy_text),
+                    ("copy", &crate::remote::shown_dir(&copy)),
                 ],
             )
         },
@@ -64,430 +63,258 @@ pub fn checkout(p: &Project, start: &std::path::Path) -> (Vec<(String, String)>,
     )
 }
 
-pub fn doctor(p: &Project) -> R<Value> {
-    // A session in a space with no intent has no intent's log to replay: the checks of the workspace
-    // and of the space's policy only (D-51, R-15).
-    let has_intent = p.layout.has_intent();
-    let st = if has_intent {
-        events::replay(p)?
-    } else {
-        events::State {
-            chain_ok: true,
-            ..Default::default()
-        }
+/// The rows of the doctor's answer.
+struct Rows {
+    checks: Vec<Value>,
+    holds_key: bool,
+}
+
+impl Rows {
+    /// `needs_key`: what a machine without the key cannot check, and does not report as a problem.
+    fn add(&mut self, name: &str, good: bool, note: String, needs_key: bool) {
+        let unchecked = needs_key && !self.holds_key;
+        self.checks.push(json!({
+            "check": name,
+            "ok": good || unchecked,
+            "note": if unchecked { t("reader.doctor.unchecked") } else { note },
+        }));
+    }
+}
+
+fn t(key: &str) -> String {
+    strings::t(key, &[])
+}
+
+/// The checks of the one flow: the key, the policy, the log, the signed table, the hooks and the disk.
+/// Nothing here speaks of a plan, a checkpoint or an amendment.
+pub fn doctor(cx: &mut Cx) -> R<Value> {
+    use crate::hook::shape::{of, Shape};
+    let p = &cx.project().clone();
+    let is_old_run = p.layout.has_intent() && of(p) == Shape::Old;
+    let mut rows = Rows {
+        checks: Vec::new(),
+        holds_key: crate::reader::holds_key(p),
     };
-    let mut checks = Vec::new();
-    let mut ok = true;
-    let mut add = |name: &str, good: bool, note: String| {
-        if !good {
-            ok = false;
-        }
-        checks.push(json!({"check": name, "ok": good, "note": note}));
-    };
-    add(
+    machine(&mut rows, cx);
+    project(&mut rows, p);
+    // The rows of a log are left out where there is none to read: a session with no intent, and a
+    // run of the old flow, whose log the one flow never replays.
+    if is_old_run {
+        let run = [p.space(), p.intent()].join("/");
+        rows.add(
+            &t("sweep_core.doctor.doctor.28"),
+            true,
+            strings::t("oldrun.here.said", &[("run", &run)]),
+            false,
+        );
+    } else if p.layout.has_intent() {
+        log(&mut rows, cx)?;
+    }
+    hooks(&mut rows, p);
+    let checks = rows.checks;
+    let ok = checks.iter().all(|c| c["ok"] == true);
+    Ok(json!({"ok": ok, "checks": checks, "locks": locks_json(p)}))
+}
+
+/// The key, the session, the state folder and the programs.
+fn machine(rows: &mut Rows, cx: &mut Cx) {
+    let p = &cx.project().clone();
+    rows.add(
         "key",
         evidence::read_key(p).is_some(),
-        strings::t("sweep_core.doctor.doctor.1", &[]),
+        t("sweep_core.doctor.doctor.1"),
+        true,
     );
-    add(
-        "policy",
-        p.policy_state == crate::store::PolicyState::Accepted,
-        strings::t(
-            if p.policy_state == crate::store::PolicyState::Accepted {
-                "sweep_core.doctor.doctor.2"
-            } else {
-                "sweep_core.doctor.doctor.2b"
-            },
-            &[("policy_state", &format!("{:?}", p.policy_state))],
-        ),
-    );
-    for a in st.amends.iter().filter(|a| a.status == "narrowed") {
-        let (wrong, lost) = crate::amend::wrong_before(&st, a);
-        if !wrong.is_empty() {
-            add(
-                &strings::t("cli.amend.again.doctor.name", &[]),
-                false,
-                strings::t(
-                    "cli.amend.again.doctor.wrong",
-                    &[("amend", &a.id), ("ids", &wrong.join(", "))],
-                ),
-            );
-        }
-        if !lost.is_empty() {
-            add(
-                &strings::t("cli.amend.again.doctor.name", &[]),
-                false,
-                strings::t(
-                    "cli.amend.again.doctor.lost",
-                    &[("amend", &a.id), ("ids", &lost.join(", "))],
-                ),
-            );
-        }
-    }
-    let sb = p.policy.exec.sandbox && crate::sandbox::available();
     for (name, note) in crate::session::doctor_lines() {
-        add(&name, true, note);
+        rows.add(&name, true, note, false);
     }
-    // The look at the space's files and the code knowledge add their lines when they are built.
-    let (look_lines, ws) = crate::spacefiles::look_state(p);
-    for line in look_lines {
-        add(
-            &crate::strings::t("spacefiles.doctor.name", &[]),
-            true,
-            line,
-        );
-    }
-    // The state the look ended on serves the code knowledge too: the log is replayed once.
-    let knowledge = match &ws {
-        Some(ws) => crate::knowledge::doctor_lines_in(p, ws),
-        None => Vec::new(),
-    };
-    for (name, note) in knowledge {
-        add(&name, true, note);
+    // The look at the space's files adds its lines.
+    for (good, line) in crate::spacefiles::look_cx(cx).checks() {
+        rows.add(&t("spacefiles.doctor.name"), good, line, false);
     }
     if let Some(line) = crate::session::state::doctor_line(Some(p)) {
-        add(&strings::t("sweep_core.doctor.doctor.3", &[]), true, line);
+        rows.add(&t("sweep_core.doctor.doctor.3"), true, line, false);
     }
-    add(
+    rows.add(
+        &t("reader.doctor.name"),
+        true,
+        crate::reader::doctor_line(p),
+        false,
+    );
+    for line in crate::upkeep::rebuild::doctor_lines(p) {
+        rows.add(&t("rebuild.doctor.name"), true, line, false);
+    }
+    if let Some(line) = crate::store::programs::doctor_line(p) {
+        rows.add(&t("rebuild.doctor.programs.name"), true, line, false);
+    }
+    let unwatched = crate::rulefiles::watch::unwatched(p);
+    if !unwatched.is_empty() {
+        let files = unwatched.join(", ");
+        rows.add(
+            &t("rulefiles.doctor.name"),
+            true,
+            strings::t("rulefiles.doctor.unwatched", &[("files", &files)]),
+            false,
+        );
+    }
+}
+
+/// The sandbox, the code repositories and what git is kept from.
+fn project(rows: &mut Rows, p: &Project) {
+    let sandbox = p.policy.exec.sandbox && crate::sandbox::available();
+    rows.add(
         "sandbox",
         true,
-        if sb {
-            strings::t("sweep_core.doctor.doctor.4", &[]).to_string()
+        t(if sandbox {
+            "sweep_core.doctor.doctor.4"
         } else {
-            strings::t("sweep_core.doctor.doctor.5", &[]).to_string()
-        },
+            "sweep_core.doctor.doctor.5"
+        }),
+        false,
     );
-    for (name, note) in crate::sandbox::compile_cache::lines::doctor_lines_in(
-        p,
-        crate::session::home::account_home().as_deref(),
-    ) {
-        add(&name, true, note);
-    }
-    for r in &p.repos {
-        if r.configured != r.branch {
-            add(
-                &strings::t("sweep_core.doctor.doctor.6", &[]),
-                false,
-                strings::t(
-                    "sweep_core.doctor.doctor.7",
-                    &[
-                        ("configured", &r.configured.to_string()),
-                        ("name", &r.name.to_string()),
-                        ("branch", &r.branch.to_string()),
-                    ],
-                ),
-            );
-        }
-    }
-    // The rows that read an intent's log are left out for a session with no intent: they would say ok
-    // about a log never read (D-51, R-15).
-    if has_intent {
-        add(
-            &strings::t("sweep_core.doctor.doctor.8", &[]),
-            true,
-            match st.human_turns_note() {
-                Some(n) => strings::t("sweep_core.doctor.doctor.9", &[("n", &n.to_string())]),
-                None => strings::t(
-                    "sweep_core.doctor.doctor.10",
-                    &[("human_events", &st.human_events.to_string())],
-                ),
-            },
+    for r in p.repos.iter().filter(|r| r.configured != r.branch) {
+        rows.add(
+            &t("sweep_core.doctor.doctor.6"),
+            false,
+            strings::t(
+                "sweep_core.doctor.doctor.7",
+                &[
+                    ("configured", &r.configured),
+                    ("name", &r.name),
+                    ("branch", &r.branch),
+                ],
+            ),
+            false,
         );
     }
-    if p.workspace && !p.nested_repo_lines().is_empty() {
-        let missing = p.missing_excludes();
-        if missing.is_empty() {
-            add(
-                &strings::t("sweep_core.doctor.doctor.11", &[]),
-                true,
-                strings::t("sweep_core.doctor.doctor.12", &[]).to_string(),
-            );
-        } else {
-            // Put back (a fresh clone of the workspace has no exclude file), then say so.
-            let put = p.ensure_excludes().unwrap_or_default();
-            add(
-                &strings::t("sweep_core.doctor.doctor.11", &[]),
-                !put.is_empty(),
-                if put.is_empty() {
-                    strings::t(
-                        "sweep_core.doctor.doctor.13",
-                        &[("v1", &missing.join(", ").to_string())],
-                    )
-                } else {
-                    strings::t(
-                        "sweep_core.doctor.doctor.14",
-                        &[("v1", &put.join(", ").to_string())],
-                    )
-                },
-            );
-        }
-    }
-    let notes = crate::evidence::path_notes(p);
-    add(
-        &strings::t("sweep_core.doctor.doctor.15", &[]),
+    let notes = evidence::path_notes(p);
+    rows.add(
+        &t("sweep_core.doctor.doctor.15"),
         true,
         if notes.is_empty() {
-            strings::t("sweep_core.doctor.doctor.16", &[]).to_string()
+            t("sweep_core.doctor.doctor.16")
         } else {
-            strings::t(
-                "sweep_core.doctor.doctor.17",
-                &[("v1", &notes.join("; ").to_string())],
-            )
+            strings::t("sweep_core.doctor.doctor.17", &[("v1", &notes.join("; "))])
         },
+        false,
     );
-    if has_intent {
-        add(
-            &strings::t("sweep_core.doctor.doctor.18", &[]),
-            st.head_error.is_none(),
-            st.head_error
-                .clone()
-                .unwrap_or_else(|| strings::t("sweep_core.doctor.doctor.19", &[])),
-        );
-        let mirror_path = p.checks_mirror_path();
-        let mirror = std::fs::read_to_string(&mirror_path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-        let (mirror_ok, mirror_note) = match mirror {
-            None if !mirror_path.exists() => {
-                let decided = st
-                    .checks_proposals
-                    .iter()
-                    .any(|x| x.used && (x.scope == "default" || x.scope == "both"));
-                if decided || !st.checks_default.is_empty() {
-                    (
-                        false,
-                        strings::t("sweep_core.doctor.doctor.20", &[]).to_string(),
-                    )
-                } else {
-                    (
-                        true,
-                        strings::t("sweep_core.doctor.doctor.21", &[]).to_string(),
-                    )
-                }
-            }
-            None => (
-                false,
-                strings::t("sweep_core.doctor.doctor.22", &[]).to_string(),
-            ),
-            Some(v) => {
-                let file: std::collections::BTreeMap<String, String> = v["off"]
-                    .as_object()
-                    .map(|o| {
-                        o.iter()
-                            .map(|(k, r)| (k.clone(), r.as_str().unwrap_or("").to_string()))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if file == st.checks_default {
-                    (
-                        true,
-                        strings::t("sweep_core.doctor.doctor.23", &[]).to_string(),
-                    )
-                } else {
-                    (
-                        false,
-                        strings::t("sweep_core.doctor.doctor.24", &[]).to_string(),
-                    )
-                }
-            }
-        };
-        add(
-            &strings::t("sweep_core.doctor.doctor.25", &[]),
-            mirror_ok,
-            mirror_note,
-        );
-        let drift = crate::gates::drift(p, &st)?;
-        add(
-            &strings::t("sweep_core.doctor.doctor.26", &[]),
-            drift.is_empty(),
-            if drift.is_empty() {
-                strings::t("sweep_core.doctor.doctor.27", &[])
-            } else {
-                drift.join("; ")
-            },
-        );
-        add(
-            &strings::t("sweep_core.doctor.doctor.28", &[]),
-            st.chain_ok,
-            st.chain_error.clone().unwrap_or_else(|| {
-                strings::t(
-                    "sweep_core.doctor.doctor.38",
-                    &[("event_count", &st.event_count.to_string())],
-                )
-            }),
-        );
+    if p.workspace && !p.nested_repo_lines().is_empty() {
+        excludes(rows, p);
     }
+}
+
+fn excludes(rows: &mut Rows, p: &Project) {
+    // Put back (a fresh clone of the workspace has no exclude file), then say so.
+    let missing = p.missing_excludes();
+    let put = if missing.is_empty() {
+        Vec::new()
+    } else {
+        p.ensure_excludes().unwrap_or_default()
+    };
+    let note = if missing.is_empty() {
+        t("sweep_core.doctor.doctor.12")
+    } else if put.is_empty() {
+        strings::t(
+            "sweep_core.doctor.doctor.13",
+            &[("v1", &missing.join(", "))],
+        )
+    } else {
+        strings::t("sweep_core.doctor.doctor.14", &[("v1", &put.join(", "))])
+    };
+    rows.add(
+        &t("sweep_core.doctor.doctor.11"),
+        missing.is_empty() || !put.is_empty(),
+        note,
+        false,
+    );
+}
+
+/// The log of the intent: the messages of the human, the head, the seals, and the lines that count for nothing.
+fn log(rows: &mut Rows, cx: &mut Cx) -> R<()> {
+    let st = cx.state_now()?.clone();
+    rows.add(
+        &t("sweep_core.doctor.doctor.8"),
+        true,
+        match st.human_turns_note() {
+            Some(n) => strings::t("sweep_core.doctor.doctor.9", &[("n", &n)]),
+            None => strings::t(
+                "sweep_core.doctor.doctor.10",
+                &[("human_events", &st.human_events.to_string())],
+            ),
+        },
+        false,
+    );
+    rows.add(
+        &t("sweep_core.doctor.doctor.18"),
+        st.head_error.is_none(),
+        st.head_error
+            .clone()
+            .unwrap_or_else(|| t("sweep_core.doctor.doctor.19")),
+        true,
+    );
+    rows.add(
+        &t("sweep_core.doctor.doctor.28"),
+        st.chain_ok,
+        st.chain_error.clone().unwrap_or_else(|| {
+            strings::t(
+                "sweep_core.doctor.doctor.38",
+                &[("event_count", &st.event_count.to_string())],
+            )
+        }),
+        true,
+    );
+    rows.add(
+        &t("sweep_core.doctor.doctor.31"),
+        st.ignored.is_empty(),
+        if st.ignored.is_empty() {
+            t("sweep_core.doctor.doctor.31_none")
+        } else {
+            st.ignored.join("; ")
+        },
+        false,
+    );
+    Ok(())
+}
+
+/// The table of the guard, the hooks that were never reached, and the ignore file.
+fn hooks(rows: &mut Rows, p: &Project) {
     let table = std::fs::read_to_string(p.guard_path())
         .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-    add(
-        &strings::t("sweep_core.doctor.doctor.29", &[]),
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    rows.add(
+        &t("sweep_core.doctor.doctor.29"),
         table.is_some(),
-        strings::t("sweep_core.doctor.doctor.guard_json_readable", &[]),
+        t("sweep_core.doctor.doctor.guard_json_readable"),
+        true,
     );
-    let gi = std::fs::read_to_string(p.root.join(".gitignore")).unwrap_or_default();
-    add(
-        ".gitignore",
-        gi.lines().any(|l| l.trim() == ".bf/" || l.trim() == ".bf"),
-        strings::t("sweep_core.doctor.doctor.30", &[]),
-    );
-    if has_intent {
-        add(
-            &strings::t("sweep_core.doctor.doctor.31", &[]),
-            st.ignored.is_empty(),
-            if st.ignored.is_empty() {
-                strings::t("sweep_core.doctor.doctor.31_none", &[])
-            } else {
-                st.ignored.join("; ")
-            },
-        );
-    }
-    // The records, the plan and the checkpoints are an intent's: a session with no intent has none.
-    if p.layout.has_intent() {
-        let pl = plan::load(p)?;
-        add(
-            &strings::t("sweep_core.doctor.doctor.32", &[]),
-            pl.bad.is_empty(),
-            if pl.bad.is_empty() {
-                strings::t("sweep_core.doctor.doctor.33", &[]).to_string()
-            } else {
-                pl.bad
-                    .iter()
-                    .map(|(f, e)| format!("{f}: {e}"))
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            },
-        );
-        // Before the plan gate is approved no plan is expected: a part without a unit is no problem yet.
-        if st.gate_passed("plan", None) {
-            add(
-                "plan",
-                pl.problems.is_empty(),
-                crate::strings::t(
-                    "cli.design.doctor.plan_problems",
-                    &[("n", &pl.problems.len().to_string())],
-                ),
-            );
-            // A checkpoint whose IDs only a design review proves cannot close: name it and the repair.
-            let (good, note) = crate::reviewonly::doctor(&pl, &st);
-            add(
-                &crate::strings::t("review_only.doctor.name", &[]),
-                good,
-                note,
-            );
+    let never = crate::hooks::unreached_list(p);
+    rows.add(
+        &t("doctor.hooks.name"),
+        true,
+        // The hooks leave no mark on a machine without the key, so nobody counted there.
+        if crate::reader::is_reader(p) {
+            t("doctor.hooks.not_counted")
+        } else if never.is_empty() {
+            t("doctor.hooks.all")
         } else {
-            add(
-                "plan",
-                true,
-                crate::strings::t("cli.design.doctor.plan_not_expected", &[]),
-            );
-        }
-        // A checkpoint's working copy with changes nobody committed: a landing that stopped half way.
-        let mut dirty: Vec<String> = Vec::new();
-        for c in &pl.checkpoints {
-            let k = c["id"].as_str().unwrap_or("");
-            if k.is_empty() || st.closed.contains_key(k) {
-                continue;
-            }
-            // A fix, sync or landing of the checkpoint works in its working copy: its edits are its work.
-            if crate::repaircopy::busy(p, &st, k) {
-                continue;
-            }
-            let stray = crate::repaircopy::stray_or_none(&p.copy_dir(k));
-            if !stray.is_empty() {
-                dirty.push(strings::t(
-                    "sweep_core.doctor.doctor.34",
-                    &[
-                        ("k", k),
-                        ("files", &crate::repaircopy::line(&stray)),
-                        ("command", &crate::repaircopy::command(k)),
-                    ],
-                ));
-            }
-        }
-        // A review round is open and the reviewer's copy is gone: say so, with the command that makes it again.
-        let lost: Vec<String> = pl
-            .checkpoints
-            .iter()
-            .filter_map(|c| c["id"].as_str())
-            .filter(|k| !k.is_empty() && !st.closed.contains_key(*k))
-            .filter_map(|k| crate::ckreview::missing_copy_note(p, k))
-            .collect();
-        add(
-            &strings::t("review_copy.doctor.name", &[]),
-            lost.is_empty(),
-            if lost.is_empty() {
-                strings::t("review_copy.doctor.ok", &[])
-            } else {
-                lost.join("; ")
-            },
-        );
-        // A copy recorded in a worktree whose folder is gone, or one in the main checkout that this
-        // session, in a worktree, cannot write: each named with the command that makes it again here.
-        let moves: Vec<String> = crate::copyplace::misplaced(p, &st)
-            .into_iter()
-            .map(|m| {
-                let key = if m.lost {
-                    "copy_place.doctor.lost"
-                } else {
-                    "copy_place.doctor.main"
-                };
-                strings::t(
-                    key,
-                    &[
-                        ("id", &m.id),
-                        ("path", &m.at.to_string_lossy()),
-                        ("command", &crate::copyplace::command(&m.id)),
-                    ],
-                )
-            })
-            .collect();
-        add(
-            &strings::t("copy_place.doctor.name", &[]),
-            moves.is_empty(),
-            if moves.is_empty() {
-                strings::t("copy_place.doctor.ok", &[])
-            } else {
-                moves.join("; ")
-            },
-        );
-        add(
-            &strings::t("sweep_core.doctor.doctor.35", &[]),
-            dirty.is_empty(),
-            if dirty.is_empty() {
-                strings::t("sweep_core.doctor.doctor.36", &[]).to_string()
-            } else {
-                strings::t(
-                    "sweep_core.doctor.doctor.37",
-                    &[("v1", &dirty.join("; ").to_string())],
-                )
-            },
-        );
-    }
-    // The disk the run holds and the waits for a place are an intent's run: a session with no intent has none.
-    let disk = if p.layout.has_intent() {
-        // The disk the run holds: information and a warning, never a problem (D-109).
-        let look = crate::run::cleanup::disk::look(p);
-        add("disk", true, look.line());
-        json!({
-            "held_bytes": look.held,
-            "free_bytes": look.free,
-            "warn": look.warn,
-            "low": look.low,
-        })
-    } else {
-        json!({})
-    };
-    // A check that waited over ten minutes for a place of the heavy checks: information, no problem. It
-    // is told for every intent of the workspace, since the tickets of the places name their own (D-59).
-    let long_rows = evidence::long_wait_rows(p);
-    let heavy_waits: Vec<String> = long_rows
-        .iter()
-        .map(crate::waits::heavy_doctor_line)
-        .collect();
-    let heavy_rows: Vec<Value> = long_rows.iter().map(|w| w.to_json()).collect();
-    // Each lock of the workspace with the holder its lock file names (F-121).
-    let locks: Vec<Value> = crate::lock::held(p)
+            strings::t("doctor.hooks.never", &[("events", &never)])
+        },
+        false,
+    );
+    let ignore = std::fs::read_to_string(p.root.join(".gitignore")).unwrap_or_default();
+    rows.add(
+        ".gitignore",
+        ignore
+            .lines()
+            .any(|l| l.trim() == ".bf/" || l.trim() == ".bf"),
+        t("sweep_core.doctor.doctor.30"),
+        false,
+    );
+}
+
+/// Each lock of the workspace with the holder its lock file names.
+fn locks_json(p: &Project) -> Vec<Value> {
+    crate::lock::held(p)
         .iter()
         .map(|l| {
             json!({
@@ -498,11 +325,7 @@ pub fn doctor(p: &Project) -> R<Value> {
                 })),
             })
         })
-        .collect();
-    Ok(
-        json!({"ok": ok, "checks": checks, "disk": disk, "heavy_waits": heavy_waits,
-        "heavy_wait_rows": heavy_rows, "locks": locks}),
-    )
+        .collect()
 }
 
 fn time_ms<F: FnMut()>(n: usize, mut f: F) -> (f64, f64) {
@@ -515,48 +338,43 @@ fn time_ms<F: FnMut()>(n: usize, mut f: F) -> (f64, f64) {
     (util::median(&mut v.clone()), util::percentile(&mut v, 0.99))
 }
 
-/// Median and 99th percentile of each class of command, run in this process,
-/// plus `bf guard` as a real child process.
+/// Median and 99th percentile of the wall time of `runs` calls of the engine as a child process, with the
+/// state folders under `state` when one is given.
+fn child_ms(
+    exe: &std::path::Path,
+    dir: &std::path::Path,
+    args: &[&str],
+    input: &str,
+    state: Option<&std::path::Path>,
+) -> (f64, f64) {
+    time_ms(30, || {
+        use std::process::Stdio;
+        let mut c = std::process::Command::new(exe);
+        if let Some(base) = state {
+            c.env("BF_STATE_HOME", base);
+        }
+        c.args(args)
+            .current_dir(dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Ok(mut child) = c.spawn() {
+            if let Some(mut si) = child.stdin.take() {
+                use std::io::Write;
+                let _ = si.write_all(input.as_bytes());
+            }
+            let _ = child.wait();
+        }
+    })
+}
+
+/// Median and 99th percentile of each class of command, run in this process, plus as real child
+/// processes the guard, the status line and `bf next`.
 pub fn perf(p: &Project, exe: &std::path::Path) -> R<Value> {
     let mut rows = Vec::new();
     let mut add = |name: &str, (m, p99): (f64, f64)| {
         rows.push(json!({"command": name, "median_ms": (m * 100.0).round() / 100.0, "p99_ms": (p99 * 100.0).round() / 100.0}))
     };
-    // The rows that read an intent's records, plan or run are left out when no intent is in hand.
-    if p.layout.has_intent() {
-        add(
-            &strings::t("sweep_core.doctor.perf.1", &[]),
-            time_ms(20, || {
-                let _ = p.list_records(None);
-            }),
-        );
-        add(
-            &strings::t("sweep_core.doctor.perf.2", &[]),
-            time_ms(10, || {
-                if let Ok(pl) = plan::load(p) {
-                    let _ = crate::ledger::check(p, &pl, false);
-                }
-            }),
-        );
-        add(
-            &strings::t("sweep_core.doctor.perf.3", &[]),
-            time_ms(10, || {
-                let _ = plan::load(p);
-            }),
-        );
-        add(
-            &strings::t("sweep_core.doctor.perf.4", &[]),
-            time_ms(5, || {
-                let _ = crate::view::build(p, "index", None);
-            }),
-        );
-        add(
-            "status",
-            time_ms(5, || {
-                let _ = crate::run::status(p);
-            }),
-        );
-    }
     let payload = json!({"tool_name": "Write", "tool_input": {"file_path": "src/x.rs"}, "cwd": p.root.to_string_lossy()}).to_string();
     add(
         &strings::t("sweep_core.doctor.perf.5", &[]),
@@ -564,25 +382,105 @@ pub fn perf(p: &Project, exe: &std::path::Path) -> R<Value> {
             let _ = guard::run_hook(&payload, &p.root, None);
         }),
     );
-    let mut v = Vec::new();
-    for _ in 0..30 {
-        let t = Instant::now();
-        let mut c = std::process::Command::new(exe);
-        c.arg("guard")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null());
-        if let Ok(mut child) = c.spawn() {
-            if let Some(mut si) = child.stdin.take() {
-                use std::io::Write;
-                let _ = si.write_all(payload.as_bytes());
-            }
-            let _ = child.wait();
-        }
-        v.push(t.elapsed().as_secs_f64() * 1000.0);
-    }
     add(
         &strings::t("sweep_core.doctor.perf.6", &[]),
-        (util::median(&mut v.clone()), util::percentile(&mut v, 0.99)),
+        child_ms(exe, &p.root, &["guard"], &payload, None),
     );
+    {
+        let line = json!({"cwd": p.root.to_string_lossy()}).to_string();
+        add(
+            &strings::t("sweep_core.doctor.perf.8", &[]),
+            child_ms(exe, &p.root, &["progress"], &line, None),
+        );
+        add(
+            &strings::t("sweep_core.doctor.perf.9", &[]),
+            child_ms(exe, &p.root, &["next"], "", None),
+        );
+    }
+    if p.layout.has_intent() {
+        if let Some(copy) = StopCopy::of(p) {
+            // The session of the call is tied to the intent, as the main session's is.
+            let end = json!({"hook_event_name": "Stop", "session_id": PERF_SESSION,
+                "cwd": copy.root.to_string_lossy()});
+            add(
+                &strings::t("sweep_core.doctor.perf.10", &[]),
+                child_ms(
+                    exe,
+                    &copy.root,
+                    &["hook", "stop"],
+                    &end.to_string(),
+                    Some(&copy.state),
+                ),
+            );
+        }
+    }
     Ok(json!({"rows": rows, "note": &strings::t("sweep_core.doctor.perf.7", &[])}))
+}
+
+/// The session of the copy that `StopCopy` makes.
+const PERF_SESSION: &str = "perf";
+
+/// A copy of the project's `factory/` folder and of its state folder to time the end of a turn on. The real
+/// one runs what is registered in the hook table and marks the event as reached, so it is not called for a
+/// measurement. The copy lies inside the closed state folder and goes when it is dropped.
+struct StopCopy {
+    top: std::path::PathBuf,
+    root: std::path::PathBuf,
+    state: std::path::PathBuf,
+}
+
+impl StopCopy {
+    /// None when the copy cannot be made: the row is then left out.
+    fn of(p: &Project) -> Option<StopCopy> {
+        let real = p.state_dir();
+        let top = real.join(format!("perf-{}", std::process::id()));
+        let copy = StopCopy {
+            root: top.join("project"),
+            state: top.join("state"),
+            top,
+        };
+        let state = copy.state.join(real.file_name()?);
+        copy_tree(
+            &p.factory(),
+            &crate::store::layout::workspace_git(&copy.root),
+            &["evidence", "receipts"],
+        )
+        .ok()?;
+        use crate::around::hooktable::{COPY, FILE};
+        copy_tree(&real, &state, &["perf-", FILE, COPY]).ok()?;
+        let mut q = p.clone();
+        q.state_base = Some(copy.state.clone());
+        let tie = crate::session::files::SessionFile {
+            space: Some(p.space().to_string()),
+            intent: Some(p.intent().to_string()),
+            ..Default::default()
+        };
+        crate::session::files::write(&q, PERF_SESSION, &tie).ok()?;
+        Some(copy)
+    }
+}
+
+impl Drop for StopCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.top);
+    }
+}
+
+/// Copy the files under `from`, without links and without the entries whose name starts with one of `skip`.
+fn copy_tree(from: &std::path::Path, to: &std::path::Path, skip: &[&str]) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if skip.iter().any(|s| name.to_string_lossy().starts_with(s)) {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &to.join(&name), skip)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), to.join(&name))?;
+        }
+    }
+    Ok(())
 }

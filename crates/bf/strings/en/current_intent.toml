@@ -1,4 +1,4 @@
-# The workspace's current intent and the answers of a command with no intent in hand (D-51, S-11, S-12, S-20).
+# The workspace's current intent and the answers of a command with no intent in hand.
 
 "cli.intents.created.current" = "{name} is now the workspace's current intent: a command with no session id acts on it."
 "cli.intents.created.current_kept" = "The workspace's current intent stays {current}; {name} is not made current."

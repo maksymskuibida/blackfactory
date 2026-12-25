@@ -1,35 +1,32 @@
-//! `bf space show` (S-14): what a space holds and the writes put back. It prints the layers, the
+//! `bf space show`: what a space holds and the writes put back. It prints the layers, the
 //! templates, the documents read or not read, the notes of code knowledge and the change that waits.
 //! `--put-back <n>` goes to the put-back of `spacefiles::edit`.
 
-use super::super::{enforce_zone, out, start_dir, Args};
-use crate::intents::Registry;
-use crate::refusal::R;
+use super::super::{out, start_dir, Args};
+use crate::cli::context_of;
+use crate::hook::MakeCx;
+use crate::refusal::{Refusal, R};
 use crate::spacefiles::{self, layers};
 use crate::store::Project;
 use crate::strings::t;
 use serde_json::json;
 
-pub(crate) fn cmd_show(args: &Args) -> R<()> {
+pub(crate) fn cmd_show(args: &Args, make_cx: &MakeCx) -> R<()> {
     let p = Project::discover_workspace(&start_dir(args))?;
+    let mut cx = make_cx(&p);
     if args.flag("put-back").is_some() {
-        // The text found was written by another hand: no worker reads it (D-65, TH-1).
-        if super::super::real_zone(&p).is_some()
-            || args.flag("token").is_some()
-            || super::super::token_place(args).is_some()
-        {
-            crate::artifacts::require(&p, crate::artifacts::SPACE_SHOW, &json!({}))?;
+        // The text found was written by another hand: no worker reads it.
+        if args.flag("token").is_some() || super::super::token_place(args).is_some() {
             return Err(crate::refusal::from_key(
                 "cli.refusal.put_back.workers",
                 &[],
             ));
         }
     }
-    enforce_zone(&p, args)?;
-    let ctx = args.context()?;
+    let ctx = context_of(args)?;
     if let Some(n) = args.flag("put-back") {
-        let mut v = spacefiles::edit::put_back(&p, n)?;
-        // The context line names the space the event belongs to, not the calling session's (S-14).
+        let mut v = spacefiles::edit::put_back(&cx, n)?;
+        // The context line names the space the event belongs to, not the calling session's.
         v["intent"] = serde_json::Value::Null;
         if args.has("json") {
             println!("{}", super::super::data_pretty(args, &v));
@@ -46,7 +43,7 @@ pub(crate) fn cmd_show(args: &Args) -> R<()> {
         }
         return Ok(());
     }
-    let look = spacefiles::look(&p);
+    let look = spacefiles::look_cx(&mut cx);
     let space = ctx.space.clone();
     let acc = spacefiles::accepted(&p, &space).unwrap_or_default();
     let layer_rows: Vec<(String, u64)> = spacefiles::LAYERS
@@ -70,8 +67,8 @@ pub(crate) fn cmd_show(args: &Args) -> R<()> {
         }
     }
     let docs = layers::documents(&p, &space);
-    let notes = crate::knowledge::space_show_notes(&p, &space);
-    let waits = Registry::load(&p)
+    let waits = cx
+        .registry_now()
         .map(|r| r.change_waits.contains(&space))
         .unwrap_or(false);
     let v = json!({
@@ -80,9 +77,9 @@ pub(crate) fn cmd_show(args: &Args) -> R<()> {
         "templates": used.iter().map(|(p, s)| json!({"path": p, "bytes": s})).collect::<Vec<_>>(),
         "templates_not_used": unused.iter().map(|(p, _)| p).collect::<Vec<_>>(),
         "documents": docs.iter().map(|d| json!({"path": d.path, "bytes": d.size, "read": d.not_read.is_none()})).collect::<Vec<_>>(),
-        "notes": notes,
         "change_waits": waits,
-        "put_back": look,
+        "put_back": look.rows,
+        "not_put_back": look.stuck.iter().map(Refusal::to_json).collect::<Vec<_>>(),
     });
     out(args, &v, || {
         let none = t("spacefiles.show.none", &[]);
@@ -135,17 +132,12 @@ pub(crate) fn cmd_show(args: &Args) -> R<()> {
                 layers::doc_line(d).trim_start_matches("- ")
             ));
         }
-        if !notes.is_empty() {
-            lines.push(t("spacefiles.show.notes", &[]));
-            lines.extend(notes.iter().map(|n| format!("  {n}")));
-        } else {
-            lines.push(t("knowledge.show.none", &[("space", &space)]));
-        }
         if waits {
             lines.push(t("spacefiles.show.waits", &[]));
             lines.push(format!("  {}", t("cli.spaces.change_waits", &[])));
         }
-        lines.extend(look.iter().cloned());
+        lines.extend(look.stuck.iter().map(Refusal::text));
+        lines.extend(look.rows.iter().cloned());
         lines.join("\n")
     });
     Ok(())

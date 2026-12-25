@@ -1,8 +1,9 @@
 //! Two jobs. It lists every test file in `tests/` so that they build into one test program
-//! (`tests/all.rs`), and it merges `strings/en/*.toml` into one sorted table that the binary holds
-//! (C-12, D-62). The build fails, naming the key, for a doubled key, an empty text, a broken alias,
+//! (`tests/all.rs`), and it merges `strings/en/*.toml` into one sorted table that the binary holds.
+//! The build fails, naming the key, for a doubled key, an empty text, a broken alias,
 //! a malformed named place and a named place that a caller does not fill. `{{` and `}}` write a
-//! literal brace.
+//! literal brace. It also lists the files the harness installer puts in a project's `.claude` folder, with
+//! a hash of each, for `bf harness check`; the build fails, naming the file, when one is missing.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -18,9 +19,54 @@ fn main() {
     test_modules(&manifest, &out_dir);
     strings_table(&manifest, &out_dir);
     adapter_data(&manifest, &out_dir);
+    harness_data(&manifest, &out_dir);
+    build_identity(&manifest);
 }
 
-/// `harness/claude/adapter.toml` compiled into `adapter::DATA` (C-24): the build fails, naming the
+/// The commit this build is made from, for `bf cloud setup`: `BF_BUILD_COMMIT`, empty where the source folder
+/// is not this repository's checkout.
+fn build_identity(manifest: &Path) {
+    let git = |args: &[&str]| -> Option<String> {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(manifest)
+            .args(args)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    let mut commit = String::new();
+    if git(&["rev-parse", "--show-prefix"]).as_deref() == Some("crates/bf/") {
+        commit = git(&["rev-parse", "HEAD"]).unwrap_or_default();
+        // Build again when the commit moves. A path that does not exist is left out: cargo would run this
+        // script at every build.
+        let mut watched = vec!["HEAD".to_string(), "packed-refs".to_string()];
+        watched.extend(git(&["symbolic-ref", "-q", "HEAD"]));
+        for name in watched {
+            if let Some(path) = git(&["rev-parse", "--git-path", &name]) {
+                let mut at = Path::new(&path);
+                // A packed branch has no file of its own: the next commit makes it, so watch its folder.
+                if name.starts_with("refs/") {
+                    while !manifest.join(at).exists() {
+                        match at.parent() {
+                            Some(up) if up != Path::new("") => at = up,
+                            _ => break,
+                        }
+                    }
+                }
+                if manifest.join(at).exists() {
+                    println!("cargo:rerun-if-changed={}", at.display());
+                }
+            }
+        }
+    }
+    println!("cargo:rustc-env=BF_BUILD_COMMIT={commit}");
+}
+/// `harness/claude/adapter.toml` compiled into `adapter::DATA`: the build fails, naming the
 /// key, for a missing or empty one.
 fn adapter_data(manifest: &Path, out_dir: &Path) {
     let path = manifest
@@ -81,6 +127,7 @@ fn adapter_data(manifest: &Path, out_dir: &Path) {
         "absent_commands",
         "nested_forms",
         "ask_modes",
+        "remote_session_commands",
     ] {
         writeln!(out, "    {k}: &{:?},", list_of(k)).unwrap();
     }
@@ -98,6 +145,15 @@ fn adapter_data(manifest: &Path, out_dir: &Path) {
         }
         out.push_str("    ],\n");
     }
+    out.push_str("    remote_session_tools: &[\n");
+    for (tool, field, values) in remote_tools_of(&table) {
+        writeln!(
+            out,
+            "        RemoteTool {{ tool: {tool:?}, field: {field:?}, values: &{values:?} }},"
+        )
+        .unwrap();
+    }
+    out.push_str("    ],\n");
     out.push_str("    hook_events: &[\n");
     for e in hook_events_of(&table) {
         writeln!(
@@ -143,6 +199,37 @@ fn hook_events_of(table: &toml::Table) -> Vec<(String, String, String, i64, Stri
     items
 }
 
+/// The tool calls of `adapter.toml` that start a session on another machine: `tool`, an optional `field`
+/// and, for it, optional `values`.
+fn remote_tools_of(table: &toml::Table) -> Vec<(String, String, Vec<String>)> {
+    let items: Vec<(String, String, Vec<String>)> = table
+        .get("remote_session_tools")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_table())
+                .filter_map(|t| {
+                    let tool = t.get("tool")?.as_str()?.to_string();
+                    let field = t.get("field").and_then(|f| f.as_str()).unwrap_or("");
+                    let values = t
+                        .get("values")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.iter().filter_map(|x| x.as_str()))
+                        .into_iter()
+                        .flatten()
+                        .map(str::to_string)
+                        .collect();
+                    (!tool.is_empty()).then(|| (tool, field.to_string(), values))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if items.is_empty() {
+        fail("adapter.toml: key `remote_session_tools` is missing or has no tools".into());
+    }
+    items
+}
+
 /// A list of tools of `adapter.toml`: each a table with `tool` and an optional `field`.
 fn tool_fields_of(table: &toml::Table, k: &str) -> Vec<(String, String)> {
     let items: Vec<(String, String)> = table
@@ -167,6 +254,203 @@ fn tool_fields_of(table: &toml::Table, k: &str) -> Vec<(String, String)> {
     items
 }
 
+/// The set `harness/claude/install.sh` puts in a project's `.claude` folder, as `harness_data.rs`: each
+/// installed path with the SHA-256 of what the installer writes there the settings fragment, and the files of an older
+/// harness that must be gone (`retired.txt`).
+fn harness_data(manifest: &Path, out_dir: &Path) {
+    use sha2::{Digest, Sha256};
+    let repo = manifest
+        .parent()
+        .and_then(|p| p.parent())
+        .unwrap_or(manifest);
+    let root = repo.join("harness").join("claude");
+    println!("cargo:rerun-if-changed={}", root.display());
+    let read = |p: &Path| -> Vec<u8> {
+        std::fs::read(p).unwrap_or_else(|e| {
+            harness_fail(format!(
+                "cannot read {}: {e} (the installer ships this file)",
+                p.display()
+            ))
+        })
+    };
+    let read_text = |p: &Path| -> String {
+        String::from_utf8(read(p))
+            .unwrap_or_else(|_| harness_fail(format!("{} is not text", p.display())))
+    };
+
+    // (installed path below `.claude`, content)
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut put = |rel: String, bytes: Vec<u8>| files.push((rel, bytes));
+
+    // Role files.
+    let agents = root.join("agents");
+    let mut names: Vec<String> = dir_names(&agents, "md");
+    names.sort();
+    if names.is_empty() {
+        harness_fail(format!("{} holds no role file", agents.display()));
+    }
+    for n in &names {
+        let src = read_text(&agents.join(n));
+        let key = format!("agents/{n}");
+        put(key, src.into_bytes());
+    }
+    // Rule files.
+    let rules = root.join("rules");
+    for n in dir_names(&rules, "md") {
+        put(format!("rules/{n}"), read(&rules.join(&n)));
+    }
+    // Skills: every file, the conductor's SKILL.md rendered.
+    let skills = root.join("skills");
+    let found = tree(&skills, "");
+    if !found.iter().any(|f| f == "factory/SKILL.md") {
+        harness_fail(format!(
+            "{} is missing (the conductor's skill)",
+            skills.join("factory").join("SKILL.md").display()
+        ));
+    }
+    for f in &found {
+        let src = read(&skills.join(f));
+        let bytes = src;
+        put(format!("skills/{f}"), bytes);
+    }
+    put(
+        "skills/factory/chat.toml".into(),
+        read(&root.join("strings").join("chat.toml")),
+    );
+    let page = root.join("page");
+    for f in tree(&page, "") {
+        if f.ends_with(".pyc") || f.contains("__pycache__") {
+            continue;
+        }
+        put(format!("skills/factory/page/{f}"), read(&page.join(&f)));
+    }
+    // Commands, hook scripts, UI/UX guides and the panel.
+    for folder in ["commands/factory", "commands"] {
+        let d = root.join(folder);
+        for n in dir_names(&d, "md") {
+            put(format!("{folder}/{n}"), read(&d.join(&n)));
+        }
+    }
+    let hooks = root.join("hooks");
+    for n in dir_names(&hooks, "sh") {
+        put(format!("hooks/{n}"), read(&hooks.join(&n)));
+    }
+    let ux = root.join("ux");
+    for f in tree(&ux, "") {
+        put(format!("ux/{f}"), read(&ux.join(&f)));
+    }
+    let panel = root.join("panel");
+    for f in tree(&panel, "") {
+        if f.starts_with("tests/") || f.starts_with("fixtures/") {
+            continue;
+        }
+        put(format!("skills/factory-panel/{f}"), read(&panel.join(&f)));
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    for w in files.windows(2) {
+        if w[0].0 == w[1].0 {
+            harness_fail(format!("the installer would write {} twice", w[0].0));
+        }
+    }
+
+    // The fragment the installer merges into `settings.json`.
+    let fragment = read_text(&root.join("settings.fragment.json"));
+    if serde_json::from_str::<serde_json::Value>(&fragment).is_err() {
+        harness_fail("settings.fragment.json is not valid JSON".into());
+    }
+
+    // Files of an older harness.
+    let retired_text = read_text(&root.join("retired.txt"));
+    let retired: Vec<(&str, Vec<&str>)> = retired_text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| {
+            let mut words = l.split_whitespace();
+            Some((words.next()?, words.collect()))
+        })
+        .collect();
+    for (r, hashes) in &retired {
+        if hashes.is_empty() {
+            harness_fail(format!(
+                "retired.txt: `{r}` has no hash of a shipped content"
+            ));
+        }
+        if r.starts_with('/') || r.split('/').any(|w| w == "..") {
+            harness_fail(format!("retired.txt: `{r}` is not a path below `.claude`"));
+        }
+        if files.iter().any(|(p, _)| p == r) {
+            harness_fail(format!("retired.txt: `{r}` is a file the harness ships"));
+        }
+    }
+
+    let mut out = String::from("pub static FILES: &[(&str, &str)] = &[\n");
+    for (rel, bytes) in &files {
+        let hash: String = Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        writeln!(out, "    ({rel:?}, {hash:?}),").unwrap();
+    }
+    out.push_str("];\n");
+    out.push_str("pub static RETIRED: &[(&str, &[&str])] = &[\n");
+    for (rel, hashes) in &retired {
+        writeln!(out, "    ({rel:?}, &{hashes:?}),").unwrap();
+    }
+    out.push_str("];\n");
+    // The agent files whole: the human sets their model and effort, so they are compared without those lines.
+    out.push_str("pub static AGENTS: &[(&str, &str)] = &[\n");
+    for (rel, bytes) in files.iter().filter(|(r, _)| r.starts_with("agents/")) {
+        writeln!(out, "    ({rel:?}, {:?}),", String::from_utf8_lossy(bytes)).unwrap();
+    }
+    out.push_str("];\n");
+    writeln!(out, "pub static FRAGMENT: &str = {fragment:?};").unwrap();
+    std::fs::write(out_dir.join("harness_data.rs"), out).unwrap();
+}
+
+/// The names of the files with `ext` that lie directly in `dir`, sorted.
+fn dir_names(dir: &Path, ext: &str) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == ext))
+                .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// Every file below `dir`, as paths relative to it with `/`, sorted; `.DS_Store` is left out.
+fn tree(dir: &Path, prefix: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        harness_fail(format!("cannot read the folder {}", dir.display()));
+    };
+    for e in rd.filter_map(|e| e.ok()) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let rel = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        if e.path().is_dir() {
+            out.extend(tree(&e.path(), &rel));
+        } else if name != ".DS_Store" {
+            out.push(rel);
+        }
+    }
+    out.sort();
+    out
+}
+
+fn harness_fail(msg: String) -> ! {
+    eprintln!("harness error: {msg}");
+    std::process::exit(1);
+}
+
 fn test_modules(manifest: &Path, out_dir: &Path) {
     let tests = manifest.join("tests");
     let mut names: Vec<String> = std::fs::read_dir(&tests)
@@ -178,6 +462,19 @@ fn test_modules(manifest: &Path, out_dir: &Path) {
         .filter(|n| n != "all")
         .collect();
     names.sort();
+
+    // `BF_TEST_ONLY` is an opt-in filter for a worker's own loop: only the files whose names start with one
+    // of its comma-separated prefixes are built into the test program. Unset or empty keeps every file.
+    println!("cargo:rerun-if-env-changed=BF_TEST_ONLY");
+    let only = std::env::var("BF_TEST_ONLY").unwrap_or_default();
+    let prefixes: Vec<&str> = only
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !prefixes.is_empty() {
+        names.retain(|n| prefixes.iter().any(|p| n.starts_with(p)));
+    }
 
     let mut out = String::new();
     for n in &names {
@@ -368,7 +665,7 @@ fn check_callers(manifest: &Path, table: &BTreeMap<String, String>) {
 }
 
 /// The wait registry's list of kinds and variants (`NAMES` and `SENTENCES` of `src/waits.rs`): the
-/// build fails, naming the key, for one with no sentence `cli.waits.step.<name>` (D-61, T-8).
+/// build fails, naming the key, for one with no sentence `cli.waits.step.<name>`.
 fn check_wait_sentences(manifest: &Path, table: &BTreeMap<String, String>) {
     let path = manifest.join("src").join("waits.rs");
     let Ok(src) = std::fs::read_to_string(&path) else {
@@ -394,7 +691,7 @@ fn check_wait_sentences(manifest: &Path, table: &BTreeMap<String, String>) {
 
 /// The keys that only a build with the test seam carries.
 fn is_seam_key(k: &str) -> bool {
-    // The kind the test seam adds to the wait registry (T-14) and its texts.
+    // The kind the test seam adds to the wait registry and its texts.
     k.ends_with(".test_probe")
         || k == "cli.version.test_seam_build"
         || k == "cli.doctor.test_seam_build"
@@ -422,7 +719,7 @@ fn strings_table(manifest: &Path, out_dir: &Path) {
             .unwrap_or_else(|e| fail(format!("{name} is not valid TOML: {e}")));
         for (k, v) in table {
             // A build without the test seam carries neither of its lines nor any text of its
-            // refusal (C-3, TH-5): the keys are left out before anything reads them.
+            // refusal: the keys are left out before anything reads them.
             if !seam && is_seam_key(&k) {
                 continue;
             }
@@ -476,7 +773,7 @@ fn strings_table(manifest: &Path, out_dir: &Path) {
     check_callers(manifest, &table);
     check_wait_sentences(manifest, &table);
 
-    // The build of the test seam fails when either of its texts is empty (TH-5).
+    // The build of the test seam fails when either of its texts is empty.
     if seam {
         for k in ["cli.version.test_seam_build", "cli.doctor.test_seam_build"] {
             if table.get(k).is_none_or(|v| v.trim().is_empty()) {

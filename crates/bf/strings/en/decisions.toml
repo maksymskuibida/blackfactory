@@ -1,23 +1,37 @@
 # Strings of the group `decisions`: keys are quoted and flat, `"cli.decisions.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Filled by the unit that owns this group.
 
 # A message with its words of a decision: the refusals of the choosing of a human turn (moved from the log's code, text unchanged).
 "decisions.quote_missing.refused" = "record a decision without the words that decide it"
 "decisions.quote_missing.because" = "no quote was given; the engine cannot understand a sentence, so the words taken as the decision are stored and shown for the human to audit"
 "decisions.quote_missing.do_this.1" = "Run the command again with `--quote \"<the words of the human's message that you took as the decision>\"`."
-"decisions.quote_missing.worked_when" = "`bf gate status` shows the quote beside the decision."
+"decisions.quote_missing.worked_when" = "The command ends well and prints what was recorded."
 
 "decisions.quote_used.refused" = "record a decision with this quote"
 "decisions.quote_used.because" = "those words were already used for another decision: a message decides once"
 "decisions.quote_used.do_this.1" = "Ask the human in chat for their decision in a new message, in their own words."
 "decisions.quote_used.do_this.2" = "Then run the command again with `--quote` set to the words of that new message."
-"decisions.quote_used.worked_when" = "`bf gate status` shows the decision with its quote."
+"decisions.quote_used.worked_when" = "The command ends well and prints what was recorded."
+
+# What the used message was taken for, said after the reason above.
+"decisions.used.why" = "{because}. {what}"
+"decisions.used.create.intent" = "They were taken to create the intent {name} in the space {space}."
+"decisions.used.create.space" = "They were taken to create the space {space}."
+"decisions.used.archive.intent" = "They were taken to archive the intent {name} in the space {space}."
+"decisions.used.archive.space" = "They were taken to archive the space {space}."
+"decisions.used.unarchive.intent" = "They were taken to bring back the intent {name} in the space {space}."
+"decisions.used.unarchive.space" = "They were taken to bring back the space {space}."
+"decisions.used.switch.intent" = "They were taken to move to the intent {name} in the space {space}."
+"decisions.used.switch.space" = "They were taken to move to the space {space}."
+"decisions.used.spacefiles.space" = "They were taken to accept a change of the files of the space {space}."
+"decisions.used.word" = "They were recorded with `bf word`: {acts}"
+"decisions.used.head" = "They were taken to accept the log as it stands."
 
 "decisions.quote_early.refused" = "record a decision with this quote"
 "decisions.quote_early.because" = "no human turn written after this was put to the human can decide it: those words were written before the decision was put to the human (log event {after_seq})"
 "decisions.quote_early.do_this.1" = "Ask the human in chat for their decision in a new message, written now, in their own words."
 "decisions.quote_early.do_this.2" = "Then run the command again with `--quote` set to the words of that new message."
-"decisions.quote_early.worked_when" = "`bf gate status` shows the decision with its quote."
+"decisions.quote_early.worked_when" = "The command ends well and prints what was recorded."
 
 "decisions.no_turn.refused" = "record a decision"
 "decisions.no_turn.because_hook" = "no human turn was recorded at all: the hook that records the human's messages is not loaded"
@@ -25,31 +39,30 @@
 "decisions.no_turn.step_ask" = "Ask the human in chat for their decision, in their own words."
 "decisions.no_turn.step_hook" = "The harness hook records their message with `bf human-turn`; check with `bf log --tail 5`."
 "decisions.no_turn.step_quote" = "Then run the command again with `--quote` set to the sentence that decides it."
-"decisions.no_turn.worked_when" = "`bf gate status` shows the decision with its quote."
+"decisions.no_turn.worked_when" = "The command ends well and prints what was recorded."
 
 "decisions.quote_absent.refused" = "record a decision with this quote"
 "decisions.quote_absent.because" = "the quote is not in the human's message, which says: \"{message}\""
 "decisions.quote_absent.do_this.1" = "Copy the words that decide it from that message exactly, and run the command again with `--quote`."
-"decisions.quote_absent.worked_when" = "`bf gate status` shows the decision with its quote."
+"decisions.quote_absent.worked_when" = "The command ends well and prints what was recorded."
 
+"decisions.caution.can_mean_no" = "a word that can mean no"
+"decisions.caution.can_mean_yes" = "a word that can mean yes"
+"decisions.caution.line" = "the message also contains {what}: \"{word}\""
 "decisions.check_failed.refused" = "record a decision from this message"
 "decisions.check_failed.because" = "{why}. The human's message says: \"{message}\""
 "decisions.check_failed.do_this.1" = "Do not guess what the human meant. Ask them in chat for their decision in their own words."
 "decisions.check_failed.do_this.2" = "Then run the command again with `--quote` set to the words that decide it."
-"decisions.check_failed.worked_when" = "`bf gate status` shows the decision with its quote and the human's whole message."
+"decisions.check_failed.worked_when" = "The command ends well and prints what was recorded."
 
 # What the one judge says of a quote and a message.
 "decisions.judge.not_in_message" = "the quote is not in the human's message"
 "decisions.judge.question_not_approval" = "a question is not an approval"
 "decisions.judge.only_questions" = "a message that only asks questions is not an approval"
-"decisions.judge.grant_needs_test" = "a test-mode grant must speak of a test run: the message does not"
 
 # The caution beside a decision.
-"decisions.caution.can_mean_no" = "a word that can mean no"
-"decisions.caution.can_mean_yes" = "a word that can mean yes"
-"decisions.caution.line" = "the message also contains {what}: \"{word}\""
 
-# The one judge of a thing, a kind and a quote (C-5, D-52): the refusals of a message that may not decide.
+# The one judge of a thing, a kind and a quote: the refusals of a message that may not decide.
 "decisions.turn.word.space" = "space"
 "decisions.turn.word.intent" = "intent"
 
@@ -72,7 +85,7 @@
 "decisions.turn.not_this_session.worked_when" = "The command prints the files written, with the quoted words."
 
 "decisions.turn.space_files_place.refused" = "accept the change of the space's files with this message"
-"decisions.turn.space_files_place.because" = "the message was written in a session tied to an intent, or in the conductor's session; only a session tied to the space and to no intent accepts a change of a space's files"
+"decisions.turn.space_files_place.because" = "the message was written in a session tied to an intent, or in a session that has already done work with the engine; only a fresh session tied to the space and to no intent accepts a change of a space's files"
 "decisions.turn.space_files_place.do_this.1" = "Ask the human to move a session to the space with `bf space use` on their words, and to accept the change there."
 "decisions.turn.space_files_place.worked_when" = "The command prints the files written, with the quoted words."
 
@@ -88,8 +101,8 @@
 "decisions.turn.tied_to_nothing.do_this.2" = "Move the session there with `bf space use` on those words, then ask the human for their decision again."
 "decisions.turn.tied_to_nothing.worked_when" = "`bf status` names the space the session works in."
 
-# A message of a log a build of the unclosed checkpoint K-11 wrote that holds a mark: the session was tied
-# with no words before it (D-51, D-52, TH-4). No build since amendment A-54 writes one.
+# A message of a log an unreleased build wrote that holds a mark: the session was tied
+# with no words before it. No later build writes one.
 "cli.refusal.session_moved.refused" = "decide a thing of the space {space} with this message"
 "cli.refusal.session_moved.because" = "the session was tied with no words before this message, and the words do not hold the name {space} as a word of their own, with the word space beside it"
 "cli.refusal.session_moved.do_this.1" = "Ask the human for words that write the name apart, as in accept the policy of space {space}."
@@ -102,7 +115,7 @@
 "cli.refusal.session_moved_intent.do_this.2" = "Then send the command again with those words."
 "cli.refusal.session_moved_intent.worked_when" = "The command prints what was decided, for which space and intent, with the quoted words."
 
-# Words written before the human was asked which intent to choose (D-51, TH-4).
+# Words written before the human was asked which intent to choose.
 "cli.refusal.tie_before_notice.refused" = "tie this session to the intent {intent} with these words"
 "cli.refusal.tie_before_notice.because" = "the words were written before the human was asked which intent to choose, and they only mention {intent} while they describe work; before the question only a clause that says to use it ties, as in use intent {intent}, work on {intent} or switch to intent {intent}"
 "cli.refusal.tie_before_notice.do_this.1" = "Ask the human which intent to choose, or whether to start a new one."
@@ -110,16 +123,19 @@
 "cli.refusal.tie_before_notice.worked_when" = "`bf status` names the intent the session works on."
 
 # Words written before the notice tie a session only as a clause that says to use the intent and holds
-# nothing else (D-51, TH-4). Each key lists phrases apart by `|`: the verbs of a tie, the further verbs of
+# nothing else. Each key lists phrases apart by `|`: the verbs of a tie, the further verbs of
 # an unarchiving, the words allowed before the verb and after the name, and the words allowed around it.
 "decisions.tie_words.use" = "use|choose|pick|select|switch to|move to|go to|go on with|work on|continue|continue on|continue with|resume"
+"decisions.tie_words.ask" = "shall i|should i|may i|can i|do i|do you want me to|do you want to|would you like me to|shall we|should we"
+"decisions.tie_words.session" = "this session"
+"decisions.tie_words.space" = "space"
 "decisions.tie_words.bring_back" = "bring back|unarchive|restore|reopen"
 "decisions.tie_words.before" = "please|ok|okay|yes|now|so|then|just|let's|lets|let us|go ahead and|i want to|we want to"
 "decisions.tie_words.after" = "please|now|for now|for this session|in this session"
 "decisions.tie_words.article" = "the"
 "decisions.tie_words.intent" = "intent"
 
-# A message with no session id decides only with the name of the thing (D-51, D-52, TH-4).
+# A message with no session id decides only with the name of the thing.
 "cli.refusal.no_id_needs_name.refused" = "decide a thing of the {kind} {name} with a message that carries no session id"
 "cli.refusal.no_id_needs_name.because" = "a message with no session id lands in whatever intent is current when it is recorded, so it decides only when its words hold the name {name} as a word of their own, with the word space beside it for a space"
 "cli.refusal.no_id_needs_name.do_this.1" = "Ask the human for words that name {name}, as in approve it for {name}."
@@ -136,6 +152,30 @@
 "decisions.turn.names_else.do_this.1" = "Ask the human which they mean, in a new message that names the thing."
 "decisions.turn.names_else.do_this.2" = "Then run the command again with `--quote` set to the words of that message."
 "decisions.turn.names_else.worked_when" = "The command prints what was decided with the quoted words and what they were read as."
+
+# What the question of a question box or its answer must hold for the decisions that have no name, apart by `|`. The
+# refusal shows the first.
+"decisions.asked.sync" = "repo sync"
+"decisions.asked.redo" = "redo|change|rework|again|revise|instead"
+"decisions.asked.or" = "or"
+"decisions.asked.head" = "head accept|accept the log|log|logs"
+
+"decisions.turn.asked_no.refused" = "take this answer in a question box as a yes"
+"decisions.turn.asked_no.because" = "the answer holds a word of refusal or of putting off, or it does not say which of the two it means: \"{answer}\" to the question: {question}"
+"decisions.turn.asked_no.do_this.1" = "Do what the answer says, and ask again when the human may agree now."
+"decisions.turn.asked_no.worked_when" = "The command prints the quoted words and the question they answer."
+
+"decisions.turn.asked_else.refused" = "take an answer in a question box for something it was not asked about"
+"decisions.turn.asked_else.because" = "neither the answer nor its question names `{name}`; the question was: {question}"
+"decisions.turn.asked_else.do_this.1" = "Ask the human again, with `{name}` in the question, or let them type the answer."
+"decisions.turn.asked_else.do_this.2" = "Then run the command again with `--quote` set to the words of that answer."
+"decisions.turn.asked_else.worked_when" = "The command prints the quoted words and the question they answer."
+
+"decisions.turn.not_typed.refused" = "take this message as the human's word"
+"decisions.turn.not_typed.because" = "the harness marks it as not typed by the human ({mark}): another session or the harness itself sent it"
+"decisions.turn.not_typed.do_this.1" = "Ask the human in this session, and quote what they answer."
+"decisions.turn.not_typed.do_this.2" = "If the human typed these words themselves, another session sent the same ones. Ask them to answer in other words, or with the name of what they approve."
+"decisions.turn.not_typed.worked_when" = "The command prints what the human's words decided."
 
 "decisions.turn.names_none.refused" = "decide with words that name none of the things that wait"
 "decisions.turn.names_none.because" = "the words name none of {waiting}, and the command does not decide every one of them"
@@ -166,17 +206,8 @@
 "decisions.turn.name_not_held.do_this.2" = "Then send the command again with those words."
 "decisions.turn.name_not_held.worked_when" = "`bf status` names where the session works now."
 
-# What a decision prints (S-17).
-"cli.decision.context" = "Space {space}, intent {intent}"
-"cli.decision.gate.approved" = "Gate {gate} round {round} approved{simulated}"
-"cli.decision.gate.rejected" = "Gate {gate} round {round}: changes asked"
-"cli.decision.simulated" = " (simulated)"
+# What a decision prints.
 "cli.decision.quote" = "Words: {quote}"
-"cli.decision.next" = "Next: {step}"
-"cli.decision.next.run" = "run `bf next` to see what comes next in this intent"
-"cli.decision.gate.merge" = "This gate decides the merge of {checkpoint}"
-"cli.decision.amend.approved" = "Amendment {amend} approved"
-"cli.decision.amend.reopened" = "Re-opened by it: {ids}"
 
 "decisions.turn.name_needed.refused" = "unarchive with this message"
 "decisions.turn.name_needed.because" = "an unarchiving needs the human's own words that name the {kind} {name}, and these words do not hold it as a word of their own"
@@ -184,7 +215,7 @@
 "decisions.turn.name_needed.do_this.2" = "Then send the command again with those words."
 "decisions.turn.name_needed.worked_when" = "The command prints the name it acted on, with the quoted words."
 
-# A command of a session with no recorded message of its own (J17).
+# A command of a session with no recorded message of its own.
 "decisions.no_own_turn.refused" = "record a decision"
 "decisions.no_own_turn.because" = "no message the human typed in this session is recorded, and the messages of other sessions never decide for it; a brief a session was started with is the host's message, not the human's"
 "decisions.no_own_turn.do_this.1" = "Ask the human to type their decision in this session, in their own words."

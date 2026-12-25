@@ -1,0 +1,31 @@
+# Strings of `bf cloud setup`: the lines of the script it prints and its refusals.
+
+"cloud.release.head" = "Setup step of a cloud environment: installs bf {version} for Linux x86-64 from its release, after checking its checksum."
+"cloud.source.head" = "Setup step of a cloud environment: builds bf {version} from source at the commit {commit}, which must be in the public repository."
+
+"cloud.fail.platform" = "This script installs bf on Linux x86-64 only."
+"cloud.fail.path" = "The folder {dest} is not on the PATH: set BF_INSTALL_DIR to a folder that is."
+"cloud.fail.no_release" = "A file of the release of bf {version} could not be downloaded: the release may not exist. The other way is to clone the public repository and build bf with cargo."
+"cloud.fail.no_release_commit" = "A file of the release of bf {version} could not be downloaded: the release may not exist. The other way is to build from source at the commit {commit}: on a machine that has bf, run `bf cloud setup --from-source` and use the script it prints."
+"cloud.fail.no_curl" = "curl is not installed, and this script needs it to download bf."
+"cloud.fail.version" = "The installed program does not say that it is bf {version}, the version this script is for."
+"cloud.fail.shadow" = "Another bf comes first on the PATH, and the hooks would run it: remove it, or set BF_INSTALL_DIR to a folder that comes before it."
+"cloud.fail.no_sum" = "The checksum file of the release does not name the program, so nothing was installed."
+"cloud.fail.hash" = "The SHA-256 of the download does not match the release, so nothing was installed: the checksum file says {want}, the download has {got}."
+"cloud.fail.dest" = "The folder {dest} cannot be written: set BF_INSTALL_DIR to a folder on the PATH that can."
+"cloud.fail.no_cargo" = "cargo is not installed, and building bf needs it."
+"cloud.fail.fetch_source" = "The source could not be fetched from the public repository."
+"cloud.fail.build" = "The build of bf failed."
+"cloud.fail.no_work" = "A temporary folder for the download or the build could not be made."
+"cloud.fail.sum_tool" = "The SHA-256 of the download could not be computed (sha256sum or shasum), so nothing was installed."
+"cloud.fail.install" = "The program could not be copied to {dest}."
+
+"cloud.usage.refused" = "run `bf cloud`"
+"cloud.usage.because" = "the one command of this group is `bf cloud setup`"
+"cloud.usage.do_this.1" = "Run `bf cloud setup` and put what it prints into the setup step of the cloud environment."
+"cloud.usage.worked_when" = "A shell script is printed."
+
+"cloud.no_commit.refused" = "print the setup script"
+"cloud.no_commit.because" = "this program does not know the commit it was built from, so a script that builds the source has nothing to fetch"
+"cloud.no_commit.do_this.1" = "Run `bf cloud setup` without `--from-source`, or use a bf built from a git clone of its repository."
+"cloud.no_commit.worked_when" = "A shell script is printed."

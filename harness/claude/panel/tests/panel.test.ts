@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { NOT_A_FACTORY_ANSWER, answer, everyState } from '../fixtures/factory'
+import { NOT_A_FACTORY_ANSWER, answer, full } from '../fixtures/factory'
 import { EMPTY_CHOICES, EMPTY_SESSION, createPanel, normalizeOptions } from '../src/panel'
 import type { PanelOptions } from '../src/panel'
 import { EMPTY_DATA } from '../src/refresh'
@@ -19,7 +19,7 @@ function rig(over: { options?: Partial<PanelOptions>; desktop?: boolean; run?: '
       log.runs.push(argv.slice(1).join(' '))
       if (mode === 'no-engine') throw new Error('not found')
       if (mode === 'not-factory') return NOT_A_FACTORY_ANSWER
-      return answer(everyState(), argv)
+      return answer(full(), argv)
     },
     now: async () => 10,
     bf: () => options.bf,
@@ -37,6 +37,7 @@ function rig(over: { options?: Partial<PanelOptions>; desktop?: boolean; run?: '
       },
     },
     choices: {
+      get: async () => choices,
       update: async fn => {
         choices = fn(choices)
       },
@@ -139,26 +140,48 @@ test('nothing opens by itself in a folder that is no factory', async () => {
   expect(r.log.opens).toBe(0)
 })
 
-test('presses choose the tab and fold sections, and nothing else', async () => {
+test('presses choose the tab and fold items, and nothing else', async () => {
   const r = rig({ options: { panel: 'command' } })
   await r.panel.attach(true)
-  await r.panel.press('tabs:plan')
-  expect(r.choices.tab).toBe('plan')
+  await r.panel.press('tab:ledger')
+  expect(r.choices.tab).toBe('ledger')
   await r.panel.press('tab:nothing')
-  expect(r.choices.tab).toBe('plan')
-  await r.panel.press('fold:pages')
-  expect(r.choices.folds['pages']).toBe(true)
-  await r.panel.press('fold:pages')
-  expect(r.choices.folds['pages']).toBe(false)
+  expect(r.choices.tab).toBe('ledger')
+  await r.panel.press('fold:item:wait:0')
+  expect(r.choices.folds['item:wait:0']).toBe(true)
+  await r.panel.press('fold:item:wait:0')
+  expect(r.choices.folds['item:wait:0']).toBe(false)
   const before = r.log.runs.length
   await r.panel.press('refresh')
-  // the five reads of a refresh, and the plan and run views the open Plan tab draws from
-  expect(r.log.runs.length).toBe(before + 7)
-  const plans = r.log.runs.filter(x => x === 'view plan --json').length
+  expect(r.log.runs.length).toBe(before + 5)
   await r.panel.press('open-panel')
   expect(r.log.opens).toBe(1)
-  // the pane returns on the Plan tab: its views are read again
-  expect(r.log.runs.filter(x => x === 'view plan --json').length).toBe(plans + 1)
+  expect(r.log.runs.length).toBe(before + 5)
+})
+
+test('sizes are measured only when the person opens the Cleanup tab', async () => {
+  const r = rig({ options: { panel: 'command' } })
+  const sized = () => r.log.runs.filter(x => x === 'cleanup list --json').length
+  await r.panel.attach(true)
+  await r.panel.turnComplete()
+  await r.panel.press('refresh')
+  await r.panel.press('tab:ledger')
+  r.log.band = true
+  await r.panel.tick()
+  expect(sized()).toBe(0)
+  await r.panel.press('tab:cleanup')
+  expect(sized()).toBe(1)
+  // A refresh and a poll with the tab open measure nothing, and what was measured stays.
+  await r.panel.press('refresh')
+  await r.panel.tick()
+  expect(sized()).toBe(1)
+  expect(r.data.sizes['C-1']?.bytes).toBe(34_000_000)
+  // The pane reopens on the Cleanup tab: the person has it in front of them again.
+  await r.panel.press('open-panel')
+  expect(sized()).toBe(2)
+  await r.panel.press('tab:overview')
+  await r.panel.press('tab:cleanup')
+  expect(sized()).toBe(3)
 })
 
 test('the interval reads only while the pane is placed or the status line is drawn', async () => {
@@ -169,10 +192,10 @@ test('the interval reads only while the pane is placed or the status line is dra
   expect(r.log.runs.length).toBe(base)
   r.log.band = true
   await r.panel.tick()
-  // A poll reads the status and the list of what waits, and nothing else.
-  expect(r.log.runs.slice(base)).toEqual(['status --json', 'waiting --json'])
+  // A poll with nothing new reads the status and nothing else.
+  expect(r.log.runs.slice(base)).toEqual(['status --json'])
   r.log.band = false
   r.log.pane = true
   await r.panel.tick()
-  expect(r.log.runs.length).toBe(base + 4)
+  expect(r.log.runs.length).toBe(base + 2)
 })

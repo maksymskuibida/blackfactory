@@ -17,15 +17,15 @@ Read `SKILL.md` of this folder first. This part judges the components, the decis
 ## Order
 
 1. The output of the consistency script.
-2. The architecture method as the brief names it (the designer's architecture skill) and, for the threats, the security expert's method.
+2. The architecture method as your request names it (`design-architecture`) and, for the threats, `threat-model`.
 3. The human's answers to the stage's questions.
 4. The components, decisions, targets and threats, one ID at a time.
 5. The approved requirements and journeys they serve.
 
-## Commands
+## Tools
 
-- The commands of `SKILL.md`.
-- To check a cycle, follow `depends_on` by `bf record get` from the record the script did not already name. The script reports the cycles it finds: file nothing it reports.
+- The tools of `SKILL.md`.
+- To check a cycle, follow `depends_on` from record to record, starting at a record the script did not already name. The script reports the cycles it finds: file nothing it reports.
 
 ## A finding holds
 

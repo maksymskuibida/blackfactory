@@ -1,0 +1,14 @@
+# The way off a branch: what stays behind on it, and the commands that lead to the state branch.
+
+"leave.lines" = "line(s) {lines} of {log}"
+"leave.left" = "The branch {branch} lacks these lines of the logs here: {lines}. Those that are committed on {now} stay on it when you switch, and no sync brings them. Tell the human which they are first."
+"leave.blocked" = "These files are changed here and differ on {branch}, so they are committed on {now} before the switch and stay on it: {files}."
+"leave.nowhere" = "No branch holds these lines of the logs here: {lines}. They stay in the files here until the sync carries them."
+"leave.unknown" = "This clone does not hold {branch} yet, so nothing can tell which lines of the logs would stay behind. Fetch it first, and then run the command again: it names them."
+"leave.kept_name" = "kept-{commit}"
+"leave.command.name_it" = "git -C {top} remote set-branches --add {remote} {branch}"
+"leave.command.fetch" = "git -C {top} fetch {remote} {branch}"
+"leave.command.keep" = "git -C {top} switch -c {name}"
+"leave.command.commit" = "git -C {top} commit -m 'Keep what was written here' -- {files}"
+"leave.command.switch" = "git -C {top} switch {branch}"
+"leave.command.forward" = "git -C {top} merge --ff-only {remote}/{branch}"

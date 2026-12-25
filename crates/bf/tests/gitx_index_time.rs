@@ -1,4 +1,4 @@
-//! U-53 (C-7): the copied index keeps the real index's modified time, so a file rewritten with the
+//! The copied index keeps the real index's modified time, so a file rewritten with the
 //! same size in the same tick as the index is still hashed by its content.
 
 use std::fs::{self, File};
@@ -48,8 +48,8 @@ fn a_same_size_rewrite_in_the_tick_of_the_index_is_hashed_by_content() {
 
     // Make the copy look newer than it is, as a platform that does not keep times on copy does.
     std::env::set_var("BF_TEST_INDEX_COPY_FORWARD", "1");
-    let first = bf::gitx::content_hash(&top).unwrap();
-    let second = bf::gitx::content_hash(&top).unwrap();
+    let first = bf::gitx::workdir_hash(&top, true).unwrap();
+    let second = bf::gitx::workdir_hash(&top, true).unwrap();
     assert_eq!(first, second, "two hashes of unchanged content must agree");
 
     let fresh = top.join(".git/fresh-index");
@@ -60,6 +60,6 @@ fn a_same_size_rewrite_in_the_tick_of_the_index_is_hashed_by_content() {
     let direct = git(&top, &["hash-object", "a.txt"], None);
     let listed = git(&top, &["ls-tree", &tree, "a.txt"], None);
     assert!(listed.contains(&direct), "fresh tree holds the new content");
-    // content_hash is a tree-hash of the same content, so it matches the fresh tree.
+    // The content hash is a tree-hash of the same content, so it matches the fresh tree.
     assert_eq!(first, tree);
 }

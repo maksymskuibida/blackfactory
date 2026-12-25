@@ -4,9 +4,9 @@
 export type Capture = {
   status: unknown
   progress: unknown
-  records: unknown
   waiting: unknown
-  index: unknown
+  ledger: unknown
+  cleanup: unknown
 }
 
 export const captures: Record<string, Capture> = {}

@@ -1,10 +1,11 @@
-//! The session id of a command (component: session id, C-3, D-51): read from the harness's own
+//! The session id of a command (component: session id): read from the harness's own
 //! file of the running session by a walk up the process ancestry, else from the variables, and
-//! refused in the four ways of D-51. Nothing here reads `HOME`: the folder lies under the account's
+//! refused in four ways. Nothing here reads `HOME`: the folder lies under the account's
 //! home from the resolver, opened one part at a time, and no link is followed at its last part.
 
-use super::{proc, SessionSource};
+use super::proc;
 use crate::adapter::DATA;
+use crate::base::context::SessionSource;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -17,7 +18,7 @@ pub const MAX_FILE: u64 = 64 * 1024;
 /// A folder is read up to this many files of the name form.
 pub const MAX_FILES: usize = 1000;
 
-/// Whether an id is letters, digits and dashes of at most 64 characters (TH-10).
+/// Whether an id is letters, digits and dashes of at most 64 characters.
 pub fn valid_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
@@ -261,7 +262,7 @@ pub enum IdRefusal {
 }
 
 impl IdRefusal {
-    /// `bf doctor` and `bf status` are spared all but the failure of the name rule (D-51, TH-10).
+    /// `bf doctor` and `bf status` are spared all but the failure of the name rule.
     pub fn spared(&self) -> bool {
         !matches!(self, IdRefusal::Form)
     }

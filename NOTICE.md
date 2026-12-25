@@ -12,6 +12,8 @@ The engine (`crates/bf`) is original code. It depends on the Rust crates below. 
 | serde_json | Records in memory, the run log, hook input and output, page data | MIT OR Apache-2.0 |
 | toml | Records, config and policy files | MIT OR Apache-2.0 |
 | sha2 | Content hashes, receipt seals, the log's hash chain | MIT OR Apache-2.0 |
+| libc | System calls the standard library does not offer | MIT OR Apache-2.0 |
+| memchr | Search in the log of an old run | MIT |
 | tempfile (tests only) | Temporary git repositories in tests | MIT OR Apache-2.0 |
 
 ## Indirect dependencies
@@ -20,11 +22,10 @@ Pulled in by the crates above (from `Cargo.lock`):
 
 | Crate | Licence |
 |---|---|
-| bitflags, block-buffer, cfg-if, cpufeatures, crypto-common, digest, errno, getrandom, itoa, libc, once_cell, proc-macro2, quote, serde_core, serde_spanned, syn, toml_datetime, toml_parser, toml_writer, typenum, windows-link, windows-sys | MIT OR Apache-2.0 |
+| bitflags, block-buffer, cfg-if, cpufeatures, crypto-common, digest, errno, getrandom, itoa, once_cell, proc-macro2, quote, serde_core, serde_spanned, syn, toml_datetime, toml_parser, toml_writer, typenum, windows-link, windows-sys | MIT OR Apache-2.0 |
 | equivalent, fastrand, indexmap | Apache-2.0 OR MIT |
 | hashbrown | MIT OR Apache-2.0 |
 | generic-array, winnow, zmij | MIT |
-| memchr | Unlicense OR MIT |
 | linux-raw-sys, rustix | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | r-efi | MIT OR Apache-2.0 OR LGPL-2.1-or-later (used under MIT or Apache-2.0) |
 | unicode-ident | (MIT OR Apache-2.0) AND Unicode-3.0 |
@@ -32,11 +33,13 @@ Pulled in by the crates above (from `Cargo.lock`):
 
 The engine contains no network code and starts no background process. It calls the `git` command-line tool, which is not bundled.
 
+The proofs in `crates/bf/src/flow/proofs.rs` are run with the proof tool Kani (MIT OR Apache-2.0). It is installed separately, is not bundled, and no build of the engine contains it.
+
 ## UI/UX mode contracts
 
 The files under `harness/claude/ux/` (`journey-contract.md`, `report-contract.md` and `accessibility-checklist.md`) were written new for this harness. No text was copied or adapted from any other project, so no third-party licence applies to them. The accessibility checklist was written against WCAG 2.2 (a W3C Recommendation); it quotes no WCAG text.
 
-The five driver guides under `harness/claude/ux/drivers/` use only command-line tools that are not bundled: Playwright, `simctl`, `adb`, a plain shell, and the tools that ship with macOS (`open`, `osascript`, `screencapture`). The default guide, `default.md`, names no tool: it uses only the tools the human approves for a project at its ui gate.
+The seven driver guides under `harness/claude/ux/drivers/` use only command-line tools that are not bundled: Playwright, `simctl`, `adb`, `claude`, a plain shell, and the tools that ship with macOS (`open`, `osascript`, `screencapture`). The default guide, `default.md`, names no tool: it uses only the tools the human approves for a project at its ui gate.
 
 ## Ideas taken from AI-DLC v2
 
@@ -44,4 +47,4 @@ The words `space` and `intent`, and the shape of the layers, the templates and t
 
 ## Role files and the conductor's instructions
 
-The role files under `harness/claude/agents/` and the conductor's instructions under `harness/claude/skills/` were written new for this project. No text was copied or adapted from another project or from a private note, so no third-party licence applies to them. The worker rules in `harness/claude/worker-rules.toml` are written the same way.
+The role files under `harness/claude/agents/` and the conductor's instructions under `harness/claude/skills/` were written new for this project. No text was copied or adapted from another project or from a private note, so no third-party licence applies to them.

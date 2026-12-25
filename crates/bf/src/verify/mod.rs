@@ -2,4 +2,14 @@
 //! and the receipts it brings back. The deciding function lives elsewhere; this module only gathers
 //! facts for it and acts on its answer.
 
-pub mod content;
+pub mod abandon;
+pub mod brief;
+pub mod checkout;
+pub use crate::facts::content;
+pub mod kept;
+pub mod proof;
+pub mod record;
+pub mod results;
+pub mod start;
+pub mod summary;
+pub mod tokens;

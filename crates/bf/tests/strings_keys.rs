@@ -1,4 +1,4 @@
-//! Tests of the strings table, the lookup, the refusal built from a key and the terminal form (U-1, C-12).
+//! Tests of the strings table, the lookup, the refusal built from a key and the terminal form.
 
 use bf::refusal::{from_key, Fail};
 use bf::strings;

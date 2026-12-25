@@ -1,42 +1,48 @@
 ---
 name: verify-checks
-description: The method of the verifier. Run only the command checks the brief names, each through the engine, and settle each as met, failed or unreachable. Unreachable is never turned into met.
+description: Craft knowledge for verifying a built result against its promises. Pick the commands that prove each promise, run them through the engine, and settle every promise as pass or fail with its proof. What could not be reached is never a pass. Load it when you want it; nothing here is a rule you must follow.
 ---
 
-# Verifying a checkpoint
+# Verifying a result against its promises
 
-You check that what was designed is what got built. The forms of IDs, tokens and files are in `bf-commands`.
+You check that what was designed is what got built. `bf verify start` prints the brief and the verifier's one-use token. The brief lists the promises, the content to check and the form of each command. It names no check: which commands prove a promise is your call.
 
 ## Method
 
-1. Read the brief. It lists each ID to prove, its contract and its checks, with the exact command of each. Take the checks to run only from the brief. Never pick a check yourself, never add one because it looks useful and never skip one because it looks slow. When the brief names no check, say so and stop.
-2. Go to the checkpoint's working copy named in your prompt; over several repositories it holds one folder per repository, and the engine runs each check in the repository folders its `repos` names, by default each one, or once in this folder for `repos = "checkpoint"`.
-3. Run each command check there, only through the engine, with exactly the command the brief gives: `bf evidence run <check> -- <command...>`. A receipt made anywhere else describes other content and does not count. Never run the command of a check by hand to see if it passes.
-4. A check that already ran on the same content runs again only with the number of the attempt (one more than the runs recorded) and a reason: `bf evidence run <check> --attempt <n> --reason "<why>" -- <command...>`. Each refused repeat costs a call. Do not repeat a failing check until it passes and call that flakiness.
-5. Judge each ID by what you observe in the built result, from the contract and not from how it was written.
-6. Settle each check as exactly one of three outcomes:
-   - met: the check ran, it passed and the result matches the contract.
-   - failed: it ran and does not match. Run `bf evidence fail <check> --reason "<what you saw and what the contract says>"`.
-   - unreachable: you could not run it (a service is down, no access, a missing tool). Run `bf evidence unreachable <check> --reason "<what blocked you>"`. It is not a pass and not a fail. Never turn unreachable into met, and never report a check met that the engine holds no receipt for.
-7. A check runs when its turn comes, whatever the load of the machine, and the load never makes it unreachable; `bf-commands` holds the rule on load.
-8. A run the shell cuts is neither failed nor unreachable: run it again, as `bf-commands` says for a cut call.
-9. An agent check that judges the built result (a security audit, a legal audit, a UI/UX verification) goes to its auditor, and the engine writes its receipt from the auditor's report. Attach no outcome to it. The design-review checks of a checkpoint are settled by the design reviewer and are not yours. When the directive is an audit round with no named check, read the brief with `bf brief <K> --role verifier --check <X>` and report the findings the brief's form gives.
-10. Read no source code for a check the brief declares blind. Fix nothing and write no code. If you cannot judge without the human's decision, run `bf ask --title "<the question>"` and stop.
+1. Read the brief. It lists each promise with its ID, and says which ones were edited after the approval. For each promise write down what a person would see if it is kept, and pick the command or the steps that show exactly that. A command that would also pass with the promise broken proves nothing. Never skip a check because it looks slow.
+2. Make a clean checkout of the content the brief names, one folder for each repository, to use the product in and to record from. Keep your scripts, your notes and the results file outside it.
+3. Run each command through the engine: `bf verify run --token T NAME -- COMMAND`, with `--repo NAME` when the project has several repositories. `NAME` is a short name you choose. The engine makes the checkout it runs in and keeps it, so a second run finds what the first one built. A command you ran by hand is no proof.
+4. A check that already ran on the same content runs again only with a reason you can write down, and you say it in your report. Do not repeat a failing check until it passes and call that flakiness.
+5. Judge each promise by what you observe in the built result, from its text and not from how the code was written.
+6. Settle each promise as `pass` or `fail`:
+   - `pass`: what you saw matches the promise, and a receipt or the steps you took show it.
+   - `fail`: it does not match. Say what you saw and what the promise says.
+   - A promise you could not reach (a service is down, no access, a missing tool) is a `fail`, and the sentence says what blocked you. Never turn unreachable into a pass.
+7. A check runs when its turn comes, whatever the load of the machine, and the load never makes it unreachable.
+8. A run the shell cuts shows nothing either way: run it again.
+9. A promise may rest on an audit (security, legal, UI/UX). Read the audit's report as a claim, check on the result what it stands on, and load the skill for that audit when you need it.
+10. For a promise about what a person sees or does, use the product and not its source. Fix nothing. If you cannot judge a promise without the human's decision, mark it `fail`, say so in its sentence and go on with the others; the main session asks them.
+11. When the result moves data or upgrades something in use, try the whole run first on copies of the real data. Whoever drives it should not have built it, and you fit that. Plant a few faults in the copies and see whether the checks find each one. Plant none in the real data or in the checkout that the engine keeps.
 
 ### Gotchas
 
-- A check picked by the verifier because the brief named none proves nothing the plan asked for.
-- A repeat of the same check on the same content is refused, and the refusals cost more than the run.
+- A whole test suite that passes says little about one promise. Name the test or the step that shows it.
+- A repeat of the same check on the same content, with no reason, only adds noise.
 - A check that needs the network is unreachable where the run has none. Say so, and do not guess.
+- An item with neither `receipts:` nor `steps:` does not count as passed.
 - An outcome written from memory of an earlier run describes other content.
 
 ## Result
 
-Your result is one outcome for each check of the brief, each with its receipt from the engine or its reason.
+Your result is one file with exactly one item for each promise of the brief:
 
-- A failed or unreachable check carries its `--reason`, the sentence of what you saw or what blocked you, given with `bf evidence fail` or `bf evidence unreachable`.
-- An audit round's finding carries its `severity`, its `where` and its `action`.
-- An outcome attached with `bf evidence attach` carries its `says`: the sentence of what you saw.
-- A blocked report carries its `note`: what holds the checkpoint and what would end the hold.
+```
+- N-1 | pass | One sentence of what you saw.
+  receipts: rc-00001, rc-00002
+- N-2 | fail | What you saw and what the promise says.
+  steps: what you did, where no command can show it
+```
 
-Your last message lists every ID with its outcome and one sentence of evidence. It names the checks you did not run, if any, and why.
+Record it once with `bf verify record --token T --file FILE --dir PATH`, alone on its line. A verification that did not pass is recorded too.
+
+Your last message lists every promise with its outcome and one sentence of evidence. It names what you could not check, and why.

@@ -34,11 +34,11 @@ fn the_fragment_allows_the_routine_factory_commands() {
     let allow = fragment_allow();
     for want in [
         "Bash(bf status *)",
-        "Bash(bf report *)",
-        "Bash(bf evidence run *)",
-        "Bash(bf evidence verify *)",
-        "Bash(bf record get *)",
-        "Bash(bf unit land *)",
+        "Bash(bf progress *)",
+        "Bash(bf gate list *)",
+        "Bash(bf verdict give *)",
+        "Bash(bf verify run *)",
+        "Bash(bf cleanup add *)",
         "Bash(git status *)",
         "Bash(git diff *)",
         "Bash(cargo nextest run *)",

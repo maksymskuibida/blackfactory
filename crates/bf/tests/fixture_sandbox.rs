@@ -1,9 +1,9 @@
-//! U-119 (D-140, D-144): the test fixture runs the engine with the sandbox off by default, on for the
+//! The test fixture runs the engine with the sandbox off by default, on for the
 //! sandboxed constructors and `Fx::shipped()`, and on everywhere with `BF_TEST_SANDBOX=all`. Each test
 //! reads the probe first, so it never asserts a sandbox this process cannot have (a nested
 //! `sandbox-exec` inside an engine-run check may not start).
 
-mod common;
+use crate::common;
 use common::*;
 
 /// The receipt's `sandbox` value expected when the fixture asks for the sandbox: `sandbox-exec` where

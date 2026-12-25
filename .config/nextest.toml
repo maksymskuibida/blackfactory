@@ -4,12 +4,7 @@
 # each alone, and retried (below) before a failure counts.
 #
 # The profiles and where each runs:
-#   default   `cargo nextest run --package=bf`: the default suite; a unit's own check names
-#             `view_<kind>::` and `page_<kind>::` tests on it.
-#   landing   `cargo nextest run --profile landing`: the suite of every unit's landing; the default
-#             suite less the browser test files, so a landing starts no browser.
-#   pages     `cargo nextest run --package=bf --profile pages`: at the checkpoint; exactly the
-#             browser test files (the default suite's tests of them), no retries.
+#   default   `cargo nextest run --package=bf`: the default suite.
 #   extended  `cargo nextest run --package=bf --profile extended`: at the checkpoint on a quiet
 #             machine; the default suite plus the timing tests, each alone. A timing test (and
 #             no other test) gets two retries; one that passes only on a retry is listed as
@@ -18,11 +13,6 @@
 #             retried twice. The CI job `timing` runs it from a release archive; every checkpoint of
 #             the engine-speed intent runs it too.
 #   ci        `--profile ci`: continuous integration.
-#
-# The browser rule (a test file of crates/bf/tests/ whose name begins with page_, other than the
-# five scans page_accessibility, page_build, page_copy_scan, page_outside_scan and
-# page_secret_scan) is written twice below, in `landing` and in `pages`;
-# tools/nextest_profiles.py proves with nextest's own listing that the two agree with the files.
 
 [profile.default]
 # Six test threads, so the two unit suites the heavy queue allows start about twelve test processes together.
@@ -33,20 +23,15 @@ failure-output = "immediate-final"
 status-level = "pass"
 default-filter = "not (test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off))"
 
-[profile.landing]
-test-threads = 6
-slow-timeout = { period = "60s", terminate-after = 5 }
-failure-output = "immediate-final"
-status-level = "pass"
-default-filter = "not (test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off)) & not (test(/^page_/) & not test(/^page_(accessibility|build|copy_scan|outside_scan|secret_scan)::/))"
-
-[profile.pages]
-fail-fast = false
-retries = 0
-slow-timeout = { period = "60s", terminate-after = 5 }
-failure-output = "immediate-final"
-status-level = "pass"
-default-filter = "(test(/^page_/) & not test(/^page_(accessibility|build|copy_scan|outside_scan|secret_scan)::/)) & not (test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off))"
+# This test builds a copy of the crate six times inside itself, and the first of those builds
+# compiles every dependency. On a slow runner (macOS in CI) that takes more than the 5 minutes
+# above, so it alone gets 15. Every profile takes this override.
+[[profile.default.overrides]]
+filter = "test(=account_home::the_seam_build_fails_on_an_empty_or_missing_seam_text)"
+slow-timeout = { period = "60s", terminate-after = 15 }
+# It runs cargo, which keeps about two processors busy when it compiles the dependencies and about one
+# after that, so it takes two slots and other tests run beside it.
+threads-required = 2
 
 [profile.ci]
 fail-fast = false

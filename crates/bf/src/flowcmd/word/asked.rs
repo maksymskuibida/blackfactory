@@ -1,0 +1,233 @@
+//! What a command asks of a message of the human, and the message that answers it.
+
+use super::acts::{acts_of, settles, without_settings};
+use super::effect::{keep_texts, no_effect, standing_with, with_word};
+use super::names::Names;
+use super::refusals::agrees;
+use super::{whole, WordIn};
+use crate::decisions::{decide_turn_in, same_light_gate_waiting, Judging, Kind};
+use crate::flow::decide::{decide, Act, Outdated, Standing};
+use crate::flowcmd::declined::{Declined, Turn};
+use crate::flowcmd::events::{decide_of, gate_kind_name, positions, word_recorded, Positions};
+use crate::flowcmd::gather::{gather_any, Gathered, Want};
+use crate::flowcmd::said::{self, Again, Said};
+use crate::refusal::{from_key, R};
+use crate::rulefiles::{list as rules, plain_answer};
+use crate::standing::own;
+use crate::statecache::Cx;
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+
+/// The acts of a command, with what they were read from.
+pub(super) struct Asked {
+    pub(super) g: Gathered,
+    /// What was true before the word.
+    pub(super) before: Standing,
+    /// What joins the list after the function ran, and can be named too.
+    pub(super) others: Vec<String>,
+    pub(super) acts: Vec<Act>,
+    pub(super) lines: Vec<Value>,
+    /// What a final gate is about, read again now. The function compares it with the page.
+    again: Option<(String, Again)>,
+    positions: Positions,
+    /// Where the message must lie after.
+    after: u64,
+}
+
+/// The message of the human that a word rests on.
+pub(super) struct Message {
+    pub(super) turn: u64,
+    pub(super) text: String,
+    /// The question that a picked answer answers.
+    pub(super) question: String,
+    /// The question and the answer.
+    pub(super) about: String,
+    pub(super) picked: bool,
+    pub(super) session: String,
+}
+
+impl Message {
+    pub(super) fn said_there<'a>(&'a self, lines: &'a [Value]) -> Turn<'a> {
+        Turn {
+            seq: self.turn,
+            text: &self.text,
+            question: &self.question,
+            picked: self.picked,
+            lines,
+        }
+    }
+}
+
+impl Asked {
+    /// Read what the command names, and refuse acts that would do nothing.
+    pub(super) fn of(cx: &mut Cx, w: &WordIn) -> R<Asked> {
+        let mut g = gather_any(cx, Want::default())?;
+        let mut before = decide(&g.input());
+        own::join(cx, &mut g, &mut before)?;
+        plain_answer::only_proposed(cx.project(), &w.decline)?;
+        rules::refuse_redo(cx.project(), &w.redo)?;
+        let mut others = own::decision_ids(cx.project());
+        others.extend(rules::ids(cx.project()));
+        let acts = acts_of(w, &before, &g, &others)?;
+        let lines = cx.log_lines()?;
+        let again = w.gate.as_ref().and_then(|(name, _)| {
+            let read = said::read_again(cx.project(), &g, &lines, name)?;
+            Some((name.clone(), read))
+        });
+        let mut asked = Asked {
+            g,
+            before,
+            others,
+            acts,
+            positions: positions(&lines),
+            lines,
+            again,
+            after: 0,
+        };
+        if let Some((name, _)) = &w.gate {
+            let then = asked.standing(u64::MAX);
+            let was = asked.before.gates.iter();
+            let was = was.filter(|i| i.approved).any(|i| &i.name == name);
+            let now = then.gates.iter();
+            let now = now.filter(|i| i.approved || i.outdated.is_some());
+            if was || !now.into_iter().any(|i| &i.name == name) {
+                return Err(no_effect(name, &asked.before));
+            }
+        }
+        let st = cx.state()?;
+        let absence = st.absence_before(&asked.acts, &[]);
+        asked.after = asked.positions.after(&asked.acts).max(absence);
+        Ok(asked)
+    }
+
+    /// What the acts do: the function answers with the word added as the human's.
+    pub(super) fn standing(&self, turn: u64) -> Standing {
+        let events = with_word(&self.g, turn, &self.acts, self.again.as_ref());
+        standing_with(&self.g, &events)
+    }
+
+    /// The human's turn, by the check the engine has always made of the human's words.
+    pub(super) fn message(&self, cx: &mut Cx, w: &WordIn) -> R<Message> {
+        let st = cx.state()?.clone();
+        // Where the same kind of gate waits in several intents, the project can ask for the intent's name.
+        let same_wait = match &w.gate {
+            Some((gate, _)) if cx.project().policy.human.name_same_wait => {
+                let kind = self.g.log.opened.iter().rev().find(|o| &o.gate == gate);
+                let kind = kind.map(|o| gate_kind_name(o.kind)).unwrap_or("");
+                same_light_gate_waiting(cx.project(), kind)
+            }
+            _ => 1,
+        };
+        let mut pick = |acts: &[Act], after: u64| {
+            let judging = Judging {
+                same_wait,
+                settles: settles(acts),
+                reads_refusal: agrees(acts),
+                ..Judging::default()
+            };
+            let (kind, what) = (decide_of(acts), Kind::Gate);
+            decide_turn_in(cx, &st, after, kind, what, &w.quote, judging)
+        };
+        let acts = &self.acts;
+        let (turn, text) = match pick(acts, self.after) {
+            Ok(found) => found,
+            Err(no) => {
+                // The message may be too old for one act alone. Then the way out is to leave that one out.
+                let without_late = without_settings(acts).into_iter().find(|(_, rest)| {
+                    let after = self.positions.after(rest);
+                    let after = after.max(st.absence_before(rest, &[]));
+                    // Any other reason keeps its own refusal.
+                    let late = |a: &&Act| !rest.contains(a);
+                    pick(rest, after).is_ok_and(|(turn, _)| {
+                        let mut left_out = acts.iter().filter(late);
+                        left_out.all(|a| st.too_late(a, turn, &[]))
+                    })
+                });
+                return Err(match without_late {
+                    Some((options, _)) => {
+                        from_key("flowcmd.word.act_late", &[("options", &options)])
+                    }
+                    None => no,
+                });
+            }
+        };
+        let answered = st.turns.iter().find(|x| x.seq == turn);
+        Ok(Message {
+            turn,
+            text,
+            question: answered.map(|x| x.asked.clone()).unwrap_or_default(),
+            about: answered.map(|x| x.about()).unwrap_or_default(),
+            picked: answered.is_some_and(|x| x.picked),
+            session: answered.map(|x| x.session.clone()).unwrap_or_default(),
+        })
+    }
+
+    /// Refuse a message that speaks against what the command takes from it.
+    pub(super) fn judge(
+        &self,
+        cx: &mut Cx,
+        w: &WordIn,
+        m: &Message,
+        all_ids: &BTreeSet<String>,
+        names: &Names,
+    ) -> R<()> {
+        let gates = self.before.gates.iter();
+        let waiting = gates.filter(|i| i.page_linked && !i.approved && i.outdated.is_none());
+        let waiting: Vec<String> = waiting.map(|i| i.name.clone()).collect();
+        let no = Declined::of(cx, w, &self.before, m.said_there(&self.lines))?;
+        let whole = whole::Whole {
+            text: &m.text,
+            about: m.picked.then_some(&m.about),
+            acts: &self.acts,
+            w,
+            g: &self.g,
+            before: &self.before,
+            all_ids,
+            names,
+            waiting: &waiting,
+            no: &no,
+        };
+        whole.judge(cx)
+    }
+
+    /// A message that a sync moved behind the opening of the gate does not speak of it.
+    pub(super) fn refuse_from_elsewhere(&self, cx: &mut Cx, w: &WordIn, turn: u64) -> R<()> {
+        let unknown = cx.state()?.unknown_to.get(&turn).cloned();
+        let unknown = unknown.unwrap_or_default();
+        let gate = w.gate.as_ref().map(|(name, _)| name.as_str());
+        let elsewhere =
+            |g: &&str| !unknown.is_empty() && !self.positions.answers(g, turn, &unknown);
+        match gate.filter(elsewhere) {
+            Some(name) => Err(from_key(
+                "flowcmd.word.gate_from_elsewhere",
+                &[("name", name)],
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// The line of the word as the log holds it.
+    pub(super) fn payload(
+        &self,
+        m: &Message,
+        said: &Said,
+        outdated: Option<&Outdated>,
+        unsealed: &[String],
+    ) -> Value {
+        let mut payload = word_recorded(m.turn, &said.quote, self.after, &self.acts);
+        keep_texts(&mut payload, &self.g);
+        if let Some((_, read)) = &self.again {
+            payload["final"] = read.json();
+        }
+        if let Some(d) = outdated {
+            payload["not_counted"] = json!(said::outdated_words(d));
+        }
+        if !said.caution.is_empty() {
+            payload["caution"] = json!(said.caution);
+        }
+        if !unsealed.is_empty() {
+            payload["unsealed"] = json!(unsealed);
+        }
+        payload
+    }
+}

@@ -1,13 +1,15 @@
-//! `bf absent status`: the run's human-absent flag. No subcommand sets or releases it (R-72).
+//! `bf absent status`: the run's human-absent flag. No subcommand sets or releases it.
 
-use super::{out, project, Args};
+use super::{checked, out, Args};
 use crate::absent;
-use crate::events;
+use crate::hook::MakeCx;
 use crate::refusal::{refuse, R};
 use crate::strings::t;
 
-pub(crate) fn cmd_absent(args: &Args) -> R<()> {
-    if args.pos.get(1).map(|x| x.as_str()) != Some("status") {
+pub(crate) fn cmd_absent(args: &Args, make_cx: &MakeCx) -> R<()> {
+    // The bare word reads the flag, as `status` does.
+    let sub = args.pos.get(1).map(|x| x.as_str());
+    if !matches!(sub, None | Some("status")) {
         return Err(refuse(
             t("absent.refuse.what", &[]),
             t("absent.refuse.why", &[]),
@@ -15,18 +17,36 @@ pub(crate) fn cmd_absent(args: &Args) -> R<()> {
             t("absent.refuse.worked", &[]),
         ));
     }
-    let p = project(args)?;
-    let st = events::replay(&p)?;
+    let mut cx = checked(args, make_cx)?;
+    let p = cx.project().clone();
+    // The hook of a typed message may have had no time to move the flag. That step comes first, as in `bf next`.
+    let said = if crate::hook::shape::writable(&p) && !crate::reader::is_reader(&p) {
+        crate::upkeep::catch_up::catch_up(&mut cx, crate::turn_spool::Budget::of_ms(60_000)).0
+    } else {
+        Default::default()
+    };
+    let st = cx.state_now()?.clone();
     let mut v = absent::status_json(&st);
-    let never: Vec<&str> = crate::hooks::unreached(&p)
-        .iter()
-        .map(|e| e.event)
-        .collect();
+    // The hooks leave no mark on a machine without the key, so nobody counted there.
+    let reader = crate::reader::is_reader(&p);
+    let never: Vec<&str> = match reader {
+        true => Vec::new(),
+        false => crate::hooks::unreached(&p)
+            .iter()
+            .map(|e| e.event)
+            .collect(),
+    };
     let journal = crate::hooks::journal_tail(&p, 5);
-    v["hooks_never_reached"] = serde_json::json!(never);
+    v["checked"] = serde_json::json!(!reader);
+    v["hooks_never_reached"] = serde_json::json!((!reader).then_some(&never));
+    v["said"] = serde_json::json!(said.all());
     v["waits"] = serde_json::json!(journal);
     out(args, &v, || {
-        let mut lines = vec![absent::status_text(&st)];
+        let mut lines = said.all();
+        lines.push(crate::reader::mark_all(&p, &absent::status_text(&st)));
+        if reader {
+            lines.push(t("absent.status.not_counted", &[]));
+        }
         if !never.is_empty() {
             lines.push(t(
                 "absent.status.unreached",

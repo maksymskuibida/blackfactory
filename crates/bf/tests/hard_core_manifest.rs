@@ -3,7 +3,10 @@
 //! These tests guard the human's word, the replay check, the tokens, the receipts and the part of the guard that
 //! keeps the engine's own log, state and keys closed. A listed test is never dropped in silence: this test fails
 //! when a listed test is missing, renamed or ignored, when a row has no known status, when a retired row does not
-//! say why, and when a row is listed twice. A row may leave the list only by being retired with a reason.
+//! say why, and when a row is listed twice. No row leaves the list.
+//!
+//! A row with a `needs-` status is a test that is still to be written: its old test went away with the old flow,
+//! and its name and the old text in the history say what the new test has to prove.
 
 use std::collections::HashSet;
 use std::fs;
@@ -24,6 +27,9 @@ const REASONS: &[&str] = &[
     "rule dropped by the design (",
 ];
 
+/// The rows the list had when the names were written down. The number only grows.
+const NAMES_AT_LEAST: usize = 812;
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -34,23 +40,23 @@ fn live_tests(path: &Path) -> HashSet<String> {
     let Ok(text) = fs::read_to_string(path) else {
         return found;
     };
-    let mut pending = false;
+    // The attributes of a function stand above it in any order.
+    let (mut test, mut ignored) = (false, false);
     for line in text.lines() {
         let s = line.trim();
         if s.starts_with("#[test]") {
-            pending = true;
-        } else if pending && s.starts_with("#[ignore") {
-            pending = false;
-        } else if pending {
-            let rest = s.strip_prefix("pub ").unwrap_or(s);
-            if let Some(rest) = rest.strip_prefix("fn ") {
-                let name: String = rest
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                    .collect();
-                found.insert(name);
-                pending = false;
+            test = true;
+        } else if s.starts_with("#[ignore") {
+            ignored = true;
+        } else if let Some(rest) = s.strip_prefix("pub ").unwrap_or(s).strip_prefix("fn ") {
+            if test && !ignored {
+                found.insert(
+                    rest.chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .collect(),
+                );
             }
+            (test, ignored) = (false, false);
         }
     }
     found
@@ -116,14 +122,61 @@ fn a_retired_row_says_why() {
             r.old,
             REASONS
         );
+        assert!(
+            !exists(&r.old),
+            "{} is retired, and the test of that name is live",
+            r.old
+        );
     }
 }
 
+/// The names of tests a note gives: words of the form `module::test` or `src/<file>.rs::test`.
+fn named_in(note: &str) -> Vec<String> {
+    note.split(|c: char| !(c.is_ascii_alphanumeric() || "_/.:".contains(c)))
+        .map(|w| w.trim_matches(['.', ':']))
+        .filter(|w| w.contains("::"))
+        .map(str::to_string)
+        .collect()
+}
+
 #[test]
-fn a_listed_test_that_is_not_retired_exists_and_is_not_ignored() {
+fn a_test_that_a_retired_row_names_exists_and_a_row_that_says_ported_names_one() {
+    for r in rows().iter().filter(|r| r.status == "retired") {
+        let named = named_in(&r.note);
+        assert!(
+            !named.is_empty() || !r.note.contains("ported as"),
+            "{}: the row says ported and names no test",
+            r.old
+        );
+        for n in named {
+            assert!(exists(&n), "{}: the test {n} is missing or ignored", r.old);
+        }
+    }
+}
+
+/// `tests/hard_core_names.txt` holds the old name of every row, one on a line and sorted. A row that is taken
+/// off the list is still named there.
+#[test]
+fn no_row_left_the_list() {
+    let text = fs::read_to_string(root().join("tests/hard_core_names.txt")).unwrap();
+    let names: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    assert!(names.len() >= NAMES_AT_LEAST, "{} names", names.len());
+    let listed: HashSet<String> = rows().into_iter().map(|r| r.old).collect();
+    let gone: Vec<&&str> = names.iter().filter(|n| !listed.contains(**n)).collect();
+    assert!(gone.is_empty(), "rows that left the list: {gone:#?}");
+    let named: HashSet<&str> = names.iter().copied().collect();
+    let new: Vec<&String> = listed
+        .iter()
+        .filter(|n| !named.contains(n.as_str()))
+        .collect();
+    assert!(new.is_empty(), "add these rows to the names: {new:#?}");
+}
+
+#[test]
+fn a_kept_test_exists_and_is_not_ignored() {
     let missing: Vec<String> = rows()
         .iter()
-        .filter(|r| r.status != "retired" && r.status != "ported")
+        .filter(|r| r.status == "kept")
         .filter(|r| !exists(&r.old))
         .map(|r| r.old.clone())
         .collect();
@@ -136,8 +189,9 @@ fn a_listed_test_that_is_not_retired_exists_and_is_not_ignored() {
 #[test]
 fn a_ported_row_names_a_new_test_that_exists_and_is_not_ignored() {
     for r in rows().iter().filter(|r| r.status == "ported") {
+        let name = r.note.split(" (").next().unwrap_or("");
         assert!(
-            exists(&r.note),
+            exists(name),
             "{} is ported, but its new test {} is missing or ignored",
             r.old,
             r.note
@@ -151,11 +205,12 @@ fn the_checker_reads_a_test_and_an_ignored_test_apart() {
     let f = dir.path().join("t.rs");
     fs::write(
         &f,
-        "#[test]\nfn live_one() {}\n\n#[test]\n#[ignore]\nfn ignored_one() {}\n\nfn not_a_test() {}\n",
+        "#[test]\nfn live_one() {}\n\n#[test]\n#[ignore]\nfn ignored_one() {}\n\n#[ignore = \"slow\"]\n#[test]\nfn ignored_above() {}\n\nfn not_a_test() {}\n",
     )
     .unwrap();
     let live = live_tests(&f);
     assert!(live.contains("live_one"));
     assert!(!live.contains("ignored_one"));
+    assert!(!live.contains("ignored_above"));
     assert!(!live.contains("not_a_test"));
 }

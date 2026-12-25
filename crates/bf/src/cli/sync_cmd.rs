@@ -1,0 +1,281 @@
+//! `bf sync` and `bf sync --check`: the factory's own files to the remote and back.
+
+use super::{out, Args};
+use crate::around::setters::{Act, Asker, Off, Word};
+use crate::context::record::append_many_at;
+use crate::events::Place;
+use crate::log::kinds::lead::LET_GO;
+use crate::log::once as written;
+use crate::refusal::{from_key, Fail, R};
+use crate::remote::compare::{self, Behind};
+use crate::remote::own::Kind;
+use crate::remote::sync::{self, Ask, Report};
+use crate::remote::told::{news_of, rules_of};
+use crate::remote::{notice, once};
+use crate::statecache::Cx;
+use crate::store::Project;
+use crate::strings::t;
+use crate::util;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+
+pub(crate) fn cmd_sync(args: &Args, cx: &mut Cx) -> R<()> {
+    if notice::asks_to_look(args) {
+        return check(args, cx.project());
+    }
+    let json_out = args.has("json");
+    if let Some(name) = args.flag("let-go") {
+        let said = let_go(args, cx, name)?;
+        match json_out {
+            true => eprintln!("{said}"),
+            false => println!("{said}"),
+        }
+    }
+    let ask = Ask {
+        waiting: args.has("waiting"),
+        solved: args.flag("solved").map(str::to_string),
+    };
+    let mut others = Vec::new();
+    let _settled = crate::gitx::settled();
+    let report = sync::run_to(cx, ask, &mut |subjects| {
+        // Said before the push, so the person sees it even when the push then fails.
+        if !json_out {
+            println!("{}", t("sync.push.also", &[]));
+            for s in subjects {
+                println!("  {s}");
+            }
+        }
+        others = subjects.to_vec();
+    })?;
+    out(args, &value_of(&report, &others), || text_of(&report));
+    Ok(())
+}
+
+/// `bf sync --let-go NAME --quote W`: the human lets a receipt or a piece of evidence go as it is now, though it is not
+/// what it was. The line that says so goes to the log of the intent it belongs to.
+fn let_go(args: &Args, cx: &mut Cx, name: &str) -> R<String> {
+    let p = cx.project().clone();
+    if crate::reader::is_reader(&p) {
+        return Err(crate::reader::no_write(&p));
+    }
+    let asker = Asker::of(&p, args);
+    let values = [("name", name)];
+    let all = once::changed(&p)?;
+    let found = all.iter().find(|c| c.name.eq_ignore_ascii_case(name));
+    let Some(one) = found else {
+        return Err(from_key("sync.let_go.unknown", &values));
+    };
+    let act = Act::LetGo(Off {
+        rule: name,
+        since: "",
+        is_duty: false,
+    });
+    let quote = Some(args.flag("quote").unwrap_or(""));
+    let word = asker.may_set(cx, quote, &act);
+    let word = word.map_err(|no| words_no(no, name))?;
+    let is_later = |w: &Word| one.was_told_before(&p, &w.log, w.turn);
+    if !word.word.as_ref().is_some_and(is_later) {
+        return Err(from_key("sync.let_go.early", &values));
+    }
+    let mut line = written::line(&one.name, &one.rel, &one.state, &one.lost, &one.was);
+    if let Some(last) = written::last_in_git(&one.of, &one.rel) {
+        line["last"] = last.into();
+    }
+    for (field, value) in word.fields() {
+        line[field] = value;
+    }
+    append_many_at(&one.of, Place::Intent, vec![(LET_GO.to_string(), line)])?;
+    Ok(t(
+        "sync.let_go.done",
+        &[("name", &one.name), ("was", &one.was)],
+    ))
+}
+
+/// The words are read as those that take a rule off are. A "no" about that says here what is to be let go.
+fn words_no(no: Fail, name: &str) -> Fail {
+    let of_a_rule = t("around.setters.refuse.newer.refused", &[]);
+    match no {
+        Fail::Refused(no) if no.refused.contains(name) || no.refused == of_a_rule => {
+            from_key("sync.let_go.words", &[("name", name), ("why", &no.because)])
+        }
+        other => other,
+    }
+}
+
+fn counts(of: &BTreeMap<Kind, usize>) -> String {
+    if of.is_empty() {
+        return t("sync.nothing", &[]);
+    }
+    of.iter()
+        .map(|(kind, n)| {
+            let label = t(&format!("sync.kind.{}", kind.key()), &[]);
+            t("sync.count", &[("kind", &label), ("n", &n.to_string())])
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn counts_value(of: &BTreeMap<Kind, usize>) -> Value {
+    Value::Object(
+        of.iter()
+            .map(|(kind, n)| (kind.key().to_string(), json!(n)))
+            .collect::<Map<_, _>>(),
+    )
+}
+
+fn value_of(r: &Report, also_pushed: &[String]) -> Value {
+    json!({
+        "remote": r.remote,
+        "branch": r.branch,
+        "commit": r.commit,
+        "named_state_branch": r.named,
+        "went": counts_value(&r.went),
+        "came": counts_value(&r.came),
+        "rules_came": r.rules_came,
+        "rules_held": r.rules_held,
+        "rules_part": r.rules_part,
+        "rules_back": r.rules_back,
+        "rules_closed": r.rules_closed,
+        "left_out": r.left_out
+            .iter()
+            .map(|l| json!({"path": l.path, "restore": l.restore, "only_here": l.own}))
+            .collect::<Vec<_>>(),
+        "ignored": r.ignored,
+        "also_pushed": also_pushed,
+        "first_push": r.first_push,
+        "joined": r.joined
+            .iter()
+            .map(|j| json!({
+                "log": j.log,
+                "lines": j.lines,
+                "ids": j.ids.iter().map(|(a, b)| json!({"was": a, "is": b})).collect::<Vec<_>>(),
+                "verifications": j.verifications,
+                "final_gate": j.gate,
+                "sessions": j.sessions,
+            }))
+            .collect::<Vec<_>>(),
+        "taken": r.taken.iter().map(|(b, why)| json!({"branch": b, "kept": why})).collect::<Vec<_>>(),
+        "skipped": r.skipped.iter().map(|(b, why)| json!({"branch": b, "why": why})).collect::<Vec<_>>(),
+        "waiting_known": r.known,
+        "solved": r.solved,
+        "unfinished": r.unfinished,
+        "kept": r.kept,
+        "beside": r.beside,
+        "stays": r.stays,
+        "waits": r.waits.as_ref().map(|w| json!({"branch": w.branch, "why": w.why,
+            "replaced": w.replaced, "was": w.was})),
+    })
+}
+
+fn text_of(r: &Report) -> String {
+    let to = r.waits.as_ref().map_or(&r.branch, |w| &w.branch);
+    let went_to = format!("{}/{to}", r.remote);
+    let remote = format!("{}/{}", r.remote, r.branch);
+    let mut lines = Vec::new();
+    if r.named {
+        lines.push(t("sync.named", &[("branch", &r.branch)]));
+    }
+    lines.push(t(
+        "sync.went",
+        &[("remote", &went_to), ("counts", &counts(&r.went))],
+    ));
+    lines.push(t(
+        "sync.came",
+        &[("remote", &remote), ("counts", &counts(&r.came))],
+    ));
+    lines.extend(news_of(r));
+    lines.extend(rules_of(r));
+    for l in &r.left_out {
+        let n = l.own.to_string();
+        let of = [
+            ("path", l.path.as_str()),
+            ("command", &l.restore),
+            ("n", &n),
+        ];
+        let key = match l.own {
+            0 => "sync.left_out",
+            _ => "sync.left_out.only_here",
+        };
+        lines.push(t(key, &of));
+    }
+    if !r.ignored.is_empty() {
+        lines.push(t("sync.ignored", &[("files", &r.ignored.join(", "))]));
+    }
+    if r.first_push {
+        lines.push(t("sync.notice.leak", &[("remote", &r.remote)]));
+    }
+    lines.push(t(
+        "sync.at",
+        &[("commit", &r.commit), ("branch", &r.branch)],
+    ));
+    lines.join("\n")
+}
+
+fn check(args: &Args, p: &Project) -> R<()> {
+    let Some(b) = compare::compare(p)? else {
+        let detached = compare::on_no_branch(p)?;
+        out(args, &json!({"remote": null, "detached": detached}), || {
+            t(
+                match detached {
+                    true => "sync.check.detached",
+                    false => "sync.check.no_remote",
+                },
+                &[],
+            )
+        });
+        return Ok(());
+    };
+    let fetched = b.fetched.map(util::rfc3339);
+    let value = json!({
+        "remote": b.remote,
+        "branch": b.branch,
+        "uncommitted": b.uncommitted.keys().collect::<Vec<_>>(),
+        "not_pushed": b.unpushed,
+        "not_pushed_files": b.unpushed_files,
+        "only_remote": b.remote_only,
+        "only_remote_files": b.remote_only_files,
+        "fetched": fetched,
+    });
+    out(args, &value, || check_text(&b, fetched.as_deref()));
+    Ok(())
+}
+
+fn check_text(b: &Behind, fetched: Option<&str>) -> String {
+    let remote = match &b.upstream {
+        Some(u) => u.short().to_string(),
+        None => b.remote.clone(),
+    };
+    let mut lines = Vec::new();
+    if b.lacks() {
+        lines.push(t("sync.check.lacks", &[("remote", &remote)]));
+        for path in b.uncommitted.keys() {
+            lines.push(t("sync.check.uncommitted", &[("path", path)]));
+        }
+        for commit in &b.unpushed {
+            lines.push(t("sync.check.unpushed", &[("commit", commit)]));
+        }
+        for path in &b.unpushed_files {
+            if !b.uncommitted.contains_key(path) {
+                lines.push(t("sync.check.unpushed_file", &[("path", path)]));
+            }
+        }
+    } else {
+        lines.push(t("sync.check.nothing", &[("remote", &remote)]));
+    }
+    let as_of = match fetched {
+        Some(at) => t("sync.check.fetched", &[("at", at)]),
+        None => t("sync.check.never_fetched", &[]),
+    };
+    if b.remote_only.is_empty() {
+        lines.push(t("sync.check.remote_nothing", &[("as_of", &as_of)]));
+    } else {
+        lines.push(t("sync.check.remote", &[("as_of", &as_of)]));
+        for commit in &b.remote_only {
+            lines.push(t("sync.check.unpushed", &[("commit", commit)]));
+        }
+        for path in &b.remote_only_files {
+            lines.push(t("sync.check.unpushed_file", &[("path", path)]));
+        }
+    }
+    lines.join("\n")
+}

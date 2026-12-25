@@ -8,7 +8,7 @@ For screens whose `interface` is `mobile` and whose platform is Android. Command
 - `emulator` (the Android emulator command line) and `avdmanager` or `emulator -list-avds`
 - `uiautomator` is used through `adb shell`, so it needs no extra tool
 
-When one is missing, run `bf evidence unreachable <check> --reason "<tool> missing for Android screen <S-id>"`. Never pass.
+When one is missing, settle the check as unreachable, with the reason "<tool> missing for Android screen <S-id>". Never pass.
 
 ## Start the product
 
@@ -26,7 +26,7 @@ When one is missing, run `bf evidence unreachable <check> --reason "<tool> missi
 - `adb exec-out screencap -p > <scratch>/<id>.png`
 - The element tree `ui.xml` for the accessibility result (content descriptions, text, clickable).
 - `adb logcat -d` for the app's output.
-- Attach one file per step with the step evidence command.
+- Keep one file per step as its evidence.
 
 ## Stop
 

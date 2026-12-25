@@ -4,6 +4,7 @@ members = ["crates/bf"]
 
 [workspace.package]
 version = "0.1.0"
+repository = "https://github.com/maksymskuibida/blackfactory"
 edition = "2021"
 license = "Apache-2.0"
 rust-version = "1.89"

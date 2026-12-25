@@ -1,10 +1,6 @@
 #![allow(dead_code)]
 //! Shared helpers for the integration tests: a temporary git project and the real `bf` binary.
 
-pub mod browser;
-pub mod fixfx;
-pub mod schema;
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -26,8 +22,8 @@ impl Out {
             )
         })
     }
-    /// The data form of a list: the list under `items` of the object with the two context fields
-    /// (D-38, R-4). An output that is not so wrapped fails the test.
+    /// The data form of a list: the list under `items` of the object with the two context fields.
+    /// An output that is not so wrapped fails the test.
     pub fn items(&self) -> serde_json::Value {
         let v = self.json();
         assert!(
@@ -62,7 +58,7 @@ pub fn bin() -> &'static str {
 
 /// A command of the engine's binary that does not depend on whether the test runs inside a live harness
 /// session: the session's id is neither read from the harness's files (the account's home is an empty
-/// fixture folder, by the one seam of C-3) nor from the variables, as `Fx::bf_env` does. A test that wants
+/// fixture folder, by the one test seam) nor from the variables, as `Fx::bf_env` does. A test that wants
 /// a session sets its variable after this call.
 pub fn hermetic(mut c: Command) -> Command {
     let empty = std::env::temp_dir().join("bf-test-empty-account-home");
@@ -73,7 +69,8 @@ pub fn hermetic(mut c: Command) -> Command {
         .env("HOME", &moved)
         .env("CLAUDE_CONFIG_DIR", &moved)
         .env_remove("CLAUDE_CODE_SESSION_ID")
-        .env_remove("BF_SESSION");
+        .env_remove("BF_SESSION")
+        .env_remove(bf::key::VARIABLE);
     c
 }
 
@@ -139,166 +136,47 @@ pub fn sandbox_probe() -> bool {
             .unwrap_or(false)
 }
 
-/// Run one passing check in the fixture through the engine and give its receipt's `sandbox` value
-/// (`sandbox-exec` or `none`). Adds records of its own. In a project the check runs in the main
-/// checkout; in a workspace, whose main folder holds no code, it runs in a unit's working copy of a
-/// test run. A fixture with role tokens on (`shipped`) has them switched off first, the human's way,
-/// so the records can be put; the sandbox line of its policy stays as it is. A project whose test run
-/// has started (`Fx::tiny_run`) takes no new record, so there the tiny project's own check X-1 runs in
-/// U-1's working copy.
+/// Run one passing command in the fixture as a verifier's receipt and give the receipt's `sandbox` value
+/// (`sandbox-exec` or `none`). It runs in the project folder; in a workspace, whose main folder holds no
+/// code, in its first repository.
 pub fn receipt_sandbox(fx: &Fx) -> String {
-    let pol = fs::read_to_string(fx.root.join("factory/policy.toml")).unwrap();
-    if pol.contains("tokens = true") {
-        fx.set_policy("tokens = true", "tokens = false");
-    }
-    let workspace = fx.root.join("factory/workspace.toml").exists();
-    let started = |u: &str| {
-        bf::events::replay(&fx.project())
-            .map(|s| s.units.contains_key(u))
-            .unwrap_or(false)
+    let p = fx.project();
+    let dir = match p.repos.first() {
+        Some(r) if fx.root.join("factory/workspace.toml").exists() => r.path.clone(),
+        _ => fx.root.clone(),
     };
-    if !workspace && fx.must(&["status", "--json"]).json()["run"].is_string() && started("U-1") {
-        return receipt_sandbox_in_copy(fx);
-    }
-    if !workspace && fx.must(&["status", "--json"]).json()["run"].is_string() {
-        let wc = PathBuf::from(
-            fx.must(&["unit", "start", "U-1", "--json"]).json()["working_copy"]
-                .as_str()
-                .unwrap(),
-        );
-        fs::create_dir_all(wc.join("src")).unwrap();
-        fs::write(wc.join("src/hello.txt"), "hello\n").unwrap();
-        let o = fx.bf_in(
-            &wc,
-            &[
-                "evidence",
-                "run",
-                "X-1",
-                "--unit",
-                "U-1",
-                "--",
-                "test",
-                "-f",
-                "src/hello.txt",
-            ],
-        );
-        assert_eq!(o.code, 0, "{}", o.all());
-        return receipt_sandbox_of(fx, "X-1");
-    }
-    let mut recs: Vec<(&str, &str)> = vec![
-        ("requirement", "id=\"R-900\"\nkind=\"requirement\"\ntitle=\"sandbox probe\"\n"),
-        ("check", "id=\"X-900\"\nkind=\"check\"\ntitle=\"true\"\nhow=\"command\"\ncommand=\"true\"\nproves=[\"R-900\"]\nscope=\"checkpoint\"\n"),
-    ];
-    if workspace {
-        recs = vec![
-            ("requirement", "id=\"R-900\"\nkind=\"requirement\"\ntitle=\"sandbox probe\"\n"),
-            ("unit", "id=\"U-900\"\nkind=\"unit\"\ntitle=\"Probe\"\ndelivers=[\"R-900\"]\nfiles=[\"src/probe.txt\"]\ncheckpoint=\"K-900\"\nestimate=1\n"),
-            ("check", "id=\"X-900\"\nkind=\"check\"\ntitle=\"true\"\nhow=\"command\"\ncommand=\"true\"\nproves=[\"R-900\"]\nscope=\"unit\"\nunit=\"U-900\"\n"),
-            ("check", "id=\"X-901\"\nkind=\"check\"\ntitle=\"true again\"\nhow=\"command\"\ncommand=\"true\"\nproves=[\"R-900\"]\nscope=\"checkpoint\"\n"),
-            ("checkpoint", "id=\"K-900\"\nkind=\"checkpoint\"\nstop_why=\"Test fixture.\"\ntitle=\"Probe\"\nafter=[\"U-900\"]\nproves=[\"R-900\"]\nchecks=[\"X-901\"]\n"),
-        ];
-    }
-    for (k, t) in recs {
-        let o = fx.put(k, t);
-        assert_eq!(o.code, 0, "{}", o.all());
-    }
-    fx.commit_all("sandbox probe check");
-    let o = if workspace {
-        fx.start_test_run();
-        let wc = PathBuf::from(
-            fx.must(&["unit", "start", "U-900", "--json"]).json()["working_copy"]
-                .as_str()
-                .unwrap(),
-        );
-        fx.bf_in(
-            &wc,
-            &["evidence", "run", "X-900", "--unit", "U-900", "--", "true"],
-        )
-    } else {
-        fx.bf(&["evidence", "run", "X-900", "--", "true"])
-    };
-    assert_eq!(o.code, 0, "{}", o.all());
-    receipt_sandbox_of(fx, "X-900")
-}
-
-/// `receipt_sandbox` on a run whose units are already at work or landed (a lifecycle state, see
-/// `Fx::state_copy`): a command check of a unit whose working copy is there runs in it, or else a command
-/// check of a checkpoint whose working copy is there runs in that, each with its record's own command.
-/// The check may fail; its receipt still says how it ran.
-fn receipt_sandbox_in_copy(fx: &Fx) -> String {
-    let checks = fx
-        .must(&["record", "list", "--kind", "check", "--json"])
-        .items();
-    let checks = checks.as_array().cloned().unwrap_or_default();
-    let words = |c: &serde_json::Value| -> Vec<String> {
-        c["command"]
-            .as_str()
-            .unwrap_or("")
-            .split_whitespace()
-            .map(|s| s.to_string())
-            .collect()
-    };
-    let run = |dir: &Path, id: &str, unit: Option<&str>, cmd: Vec<String>| {
-        let mut a: Vec<&str> = vec!["evidence", "run", id];
-        if let Some(u) = unit {
-            a.extend(["--unit", u]);
-        }
-        let count = || bf::evidence::load_receipts(&fx.project()).unwrap().len();
-        let n = count();
-        let mut b = a.clone();
-        b.push("--");
-        b.extend(cmd.iter().map(|s| s.as_str()));
-        let mut o = fx.bf_in(dir, &b);
-        // A check that already ran on this content runs again only as a stated repeat.
-        if let Some(at) = o.stderr.split("--attempt ").nth(1) {
-            let at: String = at.chars().take_while(|c| c.is_ascii_digit()).collect();
-            a.extend(["--attempt", &at, "--reason", "sandbox probe", "--"]);
-            a.extend(cmd.iter().map(|s| s.as_str()));
-            o = fx.bf_in(dir, &a);
-        }
-        assert!(count() > n, "the check left no receipt: {}", o.all());
-        receipt_sandbox_of(fx, id)
-    };
-    for c in &checks {
-        let (Some(u), Some(id)) = (c["unit"].as_str(), c["id"].as_str()) else {
-            continue;
-        };
-        if c["how"] == "command" && fx.work(u).is_dir() {
-            return run(&fx.work(u), id, Some(u), words(c));
-        }
-    }
-    let cps = fx
-        .must(&["record", "list", "--kind", "checkpoint", "--json"])
-        .items();
-    for k in cps.as_array().cloned().unwrap_or_default() {
-        let kid = k["id"].as_str().unwrap_or("");
-        if !fx.work(kid).is_dir() {
-            continue;
-        }
-        for id in k["checks"].as_array().cloned().unwrap_or_default() {
-            if let Some(c) = checks
-                .iter()
-                .find(|c| c["id"] == id && c["how"] == "command")
-            {
-                return run(&fx.work(kid), id.as_str().unwrap(), None, words(c));
-            }
-        }
-    }
-    panic!("no working copy of this run has a command check to run")
-}
-
-/// The `sandbox` value of the last receipt of a check.
-pub fn receipt_sandbox_of(fx: &Fx, check: &str) -> String {
-    let rcs = bf::evidence::load_receipts(&fx.project()).unwrap();
-    let rc = rcs
-        .iter()
-        .rev()
-        .find(|r| r.check() == check)
-        .expect("no receipt for the probe check");
+    let rc = free_run(&p, "sandbox-probe", &["true"], &dir);
+    assert!(rc.passes(), "{}", rc.v);
     rc.v["sandbox"]
         .as_str()
         .unwrap_or_else(|| panic!("the receipt names no sandbox: {}", rc.v))
         .to_string()
+}
+
+/// The receipt of a command the engine runs under a free name, as it does for a verifier.
+pub fn free_run(
+    p: &bf::store::Project,
+    name: &str,
+    argv: &[&str],
+    dir: &Path,
+) -> bf::evidence::Receipt {
+    let argv: Vec<String> = argv.iter().map(|x| x.to_string()).collect();
+    let ask = bf::evidence::free::FreeRun {
+        name,
+        intent: "sandbox",
+        verification: "V-1",
+        repo: "main",
+        argv: &argv,
+        dir,
+        made: None,
+        by: "",
+    };
+    let v = bf::evidence::free::run(&mut bf::statecache::Cx::uncached(p), &ask).unwrap();
+    bf::evidence::load_receipts(p)
+        .unwrap()
+        .into_iter()
+        .find(|r| Some(r.id()) == v["id"].as_str())
+        .unwrap_or_else(|| panic!("no receipt {}", v["id"]))
 }
 
 /// On macOS with `BF_TEST_SANDBOX_REQUIRE=1`, fail (never skip) unless the environment's switch is
@@ -326,9 +204,8 @@ pub fn require_sandbox_from_env(fx: &Fx) {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// The template store (D-140): `Fx::new`, `Fx::with_checks`, `Fx::workspace` and their forms copy a
+// The template store: `Fx::new`, `Fx::with_checks`, `Fx::workspace` and their forms copy a
 // project built once per key by a real `git init` and `bf init`, instead of running them every time.
-// `Fx::tiny_project` and `Fx::tiny_run` copy one built further by `tiny()` (and `start_test_run()`).
 
 /// The text of this file, hashed from memory into every template key.
 const COMMON_TEXT: &str = include_str!("mod.rs");
@@ -365,16 +242,12 @@ pub fn binary_identity() -> String {
 /// What a template is made by: the constructor's kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// `Fx::new`: named checks off.
+    /// `Fx::new`.
     New,
-    /// `Fx::with_checks`: the catalogue's defaults.
+    /// `Fx::with_checks`: the same project under its own key.
     WithChecks,
-    /// `Fx::workspace`: a workspace pointing at these sibling repositories, named checks off.
+    /// `Fx::workspace`: a workspace pointing at these sibling repositories.
     Workspace(Vec<String>),
-    /// `Fx::tiny_project`: `Fx::new`, then `tiny()` and its commit.
-    Tiny,
-    /// `Fx::tiny_run`: `Fx::new`, then `tiny()` and `start_test_run()`.
-    TinyRun,
 }
 
 impl Kind {
@@ -383,8 +256,6 @@ impl Kind {
             Kind::New => "new".into(),
             Kind::WithChecks => "with_checks".into(),
             Kind::Workspace(r) => format!("workspace:{}", r.join(",")),
-            Kind::Tiny => "tiny".into(),
-            Kind::TinyRun => "tiny_run".into(),
         }
     }
     fn top(&self) -> &'static str {
@@ -397,29 +268,10 @@ impl Kind {
     fn build_real(&self, sw: Switch) -> Fx {
         let sandbox = sw == Switch::All;
         match self {
-            Kind::New => {
-                let fx = Fx::build_with(true, &[], sandbox);
-                fx.checks_all_off();
-                fx
-            }
-            Kind::WithChecks => Fx::build_with(true, &[], sandbox),
+            Kind::New | Kind::WithChecks => Fx::build_with(&[], sandbox),
             Kind::Workspace(r) => {
                 let repos: Vec<&str> = r.iter().map(|s| s.as_str()).collect();
-                let fx = Fx::build_with(true, &repos, sandbox);
-                fx.checks_all_off();
-                fx
-            }
-            // Built by the same helper calls a test makes, never by writing records or events.
-            Kind::Tiny => {
-                let fx = Kind::New.build_real(sw);
-                fx.tiny();
-                fx
-            }
-            Kind::TinyRun => {
-                let fx = Kind::New.build_real(sw);
-                fx.tiny();
-                fx.start_test_run();
-                fx
+                Fx::build_with(&repos, sandbox)
             }
         }
     }
@@ -549,7 +401,7 @@ impl TemplateStore {
     /// The key of a template made by the named builder: a constructor's kind, or a lifecycle state's
     /// build function (`state:<name>`).
     pub fn key_named(&self, name: &str, sw: Switch) -> String {
-        let pol = fixture_policy(true, sw == Switch::All, TR_PLACEHOLDER);
+        let pol = fixture_policy(sw == Switch::All, TR_PLACEHOLDER);
         let k = sha_hex(&[
             self.ident.as_bytes(),
             COMMON_TEXT.as_bytes(),
@@ -723,7 +575,7 @@ impl Fx {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Lifecycle states (D-140, F-3): `Fx::state_copy` builds a state of a run (units started, built,
+// Lifecycle states: `Fx::state_copy` builds a state of a run (units started, built,
 // landed) once per test binary and key by a build function of the test file, and copies it per test.
 // The copies live in a store of their own, keyed by the test program's identity as well, since the
 // build functions live there.
@@ -1078,9 +930,8 @@ fn dirty_paths(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The fixture's policy: a fixed PATH, no role tokens when `tokens_off` (the token tests turn them
-/// on), the sandbox as the switch says, and the given transcript root.
-fn fixture_policy(tokens_off: bool, sandbox: bool, tr_root: &str) -> String {
+/// The fixture's policy: a fixed PATH, the sandbox as the switch says, and the given transcript root.
+fn fixture_policy(sandbox: bool, tr_root: &str) -> String {
     let git_bin = [
         "/opt/homebrew/bin/git",
         "/usr/local/bin/git",
@@ -1090,25 +941,6 @@ fn fixture_policy(tokens_off: bool, sandbox: bool, tr_root: &str) -> String {
     .find(|g| Path::new(g).exists())
     .unwrap_or(&"/usr/bin/git");
     bf::store::default_policy_text("/usr/bin:/bin:/usr/sbin:/sbin", git_bin)
-        .replace(
-            "tokens = true",
-            if tokens_off {
-                "tokens = false"
-            } else {
-                "tokens = true"
-            },
-        )
-        .replace(
-            "in_order = true",
-            if tokens_off {
-                "in_order = false"
-            } else {
-                "in_order = true"
-            },
-        )
-        // The tests of the fix's other parts start the builder at once; the tests of the design turn the
-        // switch on (`fix_design = true`).
-        .replace("fix_design = true", "fix_design = false")
         .replace(
             "sandbox = true",
             if sandbox {
@@ -1124,7 +956,7 @@ fn fixture_policy(tokens_off: bool, sandbox: bool, tr_root: &str) -> String {
 }
 
 impl Fx {
-    /// A fresh git repository with one commit and `bf init` done, copied from a template (D-140).
+    /// A fresh git repository with one commit and `bf init` done, copied from a template.
     /// Every named check is switched off for the project: these fixtures exercise the engine's other
     /// rules. `with_checks` keeps the defaults. The sandbox follows `BF_TEST_SANDBOX` (off unless `all`).
     pub fn new() -> Fx {
@@ -1134,37 +966,6 @@ impl Fx {
     /// The same as `new`, with the sandbox switch given for this fixture instead of the environment's.
     pub fn new_with(sw: Switch) -> Fx {
         TemplateStore::shared().fixture(&Kind::New, sw).0
-    }
-
-    /// The same as `new` followed by `tiny()`, copied from a template built by those calls (D-140).
-    pub fn tiny_project() -> Fx {
-        Fx::tiny_project_with(sandbox_switch())
-    }
-
-    /// `tiny_project` with the sandbox switch given for this fixture.
-    pub fn tiny_project_with(sw: Switch) -> Fx {
-        TemplateStore::shared().fixture(&Kind::Tiny, sw).0
-    }
-
-    /// `tiny_project` with the sandbox always on.
-    pub fn tiny_project_sandboxed() -> Fx {
-        Fx::tiny_project_with(Switch::All)
-    }
-
-    /// The same as `new` followed by `tiny()` and `start_test_run()`, copied from a template built by
-    /// those calls (D-140).
-    pub fn tiny_run() -> Fx {
-        Fx::tiny_run_with(sandbox_switch())
-    }
-
-    /// `tiny_run` with the sandbox switch given for this fixture.
-    pub fn tiny_run_with(sw: Switch) -> Fx {
-        TemplateStore::shared().fixture(&Kind::TinyRun, sw).0
-    }
-
-    /// `tiny_run` with the sandbox always on.
-    pub fn tiny_run_sandboxed() -> Fx {
-        Fx::tiny_run_with(Switch::All)
     }
 
     /// The same as `new`, made by a real `git init` and `bf init` in this test: for the tests about
@@ -1219,20 +1020,10 @@ impl Fx {
         Fx::with_checks_with(Switch::All)
     }
 
-    /// Decide the project default as the catalogue has it (nothing switched off), the way the human
-    /// does: a proposal, their words, the recorded choice.
-    pub fn checks_decided_as_default(&self) {
-        self.must(&["checks", "propose", "--scope", "default"]);
-        self.human("Yes, keep every check on.");
-        self.must(&["checks", "set", "--quote", "keep every check on"]);
-    }
-
     /// The same, with the shipped policy as it is: role tokens on and the sandbox on. Only the PATH,
     /// the git program and the transcript folder (which must live inside the temporary folder) differ.
     pub fn shipped() -> Fx {
-        let fx = Fx::build_with(false, &[], true);
-        fx.checks_all_off();
-        fx
+        Fx::build_with(&[], true)
     }
 
     /// A workspace (its own git repository, with `bf init --workspace` done) that points at the named
@@ -1257,7 +1048,7 @@ impl Fx {
         self.root.parent().unwrap().join(name)
     }
 
-    fn build_with(tokens_off: bool, repos: &[&str], sandbox: bool) -> Fx {
+    fn build_with(repos: &[&str], sandbox: bool) -> Fx {
         let workspace = !repos.is_empty();
         let tmp = TempDir::new().unwrap();
         let root =
@@ -1285,10 +1076,9 @@ impl Fx {
         let state_base = root.parent().unwrap().join("state");
         let tr_root = root.parent().unwrap().join("transcripts");
         fs::create_dir_all(&tr_root).unwrap();
-        // A transcript root inside the temporary folder. `bf init` keeps a policy that is already there.
-        let pol = fixture_policy(tokens_off, sandbox, &tr_root.to_string_lossy());
-        fs::create_dir_all(root.join("factory")).unwrap();
-        fs::write(root.join("factory/policy.toml"), pol).unwrap();
+        // A transcript root inside the temporary folder. The policy is written after `bf init`: one that is there before
+        // it comes from elsewhere, and its programs do not count.
+        let pol = fixture_policy(sandbox, &tr_root.to_string_lossy());
         let fx = Fx {
             _tmp: tmp,
             scratch: TempDir::new().unwrap(),
@@ -1302,6 +1092,8 @@ impl Fx {
             fx.bf(&["init", "--name", "toy"])
         };
         assert_eq!(o.code, 0, "{}", o.all());
+        fs::write(fx.root.join("factory/policy.toml"), pol).unwrap();
+        fx.first_intent();
         for r in repos {
             let o = fx.bf(&["repo", "add", r, &format!("../{r}")]);
             assert_eq!(o.code, 0, "{}", o.all());
@@ -1311,115 +1103,18 @@ impl Fx {
         fx
     }
 
-    /// A check record for every named check in the catalogue, each proving `proves` and run by no one:
-    /// enough for the plan check, and for tests that start from a project with the defaults.
-    pub fn name_every_check(&self, proves: &str) {
-        for (i, c) in bf::checks::all().iter().enumerate() {
-            let how = c.proof.name();
-            let cmd = if how == "command" {
-                "command=\"true\"\n"
-            } else {
-                ""
-            };
-            let t = format!(
-                "id=\"X-{}\"\nkind=\"check\"\ntitle=\"{}\"\nhow=\"{how}\"\n{cmd}proves=[\"{proves}\"]\nscope=\"checkpoint\"\nnamed=\"{}\"\n",
-                90 + i,
-                c.name,
-                c.name
-            );
-            let o = self.put("check", &t);
-            assert_eq!(o.code, 0, "{}", o.all());
+    /// `bf init` makes no intent, so the fixture gives the project the flat first intent an earlier engine
+    /// made with it: its folders, `bf init` once more, which puts its head right and takes the policy, and
+    /// the first line of its log.
+    fn first_intent(&self) {
+        for d in bf::store::layout::init_folders(&self.root) {
+            fs::create_dir_all(d).unwrap();
         }
-        // The plan check wants the choice decided first, through the engine, unless it already is.
-        if !self.root.join("factory/checks.json").exists() {
-            self.checks_decided_as_default();
-        }
-        // Each is listed by the last checkpoint, where a built-stage check counts.
-        let list = self
-            .bf(&["record", "list", "--kind", "checkpoint", "--json"])
-            .items();
-        let last = list.as_array().unwrap().last().unwrap().clone();
-        let mut k = self
-            .bf(&["record", "get", last["id"].as_str().unwrap(), "--json"])
-            .json();
-        let mut ids: Vec<serde_json::Value> = k["checks"].as_array().cloned().unwrap_or_default();
-        for i in 0..bf::checks::all().len() {
-            ids.push(serde_json::json!(format!("X-{}", 90 + i)));
-        }
-        k["checks"] = serde_json::Value::Array(ids);
-        let f = self.root.join("k-revised.toml");
-        fs::write(&f, toml::to_string(&k).unwrap()).unwrap();
-        let o = self.bf(&[
-            "record",
-            "put",
-            "checkpoint",
-            "--file",
-            f.to_str().unwrap(),
-            "--replace",
-        ]);
+        let o = self.bf(&["init"]);
         assert_eq!(o.code, 0, "{}", o.all());
-        let _ = fs::remove_file(&f);
-        self.commit_all("named checks");
-    }
-
-    /// Switch every named check off for the project, the way the human does: a proposal, their words,
-    /// the recorded choice. Tests of the engine's other rules need no named check.
-    pub fn checks_all_off(&self) {
-        let changes: Vec<String> = bf::checks::all()
-            .iter()
-            .map(|c| format!("{}=off:the test does not exercise it", c.name))
-            .collect();
-        let mut args: Vec<&str> = vec!["checks", "propose"];
-        args.extend(changes.iter().map(|x| x.as_str()));
-        self.must(&args);
-        self.human("Yes, switch those checks off for this test.");
-        self.must(&[
-            "checks",
-            "set",
-            "--quote",
-            "Yes, switch those checks off for this test.",
-        ]);
-    }
-
-    /// Switch the design reviews off, as the human does: the test does not exercise them, and a design
-    /// gate with its review on opens only after the review. The other checks stay as they are.
-    pub fn design_reviews_off(&self) {
-        self.must(&[
-            "checks",
-            "propose",
-            "idea-review=off:the test does not exercise it",
-            "requirements-review=off:the test does not exercise it",
-            "architecture-review=off:the test does not exercise it",
-            "plan-review=off:the test does not exercise it",
-            "--scope",
-            "default",
-        ]);
-        self.human("Yes, switch the design reviews off for this test.");
-        self.must(&[
-            "checks",
-            "set",
-            "--quote",
-            "switch the design reviews off for this test",
-        ]);
-    }
-
-    /// Switch every named check off for the active run only, the way the human does, so the run may
-    /// be stopped: stopping a run asks for proof of every required check.
-    pub fn run_checks_all_off(&self) {
-        let changes: Vec<String> = bf::checks::all()
-            .iter()
-            .map(|c| format!("{}=off:the test stops the run early", c.name))
-            .collect();
-        let mut args: Vec<&str> = vec!["checks", "propose", "--scope", "run"];
-        args.extend(changes.iter().map(|x| x.as_str()));
-        self.must(&args);
-        self.human("Yes, switch those checks off for this run.");
-        self.must(&[
-            "checks",
-            "set",
-            "--quote",
-            "switch those checks off for this run",
-        ]);
+        let p = self.project();
+        let line = serde_json::json!({"project": p.config.project});
+        bf::context::record::append(&p, "project.init", line).unwrap();
     }
 
     pub fn bf_in(&self, dir: &Path, args: &[&str]) -> Out {
@@ -1434,7 +1129,7 @@ impl Fx {
         self.bf_env(dir, args, stdin, &[])
     }
 
-    /// STAND-IN for a tie on the human's words (D-51). A session that speaks through the hook with no
+    /// STAND-IN for a tie on the human's words. A session that speaks through the hook with no
     /// file is tied to the intent in hand before its message, so the tests that judge words in that
     /// intent's log keep doing so. The engine ties nothing with no words, so this writes the session's
     /// file and renews the guard table's row directly, the way a tie on words leaves them, with no
@@ -1469,8 +1164,8 @@ impl Fx {
         let _ = p.write_guard();
     }
 
-    /// STAND-IN for the human's words that made the flat first intent the workspace's current one
-    /// (D-51): the engine makes no intent current on its own, and no project made by today's engine has
+    /// STAND-IN for the human's words that made the flat first intent the workspace's current one:
+    /// the engine makes no intent current on its own, and no project made by today's engine has
     /// one, so a fixture of these tests that acts with no session id on its flat first intent is given
     /// the record such words leave, once, before its first command. A test of the old project itself, or
     /// of a workspace with none current, passes `BF_TEST_NO_CURRENT` to leave it out.
@@ -1497,7 +1192,7 @@ impl Fx {
     pub fn bf_env(&self, dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {
         self.stand_in_current(args, env);
         // The hook records the message of a session tied to nothing in the workspace log and ties
-        // nothing itself (D-51). A session of these tests that speaks through the hook is, unless the
+        // nothing itself. A session of these tests that speaks through the hook is, unless the
         // test says `BF_TEST_UNTIED`, one the human's words tied to the intent in hand before the
         // message, so the rest of the suite keeps judging words in that intent's log. The tests of the
         // notice and of the untied session ask for the session as the engine leaves it.
@@ -1510,7 +1205,7 @@ impl Fx {
         c.env("BF_STATE_HOME", &self.state_base);
         // The commands of these tests run as a child of the real harness when a developer runs them in
         // one: the session's id is neither read from the harness's files nor from its variables, unless
-        // a test says so (C-3). The one seam of the resolver does it: the account's home is an empty
+        // a test says so. The one seam of the resolver does it: the account's home is an empty
         // fixture folder, so the walk runs and finds no file of a live process.
         // A test that set the seam itself, for its own home, keeps it. The guard never walks the
         // process ancestry, and its tests judge writes into the real account's folders, so it keeps
@@ -1525,7 +1220,14 @@ impl Fx {
                 .env("CLAUDE_CONFIG_DIR", &moved);
         }
         c.env_remove("CLAUDE_CODE_SESSION_ID")
-            .env_remove("BF_SESSION");
+            .env_remove("BF_SESSION")
+            .env_remove(bf::key::VARIABLE);
+        // The checkouts that the engine makes for a verification lie in the fixture and go with it.
+        if args.contains(&"verify") {
+            let temp = self.state_base.parent().unwrap().join("temp");
+            fs::create_dir_all(&temp).unwrap();
+            c.env("TMPDIR", &temp);
+        }
         c.args(args)
             .current_dir(dir)
             .stdin(Stdio::piped())
@@ -1547,6 +1249,46 @@ impl Fx {
             stdout: String::from_utf8_lossy(&o.stdout).to_string(),
             stderr: String::from_utf8_lossy(&o.stderr).to_string(),
         }
+    }
+
+    /// Runs a command as the harness does in the main session, or for the agent named `agent`: the guard sees the
+    /// call first and names who makes it, and the hook after the tool runs when the call is over.
+    pub fn in_harness(&self, agent: &str, args: &[&str]) -> Out {
+        let mut call = self.call_under_way(agent, args, "");
+        let out = self.bf(args);
+        call["hook_event_name"] = serde_json::json!("PostToolUse");
+        let after = self.bf_stdin(&self.root, &["hook", "post-tool"], &call.to_string());
+        assert_eq!(after.code, 0, "{}", after.all());
+        out
+    }
+
+    /// The guard sees a call of the engine, with `more` after it on the line, and the call goes on.
+    pub fn call_under_way(&self, agent: &str, args: &[&str], more: &str) -> serde_json::Value {
+        let words: Vec<String> = args
+            .iter()
+            .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
+            .collect();
+        let mut call = serde_json::json!({
+            "session_id": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab", "cwd": self.root.to_string_lossy(),
+            "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "t-1",
+            "tool_input": {"command": format!("bf {}{more}", words.join(" "))},
+        });
+        if !agent.is_empty() {
+            call["agent_id"] = serde_json::json!(agent);
+            call["agent_type"] = serde_json::json!("reviewer");
+        }
+        let root = self.root.to_string_lossy().to_string();
+        let said = self.bf_stdin(&self.root, &["guard", "--root", &root], &call.to_string());
+        assert_eq!(said.code, 0, "{}", said.all());
+        assert!(!said.stdout.contains("\"deny\""), "{}", said.all());
+        call
+    }
+
+    /// A list that the main session prints, so that it counts as shown to the human.
+    pub fn shows(&self, args: &[&str]) -> Out {
+        let out = self.in_harness("", args);
+        assert_eq!(out.code, 0, "{args:?}: {}", out.all());
+        out
     }
 
     /// Record the human's typed message the way Claude Code's `UserPromptSubmit` hook delivers it: the
@@ -1588,43 +1330,12 @@ impl Fx {
         }
     }
 
-    /// The folder where the harness keeps the transcripts of the subagents of a session the engine
-    /// noted (the cost count looks only beside the transcripts it noted): a session transcript is
-    /// noted for the fixture, and its `subagents` folder is made and returned.
-    pub fn worker_dir(&self) -> PathBuf {
-        let own = self.transcript_root().join("noted-session.jsonl");
-        if !own.exists() {
-            fs::write(
-                &own,
-                "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n",
-            )
-            .unwrap();
-        }
-        bf::session::files::note_transcript(
-            &self.project(),
-            "noted-session",
-            &own.to_string_lossy(),
-        )
-        .unwrap();
-        let d = own.with_extension("").join("subagents");
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    /// Change the policy the way the human does: edit the file, say so in chat, accept it.
+    /// Change the policy: the file is read as it stands.
     pub fn set_policy(&self, from: &str, to: &str) {
         let pol = self.root.join("factory/policy.toml");
         let t = fs::read_to_string(&pol).unwrap();
         assert!(t.contains(from), "policy has no `{from}`");
         fs::write(&pol, t.replace(from, to)).unwrap();
-        self.must(&["policy", "diff"]);
-        self.human("Yes, I accept the new policy.");
-        self.must(&[
-            "policy",
-            "accept",
-            "--quote",
-            "Yes, I accept the new policy.",
-        ]);
     }
 
     /// The per-project state folder (key, log head, role tokens).
@@ -1639,18 +1350,86 @@ impl Fx {
         self.state_base.join(id)
     }
 
-    /// The status of a gate, read from `bf status`.
-    pub fn must_state_gate(&self, id: &str) -> String {
-        let st = self.must(&["status", "--json"]).json();
-        st["gates"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|g| g["id"] == id)
-            .unwrap()["status"]
-            .as_str()
-            .unwrap()
-            .to_string()
+    /// A fixture whose intent is of the one flow: the old flow is off for its calls, the intent's log
+    /// was emptied (the fixture's own start is the old flow's), and the first command that appends has
+    /// written the log's first line, `intent.begun`. The human's typed message is that first command.
+    pub fn light_intent() -> Fx {
+        let fx = Fx::new().light();
+        let o = fx.human("a first word");
+        assert_eq!(o.code, 0, "{}", o.all());
+        fx
+    }
+
+    /// The same fixture turned into one of the one flow, with nothing appended yet: the old flow is off
+    /// for its calls and the current intent's log is empty, so whatever appends first writes the first
+    /// line, `intent.begun`.
+    pub fn light(self) -> Fx {
+        let fx = self;
+        let project = fx.project();
+        // The folder stays with an empty log: it is what makes the intent one of the workspace's.
+        if let Some(dir) = project.log_path().parent() {
+            fs::remove_dir_all(dir).unwrap();
+            fs::create_dir_all(dir).unwrap();
+            fs::write(project.log_path(), "").unwrap();
+        }
+        // The head keeps what the human accepted (the policy); only the log's own count and hash go.
+        if let Some(mut head) = bf::events::read_head(&project) {
+            head.count = 0;
+            head.last_hash = String::new();
+            head.input_seq = None;
+            head.input_hash = None;
+            bf::events::write_head(&project, &head).unwrap();
+        }
+        fx
+    }
+
+    /// The same fixture with its intent turned into a run of the old flow with some work in it: its log holds
+    /// sealed lines the engine of before wrote, and the head stands on the last.
+    pub fn old_run(self) -> Fx {
+        let started = serde_json::json!({"unit": "U-1", "repo": "main", "branch": "bf/U-1"});
+        self.old_log(&[
+            ("project.init", serde_json::json!({})),
+            ("unit.start", started),
+        ])
+    }
+
+    /// A run of the old flow that was made and never used: the one line the engine of before started it with.
+    pub fn old_run_unused(self) -> Fx {
+        self.old_log(&[("project.init", serde_json::json!({}))])
+    }
+
+    fn old_log(self, lines: &[(&str, serde_json::Value)]) -> Fx {
+        let p = self.project();
+        let key = p.read_key().unwrap();
+        let mut text = String::new();
+        let mut last = String::new();
+        for (i, (kind, fields)) in lines.iter().enumerate() {
+            let mut line = fields.as_object().cloned().unwrap();
+            line.insert("seq".into(), (i + 1).into());
+            line.insert("at".into(), "2026-01-01T00:00:00Z".into());
+            line.insert("kind".into(), (*kind).into());
+            line.insert("prev".into(), last.clone().into());
+            last = bf::events::event_hash(&key, &last, &line);
+            line.insert("h".into(), last.clone().into());
+            text.push_str(&format!("{}\n", serde_json::Value::Object(line)));
+        }
+        fs::write(p.log_path(), text).unwrap();
+        let mut head = bf::events::read_head(&p).unwrap_or_default();
+        head.count = lines.len() as u64;
+        head.last_hash = last;
+        head.input_seq = None;
+        head.input_hash = None;
+        bf::events::write_head(&p, &head).unwrap();
+        self
+    }
+
+    /// The event lines of the fixture's current intent log, as written.
+    pub fn intent_log_lines(&self) -> Vec<serde_json::Value> {
+        let p = self.project();
+        let text = fs::read_to_string(p.log_path()).unwrap_or_default();
+        text.lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
     }
 
     /// A project handle for tests that call the library directly.
@@ -1659,28 +1438,6 @@ impl Fx {
         p.state_base = Some(self.state_base.clone());
         p.reload_policy().unwrap();
         p
-    }
-
-    /// Puts a record. A unit of a fixture that names neither `tests` nor `full_suite` gets a `full_suite`
-    /// reason, since a plan written now must name one (F-151); `put_raw` puts the text as it is.
-    pub fn put(&self, kind: &str, toml_text: &str) -> Out {
-        let text = if kind == "unit"
-            && !toml_text.contains("tests=")
-            && !toml_text.contains("tests =")
-            && !toml_text.contains("full_suite")
-        {
-            format!("{toml_text}full_suite=\"fixture\"\n")
-        } else {
-            toml_text.to_string()
-        };
-        self.put_raw(kind, &text)
-    }
-
-    pub fn put_raw(&self, kind: &str, toml_text: &str) -> Out {
-        let n = fs::read_dir(self.scratch.path()).unwrap().count();
-        let f = self.scratch.path().join(format!("rec{n}.toml"));
-        fs::write(&f, toml_text).unwrap();
-        self.bf(&["record", "put", kind, "--file", f.to_str().unwrap()])
     }
 
     pub fn must(&self, args: &[&str]) -> Out {
@@ -1713,122 +1470,6 @@ impl Fx {
         git(&self.root, &["add", "-A"]);
         git(&self.root, &["commit", "-q", "-m", msg]);
     }
-
-    pub fn work(&self, id: &str) -> PathBuf {
-        self.root.join(".bf/work").join(id)
-    }
-
-    /// The open checkpoint fix of K-1 passes: its builder changes `src/a.txt` to `text`, commits it, and
-    /// its reviewer passes it. The findings it was opened for are then fixed, and no fix is open.
-    pub fn pass_checkpoint_fix(&self, text: &str) {
-        let k = self.work("K-1");
-        fs::write(k.join("src/a.txt"), text).unwrap();
-        git(&k, &["add", "-A"]);
-        git(&k, &["commit", "-q", "-m", "fix"]);
-        self.must_in(
-            &k,
-            &["report", "K-1", "--role", "builder", "--result", "built"],
-        );
-        self.must_in(
-            &k,
-            &["report", "K-1", "--role", "reviewer", "--result", "built"],
-        );
-    }
-
-    /// The tiny project used by the end-to-end and attack tests.
-    pub fn tiny(&self) {
-        let recs: &[(&str, &str)] = &[
-            ("requirement", "id=\"R-1\"\nkind=\"requirement\"\ntitle=\"A greeting exists\"\nacceptance=[\"src/hello.txt exists\"]\n"),
-            ("requirement", "id=\"R-2\"\nkind=\"requirement\"\ntitle=\"A farewell exists\"\nacceptance=[\"src/bye.txt exists\"]\n"),
-            ("component", "id=\"C-1\"\nkind=\"component\"\ntitle=\"Messages\"\n"),
-            ("unit", "id=\"U-1\"\nkind=\"unit\"\ntitle=\"Greeting\"\ndelivers=[\"R-1\",\"C-1\"]\nfiles=[\"src/hello.txt\"]\ncheckpoint=\"K-1\"\nestimate=2\n"),
-            ("unit", "id=\"U-2\"\nkind=\"unit\"\ntitle=\"Farewell\"\ndelivers=[\"R-2\"]\nfiles=[\"src/bye.txt\"]\ndepends_on=[\"U-1\"]\ncheckpoint=\"K-1\"\nestimate=1\n"),
-            ("handoff", "id=\"H-1\"\nkind=\"handoff\"\nfrom=\"U-1\"\nto=\"U-2\"\nthing=\"the greeting wording\"\ncontract=\"Same tone as the greeting.\"\n"),
-            ("check", "id=\"X-1\"\nkind=\"check\"\ntitle=\"Greeting file\"\nhow=\"command\"\ncommand=\"test -f src/hello.txt\"\nproves=[\"R-1\",\"C-1\",\"H-1\"]\nscope=\"unit\"\nunit=\"U-1\"\n"),
-            ("check", "id=\"X-2\"\nkind=\"check\"\ntitle=\"Farewell file\"\nhow=\"command\"\ncommand=\"test -f src/bye.txt\"\nproves=[\"R-2\"]\nscope=\"unit\"\nunit=\"U-2\"\n"),
-            ("check", "id=\"X-3\"\nkind=\"check\"\ntitle=\"Both files\"\nhow=\"command\"\ncommand=\"ls src/hello.txt src/bye.txt\"\nproves=[\"R-1\",\"R-2\",\"C-1\"]\nscope=\"checkpoint\"\n"),
-            ("checkpoint", "id=\"K-1\"\nkind=\"checkpoint\"\nstop_why=\"Test fixture.\"\ntitle=\"Both messages\"\nafter=[\"U-1\",\"U-2\"]\nproves=[\"R-1\",\"R-2\",\"C-1\"]\nchecks=[\"X-3\"]\n"),
-        ];
-        for (k, t) in recs {
-            let o = self.put(k, t);
-            assert_eq!(o.code, 0, "{}", o.all());
-        }
-        self.commit_all("records");
-    }
-
-    /// Grant test mode, start a run and approve the plan gate as a simulation.
-    pub fn start_test_run(&self) {
-        self.human("yes, make this a test run with simulated approvals");
-        self.must(&[
-            "test-mode",
-            "grant",
-            "--quote",
-            "yes, make this a test run with simulated approvals",
-        ]);
-        self.must(&["run", "start"]);
-        self.answer_plan_questions();
-        self.must(&["gate", "open", "plan"]);
-        self.must(&["gate", "approve", "plan", "--simulated"]);
-    }
-
-    /// The two questions of the run's plan stage, answered with no wave checks and no checks for every
-    /// unit, so the plan gate can open.
-    pub fn answer_plan_questions(&self) {
-        self.must(&["checks", "wave", "propose", "none"]);
-        self.human("No wave checks for this run.");
-        self.must(&["checks", "wave", "set", "--quote", "No wave checks"]);
-        self.must(&["checks", "unit", "propose", "none"]);
-        self.human("No checks for every unit in this run.");
-        self.must(&[
-            "checks",
-            "unit",
-            "set",
-            "--quote",
-            "No checks for every unit",
-        ]);
-    }
-
-    /// `bf next` shows the token of every open worker directive, every time it is asked.
-    pub fn take_token(&self, unit: &str, role: &str) -> String {
-        let n = self.must(&["next", "--json"]).json();
-        n["directives"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|d| d["unit"] == unit && d["role"] == role)
-            .unwrap_or_else(|| panic!("no {role} directive for {unit}: {n}"))["token"]
-            .as_str()
-            .unwrap()
-            .to_string()
-    }
-
-    /// A real run's way to main: close the checkpoint, the human says merge in chat, the step gate is
-    /// approved with their words, and only then does `--merge` work. Returns the output of the merge.
-    pub fn merge_checkpoint(&self, k: &str) -> Out {
-        self.must(&["checkpoint", "close", k]);
-        let gid = self
-            .must(&["gate", "open", "checkpoint-step", "--ref", k])
-            .stdout
-            .trim()
-            .to_string();
-        self.human("Looks good, merge it. I approve.");
-        self.must(&["gate", "approve", &gid, "--quote", "I approve"]);
-        self.bf(&["checkpoint", "close", k, "--merge", "--json"])
-    }
-
-    /// Start a unit, write its file, run its check, report built and clean, and land it.
-    pub fn build_unit(&self, id: &str, file: &str, check: &str, cmd: &[&str]) {
-        let o = self.must(&["unit", "start", id, "--json"]);
-        let wc = PathBuf::from(o.json()["working_copy"].as_str().unwrap());
-        fs::create_dir_all(wc.join("src")).unwrap();
-        fs::write(wc.join(file), format!("{id} content\n")).unwrap();
-        let mut a = vec!["evidence", "run", check, "--unit", id, "--"];
-        a.extend_from_slice(cmd);
-        self.must_in(&wc, &a);
-        self.must(&["report", id, "--result", "built"]);
-        self.must(&["report", id, "--result", "built", "--role", "reviewer"]);
-        self.must(&["unit", "land", id]);
-    }
 }
 
 pub fn assert_four_parts(text: &str) {
@@ -1849,21 +1490,6 @@ pub fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The view contract's JSON Schema (`views/contract/view.schema.json`).
-pub fn view_schema() -> serde_json::Value {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../views/contract/view.schema.json");
-    serde_json::from_str(&fs::read_to_string(p).expect("views/contract/view.schema.json")).unwrap()
-}
-
-pub fn assert_contract(kind: &str, v: &serde_json::Value) {
-    let errs = schema::validate(&view_schema(), v);
-    assert!(
-        errs.is_empty(),
-        "{kind} view breaks the contract:\n{}\n{v:#}",
-        errs.join("\n")
-    );
-}
-
 impl Fx {
     /// The same as `new`, with the project made under `/tmp`, as on the Linux runner (on macOS the
     /// temporary folder lies under `/var/folders`, and `/tmp` is a link to `/private/tmp`, where the
@@ -1881,9 +1507,9 @@ impl Fx {
     }
 }
 
-/// A project with two intents in the layout of D-48 (`alpha` and `beta` of the space `default`), made
-/// from `Fx::tiny_run`: each intent holds the same records, the unit `U-1` and the checkpoint `K-1`, the
-/// same log and the same head, and both build in the one code repository. The flat folders are gone.
+/// A project with two intents in the intents layout (`alpha` and `beta` of the space `default`), made
+/// from `Fx::light_intent`: each intent holds the same log and the same head, and both build in the one code
+/// repository. The flat folders are gone.
 pub struct TwoIntents {
     _fx: Fx,
     pub root: PathBuf,
@@ -1941,7 +1567,7 @@ fn reseal_for_intent(fx: &Fx, root: &Path, state: &Path, intent: &str) {
 
 impl TwoIntents {
     pub fn new() -> TwoIntents {
-        let fx = Fx::tiny_run();
+        let fx = Fx::light_intent();
         let root = fx.root.clone();
         let state_base = fx.state_base.clone();
         let state = fx.project().state_dir();
@@ -1951,14 +1577,14 @@ impl TwoIntents {
                 copy_intent_tree(&root.join("factory").join(sub), &d.join(sub));
             }
             let sd = state.join("intents/default").join(i);
-            for f in ["head.json", "tokens.json", "programs.json"] {
+            for f in ["head.json", "tokens.json", "check-programs.json"] {
                 if state.join(f).is_file() {
                     fs::create_dir_all(&sd).unwrap();
                     fs::copy(state.join(f), sd.join(f)).unwrap();
                 }
             }
         }
-        // The copied log of each intent is sealed again with its own name (TH-9): an unnamed line
+        // The copied log of each intent is sealed again with its own name: an unnamed line
         // verifies only in the flat place, which is gone.
         for i in ["alpha", "beta"] {
             reseal_for_intent(&fx, &root, &state, i);
@@ -1972,7 +1598,7 @@ impl TwoIntents {
         for sub in ["records", "receipts", "evidence", "log"] {
             let _ = fs::remove_dir_all(root.join("factory").join(sub));
         }
-        for f in ["head.json", "tokens.json", "programs.json"] {
+        for f in ["head.json", "tokens.json", "check-programs.json"] {
             let _ = fs::remove_file(state.join(f));
         }
         git(&root, &["add", "-A"]);
@@ -2018,12 +1644,138 @@ impl TwoIntents {
     }
 }
 
-/// The first step of a `bf next` answer that is not the unit map's: the map step stands first when it is
-/// due, whatever else waits.
-#[allow(dead_code)]
-pub fn first_step(next: &serde_json::Value) -> &serde_json::Value {
-    next["directives"]
-        .as_array()
-        .and_then(|ds| ds.iter().find(|d| d["action"] != "publish-map"))
-        .unwrap_or(&serde_json::Value::Null)
+/// The lines of a log that fills every field of the state, in the shape the engine writes them, for a log that
+/// already holds `held` lines: typed messages of two sessions with the ids of their prompts, a rejected one, a
+/// gate that was approved and one that waits, a counted word and a forged one, a message a decision used, an
+/// entry of the list, and the human-absent flag set, released, set again, kept and answered.
+pub fn lines_that_fill_the_state(held: u64) -> Vec<(String, serde_json::Value)> {
+    use bf::flow::decide::Act;
+    use bf::flowcmd::events::{decision_added, word_recorded};
+    use serde_json::json;
+    let at = |n: u64| held + n;
+    let turn = |text: &str, session: &str, prompt: &str| {
+        json!({"text": text, "session": session, "prompt_id": prompt, "space": "default",
+            "intent": "first", "count": 1, "transcript": "match", "conductor": true})
+    };
+    let approve = Act::ApproveGate {
+        gate: "plan".into(),
+        except: Vec::new(),
+    };
+    let absent = "/factory:human-absent";
+    let rows = vec![
+        ("human.turn", turn("please build the parser", "s1", "p-1")),
+        (
+            "gate.opened",
+            json!({"gate": "plan", "gate_kind": "design"}),
+        ),
+        (
+            "page.published",
+            json!({"name": "gate-plan", "url": "https://example.com/pages/plan"}),
+        ),
+        ("human.turn", turn("I approve the plan.", "s1", "p-2")),
+        (
+            "word.recorded",
+            word_recorded(
+                at(4),
+                "I approve the plan",
+                at(3),
+                std::slice::from_ref(&approve),
+            ),
+        ),
+        (
+            "gate.opened",
+            json!({"gate": "second", "gate_kind": "design"}),
+        ),
+        ("human.turn", turn("use the intent beta", "s2", "p-3")),
+        (
+            "message.used",
+            json!({"turn": at(7), "decision": "intent.use", "thing": "beta", "hash": "h1"}),
+        ),
+        (
+            "human.turn.rejected",
+            json!({"why": "no transcript", "session": "s2"}),
+        ),
+        (
+            "decision.added",
+            decision_added(
+                "D-1",
+                true,
+                "One table.",
+                "Less code.",
+                "Split it.",
+                "An hour.",
+                "s1",
+            ),
+        ),
+        (
+            "word.recorded",
+            word_recorded(at(1), "words nobody wrote", at(6), &[approve]),
+        ),
+        ("absent.session", json!({"session": "s9", "nested": true})),
+        ("human.turn", turn(absent, "s1", "p-4")),
+        ("absent.set", json!({"session": "s1", "turn": at(13)})),
+        ("human.turn", turn("I'm here", "s1", "p-5")),
+        (
+            "absent.release",
+            json!({"session": "s1", "by": "message", "turn": at(15)}),
+        ),
+        ("human.turn", turn(absent, "s1", "p-6")),
+        ("absent.set", json!({"session": "s1", "turn": at(17)})),
+        ("human.turn", turn(absent, "s1", "p-7")),
+        (
+            "absent.stay",
+            json!({"session": "s1", "by": "message", "turn": at(19)}),
+        ),
+        ("human.turn", turn("how is it going?", "s2", "p-8")),
+        // A message that a sync put behind the line before it, and a word that keeps the flag as it is.
+        ("human.turn", {
+            let mut moved = turn("I am away still", "s1", "p-9");
+            moved["put_before"] = json!([{"from": at(21), "to": at(21)}]);
+            moved
+        }),
+        (
+            "word.recorded",
+            word_recorded(at(22), "I am away still", 0, &[Act::SetAbsent { on: true }]),
+        ),
+        ("mode.set", json!({"mode": "strict"})),
+    ];
+    rows.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+}
+
+/// The fields of a state (as JSON) that hold nothing: a list, a map or a text with nothing in it, a number of
+/// zero, a flag that is off, and nothing at all. The fields of the flag are looked at one by one.
+pub fn empty_fields(state: &serde_json::Value) -> Vec<String> {
+    use serde_json::Value;
+    let empty = |v: &Value| match v {
+        Value::Null => true,
+        Value::Bool(b) => !b,
+        Value::Number(n) => n.as_f64() == Some(0.0),
+        Value::String(s) => s.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(o) => o.is_empty(),
+    };
+    let mut out = Vec::new();
+    for (k, v) in state.as_object().unwrap() {
+        if empty(v) {
+            out.push(k.clone());
+        }
+        for (inner, x) in v.as_object().into_iter().flatten() {
+            if matches!(k.as_str(), "absent" | "flow_positions") && empty(x) {
+                out.push(format!("{k}.{inner}"));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The installer's list in `claude` as an earlier install would have left it: it says the factory wrote these.
+pub fn list_as_written(claude: &std::path::Path, paths: &[String]) {
+    let files: Vec<serde_json::Value> = paths
+        .iter()
+        .map(|p| serde_json::json!({"path": p, "sha256": "0"}))
+        .collect();
+    std::fs::create_dir_all(claude).unwrap();
+    let list = serde_json::json!({"version": "0", "files": files});
+    std::fs::write(claude.join(".bf-harness"), list.to_string()).unwrap();
 }

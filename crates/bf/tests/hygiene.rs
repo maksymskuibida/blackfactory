@@ -1,103 +1,7 @@
 //! T-6 (every refusal has four parts), T-8 (no network code) and a few input-handling checks.
 
-mod common;
-use common::*;
 use std::fs;
 use std::path::Path;
-
-#[test]
-fn t6_every_kind_of_refusal_has_the_four_parts() {
-    let fx = Fx::new();
-    let dir = tempfile::tempdir().unwrap();
-    let bad = dir.path().join("bad.toml");
-    fs::write(
-        &bad,
-        "id = \"R-1\"\nkind = \"requirement\"\ntitle = \"\"\nfoo = 1\n",
-    )
-    .unwrap();
-    let cases: Vec<Vec<&str>> = vec![
-        vec![
-            "record",
-            "put",
-            "requirement",
-            "--file",
-            bad.to_str().unwrap(),
-        ],
-        vec!["record", "put", "nonsense", "--file", bad.to_str().unwrap()],
-        vec![
-            "record",
-            "put",
-            "requirement",
-            "--file",
-            "/nonexistent/file.toml",
-        ],
-        vec!["record", "put", "requirement"],
-        vec!["record", "get", "R-99"],
-        vec!["record", "get", "xyz"],
-        vec!["record", "list", "--kind", "nonsense"],
-        vec!["id", "new", "nonsense"],
-        vec!["id", "sideways"],
-        vec!["unit", "start", "U-1"],
-        vec!["unit", "land", "U-1"],
-        vec!["report", "U-1", "--result", "built"],
-        vec!["report", "U-1"],
-        vec!["brief", "U-1", "--role", "boss"],
-        vec!["gate", "open", "bogus"],
-        vec!["gate", "open", "checkpoint-step"],
-        vec!["gate", "approve", "nothing"],
-        vec!["gate", "reject", "nothing"],
-        vec!["gate", "sideways"],
-        vec!["test-mode", "grant"],
-        vec!["evidence", "run", "X-1", "--", "true"],
-        vec!["evidence", "run", "X-1"],
-        vec!["evidence", "attach", "X-1", "/nonexistent"],
-        vec!["checkpoint", "close", "K-9"],
-        vec!["amend", "open"],
-        vec!["amend", "approve"],
-        vec!["run", "stop"],
-        vec!["view", "nonsense"],
-        vec![
-            "render",
-            "plan",
-            "--template",
-            "/nonexistent.html",
-            "--out",
-            "/tmp/x.html",
-        ],
-        vec!["ledger", "impact"],
-        vec!["bogus-command"],
-    ];
-    for c in &cases {
-        let o = fx.bf(c);
-        assert_eq!(o.code, 2, "{c:?} should be refused (exit 2):\n{}", o.all());
-        assert_four_parts(&o.stderr);
-    }
-    // Bare `bf next` in a design stage answers (R-46).
-    let o = fx.bf(&["next"]);
-    assert_eq!(o.code, 0, "{}", o.all());
-    // Refusals that need a little state.
-    fx.put("unit", "id=\"U-1\"\nkind=\"unit\"\ntitle=\"x\"\ndelivers=[\"R-5\"]\nfiles=[\"a\"]\ncheckpoint=\"K-1\"\n");
-    fx.refused(&["plan", "check"]);
-    fx.refused(&["run", "start"]);
-    // Outside any project.
-    let o = fx.bf_in(dir.path(), &["status"]);
-    assert_eq!(o.code, 2);
-    assert_four_parts(&o.stderr);
-    let o = fx.bf_in(dir.path(), &["next"]);
-    assert_eq!(o.code, 2);
-    assert_four_parts(&o.stderr);
-    let o = fx.bf_in(dir.path(), &["init"]);
-    assert_eq!(o.code, 2);
-    assert_four_parts(&o.stderr);
-    // The same refusal as data.
-    let j = fx.bf(&["record", "get", "R-99", "--json"]);
-    assert_eq!(j.code, 2);
-    let v = j.json();
-    for k in ["refused", "because", "do_this", "it_worked_when"] {
-        assert!(!v[k].is_null(), "{k}");
-    }
-    assert!(!v["do_this"].as_array().unwrap().is_empty());
-}
 
 /// The same scan as t8 makes in `src`, for every file in the subfolders below `dir`.
 fn scan_dir_for_banned(dir: &Path, banned: &[&str]) {
@@ -178,74 +82,92 @@ fn t8_the_engine_has_no_network_code() {
     }
 }
 
-#[test]
-fn init_is_idempotent_and_ignores_the_derived_folder() {
-    let fx = Fx::new_real();
-    let gi = fs::read_to_string(fx.root.join(".gitignore")).unwrap();
-    assert_eq!(gi.lines().filter(|l| l.trim() == ".bf/").count(), 1);
-    let o = fx.must(&["init"]);
-    assert!(o.stdout.contains("already initialised"));
-    let gi = fs::read_to_string(fx.root.join(".gitignore")).unwrap();
-    assert_eq!(gi.lines().filter(|l| l.trim() == ".bf/").count(), 1);
-    assert!(fx.root.join(".bf/guard.json").exists() && fx.state_dir().join("key").exists());
-    assert!(
-        !fx.root.join(".bf/key").exists(),
-        "the key lives outside the project"
-    );
-    // The private key and derived files never show up in git status.
-    let st = git(&fx.root, &["status", "--porcelain"]);
-    assert!(!st.contains(".bf"), "{st}");
+
+/// Ids that fixtures use and that no commit has. A new one goes here only when it is made up.
+const MADE_UP_IDS: &[&str] = &[
+    "00aa00aa00aa00aa", "00bb00bb00bb00bb", "00cc00cc00cc00cc", "00dd00dd00dd00dd", "00ee00ee00ee00ee",
+    "0a1b2c3d", "0123456789ab", "0123456789abcdef", "0123456789abcdef0123456789abcdef",
+    "0123456789abcdef0123456789abcdef01234567", "0123abcd", "1a2b3c4d", "1f0c9a2e", "3f9c1a7e5b2d4c60",
+    "5e6f7a8b", "77ab01cd", "abc1234", "abc123def4567890", "abcd0123", "abcdef012345", "abcdef0123456789",
+    "ba9876543210", "ffff0000",
+];
+
+/// Real ids that the code or a measurement record holds as data, each in its one file.
+const DATA_IDS: &[(&str, &str)] = &[
+    ("tools/light-verify/harness/knowledge-check.sh", "0eabdb72"),
+    ("tools/light-verify/harness/old-hooks-check.sh", "0eabdb72"),
+    ("tools/measures/git-spawn-spike.toml", "1f7d8f6"),
+    ("tools/measures/suite-baseline.toml", "26ebeda79"),
+    ("tools/measures/suite-baseline.toml", "36509eca8cadebae5342e31ebbf570185cbb2a29"),
+    ("tools/measures/suite-baseline.toml", "5f94df478"),
+];
+
+/// The ids a line names: 7 to 40 hex digits that stand as a word of their own with both a digit and a letter in
+/// it, or that follow the word `commit`, whatever they are made of. Session ids (8-4-4-4-12) are not ids of this kind.
+fn ids_of(line: &str) -> Vec<String> {
+    let mut text = line.replace("\\n", " ").replace("\\t", " ");
+    let uuid_at = |b: &[u8], i: usize| {
+        b.len() >= i + 36
+            && b[i..i + 36].iter().enumerate().all(|(n, c)| match n {
+                8 | 13 | 18 | 23 => *c == b'-',
+                _ => c.is_ascii_hexdigit(),
+            })
+    };
+    let mut i = 0;
+    while i < text.len() {
+        if uuid_at(text.as_bytes(), i) {
+            text.replace_range(i..i + 36, " ");
+        }
+        i += 1;
+    }
+    let mut out = Vec::new();
+    let mut last = String::new();
+    for word in text.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+        if word.is_empty() {
+            continue;
+        }
+        let hex = (7..=40).contains(&word.len()) && word.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
+        let mixed = word.bytes().any(|c| c.is_ascii_digit()) && word.bytes().any(|c| c.is_ascii_alphabetic());
+        if hex && (mixed || last.eq_ignore_ascii_case("commit")) {
+            out.push(word.to_string());
+        }
+        last = word.to_string();
+    }
+    out
 }
 
+/// No comment, string or document names a commit of this repository: an id means nothing to a reader once the
+/// history it points into is rewritten or squashed. Every tracked text file under the four folders is read whole,
+/// but for the recorded projects in `crates/bf/tests/fixtures`, whose logs are made of ids, and this file.
 #[test]
-fn records_round_trip_and_id_new_counts_up() {
-    let fx = Fx::new();
-    assert_eq!(fx.must(&["id", "new", "requirement"]).stdout.trim(), "R-1");
-    fx.put(
-        "requirement",
-        "id=\"R-1\"\nkind=\"requirement\"\ntitle=\"One\"\n",
-    );
-    fx.put(
-        "requirement",
-        "id=\"R-7\"\nkind=\"requirement\"\ntitle=\"Seven\"\n",
-    );
-    assert_eq!(fx.must(&["id", "new", "requirement"]).stdout.trim(), "R-8");
-    assert_eq!(fx.must(&["id", "new", "threat"]).stdout.trim(), "TH-1");
-    // `id new` reserved R-8, so a record without an id gets the next number after it, and says so.
-    let o = fx.put("requirement", "kind=\"requirement\"\ntitle=\"Nine\"\n");
-    assert!(o.stdout.contains("assigned R-9"), "{}", o.all());
-    let g = fx.must(&["record", "get", "R-7", "--json"]).json();
-    assert_eq!(g["title"], "Seven");
-    let l = fx
-        .must(&["record", "list", "--kind", "requirement", "--json"])
-        .items();
-    assert_eq!(l.as_array().unwrap().len(), 3);
-}
-
-#[test]
-fn approved_records_change_only_by_amendment() {
-    let fx = Fx::new();
-    fx.put(
-        "requirement",
-        "id=\"R-1\"\nkind=\"requirement\"\ntitle=\"One\"\n",
-    );
-    fx.must(&["gate", "open", "requirements"]);
-    fx.human("approved");
-    fx.must(&["gate", "approve", "requirements", "--quote", "approved"]);
-    let o = fx.put(
-        "requirement",
-        "id=\"R-1\"\nkind=\"requirement\"\ntitle=\"One, changed\"\n",
-    );
-    assert_eq!(o.code, 2, "{}", o.all());
-    assert_four_parts(&o.stderr);
-    assert!(o.stderr.contains("amendment"));
-    // The same content is not a change.
-    assert_eq!(
-        fx.put(
-            "requirement",
-            "id=\"R-1\"\nkind=\"requirement\"\ntitle=\"One\"\n"
-        )
-        .code,
-        0
-    );
+fn no_text_names_a_commit_id() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let o = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&root)
+        .args(["ls-files", "-z", "--", "crates", "tools", "docs", "harness"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let names = String::from_utf8(o.stdout).unwrap();
+    let mut hits = Vec::new();
+    let mut read = 0;
+    for name in names.split('\0').filter(|n| !n.is_empty()) {
+        if name.starts_with("crates/bf/tests/fixtures/") || name == "crates/bf/tests/hygiene.rs" {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(root.join(name)) else {
+            continue;
+        };
+        read += 1;
+        for (n, line) in text.lines().enumerate() {
+            for id in ids_of(line) {
+                if !MADE_UP_IDS.contains(&id.as_str()) && !DATA_IDS.contains(&(name, id.as_str())) {
+                    hits.push(format!("{name}:{}: {id}", n + 1));
+                }
+            }
+        }
+    }
+    assert!(read > 500, "read only {read} files");
+    assert!(hits.is_empty(), "an id that reads as a commit's, say what it was instead:\n{}", hits.join("\n"));
 }

@@ -1,9 +1,9 @@
-//! U-7 (C-3, C-24, D-51, TH-5, T-16): the account's home by the account database, the test seam, the
+//! The account's home by the account database, the test seam, the
 //! adapter data compiled into the binary, and the source test that no other code reads `HOME`.
 
-mod common;
-#[path = "support/cpu_time.rs"]
-mod cpu_time;
+use crate::common;
+#[path = "support/wall_time.rs"]
+mod wall_time;
 use common::*;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -139,40 +139,6 @@ fn a_database_home_must_be_a_folder_on_the_disk() {
     assert_eq!(usable(PathBuf::from("relative")), None);
 }
 
-/// Each command makes exactly one call to the account database, whatever its path: a version, a
-/// refusal outside a project, a command inside a project and `bf doctor` (T-16, C-3).
-#[test]
-fn account_home_is_asked_once_for_each_command() {
-    let fx = Fx::new();
-    let outside = tempfile::tempdir().unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let state = fx.state_base.clone();
-    let cases: [(&Path, &[&str]); 5] = [
-        (outside.path(), &["--version"]),
-        (outside.path(), &["--version", "--json"]),
-        (outside.path(), &["status"]),
-        (&fx.root, &["status"]),
-        (&fx.root, &["doctor", "--json"]),
-    ];
-    for (dir, args) in cases {
-        let (o, st) = run_stats(
-            dir,
-            args,
-            Some(fixture.path()),
-            &[("BF_STATE_HOME", &state)],
-        );
-        assert_eq!(
-            st.lookups,
-            1,
-            "{args:?}: {}",
-            String::from_utf8_lossy(&o.stderr)
-        );
-    }
-    // A refusal is among them: `bf status` outside a project is refused.
-    let (o, _) = run_stats(outside.path(), &["status"], Some(fixture.path()), &[]);
-    assert!(!o.status.success());
-}
-
 /// The check of the seam refusal is one function given the real state folder and the project id.
 #[test]
 fn the_seam_refusal_check_sees_a_project_folder_in_the_state_folder() {
@@ -246,7 +212,7 @@ fn the_compiled_adapter_data_equals_the_shipped_file_and_names_the_harness_folde
         ["pid", "procStart", "sessionId"]
     );
     assert_eq!(d.fallback_variable, s("fallback_variable"));
-    // D-51: the harness's own variable, never the engine's `BF_SESSION`.
+    // The harness's own variable, never the engine's `BF_SESSION`.
     assert_eq!(d.fallback_variable, "CLAUDE_CODE_SESSION_ID");
     assert_eq!(d.config_variable, s("config_variable"));
     assert_eq!(d.transcript_dir, s("transcript_dir"));
@@ -264,7 +230,7 @@ fn the_compiled_adapter_data_equals_the_shipped_file_and_names_the_harness_folde
 }
 
 /// The fields today's turn check reads to mark a subagent's payload (`gates.rs`): the adapter's list
-/// holds all of them (D-51).
+/// holds all of them.
 #[test]
 fn the_adapter_subagent_fields_equal_the_turn_checks_list() {
     let src = fs::read_to_string(crate_dir().join("src/gates.rs")).unwrap();
@@ -365,35 +331,6 @@ fn the_release_artifact_is_no_test_build() {
     assert!(!has(b"test_seam_checked_state_folder"));
 }
 
-/// The doctor of a test build names the state folder it checked: `.local/state/blackfactory` under
-/// the home the test reads itself from the account database, and the line of the seam for the
-/// human.
-#[test]
-fn a_test_build_doctor_names_the_state_folder_it_checked() {
-    let fx = Fx::new();
-    let fixture = tempfile::tempdir().unwrap();
-    let env = [("BF_TEST_ACCOUNT_HOME", fixture.path().to_str().unwrap())];
-    let o = fx.bf_env(&fx.root, &["doctor", "--json"], "", &env);
-    let v = o.json();
-    let real = bf::session::home::database_home().unwrap();
-    assert_eq!(
-        v["test_seam_checked_state_folder"],
-        serde_json::json!(real
-            .join(".local/state/blackfactory")
-            .to_string_lossy()
-            .into_owned()),
-        "{}",
-        o.all()
-    );
-    let o = fx.bf_env(&fx.root, &["doctor"], "", &env);
-    let line = bf::strings::t("cli.doctor.test_seam_build", &[]);
-    assert!(!line.is_empty());
-    assert!(o.stdout.trim_end().ends_with(&line), "{}", o.all());
-    // The engine's own checks are still printed, and the fixture home is not named.
-    assert!(o.stdout.lines().count() > 1, "{}", o.all());
-    assert!(!o.stdout.contains(&*fixture.path().to_string_lossy()));
-}
-
 // ---- the source test -------------------------------------------------------------------------
 
 /// Files that still read `HOME` before the unit that owns each moves it to the resolver. The list
@@ -484,7 +421,7 @@ fn names_a_home_variable(lit: &str) -> bool {
     bare == "HOME" || bare == "BF_TEST_ACCOUNT_HOME"
 }
 
-/// The reads of `HOME` or `BF_TEST_ACCOUNT_HOME` in a line of code, in the forms C-3 lists: the
+/// The reads of `HOME` or `BF_TEST_ACCOUNT_HOME` in a line of code, in these forms: the
 /// variable's name as a text of any kind (`var`, `var_os`, `env!`, `option_env!`, a byte or C literal
 /// for `getenv`, a helper that takes the name), `getenv(`, `home_dir(` and the crates `dirs`, `home`
 /// and `directories` called.
@@ -514,7 +451,7 @@ fn home_reads(src: &Path, allowed: &[&str]) -> Vec<String> {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if rel == "session/home.rs" || allowed.contains(&rel.as_str()) {
+        if rel == "base/home.rs" || allowed.contains(&rel.as_str()) {
             continue;
         }
         let text = fs::read_to_string(&f).unwrap();
@@ -609,7 +546,7 @@ fn no_code_but_the_resolver_reads_home() {
         );
     }
     // The resolver's module names the seam variable only under the feature's cfg.
-    let home = fs::read_to_string(src.join("session/home.rs")).unwrap();
+    let home = fs::read_to_string(src.join("base/home.rs")).unwrap();
     let outside = seam_reads_outside_cfg(&home);
     assert!(outside.is_empty(), "{outside:?}");
     // No crate that gives a home folder is a dependency.
@@ -637,7 +574,7 @@ fn planted_reads_make_the_source_test_fail() {
     ];
     for form in forms {
         let d = tempfile::tempdir().unwrap();
-        fs::create_dir_all(d.path().join("session")).unwrap();
+        fs::create_dir_all(d.path().join("base")).unwrap();
         fs::write(
             d.path().join("planted.rs"),
             format!("fn f() {{ {form} }}\n"),
@@ -645,7 +582,7 @@ fn planted_reads_make_the_source_test_fail() {
         .unwrap();
         // The resolver's own module may read it.
         fs::write(
-            d.path().join("session/home.rs"),
+            d.path().join("base/home.rs"),
             format!("fn f() {{ {form} }}\n"),
         )
         .unwrap();
@@ -733,8 +670,8 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// A copy of the crate (source, build script, strings, the adapter data and the one harness file the
-/// source includes) in a temporary workspace, with no test files but `all.rs`.
+/// A copy of the crate (source, build script, strings and the harness folder the build script lists)
+/// in a temporary workspace, with no test files but `all.rs`.
 fn crate_copy() -> tempfile::TempDir {
     let root = crate_dir().join("../..");
     let d = tempfile::tempdir().unwrap();
@@ -751,14 +688,9 @@ fn crate_copy() -> tempfile::TempDir {
     }
     fs::copy(crate_dir().join("tests/all.rs"), c.join("tests/all.rs")).unwrap();
     copy_dir(
-        &root.join("harness/claude/agents"),
-        &d.path().join("harness/claude/agents"),
+        &root.join("harness/claude"),
+        &d.path().join("harness/claude"),
     );
-    fs::copy(
-        root.join("harness/claude/adapter.toml"),
-        d.path().join("harness/claude/adapter.toml"),
-    )
-    .unwrap();
     d
 }
 
@@ -776,7 +708,7 @@ fn check_copy(copy: &Path, seam: bool) -> std::process::Output {
     c.output().unwrap()
 }
 
-/// C-3, TH-5: a test changes the seam keys in one copy of the strings and proves that the build with
+/// A test changes the seam keys in one copy of the strings and proves that the build with
 /// the feature is refused, naming the key, and that the build without it, which carries neither key,
 /// is not affected. It makes one copy of the crate and six builds: four with the feature (each of
 /// the two keys empty and missing), which must fail naming the key, and two library checks without
@@ -846,7 +778,7 @@ fn the_seam_build_fails_on_an_empty_or_missing_seam_text() {
     }
 }
 
-// ---- T-16: the lookup's time -----------------------------------------------------------------
+// ---- The lookup's time -----------------------------------------------------------------
 
 /// The resolver's call to the account database, timed inside each command of a test build, and
 /// counted: exactly one for each command, on a version, a plain command, a refusal and `bf doctor`.
@@ -874,8 +806,8 @@ fn timing_account_home_lookup_is_one_call_within_the_time() {
         let (median, p99) = (ns[100], ns[197]);
         println!("account lookup, {name}: median {median:.3} ms, p99 {p99:.3} ms");
         // The engine reads the lookup's own time inside itself; the limits are the same ones.
-        cpu_time::budget(&format!("{name}: lookup median"), median, 3.0);
-        cpu_time::budget(&format!("{name}: lookup p99"), p99, 20.0);
+        wall_time::budget(&format!("{name}: lookup median"), median, 3.0);
+        wall_time::budget(&format!("{name}: lookup p99"), p99, 20.0);
     }
 }
 
