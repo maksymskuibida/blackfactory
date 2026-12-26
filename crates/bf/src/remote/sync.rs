@@ -35,7 +35,7 @@ mod solved;
 mod state_branch;
 mod waiting_branches;
 
-pub use report::{Ask, Joined, Kept, LeftOut, Report, Waits};
+pub use report::{Ask, Joined, Kept, LeftOut, Report, Short, Waits};
 
 /// How often a push refused because the remote moved is tried again.
 const RETRIES: u32 = 1;
@@ -72,6 +72,9 @@ struct Run<'a, 'c> {
     ask: Ask,
     /// The commits that were the head here since the sync began: what they hold is this machine's own.
     heads: Vec<String>,
+    /// The logs that were short when this sync first held their locks. The lines of the remote can make such a log verify
+    /// again, and then nothing says any more that a line is gone.
+    short: Option<Vec<Short>>,
 }
 
 impl Run<'_, '_> {
@@ -384,8 +387,16 @@ fn told_with(e: Fail, unfinished: &[String]) -> Fail {
     }
     let logs = unfinished.join(", ");
     let taken = (!logs.is_empty()).then(|| t("join.unfinished", &[("logs", &logs)]));
-    let line: Vec<String> = taken.into_iter().chain(kept).collect();
-    let line = line.join("\n");
+    let lines: Vec<String> = taken.into_iter().chain(kept).collect();
+    and_says(e, &lines)
+}
+
+/// The "no" with these lines behind its reason.
+fn and_says(e: Fail, lines: &[String]) -> Fail {
+    if lines.is_empty() {
+        return e;
+    }
+    let line = lines.join("\n");
     match e {
         Fail::Refused(mut no) => {
             no.because = [no.because, line].join("\n");
@@ -411,6 +422,56 @@ fn asked_again(e: Fail, ask: &Ask) -> Fail {
         }
     }
     Fail::Refused(no)
+}
+
+/// The "no" with a line on the commits that its steps leave in place and that the next sync sends, when they hold more than
+/// files of the factory.
+fn told_what_goes(e: Fail, p: &Project) -> R<Fail> {
+    let Fail::Refused(mut no) = e else {
+        return Ok(e);
+    };
+    let Some(f) = Factory::open(p)? else {
+        return Ok(Fail::Refused(no));
+    };
+    let unfinished = unfinished(&f)?;
+    let now = f.current_branch()?;
+    // While a rebase is under way no branch is checked out, and the one it began on comes back. The command acts on what is
+    // checked out then, so it is printed for the state branch alone.
+    let now = match now {
+        None if unfinished => rebased_branch(&f)?,
+        now => now,
+    };
+    let state = f.state_branch();
+    let branch = now.filter(|now| state.as_ref().is_none_or(|state| state == now));
+    let up = match &branch {
+        Some(branch) => f.upstream(branch)?,
+        None => None,
+    };
+    if let (Some(branch), Some(up)) = (branch, up) {
+        // A sync of a factory that git ignores sends nothing.
+        if !config_ignored(&f)? {
+            let own = Own::read(&f)?;
+            let is_own = |path: &str| own.kind(path).is_some();
+            let said = no.do_this.join("\n");
+            let of = (&*branch, &up);
+            let line = leave::on_it::still_go(&f, of, &is_own, &said, unfinished)?;
+            if let Some(line) = line {
+                no.because = [no.because, line].join("\n");
+            }
+        }
+    }
+    Ok(Fail::Refused(no))
+}
+
+/// The branch that a rebase under way began on. None for one that began on no branch.
+fn rebased_branch(f: &Factory) -> R<Option<String>> {
+    for mark in ["rebase-merge/head-name", "rebase-apply/head-name"] {
+        let path = f.must(&["rev-parse", "--git-path", mark])?;
+        if let Ok(name) = std::fs::read_to_string(f.top.join(path)) {
+            return Ok(name.trim().strip_prefix("refs/heads/").map(str::to_string));
+        }
+    }
+    Ok(None)
 }
 
 /// What a sync needs before it begins, found out without a change and without the network.
@@ -493,7 +554,7 @@ pub fn would(p: &Project, ask: &Ask) -> R<Would> {
         }
         Ok(out)
     };
-    look().map_err(|e| asked_again(e, ask))
+    look().or_else(|e| Err(asked_again(told_what_goes(e, p)?, ask)))
 }
 
 /// The same, as it is asked for.
@@ -505,7 +566,17 @@ fn run_as(cx: &mut Cx, ask: &Ask, say: &mut dyn FnMut(&[String])) -> R<Report> {
     let p = cx.project().clone();
     let what = t("sync.lock.what", &[]);
     let one = guards::sync(cx, &what)?;
-    let ready = ready(&p)?;
+    run_held(&p, one, ask, say).or_else(|e| Err(told_what_goes(e, &p)?))
+}
+
+/// The same with the lock of the sync held.
+fn run_held(
+    p: &Project,
+    one: Held<SyncHold>,
+    ask: &Ask,
+    say: &mut dyn FnMut(&[String]),
+) -> R<Report> {
+    let ready = ready(p)?;
     if config_ignored(&ready.f)? {
         let (top, file) = (
             shown_dir(&ready.f.top),
@@ -517,7 +588,7 @@ fn run_as(cx: &mut Cx, ask: &Ask, say: &mut dyn FnMut(&[String])) -> R<Report> {
     // The name of the state branch counts for the rule files from now on: at once when the configuration names this
     // branch, also where no remote is, and else when the sync went through.
     if !ready.naming {
-        crate::rulefiles::watch::keep_branch(&p, Some(&ready.branch));
+        crate::rulefiles::watch::keep_branch(p, Some(&ready.branch));
     }
     let up = ready.upstream(true)?;
     let Ready {
@@ -528,7 +599,7 @@ fn run_as(cx: &mut Cx, ask: &Ask, say: &mut dyn FnMut(&[String])) -> R<Report> {
         beside,
     } = ready;
     if naming {
-        name_state_branch(&p, &branch)?;
+        name_state_branch(p, &branch)?;
     }
     let own = Own::read(&f)?;
     let report = Report {
@@ -546,6 +617,7 @@ fn run_as(cx: &mut Cx, ask: &Ask, say: &mut dyn FnMut(&[String])) -> R<Report> {
         one: Some(one),
         ask: ask.clone(),
         heads: Vec::new(),
+        short: None,
     };
     // What a killed sync left behind stands in the way of the fetch too.
     run.drop_copy(&run.copy_place()?);
@@ -554,7 +626,7 @@ fn run_as(cx: &mut Cx, ask: &Ask, say: &mut dyn FnMut(&[String])) -> R<Report> {
         true => None,
         false => beside,
     };
-    record_branch(&p, &branch)?;
+    record_branch(p, &branch)?;
     run.report.beside = beside.as_ref().map(|b| b.now.clone());
     run.report.ignored = ignored(&run.f, &run.own)?;
     let before = sessions::standing(run.f.p);
@@ -573,9 +645,15 @@ fn run_as(cx: &mut Cx, ask: &Ask, say: &mut dyn FnMut(&[String])) -> R<Report> {
     // Also after a "no": what came is in the logs. What cannot be taken in now is by the next command.
     let _ = crate::upkeep::rebuild::run(run.f.p);
     let _ = events::takein::run(run.f.p);
-    exchanged.map_err(|e| told_with(e, &run.report.unfinished))?;
+    let short = run.short.take().unwrap_or_default();
+    run.report.short = beside::short_after(&run.f, short);
+    exchanged.map_err(|e| {
+        let over = run.report.short.iter().filter(|s| s.is_over);
+        let over: Vec<String> = over.map(Short::says).collect();
+        and_says(told_with(e, &run.report.unfinished), &over)
+    })?;
     sessions::settle(run.f.p, &before, &run.report.joined);
-    crate::rulefiles::watch::keep_branch(&p, Some(&run.report.branch));
+    crate::rulefiles::watch::keep_branch(p, Some(&run.report.branch));
     let mut report = run.report;
     report.kept = crate::project::kept::to_say();
     if report.beside.is_none() {

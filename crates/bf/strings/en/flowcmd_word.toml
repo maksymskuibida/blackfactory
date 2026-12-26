@@ -105,11 +105,47 @@
 "flowcmd.word.questioned.do_this.2" = "Answer them, or make the change that they ask for. After a change, open the gate again with `bf gate open {name}` and its kind, link the page and show it. Then ask for a yes in a message of its own."
 "flowcmd.word.questioned.worked_when" = "`bf word` records a new yes that says no to nothing."
 
+# The words that a plain no to a gate is made of, beside the name of the gate, and the one that says no. "The gate look is not
+# approved." Words that can tie the no to something else ("and", "this", "until", "wait for") stay off the list.
+"flowcmd.word.plain_no.words" = "the|gate|is|yet|still|approved|approve|i|do|for|to"
+"flowcmd.word.plain_no.noes" = "no|not|isn't|don't"
+
+# A message that says a plain no to another gate and nothing else.
+"flowcmd.word.other_gate.refused" = "take this message as a yes to the gate `{name}`"
+"flowcmd.word.other_gate.because" = "it holds the words \"{words}\" and is only about the gate `{other}`. Nothing is recorded, and it is no no to `{name}`"
+"flowcmd.word.other_gate.do_this.1" = "Take the words as the human's answer about `{other}`. When its page was shown before the message, run `bf word --gate {other}` with the same words, and the engine records the no."
+"flowcmd.word.other_gate.do_this.2" = "When `{name}` still needs a yes, ask the human for it in a message that says no to nothing."
+"flowcmd.word.other_gate.worked_when" = "`bf word` records a yes to `{name}`, or `bf gate list` shows the no beside `{other}`."
+
+# The same when that other gate is approved already.
+"flowcmd.word.approved_gate.refused" = "take this message as a yes to the gate `{name}`"
+"flowcmd.word.approved_gate.because" = "it holds the words \"{words}\" and is only about the gate `{other}`, which is approved already. Nothing is recorded, and it is no no to `{name}`"
+"flowcmd.word.approved_gate.do_this.1" = "Tell the human that `{other}` is approved and that a later message does not take that back. Ask what they want changed. After a change, open `{other}` again with `bf gate open {other}` and its kind, link the page and show it."
+"flowcmd.word.approved_gate.do_this.2" = "When `{name}` still needs a yes, ask the human for it in a message that says no to nothing."
+"flowcmd.word.approved_gate.worked_when" = "`bf word` records a yes to `{name}`."
+
 # Of the words of refusal, those that put a yes off. In a question only they take an older yes back, because "Is it not ready?" asks.
 "flowcmd.word.puts_off" = "wait|not yet|not now|hold off|hold on|warte|attendez|espera"
 
-# Messages that take an older yes back when they say this and nothing else. A yes is not read with them.
-"flowcmd.word.puts_off_whole" = "pause|forget it|i changed my mind|stop|wait|hold on|cancel"
+# Messages that are a no when they say this and nothing else. They approve nothing and take an older yes back.
+"flowcmd.word.no_whole" = "pause|forget it|i changed my mind|stop|wait|hold on|cancel|nah|approve? nah|approved? nah|i refuse the plan|i refuse the gate|i decline the plan|i retract that|i take that back|i take this back|take it back|this is denied|this is refused|it is refused|none of it|none of this|none of them|not quite|far from it|maybe tomorrow"
+
+# Phrases that refuse the approval and hold none of the policy's `refusal_words`, apart by `|`. Each is tied to the approval,
+# because a plain yes that is refused is the worse fault. Three dots stand for up to four words. How the lists work together
+# stands in `words/refuses.rs`. These do not count in a message with a sentence that approves.
+"flowcmd.word.refuses" = "approve neither|approved neither|accept neither|neither is approved|neither ... is approved|neither ... are approved|neither ... nor ... approved|approve none|approved none|accept none|none ... is approved|none ... are approved|approve nothing|approved nothing|accept nothing|agree to nothing|agreed to nothing|nothing is approved|nothing ... is approved|hardly approve|hardly approved|hardly a yes|hardly an approval|barely approved|scarcely approved|far from approved|far from approving|far from a yes|far from an approval|anything but approved|anything but a yes|i refuse to approve|i decline to approve|i am unable to approve|i'm unable to approve|i am unwilling to approve|i'm unwilling to approve|i object to approving|i failed to approve|i hesitate to approve|i rarely say yes|i avoid saying yes|premature to approve this|premature to approve it|too early to approve this|too early to approve it|i refuse approval|i refuse my approval|i decline approval|i deny approval|i deny my approval|i withhold approval|i withhold my approval|i withhold my yes|keineswegs genehmigt|nichts davon ist genehmigt|nichts davon genehmige|i cant approve|i wont approve|i dont approve|i didnt approve|i wouldnt approve|i shouldnt approve|i couldnt approve|i havent approved|i cant say yes|i wont say yes|this isnt approved|this isnt good|this isnt ok|this isnt okay|this isnt fine|it isnt approved|it isnt good|it isnt ok|it isnt okay|it isnt fine|this hasnt been approved|it hasnt been approved|it doesnt look good|this doesnt look good"
+# An approval that is announced or tied to something. It does not count where any part of the message between two signs approves.
+"flowcmd.word.refuses.not_yet" = "i almost approve|i almost approved|almost approved|nearly approved|almost a yes|nearly a yes|i might approve|i may approve|tomorrow i approve it|tomorrow i approve this|tomorrow i approve the plan|tomorrow i approve the design|tomorrow i approve the gate|tomorrow i will approve|tomorrow i'll approve|i would only approve|i would approve ... if|i will say yes tomorrow|i'll say yes tomorrow|i am going to approve ... tomorrow|i'm going to approve ... tomorrow|i will approve ... tomorrow|i will approve ... tonight|i will approve ... next week|i will approve ... on monday|i will approve ... on tuesday|i will approve ... on wednesday|i will approve ... on thursday|i will approve ... on friday|i will approve ... soon|i will approve ... when|i will approve ... once|i will approve ... if|i'll approve ... tomorrow|i'll approve ... tonight|i'll approve ... next week|i'll approve ... on monday|i'll approve ... on tuesday|i'll approve ... on wednesday|i'll approve ... on thursday|i'll approve ... on friday|i'll approve ... soon|i'll approve ... when|i'll approve ... once|i'll approve ... if|i shall approve ... tomorrow|i shall approve ... tonight|i shall approve ... next week|i shall approve ... on monday|i shall approve ... on tuesday|i shall approve ... on wednesday|i shall approve ... on thursday|i shall approve ... on friday|i shall approve ... soon|i shall approve ... when|i shall approve ... once|i shall approve ... if"
+# Phrases that take the approval back. They count beside any approval.
+"flowcmd.word.refuses.takes_back" = "withdraw my approval|withdraw my yes|withdrawing my approval|withdrawing my yes|revoke my approval|revoke my yes|revoking my approval|revoking my yes|retract my approval|retract my yes|retracting my approval|retracting my yes|take back my approval|take back my yes|taking back my approval|taking back my yes|take my approval back|take my yes back|taking my approval back|taking my yes back|i withdraw the approval|i revoke the approval|i retract the approval|i take back the approval|i take the approval back"
+# Whole sentences that refuse, unless a sentence behind them approves.
+"flowcmd.word.refuses.alone" = "i take it back|i'm taking it back|i am taking it back|i turn it down|i turn this down|turned down|denied|i deny it|it is denied|refused|i refuse|i refuse it|i refuse this|declined|i decline|i decline it|i decline this|withdrawn|i withdraw it|revoked|i revoke it|retracted|i retract it|approval denied|approval refused|approval withheld|approval withdrawn|approval revoked|approval declined|approval is denied|approval is refused|approval is withheld|my approval is withdrawn|my approval is revoked|the plan is denied|the plan is refused|the plan is declined|the gate is denied|the gate is refused|disapproved|unapproved|this is unapproved|none is fine|none is good|nothing is fine|nothing is good|nothing is good here|barely fine|seldom good|it fails to be good|far from fine|far from good|this is far from good|this is anything but fine|anything but fine|unacceptable|this is unacceptable|that is unacceptable|it is unacceptable|without my approval|you lack my yes|you lack my approval|it is premature to approve|it is too early to approve|nichts davon ist gut"
+# Phrases that hold one of them and refuse nothing.
+"flowcmd.word.refuses.plain" = "nothing less|nothing else|nothing more|nothing but|none other|none else|approval of the old|approval of the other|approval of the last|approval of the first|approve the next|approve the other|approve the rest|approve the last|approve the final"
+# Words that join a new statement, so three dots stand for none of them.
+"flowcmd.word.refuses.breaks" = "and|but|so|or|now|because|then|which|that|else|less|more|next|other|others|rest"
+
+# How a picked answer is quoted.
 "flowcmd.word.taken_back.picked" = "{answer}\" as the answer to \"{question}"
 
 # The refusal of an older yes that a newer message takes back.
@@ -180,6 +216,13 @@
 "flowcmd.word.entry_later.do_this.2" = "Run `bf next` in the main session, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the list and ask again."
 "flowcmd.word.entry_later.worked_when" = "`bf word` records the answer from a message written after the entry was shown."
 
+"flowcmd.word.without_text.refused" = "close {ids} with these words"
+"flowcmd.word.without_text.because" = "the text of this edit of the policy could not be shown to the human, so only words that name the id close it"
+"flowcmd.word.without_text.do_this.1" = "Show the human the policy as it stands now with `bf policy --all`."
+"flowcmd.word.without_text.do_this.2" = "Ask them to type `Keep ID`, with the id in place of ID, in a message of its own. Then record it with `bf word --quote \"Keep ID\" --keep ID`."
+"flowcmd.word.without_text.do_this.3" = "To record the rest of this message, leave these ids out, and leave out `--seen` when nothing else is on the list."
+"flowcmd.word.without_text.worked_when" = "`bf word` prints `Kept` and the id."
+
 "flowcmd.word.list_later.refused" = "record that the list was seen with these words"
 "flowcmd.word.list_later.because" = "no list and no page had shown {ids}, as it is now, before the human wrote that message"
 "flowcmd.word.list_later.do_this.1" = "Leave out `--seen` to record the rest of the message."
@@ -223,6 +266,7 @@
 "flowcmd.word.done.redo_changes" = "Asked to take back the changes {ids}."
 "flowcmd.word.done.redo_stands" = "{ids} stays on the list: the human asked to redo it before, and that stands until `bf decision redone` records it."
 "flowcmd.word.done.newer_shown" = "Not approved with the gate: {ids}. The human was shown another text of it after the page. Show the text again and ask."
+"flowcmd.word.done.without_text" = "Still open: {id}. Its text could not be shown, so this word does not close it. Show the human the policy as it stands now with `bf policy --all`. `Keep {id}` in a message of theirs closes it."
 "flowcmd.word.done.came_later" = "Still open: {ids}. No list and no page had shown it, as it is now, before the human's message. Show it to the human."
 "flowcmd.word.done.loosen" = "The human allowed a less strict judge once."
 "flowcmd.word.done.absent" = "The human is away."

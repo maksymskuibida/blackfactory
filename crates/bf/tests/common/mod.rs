@@ -376,7 +376,7 @@ fn run_pause(which: &'static std::thread::LocalKey<std::cell::RefCell<Pause>>) {
 }
 
 /// Copy a folder tree, keeping modes and links.
-fn copy_tree(from: &Path, to: &Path) {
+pub fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir(to).unwrap_or_else(|e| panic!("create {}: {e}", to.display()));
     for e in fs::read_dir(from).unwrap() {
         let e = e.unwrap();

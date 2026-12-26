@@ -10,7 +10,7 @@
 use crate::events::{self, Event, Scope};
 use crate::lock::guards;
 use crate::project::worktrees;
-use crate::refusal::{from_key, R};
+use crate::refusal::{from_key, refuse_owned, Fail, R};
 use crate::remote::shown_name;
 use crate::state::workspace::{self};
 use crate::statecache::Cx;
@@ -61,23 +61,96 @@ pub fn sync_command(
     // What a sync did is written to the workspace log, so no branch moves while that log takes no line.
     events::require_writable(p, events::Place::Workspace)?;
     // Every repository is tried: one that cannot be brought in does not keep back the ones after it. The
-    // first refusal is given at the end, and the repositories that moved are in the log.
+    // refusals are given at the end in one, and the repositories that moved are in the log.
     let mut results = Vec::new();
-    let mut first_refusal = None;
+    let mut stops: Vec<(String, Fail)> = Vec::new();
+    let mut took_word = false;
     for r in &repos {
-        match sync_one(cx, ctx, r, point, quote) {
+        match sync_one(cx, ctx, r, point, (quote, &mut took_word)) {
             Ok(v) => results.push(v),
-            Err(e) => {
-                if first_refusal.is_none() {
-                    first_refusal = Some(e);
-                }
-            }
+            Err(e) => stops.push((r.name.clone(), e)),
         }
     }
-    match first_refusal {
-        Some(e) => Err(e),
-        None => Ok(json!({"repos": results})),
+    let stop = match stops.len() {
+        0 => return Ok(json!({"repos": results})),
+        1 => stops.remove(0).1,
+        _ => all_stops(stops),
+    };
+    // What the call did all the same: nobody has to run it again to learn that, or to ask the human again.
+    let mut done: Vec<String> = Vec::new();
+    if took_word {
+        done.push(t("repo_sync.did.word", &[("space", p.space())]));
     }
+    if !results.is_empty() {
+        let texts = results.iter().filter_map(|v| v["text"].as_str());
+        let texts: Vec<&str> = texts.map(|text| text.trim_end_matches('.')).collect();
+        done.push(t("repo_sync.did.others", &[("texts", &texts.join(". "))]));
+    }
+    Err(with_done(stop, &done))
+}
+
+/// The refusal with what the call did before it, behind its reason.
+fn with_done(stop: Fail, done: &[String]) -> Fail {
+    let with = |why: &str| {
+        let all = std::iter::once(why).chain(done.iter().map(String::as_str));
+        all.collect::<Vec<_>>().join("; ")
+    };
+    match stop {
+        Fail::Refused(mut r) => {
+            r.because = with(&r.because);
+            Fail::Refused(r)
+        }
+        Fail::Error(why) => Fail::Error(with(&why)),
+    }
+}
+
+/// Several refusals as one: each reason and each step behind the repositories it is about, and one that is the same for
+/// several stands there once.
+fn all_stops(stops: Vec<(String, Fail)>) -> Fail {
+    let quoted = |names: &[String]| {
+        let all: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+        all.join(", ")
+    };
+    let mut because: Vec<(String, Vec<String>)> = Vec::new();
+    let mut steps: Vec<(String, Vec<String>)> = Vec::new();
+    let add = |to: &mut Vec<(String, Vec<String>)>, text: String, repo: &str| match to
+        .iter_mut()
+        .find(|(known, _)| *known == text)
+    {
+        Some((_, repos)) => repos.push(repo.to_string()),
+        None => to.push((text, vec![repo.to_string()])),
+    };
+    for (repo, stop) in &stops {
+        match stop {
+            Fail::Refused(r) => {
+                add(&mut because, r.because.clone(), repo);
+                for step in &r.do_this {
+                    add(&mut steps, step.clone(), repo);
+                }
+            }
+            Fail::Error(why) => add(&mut because, why.clone(), repo),
+        }
+    }
+    let lines = |all: &[(String, Vec<String>)]| -> Vec<String> {
+        let line = |(text, repos): &(String, Vec<String>)| {
+            t(
+                "repo_sync.many.line",
+                &[("repos", &quoted(repos)), ("text", text)],
+            )
+        };
+        all.iter().map(line).collect()
+    };
+    // What broke has no way on that the engine could print.
+    if steps.is_empty() {
+        return crate::refusal::err(lines(&because).join("; "));
+    }
+    let names: Vec<String> = stops.iter().map(|(repo, _)| repo.clone()).collect();
+    refuse_owned(
+        t("repo_sync.many.refused", &[("repos", &quoted(&names))]),
+        lines(&because).join("; "),
+        lines(&steps),
+        t("repo_sync.many.worked_when", &[]),
+    )
 }
 
 fn sync_one(
@@ -85,7 +158,7 @@ fn sync_one(
     ctx: &crate::session::Ctx,
     r: &Repo,
     point: &str,
-    quote: &str,
+    (quote, took_word): (&str, &mut bool),
 ) -> R<Value> {
     let _repo_lock = guards::repo(cx, &r.name, &t("git.lock.step.sync", &[]))?;
     // What can be told without the network is judged first, and a stop for it costs no word of the human.
@@ -110,7 +183,7 @@ fn sync_one(
     }
     // The human's word, once, when the policy asks for it: taken under the repository's lock, before
     // the remote is reached.
-    take_word(cx, ctx, r, quote)?;
+    *took_word |= take_word(cx, ctx, r, quote)?;
     match bring_in(r, &folders, &remote, &local) {
         Ok(ended) => recorded(cx, r, point, &remote, ended),
         Err(stop) => stopped(cx, r, point, &remote, &local, stop),
@@ -213,17 +286,18 @@ fn main_checkout(r: &Repo, folders: &Folders) -> Result<Option<PathBuf>, Stop> {
 /// The human's word, once: when the policy asks and the workspace log holds none for the space, the
 /// words are judged like any decision about a space and recorded; after that the space goes on as
 /// `auto`. A space that does not ask needs no words, and is never refused for lacking them.
-fn take_word(cx: &mut Cx, ctx: &crate::session::Ctx, r: &Repo, quote: &str) -> R<()> {
+/// Gives whether the words were taken now.
+fn take_word(cx: &mut Cx, ctx: &crate::session::Ctx, r: &Repo, quote: &str) -> R<bool> {
     let p = &cx.project().clone();
     if !p.policy.repo.asks() {
-        return Ok(());
+        return Ok(false);
     }
     let space = p.space().to_string();
     if workspace::replay_workspace(p)?
         .sync_allowed
         .contains(&space)
     {
-        return Ok(());
+        return Ok(false);
     }
     if quote.trim().is_empty() {
         return Err(from_key(
@@ -254,7 +328,7 @@ fn take_word(cx: &mut Cx, ctx: &crate::session::Ctx, r: &Repo, quote: &str) -> R
         Event::new("repo.sync.allowed", fields),
     )?;
     said.release();
-    Ok(())
+    Ok(true)
 }
 
 /// Fetch the remote's main branch and move the local one to it when that is a straight line forward.

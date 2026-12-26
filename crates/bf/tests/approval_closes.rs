@@ -1,6 +1,7 @@
 //! What a yes to a gate closes on the list for the human: only what the page of the gate showed. The page says it before
 //! the yes, and the answer of the command names each entry after it.
 
+use crate::common::Fx;
 use crate::rule_files::{rules, Rules};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -214,4 +215,137 @@ fn a_yes_leaves_a_proposal_that_can_no_longer_be_made() {
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(o.stdout.contains("Still open: RP-1."), "{}", o.stdout);
     assert!(r.row("RP-1").is_some(), "{}", json!(r.list()));
+}
+
+/// A page whose policy entry P-1 has a text that nothing holds any more: a large one, noted by its hash, and gone since.
+/// A decision D-1 waits beside it.
+fn with_a_gone_text(change: &dyn Fn(&Rules)) -> (Rules, Value) {
+    let r = Rules { fx: Fx::new_real().light() };
+    r.write("factory/policy.md", &format!("{POLICY}{}", "One more line.\n".repeat(20_000)));
+    r.fx.must(&["policy"]);
+    change(&r);
+    decides(&r, "Chose A.");
+    record(&r, "- N-1 | promise | It works.\n");
+    let open = opens(&r, "plan");
+    (r, open)
+}
+
+fn edits_again(r: &Rules) {
+    r.write("factory/policy.md", &format!("{POLICY}In pairs.\n"));
+}
+
+fn deletes(r: &Rules) {
+    fs::remove_file(r.path("factory/policy.md")).unwrap();
+}
+
+fn on_the_list(r: &Rules) -> BTreeSet<String> {
+    ids(&r.list())
+}
+
+/// The gate is approved and what its page showed is closed. The edit whose text it could not show stays, and both the page
+/// and the answer say so.
+#[test]
+fn a_yes_leaves_an_edit_of_the_policy_open_whose_text_the_page_could_not_show() {
+    for (change, closed) in [
+        (&edits_again as &dyn Fn(&Rules), &["D-1", "P-2"][..]),
+        (&deletes, &["D-1"]),
+    ] {
+        for next in [false, true] {
+            let (r, open) = with_a_gone_text(change);
+            let note = open["note"].as_str().unwrap();
+            let left = "but not P-1 (this page cannot show its text: type `Keep P-1` in a message of its own to close it): each";
+            assert!(note.contains(left), "{note}");
+            assert_eq!(note.matches("P-1").count(), 2, "{note}");
+            if next {
+                r.fx.shows(&["next"]);
+            }
+            let o = r.word("Yes, I approve the plan.", &["--gate", "plan"]);
+            assert_eq!(o.code, 0, "{}", o.all());
+            assert!(o.stdout.contains("Approved the gate plan."), "{}", o.all());
+            for id in closed {
+                assert!(o.stdout.contains(&format!("- {id}: ")), "{}", o.all());
+            }
+            assert!(!o.stdout.contains("- P-1: "), "{}", o.all());
+            assert!(o.stdout.contains("Still open: P-1. Its text could not be shown, so this word does not close it."), "{}", o.all());
+            assert_eq!(on_the_list(&r), BTreeSet::from(["P-1".to_string()]));
+            // The way on that the answer names.
+            let o = r.word("Keep P-1.", &["--keep", "P-1"]);
+            assert_eq!(o.code, 0, "{}", o.all());
+            assert!(on_the_list(&r).is_empty());
+        }
+    }
+}
+
+/// No page and no list showed the text, so words on the whole list and a yes that names no id do not close the edit either.
+/// `bf next` says that the text is missing.
+#[test]
+fn only_its_own_id_closes_an_edit_whose_text_could_not_be_shown() {
+    let left = BTreeSet::from(["P-1".to_string()]);
+    for change in [&edits_again as &dyn Fn(&Rules), &deletes] {
+        let (r, _) = with_a_gone_text(change);
+        for _ in 0..2 {
+            let shown = r.fx.shows(&["next"]).stdout;
+            assert!(shown.contains("P-1: This text cannot be shown."), "{shown}");
+            assert!(shown.contains("`Keep P-1` does."), "{shown}");
+        }
+        let o = r.word("Yes, keep it.", &["--keep", "P-1"]);
+        assert_eq!(o.code, 2, "{}", o.all());
+        assert!(o.all().contains("could not be shown to the human"), "{}", o.all());
+        let o = r.word("I have seen the list.", &["--seen"]);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert!(o.stdout.contains("- D-1: ") && !o.stdout.contains("- P-1: "), "{}", o.all());
+        assert_eq!(o.stdout.matches("Still open: P-1.").count(), 1, "{}", o.all());
+        assert_eq!(on_the_list(&r), left);
+        // Nothing else is on the list now.
+        let o = r.word("I have seen the list.", &["--seen"]);
+        assert_eq!(o.code, 2, "{}", o.all());
+        assert!(o.all().contains("could not be shown to the human"), "{}", o.all());
+        let o = r.word("Keep P-1.", &["--keep", "P-1"]);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert!(on_the_list(&r).is_empty());
+    }
+}
+
+#[test]
+fn the_list_as_seen_beside_a_yes_leaves_an_edit_open_whose_text_could_not_be_shown() {
+    let words = "I have seen the list. Yes, I approve the plan.";
+    let flags = ["--gate", "plan", "--seen"];
+    for next in [false, true] {
+        for json in [false, true] {
+            let (r, _) = with_a_gone_text(&edits_again);
+            if next {
+                r.fx.shows(&["next"]);
+            }
+            let o = match json {
+                false => r.word(words, &flags),
+                true => r.word(words, &[&flags[..], &["--json"]].concat()),
+            };
+            assert_eq!(o.code, 0, "{}", o.all());
+            match json {
+                false => assert_eq!(o.stdout.matches("Still open: P-1.").count(), 1, "{}", o.all()),
+                true => assert_eq!(o.json()["without_text"], json!(["P-1"]), "{}", o.all()),
+            }
+            assert_eq!(on_the_list(&r), BTreeSet::from(["P-1".to_string()]));
+        }
+    }
+}
+
+/// A list that showed the text while it was in force counts, though the text is missing now. A yes to a page without it
+/// does not close the edit all the same.
+#[test]
+fn an_edit_whose_text_was_shown_once_is_closed_by_the_list_as_seen_and_by_no_yes() {
+    for (words, flags, is_left) in [
+        ("I have seen the list.", &["--seen"][..], false),
+        ("Yes, I approve the plan.", &["--gate", "plan"], true),
+    ] {
+        let (r, _) = with_a_gone_text(&|r| {
+            let shown = r.fx.shows(&["next"]).stdout;
+            assert!(shown.contains("One more line."));
+            edits_again(r);
+        });
+        r.fx.shows(&["next"]);
+        let o = r.word(words, flags);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert_eq!(on_the_list(&r).contains("P-1"), is_left, "{}", o.all());
+    }
 }

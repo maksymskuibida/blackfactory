@@ -2,9 +2,13 @@
 //! a file that is changed, or a commit with a file that is not the factory's. The next sync sends every commit of the state
 //! branch, so such a commit goes to a branch of its own first, and what the factory owns in it comes back.
 
-use super::{commit_files, commits, free_name, is_private, track, way, Carried, Steps, Way};
+use super::{
+    commit_files, commits, free_name, in_short, is_private, track, way, Carried, Steps, Way,
+};
 use crate::refusal::R;
-use crate::remote::{Factory, Upstream};
+use crate::remote::{shown_name, Factory, Upstream};
+use crate::strings::t;
+use std::collections::BTreeSet;
 
 /// What the next sync of a branch sends, and where.
 pub(in crate::remote) struct Sends<'a> {
@@ -65,6 +69,107 @@ impl Sends<'_> {
         }
         Ok(steps.way(left))
     }
+}
+
+/// For a "no" about something else: the commits of the state branch with a file that is not `own` to the factory, which the
+/// next sync sends with the rest, and the command that keeps them back. It changes no file. `said` is what the "no" says
+/// already. `unfinished`: a merge or a rebase is not over, so nothing says yet what the branch will hold, and there is no
+/// command. None when there are no such commits, when the "no" itself leads past them, and when the remote's branch is not known here: no command goes back to it then.
+pub(in crate::remote) fn still_go(
+    f: &Factory,
+    (branch, up): (&str, &Upstream),
+    own: Carried,
+    said: &str,
+    unfinished: bool,
+) -> R<Option<String>> {
+    let local = format!("refs/heads/{branch}");
+    let there = f.commit_of(&up.tracking)?;
+    let (Some(there), Some(here)) = (there, f.commit_of(&local)?) else {
+        return Ok(None);
+    };
+    let base = f.git(&["merge-base", &here, &there])?;
+    let short = f.must(&["rev-parse", "--short", &here])?;
+    if !base.ok || said.contains(&t("leave.kept_name", &[("commit", &short)])) {
+        return Ok(None);
+    }
+    let named = with_a_product_file(f, (&there, &base.stdout), &here, own)?;
+    if named.is_empty() {
+        return Ok(None);
+    }
+    let mut steps = Steps::new(f, branch);
+    let commits = in_short(&named.join("\n"))?;
+    if unfinished {
+        let of = [("commits", &*commits)];
+        return Ok(Some(steps.says("leave.still_go.unfinished", &of)));
+    }
+    let name = free_name(f, &here, None)?;
+    let on = shown_name(&local);
+    steps.add(
+        "leave.command.still_on",
+        &[("ref", &on), ("commit", &base.stdout)],
+    );
+    steps.add("leave.command.mark", &[("name", &name)]);
+    steps.add("leave.command.take_back", &[("commit", &base.stdout)]);
+    let command = steps.all.join(" && ");
+    let of = [
+        ("commits", &*commits),
+        ("command", &command),
+        ("name", &name),
+    ];
+    Ok(Some(steps.says("leave.still_go", &of)))
+}
+
+/// The commits of `to` that `there` lacks and that bring a file which is not `own`, each with its subject, the newest first.
+/// Of a merge only what differs from each of its sides counts: the rest came with them. After those stand the merges that
+/// dropped such a file of the remote's: it differs from `base`, the last commit that both have, and none of them changed it.
+fn with_a_product_file(
+    f: &Factory,
+    (there, base): (&str, &str),
+    to: &str,
+    own: Carried,
+) -> R<Vec<String>> {
+    // One call of git for all the commits, each with those of its files that are not the factory's.
+    let look = |merges: &[&str]| -> R<Vec<(String, Vec<String>)>> {
+        let words = ["-c", "log.showRoot=true", "log"];
+        let names = [
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--ignore-submodules=none",
+            "--format=%x01%h %s%x02",
+        ];
+        let range = [to, "--not", there, "--"];
+        let all = f.must(&[&words, merges, &names, &range].concat())?;
+        let one = |entry: &str| {
+            let (commit, files) = entry.split_once('\u{2}')?;
+            let files = files.split('\0').map(|x| x.trim_start_matches('\n'));
+            let files = files.filter(|path| !path.is_empty() && !own(path));
+            Some((commit.to_string(), files.map(str::to_string).collect()))
+        };
+        Ok(all.split('\u{1}').filter_map(one).collect())
+    };
+    let mut all = look(&["-c"])?;
+    all.retain(|(_, files)| !files.is_empty());
+    let mut dropped = f.list(&[
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--ignore-submodules=none",
+        base,
+        to,
+    ])?;
+    let known: BTreeSet<&String> = all.iter().flat_map(|(_, files)| files).collect();
+    dropped.retain(|path| !own(path) && !known.contains(path));
+    let mut out: Vec<String> = all.iter().map(|(commit, _)| commit.clone()).collect();
+    if !dropped.is_empty() {
+        for (commit, files) in look(&["-m", "--merges"])? {
+            if !out.contains(&commit) && files.iter().any(|path| dropped.contains(path)) {
+                out.push(commit);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Before the commits that the remote lacks are taken back: a branch that keeps them when they hold more than files of the

@@ -129,6 +129,7 @@ pub fn main_with(raw: Vec<String>) -> i32 {
         }
     };
     for line in crate::project::kept::to_say() {
+        crate::upkeep::told::prints(&line);
         eprintln!("{line}");
     }
     tell_of_changed_jobs(&args);
@@ -458,7 +459,9 @@ fn fail_code(args: &Args, json_mode: bool, f: Fail) -> i32 {
                         &[("refused", &r.refused), ("context", &ctx)],
                     );
                 }
-                eprint!("{}", r.text());
+                let text = r.text();
+                crate::upkeep::told::prints(&text);
+                eprint!("{text}");
             }
             if hook {
                 1
@@ -487,6 +490,7 @@ pub(crate) fn out(args: &Args, v: &Value, human: impl FnOnce() -> String) {
             println!("{}", pretty(&with_context(args, &v)));
         } else {
             let t = human();
+            crate::upkeep::told::prints(&t);
             let ctx = context_text(args);
             let text = [ctx.as_str(), t.trim_end_matches('\n'), line.as_str()]
                 .iter()
@@ -502,6 +506,7 @@ pub(crate) fn out(args: &Args, v: &Value, human: impl FnOnce() -> String) {
         println!("{}", pretty(&with_context(args, v)));
     } else {
         let t = human();
+        crate::upkeep::told::prints(&t);
         let ctx = context_text(args);
         if !ctx.is_empty() {
             println!("{ctx}");

@@ -63,6 +63,8 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
     // Everything after the record is best effort within the budget: the write to the log,
     // the flag's part of the turn, the guard table. What is skipped stays due (see `turn_spool`).
     let (mut say, written) = crate::upkeep::catch_up::catch_up(&mut cx, budget);
+    // The harness shows nobody the standard error of a hook that went well.
+    say.human.extend(crate::project::kept::to_say());
     if args.has("json") {
         let ev = written
             .iter()
@@ -80,6 +82,7 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
         if recorded && !on_old {
             let space = file.as_ref().and_then(|f| f.space.as_deref());
             notice = crate::session::notice::given(&mut cx, space);
+            say.human.extend(crate::project::kept::to_say());
         }
         let mut out = json!({});
         if !notice.is_empty() {

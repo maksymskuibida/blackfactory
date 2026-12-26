@@ -4,6 +4,7 @@
 //! this machine goes on where it is and gives no line up. Nothing is committed on the branch checked out, and no other
 //! file of it is carried: the report names those of the factory that differ.
 
+use super::report::Short;
 use super::sides::{begins, is_history};
 use super::{Rewritten, Run, MOVE_MS, RETRIES};
 use crate::events::Place;
@@ -70,6 +71,65 @@ fn logs_here(f: &Factory) -> Vec<(String, Project, Place)> {
         Some((format!("{}{below}", f.prefix), q, place))
     })
     .collect()
+}
+
+/// The logs here that hold fewer lines than this machine's head counts, each with what is wrong and the copy that holds the
+/// missing lines, if a step made one. A machine without the key counts none. One that cannot be read is left to the
+/// commands that rest on it.
+pub(super) fn short(f: &Factory) -> Vec<Short> {
+    if crate::reader::is_reader(f.p) {
+        return Vec::new();
+    }
+    let one = |(log, p, place): (String, Project, Place)| {
+        let head = events::read_head_at(&p, place)?;
+        let text = text_here(&p, place);
+        let lines = text.split(|b| *b == b'\n').filter(|l| !l.is_empty());
+        if lines.count() as u64 >= head.count {
+            return None;
+        }
+        let found = events::load_whole(&p, place).ok()?;
+        let is_short = crate::log::damage::is_short(&p, place, &found);
+        let why = found.head_error.filter(|_| is_short)?;
+        Some(Short {
+            log,
+            why,
+            last: head.last_hash,
+            is_over: false,
+        })
+    };
+    logs_here(f).into_iter().filter_map(one).collect()
+}
+
+fn text_here(p: &Project, place: Place) -> Vec<u8> {
+    let text = events::whole_text(p, place).map(|(text, _)| text);
+    text.unwrap_or_default()
+}
+
+/// The logs that are short after a sync, and those of `before` that are not any more, though the last line that this machine
+/// counted did not come back: the lines of the remote took its place, and nothing else says that it is gone.
+pub(super) fn short_after(f: &Factory, before: Vec<Short>) -> Vec<Short> {
+    let mut out = short(f);
+    let here = logs_here(f);
+    for mut one in before {
+        if out.iter().any(|now| now.log == one.log) {
+            continue;
+        }
+        let Some((_, p, place)) = here.iter().find(|(log, ..)| *log == one.log) else {
+            continue;
+        };
+        let text = text_here(p, *place);
+        let text = String::from_utf8_lossy(&text);
+        // A line that a join wrote anew keeps its first seal.
+        let is_last = |l: &str| {
+            let line: serde_json::Value = serde_json::from_str(l).unwrap_or_default();
+            line["h"] == one.last.as_str()
+        };
+        if !text.lines().any(is_last) && !seals(Some(&text)).contains(&one.last) {
+            one.is_over = true;
+            out.push(one);
+        }
+    }
+    out
 }
 
 /// The bytes of a log here, none when there is no such file. One that is there and cannot be read is a "no": taken for an

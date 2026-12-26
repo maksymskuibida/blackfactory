@@ -14,6 +14,7 @@ use crate::flow::decide::{
 };
 use crate::log::kinds::flow::CHECKS;
 use crate::log::kinds::{Flow, Human, Name, Verify};
+use crate::store::accepted::RAW;
 use crate::strings::t;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -247,8 +248,9 @@ impl<'a> Reader<'a> {
                 entry: key("entry"),
             }),
             Flow::PolicyNoticed => {
-                // A line of an older engine, or about a very large text, holds the hash alone. What is not known is not shown.
-                let now = s(ev, "text").to_string();
+                // A line of an older engine, or about a very large text, holds the hash alone, which then stands for the text.
+                let hash = || [RAW, s(ev, "hash")].concat();
+                let now = ev["text"].as_str().map_or_else(hash, str::to_string);
                 let was = std::mem::replace(&mut self.policy, now.clone());
                 let text = EntryText {
                     kind: "policy".into(),

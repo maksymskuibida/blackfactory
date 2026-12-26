@@ -510,3 +510,327 @@ fn a_changed_submodule_in_the_way_is_said_in_words() {
         as_printed(&c, &what);
     }
 }
+
+const ELSEWHERE: &[&str] = &["conflict", "written over", "merge", "merge ended", "rebase", "away", "refused"];
+
+in_parts! {
+    a_no_about_something_else_names_the_commits_that_go [a b c d] => check_what_still_goes;
+}
+
+/// Put the clone into a state in which a sync says "no" about something else than its commits.
+fn into_a_no(c: &Clone, how: &str, one: &str) {
+    let n = c.net;
+    match how {
+        "conflict" => {
+            put(&n.fx.root, one, "# Theirs\n");
+            n.fx.must(&["sync"]);
+            put(&c.root, one, "# Mine\n");
+        }
+        "written over" => {
+            put(&n.fx.root, "new.txt", "theirs\n");
+            n.fx.commit_all("new");
+            n.fx.must(&["sync"]);
+            put(&c.root, "new.txt", "mine too\n");
+        }
+        "merge" | "merge ended" => {
+            c.git(&["checkout", "-q", "-b", "side", "HEAD~1"]);
+            c.commit("side.txt", "side\n", "Side");
+            c.git(&["checkout", "-q", "main"]);
+            c.git(&["merge", "-q", "--no-ff", "--no-commit", "side"]);
+        }
+        "rebase" => {
+            c.git(&["checkout", "-q", "-b", "side", "HEAD~1"]);
+            c.commit("private.txt", "another\n", "Side");
+            c.git(&["checkout", "-q", "main"]);
+            let mut rebase = std::process::Command::new("git");
+            let done = rebase.args(["-c", "user.name=T", "-c", "user.email=t@t", "rebase", "-q", "side"]);
+            assert!(!done.current_dir(&c.root).output().unwrap().status.success());
+        }
+        "away" => fs::rename(n.bare(), n.tmp.path().join("away.git")).unwrap(),
+        "refused" => {
+            use std::os::unix::fs::PermissionsExt;
+            let hook = n.bare().join("hooks/pre-receive");
+            fs::create_dir_all(hook.parent().unwrap()).unwrap();
+            fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        other => panic!("{other}"),
+    }
+}
+
+/// The steps of that "no". Gives the words of the sync behind them.
+fn out_of_it(c: &Clone, how: &str, one: &str) -> Vec<String> {
+    let n = c.net;
+    match how {
+        "conflict" => {
+            put(&c.root, one, "# Both\n");
+            return vec!["sync".into(), "--solved".into(), n.tip()];
+        }
+        "written over" => fs::rename(c.root.join("new.txt"), c.root.join("own.txt")).unwrap(),
+        "merge" => drop(c.git(&["merge", "--abort"])),
+        "merge ended" => drop(c.git(&["commit", "-q", "-m", "Merged"])),
+        "rebase" => drop(c.git(&["rebase", "--abort"])),
+        "away" => fs::rename(n.tmp.path().join("away.git"), n.bare()).unwrap(),
+        _ => fs::remove_file(n.bare().join("hooks/pre-receive")).unwrap(),
+    }
+    vec!["sync".into()]
+}
+
+/// The "no" is about something else, and its last step sends the commits of the branch. It names the one with a product file
+/// and prints how to keep it back. With that command nothing of it goes, and nothing of it is lost.
+fn check_what_still_goes(part: Part) {
+    let mut rows = Vec::new();
+    for key in [false, true] {
+        for private in [true, false] {
+            rows.extend(ELSEWHERE.iter().map(|how| (key, private, *how)));
+        }
+    }
+    for (key, private, how) in part.cells(rows) {
+        if !private && how == "rebase" {
+            continue;
+        }
+        let what = format!("key {key}, private {private}, {how}");
+        let n = net();
+        let c = n.clone("c", key, &[]);
+        let (one, mine) = (n.record("one.md"), n.record("mine.md"));
+        match private {
+            true => {
+                put(&c.root, &mine, "# Mine\n");
+                c.git(&["add", &mine]);
+                c.commit("private.txt", "mine\n", "Private work")
+            }
+            false => c.commit(&mine, "# Mine\n", "My record"),
+        };
+        into_a_no(&c, how, &one);
+        let no = c.run(&["sync"], "");
+        assert_eq!(no.code, 2, "{what}: {}", no.all());
+        assert_four_parts(&no.all());
+        let said = no.stderr.contains("which bring files that are not the factory's");
+        assert_eq!(said, private, "{what}: {}", no.all());
+        if !private {
+            assert!(!no.stderr.contains("My record"), "{what}: {}", no.all());
+            continue;
+        }
+        assert!(no.stderr.contains("Private work"), "{what}: {}", no.all());
+        if how.starts_with("merge") || how == "rebase" {
+            // Nothing says yet what the branch will hold, so no command is printed, and a look names the commits.
+            assert!(!no.stderr.contains("reset --soft"), "{what}: {}", no.all());
+            assert!(no.stderr.contains("run `bf sync --check` before"), "{what}: {}", no.all());
+            out_of_it(&c, how, &one);
+            let look = c.run(&["sync", "--check"], "");
+            assert!(look.code == 0 && look.stdout.contains("Private work"), "{what}: {}", look.all());
+            continue;
+        }
+        let command = printed(&no.stderr, "test ").into_iter().find(|p| p.contains("reset --soft"));
+        let command = command.unwrap_or_else(|| panic!("{what}: {}", no.all()));
+        let again = out_of_it(&c, how, &one);
+        assert!(command.contains("merge-base --is-ancestor"), "{what}: {command}");
+        let tip = n.tip();
+        let (head, files) = (rev(&c.root, "HEAD"), c.files());
+        runs(&c, &command);
+        assert_eq!(c.files(), files, "{what}: the command changed a file");
+        assert!(c.git(&["branch", "--contains", &head]).contains("kept-"), "{what}");
+        let mut o = c.run(&again.iter().map(String::as_str).collect::<Vec<_>>(), "");
+        for _ in 0..2 {
+            if o.code == 0 {
+                break;
+            }
+            assert!(o.stderr.contains("have changes that no commit holds"), "{what}: {}", o.all());
+            runs(&c, &printed(&o.stderr, "git -C")[0]);
+            o = c.run(&again.iter().map(String::as_str).collect::<Vec<_>>(), "");
+        }
+        assert_eq!(o.code, 0, "{what}: {}", o.all());
+        only_the_factorys_went(&n.bare(), &tip, &what);
+        assert_eq!(git(&n.bare(), &["show", &format!("main:{mine}")]), "# Mine", "{what}");
+        if how == "conflict" {
+            assert_eq!(git(&n.bare(), &["show", &format!("main:{one}")]), "# Both", "{what}");
+        }
+    }
+}
+
+/// A "no" whose own steps set the commit aside says it once, and a look says the same as the sync.
+#[test]
+fn the_commits_that_go_are_not_said_beside_the_way_past_them() {
+    let n = net();
+    let c = n.clone("c", false, &[]);
+    c.commit("private.txt", "mine\n", "Private work");
+    c.git(&["checkout", "-q", "-b", "side", "HEAD~1"]);
+    c.commit("side.txt", "side\n", "Side");
+    c.git(&["checkout", "-q", "main"]);
+    c.git(&["merge", "-q", "--no-ff", "--no-commit", "side"]);
+    assert_eq!(c.no(&["sync"]).stderr, c.no(&["sync", "--check"]).stderr);
+    c.git(&["merge", "--abort"]);
+    put(&c.root, "app.txt", "half done\n");
+    n.first_writes("three.md");
+    let no = c.no(&["sync"]);
+    assert_eq!(no.stderr.matches("Private work").count(), 1, "{}", no.all());
+    assert!(!no.stderr.contains("Beside this"), "{}", no.all());
+}
+
+/// The command acts on the branch that is checked out, so nothing is printed while that is another one than the state branch.
+#[test]
+fn no_command_is_printed_that_would_move_another_branch() {
+    for how in ["rebase of side", "merge on side", "merge on none"] {
+        let n = net();
+        let c = n.clone("c", false, &[]);
+        c.git(&["checkout", "-q", "-b", "up", "main"]);
+        c.commit("app.txt", "up\n", "Up");
+        c.git(&["checkout", "-q", "-b", "side", "main"]);
+        c.commit("app.txt", "side\n", "Side");
+        c.git(&["checkout", "-q", "main"]);
+        c.commit("private.txt", "mine\n", "Private work");
+        c.git(&["checkout", "-q", if how == "merge on none" { "--detach" } else { "side" }]);
+        let mut words = vec!["-c", "user.name=T", "-c", "user.email=t@t"];
+        words.extend(if how == "rebase of side" { ["rebase", "up"] } else { ["merge", "up"] });
+        if how == "merge on none" {
+            c.commit("app.txt", "none\n", "None");
+        }
+        let done = std::process::Command::new("git").args(&words).current_dir(&c.root).output().unwrap();
+        assert!(!done.status.success(), "{how}");
+        let no = c.no(&["sync"]);
+        assert!(no.stderr.contains("is not finished"), "{how}: {}", no.all());
+        assert!(!no.stderr.contains("Beside this") && !no.stderr.contains("reset --soft"), "{how}: {}", no.all());
+    }
+}
+
+/// A commit that brings no file which is not the factory's is not named as one that does.
+#[test]
+fn a_commit_without_a_product_file_of_its_own_is_not_named() {
+    for how in ["log", "empty", "pull", "pull and more", "pull that drops"] {
+        let n = net();
+        let c = n.clone("c", false, &[]);
+        match how {
+            "log" => {
+                let log = n.fx.project().log_path();
+                let log = log.strip_prefix(&n.fx.root).unwrap().to_str().unwrap().to_string();
+                let text = fs::read_to_string(c.root.join(&log)).unwrap();
+                c.commit(&log, &format!("{text}{{}}\n"), "Own work");
+            }
+            "empty" => drop(c.git(&["commit", "-q", "--allow-empty", "-m", "Own work"])),
+            _ => {
+                c.commit(&n.record("mine.md"), "# Mine\n", "My record");
+                put(&n.fx.root, "theirs.txt", "theirs\n");
+                n.fx.commit_all("theirs");
+                n.fx.must(&["sync"]);
+                c.git(&["fetch", "-q"]);
+                c.git(&["merge", "-q", "--no-ff", "--no-commit", "origin/main"]);
+                if how == "pull and more" {
+                    put(&c.root, "private.txt", "mine\n");
+                    c.git(&["add", "private.txt"]);
+                }
+                if how == "pull that drops" {
+                    c.git(&["rm", "-q", "-f", "theirs.txt"]);
+                }
+                c.git(&["commit", "-q", "-m", "Own work"]);
+            }
+        }
+        fs::rename(n.bare(), n.tmp.path().join("away.git")).unwrap();
+        let no = c.no(&["sync"]);
+        assert_eq!(no.stderr.contains("Own work"), how.starts_with("pull "), "{how}: {}", no.all());
+        assert_eq!(no.stderr.contains("Beside this"), how.starts_with("pull "), "{how}: {}", no.all());
+    }
+}
+
+/// After the "no" another branch was checked out, or the branch went on without the commit that the command goes back to.
+#[test]
+fn the_command_does_nothing_when_the_branch_has_moved() {
+    let n = net();
+    let c = n.clone("c", false, &[]);
+    c.commit("private.txt", "mine\n", "Private work");
+    fs::rename(n.bare(), n.tmp.path().join("away.git")).unwrap();
+    let no = c.no(&["sync"]);
+    let command = printed(&no.stderr, "test ").into_iter().find(|p| p.contains("reset --soft")).unwrap();
+    for moved in [false, true] {
+        match moved {
+            true => drop(c.git(&["reset", "-q", "--hard", "HEAD~2"])),
+            // Another branch that holds that commit too is not the one that is meant.
+            false => drop(c.git(&["checkout", "-q", "-b", "side"])),
+        }
+        let (head, branches) = (rev(&c.root, "HEAD"), c.git(&["branch"]));
+        let done = std::process::Command::new("sh").args(["-c", &command]).output().unwrap();
+        assert!(!done.status.success(), "{moved}");
+        assert_eq!((rev(&c.root, "HEAD"), c.git(&["branch"])), (head, branches), "{moved}");
+        c.git(&["checkout", "-q", "main"]);
+    }
+}
+
+/// The state branch is rebased onto an older commit: a command that goes back to the remote's would delete what that brought.
+#[test]
+fn no_command_is_printed_while_the_state_branch_is_rebased() {
+    let n = net();
+    let c = n.clone("c", false, &[]);
+    c.commit("app.txt", "mine\n", "Private work");
+    c.git(&["checkout", "-q", "-b", "up", "HEAD~2"]);
+    c.commit("app.txt", "up\n", "Up");
+    c.git(&["checkout", "-q", "main"]);
+    let words = ["-c", "user.name=T", "-c", "user.email=t@t", "rebase", "--onto", "up", "main~1", "main"];
+    let done = std::process::Command::new("git").args(words).current_dir(&c.root).output().unwrap();
+    assert!(!done.status.success());
+    let no = c.no(&["sync"]);
+    assert!(no.stderr.contains("Private work") && no.stderr.contains("`bf sync --check`"), "{}", no.all());
+    assert!(!no.stderr.contains("reset"), "{}", no.all());
+}
+
+/// The new commit of a submodule is no file of the factory's, also when git is told to look away from it.
+#[test]
+fn a_submodule_that_git_ignores_is_named() {
+    let n = net();
+    let sub = n.fx.root.join("sub");
+    git(&n.fx.root, &["init", "-q", "-b", "main", "sub"]);
+    git(&sub, &["commit", "-q", "--allow-empty", "-m", "one"]);
+    put(&n.fx.root, ".gitmodules", "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n");
+    git(&n.fx.root, &["add", "-f", "sub", ".gitmodules"]);
+    git(&n.fx.root, &["commit", "-q", "-m", "a submodule"]);
+    n.fx.must(&["sync"]);
+    let c = n.clone("c", false, &[]);
+    let head = rev(&c.root, "HEAD");
+    c.git(&["update-index", "--cacheinfo", &format!("160000,{head},sub")]);
+    c.git(&["commit", "-q", "-m", "Own work"]);
+    c.git(&["config", "submodule.sub.ignore", "all"]);
+    fs::rename(n.bare(), n.tmp.path().join("away.git")).unwrap();
+    let no = c.no(&["sync"]);
+    assert!(no.stderr.contains("Beside this") && no.stderr.contains("Own work"), "{}", no.all());
+}
+
+/// `n` commits with a product file each, made in one call.
+fn many(c: &Clone, n: usize) {
+    use std::io::Write;
+    let mut text = String::new();
+    for i in 0..n {
+        let from = if i == 0 { "from refs/heads/main^0\n" } else { "" };
+        let of = format!("commit refs/heads/main\ncommitter T <t@t> {} +0000\n", 1_800_000_000 + i);
+        text += &format!("{of}data 4\nMine\n{from}M 100644 inline private.txt\ndata {}\n{i}\n", i.to_string().len());
+    }
+    let mut git = std::process::Command::new("git");
+    git.args(["fast-import", "--quiet"]).current_dir(&c.root).stdin(std::process::Stdio::piped());
+    let mut child = git.spawn().unwrap();
+    child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+    assert!(child.wait().unwrap().success());
+    c.git(&["reset", "-q", "--hard"]);
+}
+
+#[test]
+fn only_the_newest_of_many_commits_are_named() {
+    let n = net();
+    let c = n.clone("c", false, &[]);
+    many(&c, 30);
+    fs::rename(n.bare(), n.tmp.path().join("away.git")).unwrap();
+    let no = c.no(&["sync"]);
+    assert_eq!(no.stderr.matches(" Mine").count(), 20, "{}", no.all());
+    assert!(no.stderr.contains("and 10 older ones"), "{}", no.all());
+}
+
+/// One call of git looks at all the commits, so that many of them hold up no end of a turn.
+#[test]
+fn timing_many_commits_do_not_hold_up_a_no() {
+    let n = net();
+    let c = n.clone("c", false, &[]);
+    many(&c, 1500);
+    fs::rename(n.bare(), n.tmp.path().join("away.git")).unwrap();
+    let start = std::time::Instant::now();
+    let no = c.run(&["sync"], "");
+    let took = start.elapsed();
+    println!("{} ms", took.as_millis());
+    assert!(no.stderr.contains("and 1480 older ones"), "{}", no.all());
+    assert!(took.as_millis() < 2000, "{took:?}");
+}

@@ -333,6 +333,11 @@ impl Run<'_, '_> {
         if paths.is_empty() {
             return Ok(Vec::new());
         }
+        // Before the first commit all that is staged differs.
+        let against = match self.f.commit_of("HEAD")? {
+            Some(head) => head,
+            None => self.empty()?,
+        };
         let raw = self.f.list(&over(
             &[
                 "diff",
@@ -341,7 +346,7 @@ impl Run<'_, '_> {
                 "-z",
                 "--no-abbrev",
                 "--no-renames",
-                "HEAD",
+                &against,
             ],
             paths,
         ))?;

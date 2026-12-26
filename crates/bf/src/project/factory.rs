@@ -171,6 +171,24 @@ impl<'a> Factory<'a> {
         Ok(o.ok.then_some(o.stdout))
     }
 
+    /// The bytes of a blob as they are.
+    pub fn bytes_of(&self, id: &str) -> R<Vec<u8>> {
+        let size = self.must(&["cat-file", "-s", id])?;
+        let mut bytes = Vec::new();
+        let args = ["cat-file", "blob", id];
+        gitx::stream(&self.top, &args, String::new(), |out| {
+            std::io::Read::read_to_end(out, &mut bytes).map(|_| ())
+        })?;
+        // How the call ended is not known, but how long the text is.
+        match bytes.len().to_string() == size {
+            true => Ok(bytes),
+            false => Err(err(crate::strings::t(
+                "sync.git_failed",
+                &[("args", &args.join(" ")), ("why", "")],
+            ))),
+        }
+    }
+
     /// The text of a file in a commit, or `None` when the commit holds no such file.
     pub fn blob(&self, commit: &str, path: &str) -> R<Option<String>> {
         let spec = format!("{commit}:{path}");

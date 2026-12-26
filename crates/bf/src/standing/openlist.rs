@@ -7,10 +7,11 @@
 
 use super::pagedata::Entry;
 use crate::facts::gather::Gathered;
-use crate::flow::decide::{ChangeKind, Note, Open, OpenChange, Standing};
+use crate::flow::decide::{ChangeKind, Ev, Note, Open, OpenChange, Standing};
 use crate::state::flow::{Decoded, EntryText};
 use crate::state::snapshot::{take, Snap};
 use crate::state::way::split;
+use crate::store::accepted::is_raw;
 use crate::strings::t;
 
 /// The id of an open change as the lists show it.
@@ -24,6 +25,8 @@ pub struct Lists {
     /// The ids of the entries filed without the human that the open list shows: what the gate records as
     /// shown, so that the human's approval of the gate covers them.
     pub shown: Vec<String>,
+    /// The edits of the policy on the open list whose text cannot be shown. No approval covers them.
+    pub without_text: Vec<String>,
 }
 
 /// The text kept for a promise with this fingerprint: by a gate that was opened with it, newest first, or by the
@@ -144,15 +147,23 @@ fn folds_shown(parts: &[(String, String)]) -> Vec<String> {
     shown.map(|x| ["    ", x].concat()).collect()
 }
 
-/// Both texts of an open change, for a list in the terminal, and the folds of any other entry.
+/// Both texts of an open change, for a list in the terminal, that the text of an edit of the policy is missing, and the folds of
+/// any other entry.
 pub fn both_texts(e: &Entry) -> Vec<String> {
     if e.kind == "rules" {
         return rule_texts(e);
     }
-    let Some(id) = e.id.strip_prefix(CHANGE_PREFIX) else {
-        return folds_shown(&e.parts);
-    };
     let of = |name: &str| e.parts.iter().find(|(n, _)| n == name).map(|(_, v)| v);
+    let Some(id) = e.id.strip_prefix(CHANGE_PREFIX) else {
+        let gone = t("flowcmd.entry.policy_gone", &[]);
+        return match of("now").filter(|text| e.kind == "policy" && text.starts_with(&gone)) {
+            Some(text) => vec![t(
+                "flowcmd.entry.without_text",
+                &[("id", &e.id), ("text", text)],
+            )],
+            None => folds_shown(&e.parts),
+        };
+    };
     [
         ("was", "flowcmd.entry.text_was"),
         ("now", "flowcmd.entry.text_now"),
@@ -175,6 +186,21 @@ fn policy_sentence(e: &EntryText) -> String {
     }
 }
 
+/// Whether an entry is about an edit of the policy whose text cannot be shown.
+pub fn is_without_text(e: &EntryText) -> bool {
+    e.kind == "policy" && is_raw(Some(&e.now))
+}
+
+/// A text of the policy as the human reads it. One that is not there to show, or that is empty, is said to be so: beside
+/// the text before, a missing one would pass for no change.
+fn policy_text(text: &str, empty: &str) -> String {
+    match text {
+        _ if is_raw(Some(text)) => t("flowcmd.entry.policy_gone", &[]),
+        _ if text.trim().is_empty() => t(empty, &[]),
+        _ => text.to_string(),
+    }
+}
+
 /// An entry filed without the human as a line of a page.
 pub fn filed_entry(id: &str, text: Option<&EntryText>, redo: bool) -> Entry {
     let default = EntryText::default();
@@ -190,11 +216,21 @@ pub fn filed_entry(id: &str, text: Option<&EntryText>, redo: bool) -> Entry {
         ("undo".to_string(), e.undo.clone()),
         ("cost".to_string(), e.cost.clone()),
     ];
-    if !(e.was.is_empty() && e.now.is_empty()) {
-        // The human may not have answered the last edit of the policy, so its text is not called approved.
-        let before = if e.kind == "policy" { "before" } else { "was" };
-        parts.insert(0, (before.to_string(), e.was.clone()));
-        parts.insert(1, ("now".to_string(), e.now.clone()));
+    // An empty policy is a text too: without a word about it the human would be asked about nothing.
+    if e.kind == "policy" || !(e.was.is_empty() && e.now.is_empty()) {
+        let policy_now = || policy_text(&e.now, "flowcmd.entry.policy_empty");
+        let (before, was, now) = match e.kind.as_str() {
+            // The human may not have answered the last edit of the policy, so its text is not called approved. The first
+            // edit has no text before it.
+            "policy" if e.was.is_empty() => ("before", String::new(), policy_now()),
+            "policy" => {
+                let was = policy_text(&e.was, "flowcmd.entry.policy_was_empty");
+                ("before", was, policy_now())
+            }
+            _ => ("was", e.was.clone(), e.now.clone()),
+        };
+        parts.insert(0, (before.to_string(), was));
+        parts.insert(1, ("now".to_string(), now));
     }
     if redo {
         parts.push(("state".into(), t("flowcmd.entry.redo_asked", &[])));
@@ -212,6 +248,33 @@ pub fn filed_entry(id: &str, text: Option<&EntryText>, redo: bool) -> Entry {
     }
 }
 
+/// Name the newest edit of the policy on the list beside each text that cannot be shown, when that one can be.
+fn name_later_edit(g: &Gathered, open: &mut [Entry]) {
+    let edits = g.log.events.iter().filter_map(|e| match e {
+        Ev::PolicyEdited { id } => Some(id.clone()),
+        _ => None,
+    });
+    let gone = t("flowcmd.entry.policy_gone", &[]);
+    let shows = |e: &Entry| e.parts.iter().any(|(n, v)| n == "now" && *v != gone);
+    let on_list: Vec<String> = edits
+        .filter(|id| open.iter().any(|e| e.id == *id))
+        .collect();
+    let Some(last) = on_list.last() else {
+        return;
+    };
+    if !open.iter().any(|e| e.id == *last && shows(e)) {
+        return;
+    }
+    for e in open.iter_mut().filter(|e| on_list.contains(&e.id)) {
+        for (_, text) in e.parts.iter_mut().filter(|(n, v)| n == "now" && *v == gone) {
+            *text = t(
+                "flowcmd.entry.policy_later",
+                &[("text", &gone), ("id", last)],
+            );
+        }
+    }
+}
+
 /// The open list and the notes the standing says, with their words.
 pub fn lists(g: &Gathered, st: &Standing) -> Lists {
     let now = take(&g.pages).unwrap_or_default();
@@ -224,8 +287,12 @@ pub fn lists(g: &Gathered, st: &Standing) -> Lists {
                 }
             }
             Open::Entry(id) => {
-                out.open.push(filed_entry(id, g.log.entries.get(id), false));
-                out.shown.push(id.clone());
+                let text = g.log.entries.get(id);
+                out.open.push(filed_entry(id, text, false));
+                match text.is_some_and(is_without_text) {
+                    true => out.without_text.push(id.clone()),
+                    false => out.shown.push(id.clone()),
+                }
             }
             Open::Redo(id) => {
                 out.open.push(filed_entry(id, g.log.entries.get(id), true));
@@ -233,6 +300,7 @@ pub fn lists(g: &Gathered, st: &Standing) -> Lists {
             }
         }
     }
+    name_later_edit(g, &mut out.open);
     for note in &st.notes {
         match note {
             Note::Fix { id, from, to } => {
@@ -276,7 +344,7 @@ pub fn lists(g: &Gathered, st: &Standing) -> Lists {
 mod tests {
     use super::*;
     use crate::facts::gather::parse_records;
-    use crate::flow::decide::{decide, Act, Content, Ev, GateKind, JudgeMode, VerdictKind};
+    use crate::flow::decide::{decide, Act, Content, GateKind, JudgeMode, VerdictKind};
     use crate::state::flow::{Opened, VerdictText};
 
     const V1: &str = "# R\n\n- N-1 | promise | One.\n  more: detail\n- N-2 | promise | Two.\n";

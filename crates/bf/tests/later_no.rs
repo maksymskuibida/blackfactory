@@ -302,6 +302,143 @@ fn a_no_to_another_gate_takes_nothing_back() {
     }
 }
 
+const YES: &str = "Yes, I approve the gate plan.";
+
+/// The gate plan waits for the word, and the gate look is in this state.
+fn beside_look(state: &str) -> Fx {
+    let fx = opened();
+    show(&fx, Way::Word);
+    fx.must(&["gate", "open", "look", "--kind", "look"]);
+    if state != "waiting_page" {
+        fx.must(&["page", "set", "gate-look", "https://example.com/pages/look"]);
+    }
+    if state == "approved" {
+        fx.human("I approve the gate look.");
+        fx.must(&["word", "--gate", "look", "--quote", "I approve the gate look."]);
+    }
+    assert_eq!(row(&fx, "look")["state"], state);
+    fx
+}
+
+/// A plain no to another gate is no no to this one, in whatever state the other is, whether the message is quoted for this
+/// gate or stands behind an older yes.
+#[test]
+fn a_plain_no_to_another_gate_is_about_that_gate_in_any_state() {
+    for state in ["waiting_page", "waiting_word", "approved"] {
+        for text in [
+            "No. The gate look is not approved.",
+            "No, the gate look is not approved.",
+            "No.\nThe gate look is not approved.",
+            "The look gate isn\u{2019}t approved yet.",
+            "No! I do not approve the gate `look`.",
+            "look: not yet.",
+        ] {
+            let fx = beside_look(state);
+            fx.human(YES);
+            fx.human(text);
+            for command in [["word", "--gate"], ["gate", "approve"]] {
+                let o = fx.bf(&[&command[..], &["plan", "--quote", text]].concat());
+                assert_eq!(o.code, 2, "{state}, {text}: {}", o.all());
+                assert_eq!(row(&fx, "plan")["state"], "waiting_word", "{state}, {text}: {}", o.all());
+            }
+            let o = fx.bf(&["word", "--gate", "plan", "--quote", YES]);
+            assert_eq!(o.code, 0, "{state}, {text}: {}", o.all());
+            assert_eq!(row(&fx, "plan")["state"], "approved", "{state}, {text}");
+            assert_eq!(row(&fx, "look")["state"], state, "{text}");
+        }
+        for text in ["Approved.", "No problem, I approve the gate plan."] {
+            let fx = beside_look(state);
+            fx.human(text);
+            fx.must(&["word", "--gate", "plan", "--quote", text]);
+        }
+    }
+}
+
+/// Whatever else such a message holds, the older yes is refused as it was before that rule: a no that can be about this gate
+/// too, a change on a line of its own, and a bare "No" beside a yes to the other gate.
+#[test]
+fn a_no_that_is_not_only_about_another_gate_still_takes_the_yes_back() {
+    let all = ["waiting_page", "waiting_word", "approved"];
+    let not_waiting = ["waiting_page", "approved"];
+    let of = |states: &[&'static str], texts: &[&'static str]| {
+        let each = states.iter().flat_map(|s| texts.iter().map(|t| (*s, *t)));
+        each.collect::<Vec<_>>()
+    };
+    let everywhere = of(&all, &[
+        "Thanks.\nRename the button.",
+        "Looks good.\nAdd a footer.",
+        "I do not want RP-1.\nStop.",
+        "No. And the gate look is not approved.",
+        "No. Neither the gate look nor this one is approved.",
+        "No. The gate look is fine.",
+        "No gate is approved. The gate look is not approved.",
+        "The gate look is not approved. Rename the button.",
+        "The gates plan and look are not approved.",
+        "Yes, but rename the button. The gate look is not approved.",
+        "I do not approve this. The gate look is not approved.",
+    ]);
+    let elsewhere = of(&not_waiting, &[
+        "I approved the gate look but not this one.",
+        "The gate look is fine but this one is not approved.",
+        "No, and the gate look is not approved either.",
+        "Wait until the look gate is approved.",
+        "Wait for the gate look.",
+        "The gate look is fine. No.",
+        "The gate look is not approved. No.",
+        "The gate look is not approved.\nNo.",
+        "No. The gate look is not approved. No.",
+        "look: no. No.",
+        "No, have another look at the look gate again.",
+        "Is the gate look not approved? Wait.",
+    ]);
+    for (state, text) in everywhere.into_iter().chain(elsewhere) {
+        let fx = beside_look(state);
+        fx.human(YES);
+        fx.human(text);
+        let o = fx.bf(&["word", "--gate", "plan", "--quote", YES]);
+        assert_eq!(o.code, 2, "{state}, {text}: {}", o.all());
+        assert!(o.stderr.contains(TOLD), "{state}, {text}: {}", o.all());
+        assert_eq!(row(&fx, "plan")["state"], "turned_down", "{state}, {text}");
+    }
+    for text in ["Thanks.\nRename the button.", "No. And the gate look is not approved."] {
+        let fx = with_a_list();
+        fx.human("Keep D-1.");
+        fx.human(text);
+        let o = fx.bf(&["word", "--keep", "D-1", "--quote", "Keep D-1."]);
+        assert_eq!(o.code, 2, "{text}: {}", o.all());
+    }
+}
+
+/// The refusal names the other gate, and once its page is linked a new no is recorded there alone.
+#[test]
+fn the_refusal_of_a_no_to_another_gate_names_that_gate() {
+    let no = "No. The gate look is not approved.";
+    let fx = beside_look("waiting_page");
+    fx.human(no);
+    let o = fx.bf(&["word", "--gate", "plan", "--quote", no]);
+    assert_four_parts(&o.stderr);
+    assert!(o.stderr.contains("only about the gate `look`") && o.stderr.contains("Nothing is recorded"), "{}", o.stderr);
+    fx.must(&["page", "set", "gate-look", "https://example.com/pages/look"]);
+    fx.human(no);
+    assert_eq!(fx.bf(&["word", "--gate", "look", "--quote", no]).code, 2);
+    assert_eq!(row(&fx, "look")["state"], "turned_down");
+    assert_eq!(row(&fx, "plan")["state"], "waiting_word");
+}
+
+/// An approved gate takes no no any more, so no step tells to record one there, and the step that is told works.
+#[test]
+fn the_refusal_of_a_no_to_an_approved_gate_names_a_step_that_works() {
+    let no = "No. The gate look is not approved.";
+    let fx = beside_look("approved");
+    fx.human(no);
+    let o = fx.bf(&["word", "--gate", "plan", "--quote", no]);
+    assert_four_parts(&o.stderr);
+    assert!(o.stderr.contains("approved already") && !o.stderr.contains("bf word --gate look"), "{}", o.stderr);
+    assert!(o.stderr.contains("bf gate open look"), "{}", o.stderr);
+    fx.must(&["gate", "open", "look", "--kind", "look"]);
+    assert_eq!(row(&fx, "plan")["state"], "waiting_word");
+}
+
 /// A question behind a yes is on record as a no, although a question alone takes nothing back. The older yes is refused with
 /// its words, and no try writes a line.
 #[test]
@@ -326,7 +463,7 @@ fn decide_on_tabs(fx: &Fx) {
 }
 
 /// An approved plan, then a new promise and two decisions on the list that the human was shown, and a strict judge.
-fn with_a_list() -> Fx {
+pub fn with_a_list() -> Fx {
     let fx = opened();
     show(&fx, Way::Word);
     let command = yes(&fx, Way::Word);

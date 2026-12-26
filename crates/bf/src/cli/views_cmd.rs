@@ -5,7 +5,7 @@ use super::{out, Args};
 use crate::around::checklist::{self};
 use crate::around::policy::{self, Seen};
 use crate::around::view::{
-    facts, gate_rows, log_values, notice, policy_seen, view, view_for, View,
+    content_of_the_gate, facts, gate_rows, log_values, notice, policy_seen, view, view_for, View,
 };
 use crate::around::{limits, progress, space_rules, wake, way};
 use crate::context::caller::who::{under_another, Who};
@@ -202,7 +202,11 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
     shown(args, cx, &mut v, Prints::Words);
     let ignored = cx.state()?.ignored.clone();
     // The count the panel polls: it reads the rest again only when this changes.
-    let count = log_values(cx).len();
+    let events = log_values(cx);
+    let count = events.len();
+    let approved = content_of_the_gate(&events).filter(|_| v.standing.final_approved);
+    let trunk = approved.map(|c| crate::flowcmd::on_commit::fetched_beside(&p, c));
+    let trunk = trunk.unwrap_or_default();
     let line = crate::reader::mark(&p, &progress::progress(&v.standing));
     let bad_log = crate::upkeep::take::workspace_line(&p);
     let value = json!({
@@ -213,6 +217,7 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
         "open": v.data["open"],
         "notes": v.data["notes"],
         "commits": v.data["commits"],
+        "trunk": trunk,
         "gates": gate_rows(&v.standing),
         "design_approved": v.standing.design_approved,
         "final_approved": v.standing.final_approved,
@@ -227,7 +232,8 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
         let mut all = vec![line.clone()];
         all.extend(bad_log.clone());
         let commits = commit_lines(&v.data);
-        all.extend(commits.iter().map(|l| crate::reader::mark(&p, l)));
+        let commits = commits.iter().chain(&trunk);
+        all.extend(commits.map(|l| crate::reader::mark(&p, l)));
         all.extend(v.waiting.iter().cloned());
         all.extend(v.checklist.iter().cloned());
         all.extend(v.texts.iter().cloned());

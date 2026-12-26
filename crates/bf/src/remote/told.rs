@@ -1,7 +1,7 @@
 //! What a sync did, in words: for the command and for the end of a turn.
 
 use super::shown_dir;
-use super::sync::{Kept, Report};
+use super::sync::{Kept, Report, Short};
 use crate::strings::t;
 
 /// What a join changed, and what became of the waiting branches: the lines a sync at the end of a turn says too.
@@ -29,6 +29,7 @@ pub(crate) fn news_of(r: &Report) -> Vec<String> {
         lines.push(t("join.unfinished", &[("logs", &r.unfinished.join(", "))]));
     }
     lines.extend(r.kept.iter().cloned());
+    lines.extend(r.short.iter().map(Short::says));
     for j in &r.joined {
         let log = j.log.as_str();
         let key = match j.lines {

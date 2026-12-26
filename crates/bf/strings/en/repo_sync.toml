@@ -2,6 +2,15 @@
 "repo_sync.refused" = "bring the main branch of `{repo}` in from its remote"
 "repo_sync.worked_when" = "`bf repo sync {shown}` says the main branch is up to date or brought in."
 
+# Several repositories of one call could not be brought in. `line` is a reason or a step behind those it is about.
+"repo_sync.many.refused" = "bring the main branches of {repos} in from their remotes"
+"repo_sync.many.line" = "{repos}: {text}"
+"repo_sync.many.worked_when" = "`bf repo sync` says of each repository that its main branch is up to date or brought in."
+
+# What a call did all the same that could not bring in every repository.
+"repo_sync.did.word" = "the human's word for the space {space} was taken, and no further sync there needs one"
+"repo_sync.did.others" = "the others are done: {texts}"
+
 "repo_sync.none.refused" = "bring a main branch in from its remote"
 "repo_sync.none.because" = "the workspace lists no code repository"
 "repo_sync.none.do_this.1" = "Add one with `bf repo add <name> <path>`."

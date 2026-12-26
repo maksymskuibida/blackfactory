@@ -8,6 +8,7 @@ use crate::flowcmd::said::Again;
 use crate::flowcmd::snapshot::take;
 use crate::refusal::{refuse_owned, R};
 use crate::rulefiles::list::{self as rules, joins};
+use crate::standing::openlist::is_without_text;
 use crate::strings::t;
 use std::collections::BTreeSet;
 
@@ -173,9 +174,48 @@ pub(super) fn newer_shown(acts: &[Act], g: &Gathered, then: &Standing) -> Vec<St
         .collect()
 }
 
+/// The edits of the policy whose text cannot be shown now.
+pub(super) fn gone_texts(g: &Gathered) -> BTreeSet<String> {
+    let entries = g.log.entries.iter();
+    let gone = entries.filter(|(_, e)| is_without_text(e));
+    gone.map(|(id, _)| id.clone()).collect()
+}
+
+/// The edits of the policy that the page of the gate of these acts had to show without their text, and that are still open.
+/// The line of its opening names them.
+pub(super) fn without_text(
+    acts: &[Act],
+    lines: &[serde_json::Value],
+    then: &Standing,
+) -> Vec<String> {
+    let gate = acts.iter().find_map(|a| match a {
+        Act::ApproveGate { gate, .. } => Some(gate.as_str()),
+        _ => None,
+    });
+    let mut opened = lines.iter().rev().filter(|e| e["kind"] == "gate.opened");
+    let opened = gate.and_then(|gate| opened.find(|e| e["gate"] == gate));
+    let ids = opened.and_then(|e| e["without_text"].as_array());
+    let left_out = left_out_of(acts);
+    ids.into_iter()
+        .flatten()
+        .filter_map(|id| id.as_str().map(str::to_string))
+        .filter(|id| !left_out.contains(id) && then.open_list.contains(&Open::Entry(id.clone())))
+        .collect()
+}
+
+/// The "no" to words that close edits of the policy whose text nobody could show and that do not name them.
+pub(in crate::flowcmd) fn refuse_without_text(ids: &[String]) -> crate::refusal::Fail {
+    refuse_ids("flowcmd.word.without_text", ids)
+}
+
 /// Refuse a word that names something the human had not been shown when they spoke. Nothing is recorded then, so
 /// the message can still carry its other acts.
-pub(super) fn refuse_later(acts: &[Act], then: &Standing, unsealed: &[String]) -> R<()> {
+pub(super) fn refuse_later(
+    acts: &[Act],
+    then: &Standing,
+    unsealed: &[String],
+    gone: &BTreeSet<String>,
+) -> R<()> {
     let mut changes = Vec::new();
     let mut entries = Vec::new();
     for a in acts {
@@ -200,6 +240,9 @@ pub(super) fn refuse_later(acts: &[Act], then: &Standing, unsealed: &[String]) -
     }
     if !changes.is_empty() {
         return Err(refuse_ids("flowcmd.word.change_later", &changes));
+    }
+    if !entries.is_empty() && entries.iter().all(|id| gone.contains(id)) {
+        return Err(refuse_without_text(&entries));
     }
     if !entries.is_empty() {
         return Err(refuse_ids("flowcmd.word.entry_later", &entries));

@@ -104,6 +104,9 @@ fn record_word(args: &Args, cx: &mut Cx, w: &WordIn) -> R<()> {
         let row = |(id, line): &(String, String)| json!({"id": id, "what": line});
         value["closed"] = done.closed.iter().map(row).collect();
     }
+    if !done.without_text.is_empty() {
+        value["without_text"] = json!(done.without_text);
+    }
     if let Some(d) = &done.outdated {
         value["outdated"] = json!(said::outdated_words(d));
     }

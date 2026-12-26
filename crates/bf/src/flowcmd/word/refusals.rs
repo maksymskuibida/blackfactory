@@ -14,6 +14,7 @@ use crate::refusal::{from_key, R};
 use crate::rulefiles::list::joins;
 use crate::strings::t;
 use crate::words::asks::Asks;
+use crate::words::refuses::{is_whole_no, Refuses};
 use std::collections::BTreeSet;
 
 /// Refuse a message that names another thing than the command settles and not all of what it settles: "N-2 is
@@ -171,6 +172,8 @@ pub(super) struct Against {
     pub text: String,
     /// It asks for a change to what the page of a gate shows.
     pub asks_change: bool,
+    /// It refuses the approval in a phrase of the engine's own.
+    pub refuses_yes: bool,
 }
 
 /// The words of refusal in a message, and for a gate the words that ask for a change to its page, each with the text it stands in: its clause, and the clauses of nothing but ids on
@@ -186,7 +189,7 @@ pub(super) fn refusals_in(
     let clauses = clauses_of(message);
     let lists = human.words();
     let asks = is_gate.then(Asks::new);
-    let refusing = |c: &str| -> Option<(String, bool)> {
+    let read = |c: &str| -> Option<(String, bool)> {
         let Some(asks) = &asks else {
             return lists.refusal_in(c).map(|w| (w, false));
         };
@@ -200,6 +203,12 @@ pub(super) fn refusals_in(
             false => lists.refusal_in(&asks.without_plain(c)).map(|w| (w, false)),
         }
     };
+    let refuses = Refuses::new(message, &lists);
+    let refusing = |c: &str| {
+        let refused = || refuses.hit(c).map(|w| (w, false, true));
+        let of_lists = read(c).map(|(w, asks)| (w, asks, false));
+        of_lists.or_else(refused)
+    };
     let only_ids = |c: &&str| {
         let answers = refusing(c).is_some() || says_a_yes(c, human).is_some();
         // What stands between ids is short: "and", "und", "&".
@@ -212,7 +221,7 @@ pub(super) fn refusals_in(
     };
     let mut out = Vec::new();
     for (i, clause) in clauses.iter().enumerate() {
-        let Some((word, asks_change)) = refusing(clause) else {
+        let Some((word, asks_change, refuses_yes)) = refusing(clause) else {
             continue;
         };
         let mut beside: Vec<&str> = clauses[..i]
@@ -227,6 +236,7 @@ pub(super) fn refusals_in(
             word,
             text: beside.join(" "),
             asks_change,
+            refuses_yes,
         });
     }
     out
@@ -292,25 +302,28 @@ pub(super) fn takes_back(
     human: &crate::policy::HumanPol,
 ) -> bool {
     let of_rule = |text: &str| is_of_rule(text, all_ids, names);
-    let whole = message.trim().trim_end_matches(['.', '!']).to_lowercase();
-    if phrases("flowcmd.word.puts_off_whole").contains(&whole.replace('\u{2019}', "'")) {
+    if is_whole_no(message) {
         return true;
     }
     let asks = only_questions(message);
     let answers_another = names_another || of_rule(message);
     let counts = |a: &Against| {
-        let word = a.text.trim().to_lowercase();
-        let is_bare_no = ["no", "nope", "nein", "non"].contains(&word.as_str());
         let puts_off = || {
             let text = without(&a.text, &human.harmless_phrases);
             first_hit(&text, &phrases("flowcmd.word.puts_off")).is_some()
         };
         !of_rule(&a.text)
-            && !(answers_another && is_bare_no)
+            && !(answers_another && is_bare_no(&a.text))
             && (a.asks_change || !asks || puts_off())
     };
     let against = refusals_in(message, all_ids, names, human, true);
     against.iter().any(counts)
+}
+
+/// Whether a part of a message is a "No" that stands alone.
+pub(super) fn is_bare_no(text: &str) -> bool {
+    let word = text.trim().to_lowercase();
+    ["no", "nope", "nein", "non"].contains(&word.as_str())
 }
 
 /// Whether a text names a rule by the form of its id ("RP-1", "RP 1", "RP1"). One that is answered is on no list any more.
@@ -411,6 +424,17 @@ pub(super) fn refuse_refusing(
     if !agrees(acts) {
         return Ok(());
     }
+    // The answer to a proposed rule that the command declines is a no as it should be.
+    let is_declined = |a: &Act| {
+        let Act::Keep { entries, .. } = a else {
+            return matches!(a, Act::SetAbsent { .. });
+        };
+        entries.iter().all(|id| w.decline.contains(id))
+    };
+    if is_whole_no(message) && !acts.iter().all(is_declined) {
+        let of = [("word", message.trim())];
+        return Err(from_key("flowcmd.word.refusing", &of));
+    }
     // No words of refusal of the default list, but a project may have them in its own.
     let about = ["change", "changes"];
     // For the list alone, the words that say it was seen are the yes.
@@ -429,8 +453,13 @@ pub(super) fn refuse_refusing(
     let others = w.gate.is_some() || !w.changes.is_empty() || w.loosen_mode;
     let approving = first_hit(message, &human.approval_words).is_some() || (own_words && !others);
     let mut refused = None;
-    for Against { word, text, .. } in refusals_in(message, all_ids, names, human, w.gate.is_some())
-    {
+    for against in refusals_in(message, all_ids, names, human, w.gate.is_some()) {
+        let Against {
+            word,
+            text,
+            refuses_yes,
+            ..
+        } = against;
         let beside: Vec<&String> = all_ids
             .iter()
             .filter(|id| is_said(names, &text, id))
@@ -448,7 +477,10 @@ pub(super) fn refuse_refusing(
             .iter()
             .filter(|w| !about.contains(&w.to_lowercase().as_str()));
         let others: Vec<String> = others.cloned().collect();
-        if of_agreed && first_hit(&without(&text, &human.harmless_phrases), &others).is_none() {
+        if of_agreed
+            && !refuses_yes
+            && first_hit(&without(&text, &human.harmless_phrases), &others).is_none()
+        {
             continue;
         }
         if beside.is_empty() || !beside.iter().all(|id| left.contains(*id)) {

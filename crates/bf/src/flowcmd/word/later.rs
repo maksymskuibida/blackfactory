@@ -8,12 +8,12 @@
 use super::acts::settles;
 use super::asked::{Asked, Message};
 use super::names::{ids_ever, is_said, Names};
-use super::refusals::takes_back;
+use super::refusals::{is_bare_no, takes_back};
 use super::{record, WordIn};
 use crate::decisions::left_unnamed;
 use crate::decisions::names::holds_name;
 use crate::flow::decide::{decide, Act, NoWhy, Open};
-use crate::flowcmd::clauses::split_at;
+use crate::flowcmd::clauses::{clauses_of, phrases, split_at};
 use crate::flowcmd::gather::Gathered;
 use crate::refusal::{from_key, R};
 use crate::rulefiles::list as rules;
@@ -200,7 +200,14 @@ fn newest_no(
         each.any(|one| left_unnamed(x, one).is_none())
     };
     let is_of_other = |text: &str| is_of_other(text, asked, agreed, all_ids, names);
+    let gate = agreed.iter().find_map(|a| match a {
+        Act::ApproveGate { gate, .. } => Some(gate),
+        _ => None,
+    });
     let is_no = |x: &&Turn| {
+        if !x.picked && only_no_to_another(&x.text, gate, asked).is_some() {
+            return false;
+        }
         // The question of a picked answer was looked at by what it could approve.
         let (own, names_another) = without_others(&x.text, &is_of_other);
         (!x.picked || could_approve(x))
@@ -273,6 +280,56 @@ fn is_of_other(
     // What a message says of a rule is passed over where its words are read.
     let mut ids = all_ids.iter().filter(|id| !rules::joins(id));
     !own.into_iter().any(is_named) && (names_a_gate || ids.any(is_named))
+}
+
+/// The other gate, when a message says a plain no to it and nothing else: "No. The gate look is not approved." Behind any
+/// bare "No" at its start, each part names that gate beside words of a short list alone. A word that is not on the list, such as "and", "this" or
+/// "until", can tie the no to more, so the message is then read as any other. For a yes to a gate the other one can be in
+/// any state, also before its page is linked.
+pub(super) fn only_no_to_another(
+    message: &str,
+    gate: Option<&String>,
+    asked: &Asked,
+) -> Option<String> {
+    if message.contains('?') || gate.is_some_and(|gate| holds_name(message, gate)) {
+        return None;
+    }
+    let others = match gate {
+        Some(_) => asked.before.gates.iter().map(|i| i.name.clone()).collect(),
+        None => asked.waiting(),
+    };
+    let is_only = |other: &String| {
+        // "look: not yet." is one part.
+        let text = message.trim().to_lowercase().replace('\u{2019}', "'");
+        let text = match text.strip_prefix(&format!("{}:", other.to_lowercase())) {
+            Some(rest) => ["gate", other, rest].join(" "),
+            None => text,
+        };
+        let parts = clauses_of(&text);
+        // A bare "No" behind the part on the other gate is the last word of the message, and can be about this one.
+        let mut noes = parts.iter().skip_while(|part| is_bare_no(part)).peekable();
+        noes.peek().is_some() && noes.all(|part| is_plain_no_to(part, other))
+    };
+    others.into_iter().find(is_only)
+}
+
+/// Whether a part of a message names a gate as one and says no to it, in words of the short list alone.
+fn is_plain_no_to(part: &str, gate: &str) -> bool {
+    let plain = phrases("flowcmd.word.plain_no.words");
+    let noes = phrases("flowcmd.word.plain_no.noes");
+    let is_in = |list: &[String], word: &str| list.iter().any(|w| w == word);
+    let inside = |c: char| c.is_alphanumeric() || "-_'".contains(c);
+    let words = part.split(|c| !inside(c)).map(|w| w.trim_matches('\''));
+    let gate = gate.to_lowercase();
+    let mut words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+    let Some(at) = words.iter().position(|w| *w == gate) else {
+        return false;
+    };
+    words.remove(at);
+    is_named_as_gate(part, &gate)
+        && words.iter().filter(|w| is_in(&noes, w)).count() == 1
+        && words.iter().filter(|w| **w == "gate").count() == 1
+        && words.iter().all(|w| is_in(&plain, w) || is_in(&noes, w))
 }
 
 /// Whether a text names a gate as one: "gate look", "the look gate", or the name alone at the start of a sentence before a

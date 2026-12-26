@@ -161,6 +161,7 @@ fn value_of(r: &Report, also_pushed: &[String]) -> Value {
         "solved": r.solved,
         "unfinished": r.unfinished,
         "kept": r.kept,
+        "short": r.short.iter().map(|s| json!({"log": s.log, "why": s.why, "verifies_again": s.is_over})).collect::<Vec<_>>(),
         "used": r.used,
         "blocked": r.blocked,
         "beside": r.beside,

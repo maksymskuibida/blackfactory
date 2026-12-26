@@ -1,7 +1,7 @@
 //! Where a verified commit stands against the trunk: the branch that work lands on. A commit agrees with itself, so an old
 //! one can be verified and approved, and only the trunk says that there is newer code.
 
-use super::content::{tree_files_hash, Place};
+use super::content::{disk_hash, tree_files_hash, Place};
 use crate::flow::decide::{Content, RepoContent};
 use crate::gitx;
 use crate::state::way;
@@ -150,38 +150,125 @@ impl Verified<'_> {
         }
     }
 
-    /// The fetched trunk where the local one lacks code of it. `Err` when git cannot say.
-    fn beside(&self, local: &str, fetched: &str) -> Result<Option<Fetched>, ()> {
+    /// Whether the fetched trunk holds code that the local one lacks. None when git cannot say.
+    fn is_ahead(&self, local: &str, fetched: &str) -> Option<bool> {
         let is_in_local = holds(self.dir, local, fetched);
         if is_in_local == Some(true) {
-            return Ok(None);
+            return Some(false);
         }
-        let files = self.files(fetched).ok_or(())?;
-        if files == self.files(local).ok_or(())? {
-            return Ok(None);
+        if self.files(fetched)? == self.files(local)? {
+            return Some(false);
         }
         // Only now does it matter that git could not say it.
-        is_in_local.ok_or(())?;
-        let has_files = files == self.of.files_hash;
-        let is_held = has_files || holds(self.dir, &self.of.commit, fetched).ok_or(())?;
+        is_in_local.map(|_| true)
+    }
+
+    /// Whether the verified commit holds a trunk, or has its files. None when git cannot say.
+    fn has(&self, trunk: &str) -> Option<bool> {
+        match self.files(trunk)? == self.of.files_hash {
+            true => Some(true),
+            false => holds(self.dir, &self.of.commit, trunk),
+        }
+    }
+
+    /// The fetched trunk where the local one lacks code of it. `Err` when git cannot say.
+    fn beside(&self, local: &str, fetched: &str) -> Result<Option<Fetched>, ()> {
+        if !self.is_ahead(local, fetched).ok_or(())? {
+            return Ok(None);
+        }
+        let is_held = self.has(fetched).ok_or(())?;
         let commit = fetched.to_string();
         Ok(Some(Fetched { commit, is_held }))
     }
+}
+
+/// The trunk of a repository: its name, and where the local and the fetched branch of it stand.
+fn trunk_of(p: &Project, repo: &Repo) -> (String, Option<String>, Option<String>) {
+    let named = way::section(p).and_then(|s| way::trunk(&s));
+    let trunk = named.unwrap_or_else(|| repo.branch.clone());
+    let local = commit_of(&repo.path, &["refs/heads/", &trunk].concat());
+    let fetched = fetched_of(&repo.path, &trunk);
+    (trunk, local, fetched)
+}
+
+/// What the fetched trunk is to an approved commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After {
+    /// It is the approved commit.
+    Approved,
+    /// The approved commit has all of it.
+    Held,
+    /// The approved commit does not have all of it.
+    More,
+    /// Git could not compare it with the approved commit.
+    Unknown,
+    /// Git could not compare it with the local trunk.
+    Apart,
+}
+
+/// A fetched trunk of which something is to be said once a commit is approved.
+pub struct Since {
+    pub repo: String,
+    pub commit: String,
+    pub trunk: String,
+    /// The local trunk; none where this clone has no branch of that name.
+    pub local: Option<String>,
+    pub fetched: String,
+    pub is: After,
+}
+
+fn since_of(p: &Project, r: &RepoContent) -> Option<Since> {
+    let repo = p.repo(&r.repo).ok()?;
+    let (trunk, local, fetched) = trunk_of(p, repo);
+    let fetched = fetched?;
+    let v = Verified {
+        dir: &repo.path,
+        of: r,
+        whole: p.workspace,
+    };
+    let ahead = local.as_ref().map(|local| v.is_ahead(local, &fetched));
+    let has = || match fetched == r.commit {
+        true => After::Approved,
+        false => match v.has(&fetched) {
+            Some(true) => After::Held,
+            Some(false) => After::More,
+            None => After::Unknown,
+        },
+    };
+    let is = match ahead {
+        Some(Some(false)) => return None,
+        Some(None) => After::Apart,
+        Some(Some(true)) => has(),
+        // With no local one beside it, a trunk that the approved commit has is no news.
+        None => Some(has()).filter(|is| matches!(is, After::More | After::Unknown))?,
+    };
+    Some(Since {
+        repo: r.repo.clone(),
+        commit: r.commit.clone(),
+        trunk,
+        local,
+        fetched,
+        is,
+    })
+}
+
+/// The fetched trunks that hold code which the local one lacks, or where there is no local one, the approved commit. Also
+/// those of which git could not say it.
+pub fn since(p: &Project, approved: &Content) -> Vec<Since> {
+    let repos = approved.repos.iter();
+    repos.filter_map(|r| since_of(p, r)).collect()
 }
 
 /// Where the commit of one repository stands. None when it is the local trunk and there is nothing to say.
 fn stand(p: &Project, r: &RepoContent, places: &[Place]) -> Option<Stand> {
     let repo = p.repo(&r.repo).ok()?;
     let dir = &repo.path;
-    let named = way::section(p).and_then(|s| way::trunk(&s));
-    let trunk = named.unwrap_or_else(|| repo.branch.clone());
+    let (trunk, local, fetched) = trunk_of(p, repo);
     let v = Verified {
         dir,
         of: r,
         whole: p.workspace,
     };
-    let local = commit_of(dir, &["refs/heads/", &trunk].concat());
-    let fetched = fetched_of(dir, &trunk);
     let of_checkout = || gitx::current_branch(dir).and_then(|_| commit_of(dir, "HEAD"));
     let checkout = match (&local, &fetched) {
         (None, None) => of_checkout(),
@@ -230,16 +317,33 @@ pub fn stands(p: &Project, content: &Content, places: &[Place]) -> Vec<Stand> {
     repos.filter_map(|r| stand(p, r, places)).collect()
 }
 
-/// A folder that stands at a commit of a repository, and whether it still has to be made.
-pub fn checkout_of(repo: &Repo, commit: &str) -> (PathBuf, bool) {
+/// Whether a folder holds the files of its commit and no other ones.
+fn is_clean(dir: &Path, commit: &str, whole: bool) -> bool {
+    let files = tree_files_hash(dir, commit, whole);
+    files.is_ok_and(|files| disk_hash(dir, whole).is_ok_and(|disk| disk == files))
+}
+
+/// A clean folder at a commit of a repository, and whether it still has to be made. The name of a new one is free.
+pub fn checkout_of(repo: &Repo, commit: &str, whole: bool) -> (PathBuf, bool) {
     let listing = gitx::run(&repo.path, &["worktree", "list", "--porcelain"], &[]);
     let listing = listing.map(|o| o.stdout).unwrap_or_default();
     let trees = crate::project::worktrees::parse_porcelain(&listing);
-    let mut there = trees.into_iter().filter(|w| !w.bare && w.head == commit);
+    let mut there = trees
+        .into_iter()
+        .filter(|w| !w.bare && w.head == commit && is_clean(&w.path, commit, whole));
     if let Some(w) = there.next() {
         return (w.path, false);
     }
     let name = repo.path.file_name().map(|n| n.to_string_lossy());
     let name = [name.as_deref().unwrap_or(&repo.name), short(commit)].join("-");
-    (repo.path.with_file_name(name), true)
+    let beside = |n: usize| {
+        let last = if n < 2 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        repo.path.with_file_name([name.as_str(), &last].concat())
+    };
+    let free = (1..100).map(beside).find(|dir| !dir.exists());
+    (free.unwrap_or_else(|| beside(100)), true)
 }

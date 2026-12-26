@@ -2626,6 +2626,68 @@ fn a_page_that_both_machines_linked_covers_its_lines_without_a_seal() {
     assert_eq!(covered(&b), before);
 }
 
+impl Machine<'_> {
+    /// Writes the section on the way of building, which is in force as it stands in the file, and notes the edit.
+    fn builds(&self, way: &str) {
+        let file = self.root.join("factory/policy.md");
+        fs::write(file, format!("# Policy\n\n## The way of building\n\n{way}")).unwrap();
+        self.must(&["next"]);
+    }
+    fn policy_edits(&self) -> Vec<String> {
+        let lines = self.lines().into_iter().filter(|l| l["kind"] == "policy.noticed");
+        lines.map(|l| l["id"].as_str().unwrap().to_string()).collect()
+    }
+}
+
+/// An ordinary edit of the policy that a sync put before the page has a text. Nothing says that it could not be shown.
+#[test]
+fn an_edit_of_the_policy_that_a_sync_put_before_the_page_is_not_said_to_have_no_text() {
+    let n = net();
+    let a = n.first();
+    let b = n.machine("b");
+    b.gate("plan", "design");
+    a.builds("In small steps.\n");
+    a.sync();
+    b.sync();
+    let edit = b.policy_edits().pop().unwrap();
+    let lines = b.lines();
+    let at = |kind: &str, part: &str| find(&lines, kind, part)["seq"].as_u64().unwrap();
+    assert!(at("policy.noticed", &edit) < at("gate.opened", "plan"));
+    b.human("Yes, I approve the plan.");
+    let o = b.must(&["word", "--gate", "plan", "--quote", "I approve the plan"]).all();
+    assert!(b.standing().design_approved);
+    assert!(b.must(&["decision", "list"]).all().contains(&edit));
+    assert!(!o.contains("could not be shown"), "{o}");
+}
+
+/// The id of an edit whose text is missing may have stood for another edit on this machine before a sync. It closes the edit
+/// once a list named it in the session, though that list has no text to show.
+#[test]
+fn an_edit_without_its_text_is_closed_by_an_id_that_stood_for_another_one_before_a_sync() {
+    let n = net();
+    let a = n.first();
+    let b = n.machine("b");
+    let there = fs::read_to_string(b.root.join("factory/policy.md")).unwrap();
+    b.builds("Alone.\n");
+    let id = b.policy_edits().pop().unwrap();
+    fs::write(b.root.join("factory/policy.md"), there).unwrap();
+    a.builds(&"One more line.\n".repeat(20_000));
+    assert_eq!(a.policy_edits().pop().unwrap(), id);
+    a.builds("In small steps.\n");
+    a.sync();
+    b.sync();
+    let words = format!("Keep {id}.");
+    b.human(&words);
+    assert_eq!(b.bf(&["word", "--keep", &id, "--quote", &words]).code, 2);
+    let shown = b.shows(&["next"]).stdout;
+    assert!(shown.contains(&format!("{id}: This text cannot be shown.")), "{shown}");
+    b.verifies();
+    b.human(&words);
+    b.must(&["word", "--keep", &id, "--quote", &words]);
+    let open = b.standing().open_list;
+    assert!(!format!("{open:?}").contains(&format!("\"{id}\"")), "{open:?}");
+}
+
 // ---- what the end of a turn says, and what the state folder keeps ----
 
 impl Machine<'_> {

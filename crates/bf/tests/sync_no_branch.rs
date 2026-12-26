@@ -123,10 +123,15 @@ impl Clone<'_> {
     pub(crate) fn on(&self) -> String {
         self.git(&["branch", "--show-current"]).trim().to_string()
     }
-    fn stands(&self) -> Stands {
+    /// Every file of the clone with its text.
+    pub(crate) fn files(&self) -> Vec<(String, String)> {
         let mut files = Vec::new();
         walk(&self.root, &mut files);
         files.sort();
+        files
+    }
+    fn stands(&self) -> Stands {
+        let files = self.files();
         Stands {
             head: rev(&self.root, "HEAD"),
             on: self.on(),
@@ -833,40 +838,83 @@ fn a_product_file_is_set_aside_with_what_is_staged_and_what_is_on_the_disk() {
     }
 }
 
+/// The folders of a remote and its clones as they are now, to put back at the same paths, which they name in full.
+struct Kept {
+    copy: tempfile::TempDir,
+    of: [PathBuf; 2],
+}
+
+impl Kept {
+    fn of(n: &Net) -> Kept {
+        let of = [n.fx.root.parent().unwrap().to_path_buf(), n.tmp.path().to_path_buf()];
+        let copy = tempfile::tempdir().unwrap();
+        for (i, dir) in of.iter().enumerate() {
+            copy_tree(dir, &copy.path().join(i.to_string()));
+        }
+        Kept { copy, of }
+    }
+    fn put_back(&self) {
+        for (i, dir) in self.of.iter().enumerate() {
+            fs::remove_dir_all(dir).unwrap();
+            copy_tree(&self.copy.path().join(i.to_string()), dir);
+        }
+    }
+}
+
 /// The same where the way switches to the state branch, which has another text of the file: from another branch, and from a
-/// commit of its own.
-#[test]
-fn a_switch_keeps_what_is_staged_and_what_is_on_the_disk() {
-    for on in ["work", ""] {
-        for beside in [false, true] {
-            for state in STATES {
-                let n = net();
-                let c = n.clone("c", false, &[]);
-                match on {
-                    "" => {
-                        c.git(&["checkout", "-q", "--detach"]);
-                        c.commit("private.txt", "mine\n", "Private work");
-                    }
-                    _ => drop(c.git(&["checkout", "-q", "-b", on])),
-                }
-                put(&n.fx.root, "app.txt", "there\n");
-                n.fx.commit_all("the app");
-                n.fx.must(&["sync"]);
-                c.git(&["fetch", "-q"]);
-                c.git(&["branch", "-f", "main", "origin/main"]);
-                put_in_the_index(&c, "app.txt", *state, beside);
-                let what = format!("{on:?}, beside {beside}, {}", state.0);
-                c.no_and_on(&["sync"], "app.txt");
-                assert_eq!(c.on(), "main", "{what}");
-                assert_eq!(fs::read_to_string(c.root.join("app.txt")).unwrap(), "there\n", "{what}");
-                if on == "work" {
-                    c.git(&["branch", "-m", "work", "kept-work"]);
-                }
-                keeps_both(&c, "app.txt", *state);
-                if beside {
-                    keeps_the_others(&c, &what);
-                    assert_eq!(git(&n.bare(), &["show", &format!("main:{}", n.record("mine.md"))]), "# Mine", "{what}");
-                }
+/// commit of its own. The remote and the clone are made once for every state, and put back between two of them.
+mod a_switch_keeps_what_is_staged_and_what_is_on_the_disk {
+    use super::*;
+
+    #[test]
+    fn from_another_branch() {
+        check("work", false);
+    }
+    #[test]
+    fn from_another_branch_with_more_staged() {
+        check("work", true);
+    }
+    #[test]
+    fn from_a_commit_of_its_own() {
+        check("", false);
+    }
+    #[test]
+    fn from_a_commit_of_its_own_with_more_staged() {
+        check("", true);
+    }
+
+    fn check(on: &str, beside: bool) {
+        let n = net();
+        let c = n.clone("c", false, &[]);
+        match on {
+            "" => {
+                c.git(&["checkout", "-q", "--detach"]);
+                c.commit("private.txt", "mine\n", "Private work");
+            }
+            _ => drop(c.git(&["checkout", "-q", "-b", on])),
+        }
+        put(&n.fx.root, "app.txt", "there\n");
+        n.fx.commit_all("the app");
+        n.fx.must(&["sync"]);
+        c.git(&["fetch", "-q"]);
+        c.git(&["branch", "-f", "main", "origin/main"]);
+        let kept = Kept::of(&n);
+        for (i, state) in STATES.iter().enumerate() {
+            if i > 0 {
+                kept.put_back();
+            }
+            put_in_the_index(&c, "app.txt", *state, beside);
+            let what = format!("{on:?}, beside {beside}, {}", state.0);
+            c.no_and_on(&["sync"], "app.txt");
+            assert_eq!(c.on(), "main", "{what}");
+            assert_eq!(fs::read_to_string(c.root.join("app.txt")).unwrap(), "there\n", "{what}");
+            if on == "work" {
+                c.git(&["branch", "-m", "work", "kept-work"]);
+            }
+            keeps_both(&c, "app.txt", *state);
+            if beside {
+                keeps_the_others(&c, &what);
+                assert_eq!(git(&n.bare(), &["show", &format!("main:{}", n.record("mine.md"))]), "# Mine", "{what}");
             }
         }
     }

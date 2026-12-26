@@ -3,6 +3,7 @@
 //! copy are named. Every other part asks for a path here and never joins one itself; a test reads
 //! the engine's code for joins of the factory folder and of `.bf` outside this component.
 
+use super::git_folder::{has_git_elsewhere, lost_main, main_of_gitdir};
 use crate::refusal::{from_key, R};
 use std::fs;
 use std::io;
@@ -126,12 +127,15 @@ pub fn workspace_file(root: &Path) -> PathBuf {
 }
 /// The workspace folder above `start` that Project discovery takes first: the nearest folder with
 /// both the workspace file and the config file, so that a code repository with a factory folder of
-/// its own does not hide the workspace above it.
+/// its own does not hide the workspace above it. The copy in a linked worktree whose main checkout nobody knows is passed
+/// over: it would write a log of its own beside the one state folder.
 pub fn workspace_above(start: &Path) -> Option<PathBuf> {
     start
         .ancestors()
         .find(|d| {
-            crate::missing::is_file(workspace_file(d)) && crate::missing::is_file(config_file(d))
+            crate::missing::is_file(workspace_file(d))
+                && crate::missing::is_file(config_file(d))
+                && lost_main(d).is_none()
         })
         .map(|d| d.to_path_buf())
 }
@@ -143,16 +147,6 @@ pub fn workspace_above(start: &Path) -> Option<PathBuf> {
 pub struct Linked {
     pub top: PathBuf,
     pub main: PathBuf,
-}
-
-/// The main checkout of a linked worktree's git folder: the folder whose `.git` is the repository's
-/// common folder. `None` for a git folder that is no linked worktree's (a submodule has no common
-/// folder) and for a common folder that is not the `.git` of a checkout (a bare repository).
-fn main_of_gitdir(gitdir: &Path) -> Option<PathBuf> {
-    let common = fs::read_to_string(gitdir.join("commondir")).ok()?;
-    let common = fs::canonicalize(gitdir.join(common.trim())).ok()?;
-    let main = common.parent()?.to_path_buf();
-    (fs::canonicalize(main.join(".git")).ok()? == common).then_some(main)
 }
 
 /// The linked worktree `path` lies in: the nearest folder above it that holds `.git` decides. A `.git`
@@ -281,13 +275,14 @@ pub fn worktree_copies(root: &Path) -> Vec<PathBuf> {
     let Some(top) = root.ancestors().find(|d| d.join(".git").exists()) else {
         return Vec::new();
     };
-    if !top.join(".git").is_dir() {
-        return Vec::new();
-    }
+    let git = match super::git_dir_of(top) {
+        Some(git) if top.join(".git").is_dir() || has_git_elsewhere(top) => git,
+        _ => return Vec::new(),
+    };
     let Ok(rel) = root.strip_prefix(top) else {
         return Vec::new();
     };
-    let list = top.join(".git").join("worktrees");
+    let list = git.join("worktrees");
     let mut out = Vec::new();
     for name in list_names(&list).unwrap_or_default() {
         let at = list.join(&name);
@@ -379,7 +374,7 @@ pub fn installed_differences(copy: &Path, root: &Path) -> Vec<String> {
 /// same place in the main checkout (`checkout_of`). A workspace above wins; else the ancestors are
 /// walked, a folder whose git entry is a file (a worktree) is followed to the main repository's root
 /// when that root has the config file, else skipped, and the nearest folder with the config file is
-/// taken.
+/// taken. A main checkout whose git folder lies elsewhere has such a file too, and is read as any other.
 pub fn find_roots(start: &Path) -> Option<(PathBuf, PathBuf)> {
     let start = as_in_main(start);
     let start = start.as_path();
@@ -397,23 +392,41 @@ pub fn find_roots(start: &Path) -> Option<(PathBuf, PathBuf)> {
         if top.is_none() && crate::missing::exists(&dot) {
             top = Some(dir.to_path_buf());
         }
-        if crate::missing::is_file(&dot) {
+        if crate::missing::is_file(&dot) && !has_git_elsewhere(dir) {
             if let Some(gd) = super::read_gitdir_file(&dot) {
-                if let Some(main) = super::main_root_from_gitdir(&gd) {
-                    if config_file(&main).is_file() {
-                        return Some((main, top.unwrap_or_else(|| dir.to_path_buf())));
-                    }
+                // `core.worktree` names a submodule too, and work in one belongs to the project around it.
+                let named = main_of_gitdir(&gd).filter(|main| has_git_elsewhere(main));
+                let main = named.or_else(|| super::main_root_from_gitdir(&gd));
+                if let Some(main) = main.filter(|main| config_file(main).is_file()) {
+                    return Some((main, top.unwrap_or_else(|| dir.to_path_buf())));
                 }
             }
             continue;
         }
-        if crate::missing::is_file(config_file(dir)) {
+        if crate::missing::is_file(config_file(dir)) && lost_main(dir).is_none() {
             let t = top.unwrap_or_else(|| dir.to_path_buf());
             return Some((dir.to_path_buf(), t));
         }
     }
     None
 }
+
+/// The linked worktree `start` lies in and the common folder of its repository, when nothing says where the main checkout is.
+pub fn tree_without_main(start: &Path) -> Option<(PathBuf, PathBuf)> {
+    let common = lost_main(start)?;
+    let top = start.ancestors().find(|d| d.join(".git").exists())?;
+    Some((top.to_path_buf(), common))
+}
+
+/// The same for a worktree that holds a copy of a project.
+pub fn copy_without_main(start: &Path) -> Option<(PathBuf, PathBuf)> {
+    let (top, common) = tree_without_main(start)?;
+    let mut inside = start.ancestors().take_while(|d| d.starts_with(&top));
+    inside
+        .any(|d| config_file(d).is_file())
+        .then_some((top, common))
+}
+
 /// The project folder above `start` by the one rule of discovery.
 pub fn project_root(start: &Path) -> Option<PathBuf> {
     find_roots(start).map(|(r, _)| r)

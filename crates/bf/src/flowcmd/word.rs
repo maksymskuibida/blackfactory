@@ -37,7 +37,10 @@ pub(super) use acts::left_out_of;
 pub use acts::open_change;
 pub(super) use acts::refuse_ids;
 use asked::{Asked, Message};
-use effect::{newer_shown, refuse_later, refuse_renamed, unsealed_covered};
+pub(super) use effect::refuse_without_text;
+use effect::{
+    gone_texts, newer_shown, refuse_later, refuse_renamed, unsealed_covered, without_text,
+};
 use names::{ids_ever, is_said, Names};
 use refusals::refuse_seen_beyond;
 use serde_json::Value;
@@ -94,6 +97,8 @@ pub struct WordDone {
     pub rules_left: declined::Left,
     /// Promises of the gate that it does not approve, because a list or another page showed a newer text of them.
     pub newer_shown: Vec<String>,
+    /// Edits of the policy that this word leaves open, because no page and no list could show their text.
+    pub without_text: Vec<String>,
     /// What the approval of a gate or the list as seen closed besides it, each with its id and its first line.
     pub closed: Vec<(String, String)>,
     /// Entries the word keeps that the human asked to redo before: the redo stands until it is recorded.
@@ -144,7 +149,8 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let mut unsealed = unsealed_covered(acts, before, &asked.lines, &workspace, m.turn);
     let rules_left = declined::left_open(cx, w, &mut unsealed, m.said_there(&asked.lines))?;
     let then = asked.standing(m.turn);
-    refuse_later(acts, &then, &unsealed)?;
+    let gone = gone_texts(&asked.g);
+    refuse_later(acts, &then, &unsealed, &gone)?;
     asked.refuse_from_elsewhere(cx, w, m.turn)?;
     later::refuse_older_yes(cx, w, &asked, &m, &all_ids, &names)?;
     let redo_asked = then.redo_asked.iter().filter(|id| w.keep.contains(id));
@@ -153,10 +159,16 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let mut came_later: Vec<String> = Vec::new();
     if w.seen {
         came_later = declined::still_open(acts, before, &then, &unsealed);
-        let closed = declined::closed_as_seen(before, &came_later, &rules_left, w)?;
+        let closed = declined::closed_as_seen(before, &came_later, &rules_left, &gone, w)?;
         refuse_seen_beyond(&m.text, acts, &asked.g, &closed, &all_ids, &names)?;
     }
     came_later.retain(|id| !rules_left.contains(id));
+    let mut without_text = without_text(acts, &asked.lines, &then);
+    let (missing, came_later) = came_later.into_iter().partition(|id| gone.contains(id));
+    let missing: Vec<String> = missing;
+    without_text.extend(missing);
+    without_text.sort();
+    without_text.dedup();
     let said = Said {
         turn: m.turn,
         quote: w.quote.trim().to_string(),
@@ -183,6 +195,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         reminder,
         came_later,
         rules_left,
+        without_text,
         newer_shown: newer_shown(acts, &asked.g, &then),
         redo_stands,
         outdated,
@@ -280,6 +293,8 @@ pub fn done_text(d: &WordDone) -> String {
             &[("ids", &join(&d.newer_shown))],
         ));
     }
+    let without_text = d.without_text.iter();
+    lines.extend(without_text.map(|id| t("flowcmd.word.done.without_text", &[("id", id)])));
     if !d.came_later.is_empty() {
         lines.push(t(
             "flowcmd.word.done.came_later",

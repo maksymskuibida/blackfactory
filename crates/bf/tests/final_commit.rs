@@ -251,10 +251,12 @@ fn the_printed_command_makes_a_checkout_of_the_trunk_where_there_is_none() {
     b.verify(&dir);
     let o = b.open(Some(&dir));
     assert_eq!(o.code, 2, "{}", o.all());
-    let (way, rest) = o.stderr.split_once(" && bf verify start --dir code=").unwrap_or_else(|| panic!("{}", o.all()));
-    let made = Command::new("sh").args(["-c", way.rsplit_once('`').unwrap().1]).output().unwrap();
+    let printed: Vec<&str> = o.stderr.split('`').skip(1).step_by(2).collect();
+    let made = printed.iter().find(|c| c.starts_with("git -C ")).unwrap_or_else(|| panic!("{}", o.all()));
+    let made = Command::new("sh").args(["-c", made]).output().unwrap();
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
-    let folder = PathBuf::from(rest.split_once('`').unwrap().0);
+    let folder = printed.iter().find_map(|c| c.strip_prefix("bf verify start --dir code="));
+    let folder = PathBuf::from(folder.unwrap_or_else(|| panic!("{}", o.all())));
     b.verify(&folder);
     let o = b.open(Some(&folder));
     assert_eq!(o.code, 0, "{}", o.all());
@@ -277,7 +279,7 @@ fn a_fetched_trunk_refuses_nothing_while_there_is_a_local_one() {
     let o = b.open(None);
     assert_eq!(o.code, 0, "{}", o.all());
     for text in [o.stdout.clone(), b.page(), b.starts(None)] {
-        assert!(text.contains(&newer) && text.contains("lacks them too"), "{text}");
+        assert!(text.contains(&newer) && text.contains("does not have all of them"), "{text}");
         assert!(!text.contains("not the trunk"), "{text}");
     }
     // The newer commit is called what it is.
@@ -550,4 +552,181 @@ fn what_was_pushed_after_the_merge_is_named_although_the_local_branch_is_held() 
     git(&b.fx.root, &["fetch", "-q", "origin"]);
     let o = b.open(None);
     assert!(o.code == 0 && o.stdout.contains(LACKS), "{}", o.all());
+}
+
+impl Build {
+    /// Opens the final gate, and the human approves it.
+    fn approve(&self, dir: Option<&Path>) {
+        let o = self.open(dir);
+        assert_eq!(o.code, 0, "{}", o.all());
+        bf::run::page_set(&self.fx.project(), "gate-done", "https://example.com/pages/done").unwrap();
+        assert_eq!(self.fx.human("Yes, I approve the result.").code, 0);
+        self.fx.must(&["gate", "approve", "done", "--quote", "I approve the result"]);
+        assert_eq!(self.fx.must(&["status", "--json"]).json()["final_approved"], true);
+    }
+
+    /// A remote whose trunk has one commit more than the one here, fetched. Gives a folder at that commit.
+    fn fetch_a_newer_trunk(&self) -> PathBuf {
+        let remote = self.beside("remote.git").to_string_lossy().to_string();
+        git(&self.fx.root, &["clone", "-q", "--bare", ".", &remote]);
+        let dir = self.checkout("theirs", "main");
+        commit(&dir, "theirs.txt");
+        git(&dir, &["push", "-q", &remote, "HEAD:main"]);
+        git(&self.fx.root, &["remote", "add", "origin", &remote]);
+        git(&self.fx.root, &["fetch", "-q", "origin"]);
+        dir
+    }
+
+    /// The line of the fetched trunk in the status, which the data form holds too.
+    fn status_of_the_trunk(&self) -> Option<String> {
+        let text = self.fx.must(&["status"]).stdout;
+        let line = text.lines().find(|l| l.contains("fetched trunk")).map(str::to_string);
+        let data = self.fx.must(&["status", "--json"]).json()["trunk"].clone();
+        let data: Vec<&str> = data.as_array().into_iter().flatten().filter_map(|l| l.as_str()).collect();
+        assert_eq!(data, line.iter().map(String::as_str).collect::<Vec<_>>(), "{text}");
+        line
+    }
+}
+
+/// The jobs are named after the approval too, until the intent is finished.
+#[test]
+fn the_status_names_the_jobs_after_the_approval_until_the_intent_is_finished() {
+    let b = ended("never");
+    b.verify(&b.fx.root);
+    b.fx.commit_all("records");
+    b.fx.must(&["cleanup", "add", "copy", "/tmp/a-copy", "--why", "x"]);
+    b.approve(None);
+    let status = || b.fx.must(&["status", "--json"]).json();
+    assert_eq!(status()["finished"], false);
+    assert!(b.fx.must(&["status"]).stdout.contains(LACKS));
+    b.fx.must(&["cleanup", "done", "C-1"]);
+    assert_eq!(status()["finished"], true);
+    assert!(!b.fx.must(&["status"]).stdout.contains(LACKS));
+}
+
+#[test]
+fn the_status_names_a_fetched_trunk_that_is_ahead_after_the_approval() {
+    let b = ended("merged");
+    b.verify(&b.fx.root);
+    b.fx.commit_all("records");
+    b.approve(None);
+    assert_eq!(b.status_of_the_trunk(), None, "nothing was fetched");
+    let approved = b.at("main");
+    b.fetch_a_newer_trunk();
+    let line = b.status_of_the_trunk().expect("the fetched trunk is ahead");
+    let said = format!("stands at commit {} and holds commits that the local one at commit {} lacks. The approved commit {approved} does not have all of them.", b.at("origin/main"), b.at("main"));
+    assert!(line.contains(&said), "{line}");
+    // Once the local trunk has them there is nothing to say of the fetched one.
+    git(&b.fx.root, &["add", "-A"]);
+    git(&b.fx.root, &["commit", "-q", "--allow-empty", "-m", "records"]);
+    git(&b.fx.root, &["merge", "-q", "--no-edit", "origin/main"]);
+    assert_eq!(b.status_of_the_trunk(), None);
+}
+
+#[test]
+fn the_status_says_when_the_approved_commit_is_the_fetched_trunk_or_holds_it() {
+    for on_top in [false, true] {
+        let b = ended("merged");
+        b.fx.commit_all("records");
+        let dir = b.fetch_a_newer_trunk();
+        if on_top {
+            commit(&dir, "on-top.txt");
+        }
+        b.verify(&dir);
+        b.approve(Some(&dir));
+        let line = b.status_of_the_trunk().expect("the local trunk is behind");
+        let said = match on_top {
+            true => "The approved commit",
+            false => "is the fetched trunk main. The local trunk stands at commit",
+        };
+        assert!(line.contains(said) && !line.contains("does not have all"), "{line}");
+        assert_eq!(line.contains("has them"), on_top, "{line}");
+    }
+}
+
+#[test]
+fn the_status_says_when_the_fetched_trunk_cannot_be_compared_after_the_approval() {
+    let (b, tip, _) = on_no_branch();
+    b.verify(&tip);
+    b.approve(Some(&tip));
+    assert_eq!(b.status_of_the_trunk(), None);
+    git(&b.fx.root, &["remote", "add", "origin", "/nowhere"]);
+    git(&b.fx.root, &["update-ref", "refs/remotes/origin/main", &b.old]);
+    cut(&b, "main");
+    let line = b.status_of_the_trunk().expect("git cannot compare them");
+    let said = format!("Whether the fetched trunk main of code at commit {} holds commits that the local one at commit {} lacks is not known", b.at("origin/main"), b.at("main"));
+    assert!(line.contains(&said) && !line.contains("approved"), "{line}");
+}
+
+impl Build {
+    /// One more commit on the trunk of the remote, fetched.
+    fn push_more(&self, dir: &Path, file: &str) {
+        commit(dir, file);
+        git(dir, &["push", "-q", "origin", "HEAD:main"]);
+        git(&self.fx.root, &["fetch", "-q", "origin"]);
+    }
+}
+
+/// The approved commit has the first of the two commits that the local trunk lacks.
+#[test]
+fn an_approved_commit_that_has_some_of_the_fetched_trunk_is_not_said_to_lack_it_all() {
+    let b = ended("merged");
+    b.fx.commit_all("records");
+    let dir = b.fetch_a_newer_trunk();
+    let approved = b.checkout("approved", "origin/main");
+    b.verify(&approved);
+    b.approve(Some(&approved));
+    let at = b.at("origin/main");
+    b.push_more(&dir, "second.txt");
+    let said = format!("The approved commit {at} does not have all of them.");
+    let line = b.status_of_the_trunk().expect("the fetched trunk went on");
+    assert!(line.contains(&said) && !line.contains("too"), "{line}");
+    let o = b.open(Some(&approved));
+    assert!(o.stdout.contains("does not have all of them") && !o.stdout.contains("lacks them"), "{}", o.all());
+}
+
+/// The clone lacks the approved commit, as a shallow one can. The two trunks can be compared all the same.
+#[test]
+fn a_missing_approved_commit_is_what_the_line_names() {
+    for local in [true, false] {
+        let b = ended("merged");
+        b.fx.commit_all("records");
+        let dir = b.checkout("approved", "main");
+        commit(&dir, "ahead.txt");
+        b.verify(&dir);
+        b.approve(Some(&dir));
+        let id = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
+        b.fetch_a_newer_trunk();
+        if !local {
+            git(&b.fx.root, &["checkout", "-q", "--detach"]);
+            git(&b.fx.root, &["branch", "-q", "-D", "main"]);
+        }
+        git(&b.fx.root, &["worktree", "remove", "--force", &dir.to_string_lossy()]);
+        fs::remove_file(b.fx.root.join(".git/objects").join(&id[..2]).join(&id[2..])).unwrap();
+        let line = b.status_of_the_trunk().expect("the approved commit cannot be compared");
+        let said = match local {
+            true => format!("Whether the approved commit {} has them is not known", &id[..12]),
+            false => format!("Whether the approved commit {} of code has all of the fetched trunk", &id[..12]),
+        };
+        assert!(line.contains(&said), "{line}");
+        assert_eq!(line.contains("holds commits that the local one at commit"), local, "{line}");
+    }
+}
+
+#[test]
+fn a_fetched_trunk_that_went_on_is_said_where_there_is_no_local_one() {
+    let b = ended("merged");
+    b.fx.commit_all("records");
+    let dir = b.fetch_a_newer_trunk();
+    git(&b.fx.root, &["checkout", "-q", "--detach"]);
+    git(&b.fx.root, &["branch", "-q", "-D", "main"]);
+    let approved = b.checkout("approved", "origin/main");
+    b.verify(&approved);
+    b.approve(Some(&approved));
+    assert_eq!(b.status_of_the_trunk(), None, "the approved commit is the fetched trunk");
+    let at = b.at("origin/main");
+    b.push_more(&dir, "second.txt");
+    let line = b.status_of_the_trunk().expect("the fetched trunk went on");
+    let said = format!("stands at commit {} and holds commits that the approved commit {at} lacks. This clone has no local branch main.", b.at("origin/main"));
+    assert!(line.contains(&said), "{line}");
 }

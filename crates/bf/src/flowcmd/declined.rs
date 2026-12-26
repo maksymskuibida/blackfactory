@@ -2,7 +2,7 @@
 
 use super::clauses::clauses_of;
 use super::said::caution_of;
-use super::word::{left_out_of, refuse_ids, WordIn};
+use super::word::{left_out_of, refuse_ids, refuse_without_text, WordIn};
 use crate::events::Place;
 use crate::flow::decide::{Act, Open, Standing};
 use crate::refusal::{from_key, Fail, R};
@@ -145,6 +145,7 @@ pub(super) fn closed_as_seen<'a>(
     before: &'a Standing,
     came_later: &[String],
     rules_left: &Left,
+    gone: &BTreeSet<String>,
     w: &WordIn,
 ) -> R<Vec<&'a String>> {
     let beside_more = w.gate.is_some() || w.loosen_mode || w.absent == Some(true);
@@ -164,6 +165,9 @@ pub(super) fn closed_as_seen<'a>(
     }
     // Words about a list that had shown none of this say nothing of it.
     Err(match (&rules_left.unanswered[..], &rules_left.named[..]) {
+        ([], []) if came_later.iter().all(|id| gone.contains(id)) => {
+            refuse_without_text(&came_later)
+        }
         ([], []) => refuse_ids("flowcmd.word.list_later", &came_later),
         ([], named) => refuse_named(named),
         (open, _) => refuse_ids("rules.answer.seen", open),

@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SESSION: &str = "c2222222-2222-4222-8222-222222222222";
+pub const SESSION: &str = "c2222222-2222-4222-8222-222222222222";
 const DESIGN: &str = "# Design\n\napprove: rule\n\n- N-1 | promise | It works in a second.\n";
 const JUDGE: Option<(&str, &str)> = Some(("judge-1", "judge"));
 const VERIFIER: Option<(&str, &str)> = Some(("verifier-1", "verifier"));
@@ -4287,7 +4287,7 @@ fn the_status_names_the_copy_that_holds_the_lines_a_restore_took_out() {
     }
     let held = fs::read_to_string(folder.join(&copy)).unwrap();
     assert!(held.contains("/tmp/not-sent"), "{held}");
-    // git's own folder can lie elsewhere. The engine finds only a workspace then, and no project folder.
+    // git's own folder can lie elsewhere, here that of a workspace.
     fs::write(m.root.join("factory/workspace.toml"), "").unwrap();
     let elsewhere = n.tmp.path().join("the-git-folder");
     git(&m.root, &["init", "-q", "--separate-git-dir", elsewhere.to_str().unwrap()]);

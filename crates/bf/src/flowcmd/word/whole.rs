@@ -2,6 +2,7 @@
 
 use super::acts::left_out_of;
 use super::asked::Asked;
+use super::later::only_no_to_another;
 use super::names::{ids_ever, Names};
 use super::refusals::{
     no_to_gate, refuse_other_names, refuse_part_only, refuse_refusing, refuse_unnamed,
@@ -151,6 +152,19 @@ pub(super) fn refuse_no_to_gate(cx: &mut Cx, w: &WordIn) -> R<()> {
     let waiting = asked.waiting();
     if refuse_other_names(&m.text, &of_gate, &asked.g, &all_ids, &names, &waiting).is_err() {
         return Ok(());
+    }
+    // Nor is a plain no to another gate, whatever that one waits for.
+    let other = only_no_to_another(&m.text, Some(gate), &asked).filter(|_| !m.picked);
+    if let Some(other) = other {
+        let of = [("name", gate), ("other", &other), ("words", &words)];
+        let of = of.map(|(k, v)| (k, v.as_str()));
+        // What is approved takes no no any more, so there is nothing to record for it.
+        let is_approved = |i: &GateInfo| i.name == other && i.approved;
+        let key = match asked.before.gates.iter().any(is_approved) {
+            true => "flowcmd.word.approved_gate",
+            false => "flowcmd.word.other_gate",
+        };
+        return Err(from_key(key, &of));
     }
     let alone = of(why);
     let with_the_rest = WordIn {

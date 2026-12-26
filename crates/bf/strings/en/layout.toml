@@ -49,6 +49,16 @@
 "layout.space.needs_intent.worked_when" = "The command names the space and the intent it acts on."
 
 # A file of the human that the engine would add a line to.
+"layout.no_main_checkout.refused" = "use the copy of a Black Factory project in this git worktree"
+"layout.no_main_checkout.because" = "{tree} is a linked git worktree. The project is in the main checkout, whose git folder is {common}, and git does not record where the main checkout of such a repository is"
+"layout.no_main_checkout.do_this.1" = "Work in the project folder."
+"layout.no_main_checkout.worked_when" = "`bf status` in the project folder prints the project name."
+
+"layout.init_no_main_checkout.refused" = "make a Black Factory project in this git worktree"
+"layout.init_no_main_checkout.because" = "{tree} is a linked git worktree. A project belongs in the main checkout, whose git folder is {common}, and git does not record where the main checkout of such a repository is. Nothing was written"
+"layout.init_no_main_checkout.do_this.1" = "Run `bf init` in the main checkout."
+"layout.init_no_main_checkout.worked_when" = "`bf status` in the main checkout prints the project name."
+
 "layout.unread_file.refused" = "add to the file `{file}`"
 "layout.unread_file.because" = "it cannot be read ({error}), and what it holds must not be lost"
 "layout.unread_file.do_this.1" = "Make `{file}` an ordinary file that you may read, or move it away."

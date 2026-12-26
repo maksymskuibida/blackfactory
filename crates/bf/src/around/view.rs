@@ -381,13 +381,15 @@ pub(crate) fn gate_rows(s: &Standing) -> Vec<Value> {
         .collect()
 }
 
+/// The content that the final gate was opened on last.
+pub(crate) fn content_of_the_gate(events: &[Value]) -> Option<&Value> {
+    let mut opened = events.iter().rev().filter(|e| e["kind"] == "gate.opened");
+    opened.find_map(|e| e.get("content"))
+}
+
 /// The commits the final gate was opened on, each beside the one of now.
 fn commits(g: &Gathered, events: &[Value]) -> Value {
-    let last = events
-        .iter()
-        .rev()
-        .find(|e| e["kind"] == "gate.opened" && e.get("content").is_some());
-    let rows = last.and_then(|e| e["content"]["repos"].as_array());
+    let rows = content_of_the_gate(events).and_then(|content| content["repos"].as_array());
     let now = |repo: &Value| {
         g.content
             .repos

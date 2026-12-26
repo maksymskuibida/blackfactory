@@ -1,6 +1,7 @@
 //! What a sync is asked, and what it says that it did.
 
 use crate::remote::own::Kind;
+use crate::strings::t;
 use std::collections::BTreeMap;
 
 /// How a sync is asked for.
@@ -70,6 +71,8 @@ pub struct Report {
     pub unfinished: Vec<String>,
     /// The copies of the logs that were shortened or written anew, in words.
     pub kept: Vec<String>,
+    /// The logs that lack lines which this machine counted: after the sync, or before it when they did not come back.
+    pub short: Vec<Short>,
     /// The files that both sides changed and that were taken as they stand here.
     pub solved: Vec<String>,
     /// The branch checked out, or the words for none, when only the lines of the logs went from there to the state branch.
@@ -78,6 +81,28 @@ pub struct Report {
     pub stays: Vec<String>,
     /// The commits went to this machine's waiting branch and not to the state branch.
     pub waits: Option<Waits>,
+}
+
+/// A log that lacks lines which this machine counted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Short {
+    /// Its path in the repository.
+    pub log: String,
+    pub why: String,
+    /// The seal of the last line that was counted.
+    pub(super) last: String,
+    /// It verifies again, with lines of the remote and without the missing ones.
+    pub is_over: bool,
+}
+
+impl Short {
+    pub fn says(&self) -> String {
+        let key = match self.is_over {
+            true => "sync.was_short",
+            false => "sync.short",
+        };
+        t(key, &[("log", &self.log), ("why", &self.why)])
+    }
 }
 
 /// What a join did to one log.

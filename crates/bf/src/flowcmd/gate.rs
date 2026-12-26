@@ -158,7 +158,7 @@ pub fn open_with(
     for s in &mut moved.first {
         set_apart(&mut used, "row", &mut s.entries);
     }
-    let closes = yes::Closes::of(cx.project(), &lists.open, &standing, &snapshot);
+    let closes = yes::Closes::of(cx.project(), &lists, &standing, &snapshot);
     set_apart(&mut used, "list", &mut lists.open);
     let open_note = closes.note(&lists.open);
     for s in &mut extra {
@@ -198,6 +198,7 @@ pub fn open_with(
     );
     payload["also"] = others;
     payload["checks"] = seals;
+    payload["without_text"] = json!(lists.without_text);
     if is_final {
         // What the human approves with a final gate, so that a later merge can be compared with it.
         payload["content"] = content_json(&g.content);

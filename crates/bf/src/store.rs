@@ -2,6 +2,7 @@
 
 pub mod accepted;
 pub mod copies;
+pub(crate) mod git_folder;
 pub mod head;
 pub mod layout;
 pub mod machine;
@@ -153,6 +154,13 @@ impl Project {
         })?;
         if let Some((root, top)) = layout::find_roots(&start) {
             return Project::open(root, top, &start, chosen, need_intent);
+        }
+        if let Some((tree, common)) = layout::copy_without_main(&start) {
+            let (tree, common) = (tree.to_string_lossy(), common.to_string_lossy());
+            return Err(crate::refusal::from_key(
+                "layout.no_main_checkout",
+                &[("tree", &tree), ("common", &common)],
+            ));
         }
         Err(refuse(
             strings::t("sweep_core.store.discover_with_need.1", &[]),

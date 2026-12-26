@@ -80,6 +80,7 @@ pub fn join(cx: &mut Cx, g: &mut Gathered, st: &mut Standing) -> R<()> {
         add_decisions(&own, &covered(&log, &human), g, st);
     }
     crate::rulefiles::list::join(&p, g, st);
+    crate::rulefiles::fill_policy_texts(&p, g.log.entries.values_mut());
     if st.reminder.is_none() && !st.open_list.is_empty() {
         st.reminder = st.back.map(|turn| Reminder { turn });
     }

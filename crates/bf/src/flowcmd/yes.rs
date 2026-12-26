@@ -2,7 +2,7 @@
 //! `bf word` that say it after.
 
 use super::gather::Gathered;
-use super::openlist::{change_entry, filed_entry};
+use super::openlist::{change_entry, filed_entry, Lists};
 use super::pagedata::Entry;
 use super::snapshot::{take, Snap};
 use crate::flow::decide::{Act, Open, Standing};
@@ -22,14 +22,16 @@ enum Row {
     NotAccepted,
     /// It needs an answer of its own.
     Stays,
+    /// An edit of the policy whose text the page cannot show. It needs an answer of its own too.
+    WithoutText,
     /// A line of the engine's own that asks nothing.
     AsksNothing,
 }
 
 impl Closes {
-    /// `open` holds the rows under the ids they were filed with. A proposed rule, an entry that waits for a redo, and a
+    /// The lists hold the rows under the ids they were filed with. A proposed rule, an entry that waits for a redo, and a
     /// change of a promise whose text is not on the page need an answer of their own.
-    pub(super) fn of(p: &Project, open: &[Entry], st: &Standing, page: &[Snap]) -> Closes {
+    pub(super) fn of(p: &Project, lists: &Lists, st: &Standing, page: &[Snap]) -> Closes {
         let proposed = proposed(p);
         let is_on_page = |id: &String| {
             let mut changes = st.open_changes.iter().filter(|c| &c.id == id);
@@ -48,36 +50,45 @@ impl Closes {
                 None => Row::AsksNothing,
                 Some(Open::Change(id)) if is_on_page(id) => Row::Closed,
                 Some(Open::Entry(id)) if is_outside(id) => Row::NotAccepted,
+                Some(Open::Entry(id)) if lists.without_text.contains(id) => Row::WithoutText,
                 Some(Open::Entry(id)) if !proposed.contains_key(id) => Row::Closed,
                 Some(_) => Row::Stays,
             }
         };
-        Closes(open.iter().map(row).collect())
+        Closes(lists.open.iter().map(row).collect())
     }
 
     /// The note of the open list. `open` holds the same rows with the ids that the page shows.
     pub(super) fn note(&self, open: &[Entry]) -> String {
-        let ids = |of: Row| {
-            let rows = open.iter().zip(&self.0).filter(|(_, row)| **row == of);
-            rows.map(|(e, _)| e.id.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
+        // The human's words need the id that the entry was filed with.
+        let filed = |e: &Entry| {
+            let shown = e.parts.iter().find(|(name, _)| name == "id");
+            shown.map_or(e.id.clone(), |(_, filed)| filed.clone())
         };
-        let stay = ids(Row::Stays);
+        let rows = || open.iter().zip(&self.0);
+        let stay = rows().filter_map(|(e, row)| match row {
+            Row::Stays => Some(e.id.clone()),
+            Row::WithoutText => {
+                let ids = [("id", e.id.as_str()), ("filed", &filed(e))];
+                Some(t("flowcmd.page.open.without_text", &ids))
+            }
+            _ => None,
+        });
+        let stay = stay.collect::<Vec<_>>().join(", ");
         let closes = |row: &Row| matches!(row, Row::Closed | Row::NotAccepted);
         let key = match (self.0.iter().any(closes), stay.is_empty()) {
             (true, true) => "flowcmd.page.open.note",
             (true, false) => "flowcmd.page.open.note_but",
+            (false, false) if self.0.contains(&Row::WithoutText) => {
+                "flowcmd.page.open.note_none_but"
+            }
             (false, false) => "flowcmd.page.open.note_none",
             (false, true) => "flowcmd.page.open.none",
         };
         let mut note = t(key, &[("ids", &stay)]);
-        let rows = open.iter().zip(&self.0);
-        for (e, _) in rows.filter(|(_, row)| **row == Row::NotAccepted) {
-            // The human's words need the id that the entry was filed with.
-            let shown = e.parts.iter().find(|(name, _)| name == "id");
-            let id = shown.map_or(&e.id, |(_, filed)| filed);
-            note = [note, t("flowcmd.page.open.by_hand", &[("id", id)])].join(" ");
+        for (e, _) in rows().filter(|(_, row)| **row == Row::NotAccepted) {
+            let by_hand = t("flowcmd.page.open.by_hand", &[("id", &filed(e))]);
+            note = [note, by_hand].join(" ");
         }
         note
     }
