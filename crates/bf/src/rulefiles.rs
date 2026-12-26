@@ -32,10 +32,13 @@ pub mod turn;
 
 use crate::events;
 use crate::refusal::R;
+use crate::state::flow::{EntryText, POLICY_NOTICED};
 pub(crate) use crate::state::rulefiles::accepted_line;
 pub use crate::state::rulefiles::{copy as quick, layer, sha_of, watch};
-pub use crate::store::accepted::{asked_settings, settings_text};
+use crate::store::accepted::RAW;
+pub use crate::store::accepted::{asked_settings, asked_words, settings_text};
 use crate::store::{layout, Project};
+use std::collections::BTreeSet;
 use std::fs;
 
 /// Accept a rule file that a command of the engine wrote itself, from accepted texts. Without this the end of the
@@ -79,4 +82,39 @@ pub fn advice_text(p: &Project) -> Option<String> {
         return now;
     }
     watch::render(&q.prefix, &path, held.text.as_deref(), now.as_deref())
+}
+
+/// The edits of the policy whose text nothing holds any more, of these lines of the log of an intent: a line keeps the hash
+/// alone of a very large text, and another one is in force now.
+pub fn policy_edits_without_text(p: &Project, lines: &[serde_json::Value]) -> BTreeSet<String> {
+    let edits = lines.iter().filter(|l| l["kind"] == POLICY_NOTICED);
+    let mut hashed = edits.filter(|l| !l["text"].is_string()).peekable();
+    if hashed.peek().is_none() {
+        return BTreeSet::new();
+    }
+    let now = advice_text(p).map(|text| crate::util::sha256_hex(text.as_bytes()));
+    hashed
+        .filter(|l| l["hash"].as_str() != now.as_deref() || now.is_none())
+        .filter_map(|l| l["id"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// Put the policy text in force where an entry about an edit holds only its hash, so that the human sees what they are
+/// asked about. The log keeps no very large text.
+pub fn fill_policy_texts<'a>(p: &Project, entries: impl Iterator<Item = &'a mut EntryText>) {
+    let texts = entries
+        .filter(|e| e.kind == "policy")
+        .flat_map(|e| [&mut e.was, &mut e.now])
+        .filter(|text| watch::is_raw(Some(text.as_str())));
+    let mut texts = texts.peekable();
+    if texts.peek().is_none() {
+        return;
+    }
+    let Some(now) = advice_text(p) else {
+        return;
+    };
+    let hash = [RAW, &crate::util::sha256_hex(now.as_bytes())].concat();
+    for text in texts.filter(|text| **text == hash) {
+        text.clone_from(&now);
+    }
 }

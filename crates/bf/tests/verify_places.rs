@@ -164,17 +164,8 @@ fn a_repository_of_a_workspace_with_its_own_factory_folder_is_verified_whole() {
     git(&app, &["commit", "-q", "-m", "a folder of its own"]);
     let p = fx.project();
     let s = started(&p, &[]);
-    fx.must(&[
-        "verify",
-        "run",
-        "--token",
-        &s.token,
-        "belt",
-        "--",
-        "test",
-        "-f",
-        "factory/belt.txt",
-    ]);
+    registered(&p, "belt", &["test", "-f", "factory/belt.txt"]);
+    fx.must(&["verify", "run", "--token", &s.token, "belt"]);
     let id = bf::evidence::load_receipts(&p).unwrap()[0].id().to_string();
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("results.md");
@@ -219,7 +210,7 @@ fn a_relative_folder_is_read_from_where_the_command_runs() {
     );
     // A run takes no folder: the engine makes the checkout.
     let o = fx.refused(&[
-        "verify", "run", "--token", &s.token, "here", "--dir", "../copy", "--", "true",
+        "verify", "run", "--token", &s.token, "here", "--dir", "../copy",
     ]);
     assert!(o.stderr.contains("Leave `--dir` out"), "{}", o.stderr);
     let sd = fx.state_dir();

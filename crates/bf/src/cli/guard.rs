@@ -21,6 +21,13 @@ pub(crate) fn cmd_guard(args: &Args, make_cx: &MakeCx) -> R<()> {
         crate::shell::keep_readings();
         // A notice rides on an allowed call: it is said, and it never refuses.
         let o = crate::hook::around::with_notice(&o, root.as_deref(), &input, make_cx);
+        // So does the name of a copy that the hook kept of a log.
+        let was: Option<serde_json::Value> = serde_json::from_str(&o).ok();
+        let now = was.clone().and_then(|v| crate::hook::with_copies(Some(v)));
+        let o = match now {
+            Some(v) if was.as_ref() != Some(&v) => v.to_string(),
+            _ => o,
+        };
         println!("{o}");
         return Ok(());
     }

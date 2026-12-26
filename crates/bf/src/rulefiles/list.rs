@@ -269,12 +269,16 @@ pub fn entries(p: &Project) -> Vec<(String, EntryText)> {
     }
     for s in &q.first_sights {
         if !s.paths.is_empty() {
-            let files = s.paths.join(", ");
+            let stand = s.paths.iter().filter(|path| !s.gone.contains(path));
+            let files = stand.cloned().collect::<Vec<_>>().join(", ");
             let key = match s.taken {
                 true => "rulefiles.entry.taken",
                 false => "rulefiles.entry.first",
             };
-            let mut what = t(key, &[("files", &files)]);
+            let mut what = match files.is_empty() {
+                true => String::new(),
+                false => t(key, &[("files", &files)]),
+            };
             if !s.changed.is_empty() {
                 let files = s.changed.join(", ");
                 let more = t("rulefiles.entry.first_changed", &[("files", &files)]);
@@ -284,6 +288,11 @@ pub fn entries(p: &Project) -> Vec<(String, EntryText)> {
                 let files = s.unread.join(", ");
                 let more = t("rulefiles.entry.first_unread", &[("files", &files)]);
                 what = format!("{what} {more}");
+            }
+            if !s.gone.is_empty() {
+                let files = s.gone.join(", ");
+                let more = t("rulefiles.entry.taken_gone", &[("files", &files)]);
+                what = format!("{what} {more}").trim().to_string();
             }
             what = format!("{what}\n{}", t("rulefiles.keeps.each", &[]));
             out.push((s.id.clone(), entry(what, "", "", None)));

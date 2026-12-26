@@ -19,6 +19,21 @@ pub const DUTY_PROVED: &str = "duty.proved";
 pub const HANDED_BACK: &str = "job.handback";
 /// A check that ran on a remote machine, as Claude recorded it. The intent's log.
 pub const REMOTE_CHECK: &str = "check.remote";
+/// The main session registered a check under a name. The intent's log. `name`, `repo`, `why`, `by`: the session. `argv`:
+/// the program and its arguments, word by word. `files`: the hash of each file of the repository that a word names.
+/// No numbers: whatever is about a check names the seal that its line had first ([`FIRST_SEAL`]).
+pub const CHECK_ADDED: &str = "check.added";
+/// The main session took a check off. The intent's log. `name`, `why`, `by`. It is about every
+/// line of the name before it that it knew ([`PUT_BEFORE`]).
+/// No numbers.
+pub const CHECK_DROPPED: &str = "check.dropped";
+/// A verifier asked for a check. The intent's log. `name`, `repo`, `argv`, `why`, `by`.
+/// Numbers: `n`, the verification its token belongs to.
+pub const CHECK_ASKED: &str = "check.asked";
+/// The main session declined what a verifier asked for. The intent's log. `name`, `why`, `by`. It
+/// answers every wish of the name before it that it knew.
+/// No numbers.
+pub const CHECK_DECLINED: &str = "check.declined";
 /// The human let a file go that is written once, though it was changed or removed. The intent's log. `name`: the name
 /// they used. `path`: from the top of the factory's project. `state`: what it is now, as `log::once::state_of` gives it.
 /// `was`: what it held, in words. `by`, and `word`: who asked, and the human's message.

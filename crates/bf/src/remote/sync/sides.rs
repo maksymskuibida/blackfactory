@@ -8,7 +8,7 @@ use crate::log::place::log_at;
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::join::lines;
 use crate::remote::own::Kind;
-use crate::remote::{behind_a_copy, join, shown_dir, shown_name, taken};
+use crate::remote::{behind_a_copy, join, leave, shown_dir, shown_name, taken};
 use crate::strings::t;
 
 /// Whether `a` is the beginning of `b`.
@@ -111,12 +111,12 @@ impl Run<'_, '_> {
 
     /// The "no" for a log that the human took here, when a commit that would be pushed holds lines of the older one that
     /// no taking names. Once the remote has that commit, each new machine misses those lines in the log.
-    pub(super) fn guard_between(&self, base: &str, path: &str) -> R<()> {
-        let now = self.f.blob("HEAD", path)?;
+    pub(super) fn guard_between(&self, base: &str, head: &str, path: &str) -> R<()> {
+        let now = self.f.blob(head, path)?;
         let sent = self.f.commit_of(base)?;
         let range = match &sent {
-            Some(base) => format!("{base}..HEAD"),
-            None => "HEAD".to_string(),
+            Some(base) => format!("{base}..{head}"),
+            None => head.to_string(),
         };
         let made = ["--literal-pathspecs", "rev-list", &range, "--", path];
         for commit in self.f.must(&made)?.lines() {
@@ -126,10 +126,7 @@ impl Run<'_, '_> {
             {
                 continue;
             }
-            let command = match &sent {
-                Some(base) => self.command(&format!("reset {base}")),
-                None => [self.command("update-ref -d HEAD"), self.command("reset")].join(" && "),
-            };
+            let (way, _) = self.taken_back(sent.as_deref(), sent.as_deref())?;
             let list = self
                 .f
                 .must(&["log", "--reverse", "--format=%h %s", &range])?;
@@ -138,7 +135,8 @@ impl Run<'_, '_> {
                 &[
                     ("path", path),
                     ("commit", commit.get(..10).unwrap_or(commit)),
-                    ("command", &command),
+                    ("command", &way.command),
+                    ("left", &way.left),
                     ("commits", &list.lines().collect::<Vec<_>>().join("; ")),
                 ],
             ));
@@ -180,18 +178,14 @@ impl Run<'_, '_> {
         }
         let first = first.unwrap_or_else(|| "HEAD".to_string());
         // The index goes back too, so that the line is not in the next commit again.
-        let (command, since) = match self.f.commit_of(&format!("{first}^"))? {
-            Some(before) => (
-                self.command(&format!("reset {before}")),
-                format!("{before}..HEAD"),
-            ),
-            None => (
-                [self.command("update-ref -d HEAD"), self.command("reset")].join(" && "),
-                "HEAD".to_string(),
-            ),
+        let there = self.f.commit_of(base)?;
+        let before = self.f.commit_of(&format!("{first}^"))?;
+        let (way, to) = self.taken_back(there.as_deref(), before.as_deref())?;
+        let since = match to {
+            Some(to) => format!("{to}..HEAD"),
+            None => "HEAD".to_string(),
         };
-        // After a merge made by hand the remote's own commits are among them. Nobody has to
-        // write those again, but the files they brought are left over, as the steps say.
+        // After a merge made by hand the remote's own commits are among them. The next sync brings them again.
         let mut list = vec!["log", "--reverse", "--format=%h %s", &since];
         let theirs = format!("^{base}");
         if self.f.commit_of(base)?.is_some() {
@@ -204,7 +198,8 @@ impl Run<'_, '_> {
             &[
                 ("path", path),
                 ("seq", &seq),
-                ("command", &command),
+                ("command", &way.command),
+                ("left", &way.left),
                 ("commits", &commits),
             ],
         ))
@@ -290,7 +285,9 @@ impl Run<'_, '_> {
             let message = shown_name(&t("sync.commit.log_back", &[]));
             let commit = self.command(&format!("commit -m {message} -- {shown}"));
             let whole = format!("{} && {commit}", self.command(&back));
-            return Err(self.log_keyless(path, base, &reset, &whole)?);
+            let first = leave::staged_first(&self.f, path, &mut Vec::new())?;
+            let whole = first.clone().before(&whole).command;
+            return Err(self.log_keyless(path, base, &first.before(&reset), &whole)?);
         }
         let at_base = self.f.blob(base, path)?;
         let at_head = self.f.blob(head, path)?;

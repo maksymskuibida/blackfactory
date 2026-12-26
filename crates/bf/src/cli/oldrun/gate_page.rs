@@ -47,8 +47,10 @@ impl Said {
         let fitting: Vec<&Turn> = self.turns.iter().rev().filter(fits).collect();
         let asked = fitting.iter().map(|x| Recorded::of_turn(x));
         let transcripts = Transcripts::of(&self.p).expecting(asked);
-        let is_typed = |x: &&Turn| transcripts.not_typed(Recorded::of_turn(x)).is_none();
-        let found = fitting.into_iter().find(is_typed)?;
+        // This is no word that decides: the page only shows it. The transcript of an old run may be gone by now, so a
+        // message is left out only when a row says that the human did not type it.
+        let is_marked = |x: &Turn| transcripts.marked_untyped(Recorded::of_turn(x)).is_some();
+        let found = fitting.into_iter().find(|x| !is_marked(x))?;
         let text = collapsed(&found.text);
         Some(match found.picked {
             false => text,

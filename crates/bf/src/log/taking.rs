@@ -1,7 +1,7 @@
 //! What stays of a log when the human takes it as it stands.
 
 use super::before_the_key;
-use super::kinds::lead::LINE_TAKEN_OUT;
+use super::kinds::lead::{CHECK_ADDED, DUTY_ADDED, FIRST_SEAL, LINE_TAKEN_OUT};
 use super::load::{whole_text, Log};
 use super::seals::lines_that_hold;
 use crate::refusal::R;
@@ -84,21 +84,26 @@ pub(crate) fn kept_of(e: &Value, first: bool) -> Option<Value> {
     Some(out)
 }
 
+/// A log as a taking leaves it, before it is sealed anew.
+pub(crate) struct Settled {
+    pub events: Vec<Value>,
+    /// The lines that were taken out, as text.
+    pub taken_out: Vec<String>,
+    /// The numbers, in `events`, of the lines that this machine's key had sealed.
+    pub held: Vec<u64>,
+}
+
 /// The lines of a log as a taking leaves them, and what the others said. Every line that counts keeps its number, because
 /// other lines, here and in other logs, name it by that. A line that does not count is taken out, and an empty one stands
 /// where a number would be missing. So a taking turns no line without a good seal into one that counts. The lines from before
 /// a new key was made have none through no fault of theirs, and stay. Nothing new can rest on a word of the human
 /// among them.
-pub(crate) fn settled(
-    p: &Project,
-    place: Place,
-    key: &str,
-    events: &[Value],
-) -> R<(Vec<Value>, Vec<String>)> {
+pub(crate) fn settled(p: &Project, place: Place, key: &str, events: &[Value]) -> R<Settled> {
     let holds = lines_that_hold(p, place, key, events);
     let old = before_the_key::lines_of(p, place)?;
     let name = place.seal_name(p);
     let mut out: Vec<Value> = Vec::new();
+    let mut held: Vec<u64> = Vec::new();
     let (mut kept, mut taken_out) = (VecDeque::new(), Vec::new());
     for (i, (e, holds)) in events.iter().zip(holds).enumerate() {
         let mut e = e.clone();
@@ -110,6 +115,13 @@ pub(crate) fn settled(
         if !holds && e["kind"] == "human.turn" {
             e[UNSEALED] = json!(true);
         }
+        // Receipts name the line of a check or of a duty by its seal, and this line gets a new one.
+        let is_named = [CHECK_ADDED, DUTY_ADDED]
+            .iter()
+            .any(|kind| e["kind"] == *kind);
+        if holds && is_named && e.get(FIRST_SEAL).is_none() {
+            e[FIRST_SEAL] = e["h"].clone();
+        }
         let number = e["seq"].as_u64().unwrap_or(0) as usize;
         if holds || number <= out.len() + events.len() {
             while out.len() + 1 < number {
@@ -118,6 +130,9 @@ pub(crate) fn settled(
             }
         }
         out.push(e);
+        if holds {
+            held.push(out.len() as u64);
+        }
     }
     out.extend(kept);
     // The number of a line at the end that was taken out is not given to another one.
@@ -131,14 +146,18 @@ pub(crate) fn settled(
             e[head::PLACE_KEY] = json!(name);
         }
     }
-    Ok((out, taken_out))
+    Ok(Settled {
+        events: out,
+        taken_out,
+        held,
+    })
 }
 
 /// The log as a taking leaves it, for a judge of the words that take it.
 pub(crate) fn settled_log(p: &Project, place: Place, log: &Log) -> R<Log> {
     let mut log = log.clone();
     if let Some(key) = p.read_key() {
-        log.events = settled(p, place, &key, &log.events)?.0;
+        log.events = settled(p, place, &key, &log.events)?.events;
     }
     Ok(log)
 }

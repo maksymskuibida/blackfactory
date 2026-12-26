@@ -4,6 +4,7 @@
 use super::{out, Args};
 use crate::around::duties::{self, Met, Now, Owner};
 use crate::around::hooktable::Scope;
+use crate::around::job_branch::JobBranch;
 use crate::context::caller::who::{under_another, Who};
 use crate::events::{Item, HANDED_BACK};
 use crate::jobs;
@@ -84,7 +85,10 @@ pub(crate) fn cmd_handback(args: &Args, cx: &mut Cx) -> R<()> {
     // Taken first: a pass that a refused command leaves behind would name its caller to the next one.
     let told = super::duty_cmd::told(args, &p);
     let name = args.pos.get(2).map(String::as_str).unwrap_or("");
-    let head = jobs::head(&jobs::read(&p, name)?);
+    let job = jobs::read(&p, name)?;
+    let head = jobs::head(&job);
+    // Which version of the job this is about: its text may change later.
+    let answers = ["sha256", &util::sha256_hex(job.as_bytes())].join(" ");
     let reasons = reasons_of(args)?;
     let state = args.flag("state").map(|s| clean(s).trim().to_string());
     if args.has("state") || state.as_deref() == Some("") {
@@ -103,7 +107,7 @@ pub(crate) fn cmd_handback(args: &Args, cx: &mut Cx) -> R<()> {
     let sealed = !crate::reader::is_reader(&p);
     let at_intent = super::job_cmd::naming(args, &p);
     let book = duties::book(cx)?;
-    let mut now = Now::at_handback(&p);
+    let mut now = Now::at_handback(&p, JobBranch::of(&p, &head));
     let (mut lines, mut held_by, mut with_reason) = (Vec::new(), Vec::new(), Vec::new());
     // Whose the duties for a role or a session are is not known with an untold caller: each is asked for like any
     // other. A machine without the key can tell nobody, and there they are only named.
@@ -127,7 +131,7 @@ pub(crate) fn cmd_handback(args: &Args, cx: &mut Cx) -> R<()> {
                 Some(_) => with_reason.push(d.name.clone()),
                 None => held_by.push(Lacks {
                     name: d.name.clone(),
-                    how: duties::how(d, &at_intent),
+                    how: duties::how_at_handback(&book, d, &at_intent, &now),
                     short: match &met {
                         Met::Missing(short) => short.clone(),
                         Met::Shown(_) => None,
@@ -158,6 +162,7 @@ pub(crate) fn cmd_handback(args: &Args, cx: &mut Cx) -> R<()> {
     };
     let at = util::now();
     let mut text = jobs::with_head(&before, "at", &at);
+    text = jobs::with_head(&text, jobs::ANSWERS, &answers);
     if let Some(state) = &state {
         text = jobs::with_head(&text, "state", state);
     }
@@ -165,7 +170,7 @@ pub(crate) fn cmd_handback(args: &Args, cx: &mut Cx) -> R<()> {
     if sealed {
         let line = json!({
             "name": name, "lines": lines, "reasons": with_reason, "state": state,
-            "by": duties::who_json(told.as_ref()),
+            "answers": answers, "by": duties::who_json(told.as_ref()),
         });
         let mut log = guards::intent_log(cx, &t("lock.step.write_run_log", &[]))?;
         log.append(vec![Item::new(HANDED_BACK, line)])?;
@@ -175,13 +180,15 @@ pub(crate) fn cmd_handback(args: &Args, cx: &mut Cx) -> R<()> {
     }
     util::atomic_write(&file, text.as_bytes())?;
     let path = file.display().to_string();
-    let value = json!({"name": name, "file": path, "at": at, "duties": lines, "sealed": sealed});
+    let value = json!({"name": name, "file": path, "at": at, "duties": lines, "sealed": sealed, "answers": answers});
     out(args, &value, || {
         let mut said = lines.clone();
         if lines.is_empty() {
             said.push(t("duties.back.none", &[]));
         }
         said.push(t("duties.back.done", &[("name", name), ("path", &path)]));
+        said.push(t("duties.back.answers", &[("answers", &answers)]));
+        said.extend(crate::around::back_text::still_to_write(&p, name));
         said.join("\n")
     });
     Ok(())

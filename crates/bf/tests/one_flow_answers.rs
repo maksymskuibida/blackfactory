@@ -354,6 +354,7 @@ fn init_makes_no_intent_that_nobody_asked_for() {
     let words = json!({"session_id": SESSION, "cwd": root, "hook_event_name": "UserPromptSubmit",
         "prompt": "Make an intent named landing."});
     must(&["human-turn"], &words.to_string());
+    typed_row(&home.join(".claude/projects"), SESSION, "Make an intent named landing.");
     let made = must(&["intent", "new", "landing", "--quote", "an intent named landing"], "");
     assert!(!made.contains("design") && !made.contains("bf next"), "{made}");
     let list: Value = serde_json::from_str(&must(&["intent", "list", "--json"], "")).unwrap();

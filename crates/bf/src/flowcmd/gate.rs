@@ -6,7 +6,7 @@
 
 use super::events::{
     content_json, gate_kind_name, gate_kind_of, gate_opened, list_shown, page_name, Decoded,
-    GATE_OPENED, LIST_SHOWN,
+    CHECKS, GATE_OPENED, LIST_SHOWN, VERIFY_RECORDED,
 };
 use super::gather::{
     append, data_dir, gather_at, gather_log, parse_records, parse_refusal, read_records, Gathered,
@@ -14,14 +14,15 @@ use super::gather::{
 };
 use super::listing::shown_of;
 use super::moved::{proposed_rules, texts_of, Arrange, Moved};
+use super::on_commit::{jobs_section, may_open, JobsOn};
 use super::openlist::lists;
 use super::pagedata::{
-    built_name, group_of, render, render_json, set_apart, slug, Entry, GateData,
+    built_name, group_of, render, render_json, set_apart, slug, Entry, GateData, Section,
 };
-use super::reasons::refusal;
 use super::said::{self, Said};
 use super::snapshot::{also, also_json, take};
-use crate::flow::decide::{answer, decide, Answer, GateKind, Outdated, Try};
+use super::yes;
+use crate::flow::decide::{decide, Act, Ev, GateKind, NoWhy, Outdated, Standing};
 use crate::flow::page::Page;
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
@@ -51,6 +52,8 @@ pub struct OpenedGate {
     pub data_json: PathBuf,
     /// The folder of the records.
     pub records: PathBuf,
+    /// What there is to say of the trunk and the verified commit, and the jobs whose work it does not hold.
+    pub about: Vec<String>,
 }
 
 fn name_ok(name: &str) -> bool {
@@ -74,10 +77,10 @@ pub fn open_at(
     files: Option<&[PathBuf]>,
     dirs: &[String],
 ) -> R<OpenedGate> {
-    open_with(cx, name, kind, files, dirs, None)
+    open_with(cx, name, kind, files, dirs, None, None)
 }
 
-/// `open_at`, with who puts the records of a moved run in order for the page.
+/// `open_at`, with who puts the records of a moved run in order for the page, and who knows the jobs of the intent.
 pub fn open_with(
     cx: &mut Cx,
     name: &str,
@@ -85,6 +88,7 @@ pub fn open_with(
     files: Option<&[PathBuf]>,
     dirs: &[String],
     arrange: Option<Arrange>,
+    jobs: Option<JobsOn>,
 ) -> R<OpenedGate> {
     if !name_ok(name) {
         return Err(from_key("flowcmd.gate.name", &[("name", name)]));
@@ -98,30 +102,18 @@ pub fn open_with(
     }
     // Every record counts for the decision and for the list, also when the page shows only some of them.
     let g = gather_at(cx, None, Want { content: is_final }, dirs)?;
-    if let Some(other) = g
-        .log
-        .opened
-        .iter()
-        .map(|o| o.gate.as_str())
-        .find(|o| *o != name && alike(o) == alike(name))
-    {
-        let places = [("name", name), ("other", other)];
-        return Err(from_key("flowcmd.gate.name_alike", &places));
+    refuse_alike(&g, name)?;
+    if is_final {
+        names_checks(&g, &cx.log_lines()?)?;
     }
-    let input = g.input();
-    if let Answer::No(reasons) = answer(&input, &Try::OpenGate(gate_kind)) {
-        return Err(refusal(
-            t(
-                "flowcmd.gate.open.refused",
-                &[("kind", kind), ("name", name)],
-            ),
-            t("flowcmd.gate.open.worked_when", &[]),
-            &reasons,
-        ));
-    }
-    let mut standing = decide(&input);
-    // The lines without a seal join the list after the function ran.
+    let of = (name, kind);
+    let about = may_open(cx.project(), &g, of, gate_kind, dirs, jobs)?;
     let mut g = g;
+    if super::word::later::note_no(cx, &g, name)? {
+        g = gather_at(cx, None, Want { content: is_final }, dirs)?;
+    }
+    let mut standing = decide(&g.input());
+    // The lines without a seal join the list after the function ran.
     crate::standing::own::join(cx, &mut g, &mut standing)?;
     let mut lists = lists(&g, &standing);
     let (mut records, mut pages) = match files {
@@ -135,14 +127,11 @@ pub fn open_with(
     let snapshot = take(&pages).map_err(|e| parse_refusal(&e))?;
     let others = also_json(&also(&pages));
     let round = g.log.opened.iter().filter(|o| o.gate == name).count() as u64 + 1;
-    let (mut caution, mut extra) = if is_final {
-        let (caution, mut parts) = super::final_page::final_parts(cx, &g, &standing)?;
-        let places = places_of(cx.project(), dirs)?;
-        let since = super::since::section(&g, &cx.log_lines()?, &places)?;
-        parts.splice(0..0, since);
-        (caution, parts)
-    } else {
-        (String::new(), Vec::new())
+    let (of_checks, seals) = checks_of(cx, &standing, is_final.then_some(dirs))?;
+    let mut of_checks = Some(of_checks);
+    let (mut caution, mut extra) = match is_final {
+        true => final_sections(cx, &g, &standing, dirs, of_checks.take())?,
+        false => (String::new(), Vec::new()),
     };
     lists.open.extend(skipped_lines(cx.project()));
     // An id that stands twice is refused on the records as they are, before any item is moved to another section.
@@ -157,10 +146,21 @@ pub fn open_with(
         caution = std::mem::take(&mut moved.caution);
         extra.append(&mut moved.last);
     }
+    // On the page of a moved run it stands behind the lists of the run.
+    extra.extend(of_checks);
+    caution = after_a_word(&g, name, caution);
+    caution = [&about.trunk[..], &[caution]]
+        .concat()
+        .join("\n")
+        .trim()
+        .to_string();
+    extra.splice(0..0, jobs_section(&about.jobs));
     for s in &mut moved.first {
         set_apart(&mut used, "row", &mut s.entries);
     }
+    let closes = yes::Closes::of(cx.project(), &lists, &standing, &snapshot);
     set_apart(&mut used, "list", &mut lists.open);
+    let open_note = closes.note(&lists.open);
     for s in &mut extra {
         set_apart(&mut used, "row", &mut s.entries);
     }
@@ -175,6 +175,7 @@ pub fn open_with(
         round,
         records: &records,
         open: &lists.open,
+        open_note: &open_note,
         notes: &lists.notes,
         promises: &promises,
         extra: &extra,
@@ -196,6 +197,8 @@ pub fn open_with(
         &util::sha256_hex(json_form.as_bytes()),
     );
     payload["also"] = others;
+    payload["checks"] = seals;
+    payload["without_text"] = json!(lists.without_text);
     if is_final {
         // What the human approves with a final gate, so that a later merge can be compared with it.
         payload["content"] = content_json(&g.content);
@@ -218,7 +221,136 @@ pub fn open_with(
         data_md,
         data_json,
         records: cx.project().records_dir(),
+        about: [about.trunk, about.jobs].concat(),
     })
+}
+
+/// Refuses the name of a gate that differs from another one only in case or signs.
+fn refuse_alike(g: &Gathered, name: &str) -> R<()> {
+    let mut names = g.log.opened.iter().map(|o| o.gate.as_str());
+    match names.find(|o| *o != name && alike(o) == alike(name)) {
+        Some(other) => {
+            let places = [("name", name), ("other", other)];
+            Err(from_key("flowcmd.gate.name_alike", &places))
+        }
+        None => Ok(()),
+    }
+}
+
+/// The human's last word on this gate, in any round of it: where it stands, and why when it is a no.
+fn last_word(events: &[Ev], name: &str) -> Option<(usize, Option<NoWhy>)> {
+    let of_gate = |(at, e): (usize, &Ev)| {
+        let Ev::Word {
+            human: true, acts, ..
+        } = e
+        else {
+            return None;
+        };
+        acts.iter().find_map(|a| match a {
+            Act::TurnDown { gate, why } => (gate == name).then_some((at, Some(*why))),
+            Act::ApproveGate { gate, .. } => (gate == name).then_some((at, None)),
+            _ => None,
+        })
+    };
+    events.iter().enumerate().rev().find_map(of_gate)
+}
+
+/// Why the yes that stands at this place did not count when it was recorded. None when it did.
+fn not_counted(g: &Gathered, name: &str, at: usize) -> Option<Outdated> {
+    let mut input = g.input();
+    input.events = &g.log.events[..=at];
+    let info = decide(&input).gates.into_iter().find(|i| i.name == name)?;
+    if info.approved {
+        return None;
+    }
+    // Without a reason of its own the word did not know the opening, the link or a no: only a sync puts such lines before it.
+    let is_joined = |e: &Ev| matches!(e, Ev::Part { hides, .. } if !hides.is_empty());
+    let joined = Outdated {
+        elsewhere: input.events.iter().any(is_joined),
+        ..Outdated::default()
+    };
+    info.outdated.or(Some(joined).filter(|d| d.elsewhere))
+}
+
+/// The line on a yes that did not count. Files that changed are the whole reason also when they were not committed or were
+/// verified since.
+fn not_counted_line(d: &Outdated) -> String {
+    let of_files = Outdated {
+        content: true,
+        unclean: d.unclean,
+        verification: d.verification,
+        ..Outdated::default()
+    };
+    match *d == of_files {
+        true => t("flowcmd.page.not_counted.files", &[]),
+        false => t(
+            "flowcmd.page.not_counted",
+            &[("why", &said::outdated_words(d))],
+        ),
+    }
+}
+
+/// Refuses a final gate on a record that has receipts and names no check: an older engine wrote it.
+fn names_checks(g: &Gathered, raw: &[Value]) -> R<()> {
+    let Some(v) = decide(&g.input()).verification else {
+        return Ok(());
+    };
+    let is_of = |e: &&Value| e["kind"] == VERIFY_RECORDED && e["n"].as_u64() == Some(v.n);
+    let has = |i: &Value| i["receipts"].as_array().is_some_and(|r| !r.is_empty());
+    let is_older = |e: &Value| {
+        let items = e["items"].as_array();
+        e.get(CHECKS).is_none() && items.is_some_and(|i| i.iter().any(has))
+    };
+    match raw.iter().rfind(is_of).is_some_and(is_older) {
+        true => Err(from_key(
+            "checks.no.older_record",
+            &[("n", &v.n.to_string())],
+        )),
+        false => Ok(()),
+    }
+}
+
+/// The caution of a page, which says itself why the human's last word on the gate was no yes or did not count.
+fn after_a_word(g: &Gathered, name: &str, caution: String) -> String {
+    let line = match last_word(&g.log.events, name) {
+        Some((_, Some(why))) => Some(t(&format!("flowcmd.page.turned_down.{}", why.word()), &[])),
+        Some((at, None)) => not_counted(g, name, at).map(|d| not_counted_line(&d)),
+        None => None,
+    };
+    match line {
+        Some(line) => [line, caution].join("\n").trim().to_string(),
+        None => caution,
+    }
+}
+
+/// What the engine writes itself on a final page: the caution for its top, and its sections with the one on the checks
+/// before what was built and the cleanup list.
+fn final_sections(
+    cx: &mut Cx,
+    g: &Gathered,
+    standing: &Standing,
+    dirs: &[String],
+    of_checks: Option<Section>,
+) -> R<(String, Vec<Section>)> {
+    let (caution, mut parts) = super::final_page::final_parts(cx, g, standing)?;
+    let at = parts.len() - 2;
+    parts.splice(at..at, of_checks);
+    let places = places_of(cx.project(), dirs)?;
+    let since = super::since::section(g, &cx.log_lines()?, &places)?;
+    parts.splice(0..0, since);
+    Ok((caution, parts))
+}
+
+/// The section on the checks, and the seals of the lines it shows. `dirs`: the folders named for a final gate.
+fn checks_of(cx: &mut Cx, standing: &Standing, dirs: Option<&[String]>) -> R<(Section, Value)> {
+    let raw = cx.log_lines()?;
+    let checks = crate::state::checks::fold(&raw);
+    let p = cx.project();
+    let n = standing.verification.as_ref().map(|v| v.n);
+    let places = places_of(p, dirs.unwrap_or(&[])).unwrap_or_default();
+    let n = standing.under_way.or(n);
+    let section = crate::verify::checks::section(p, &raw, &checks, &places, n);
+    Ok((section, crate::verify::checks::seals_standing(&checks)))
 }
 
 /// The name of the page of this gate, and the caution with the line about the rounds that stand in another page.
@@ -379,8 +511,13 @@ pub fn opened_text(o: &OpenedGate) -> String {
         ("count", count.as_str()),
     ];
     let data = o.data_json.display().to_string();
+    let first = [
+        vec![t("flowcmd.gate.opened.line", &places)],
+        o.about.clone(),
+    ]
+    .concat();
     [
-        t("flowcmd.gate.opened.line", &places),
+        first.join("\n"),
         t("flowcmd.gate.opened.data", &[("path", &data)]),
         super::gather::records_line(&o.records),
         t(
@@ -409,6 +546,8 @@ pub struct GateRow {
     pub said: Option<Said>,
     /// The word came, and the gate does not count as approved.
     pub outdated: Option<Outdated>,
+    /// The human's last word on it is a no, and why.
+    pub turned_down: Option<NoWhy>,
 }
 
 /// The gates of the intent as the log tells them, in the order they were first opened.
@@ -444,6 +583,7 @@ pub fn rows(g: &Gathered) -> Vec<GateRow> {
                     .filter(|_| info.approved || info.outdated.is_some())
                     .cloned(),
                 outdated: info.outdated.clone(),
+                turned_down: info.turned_down,
             }
         })
         .collect()
@@ -454,10 +594,21 @@ fn state_key(r: &GateRow) -> &'static str {
         "approved"
     } else if r.outdated.is_some() {
         "outdated"
+    } else if r.turned_down.is_some() {
+        "turned_down"
     } else if r.page_linked {
         "waiting_word"
     } else {
         "waiting_page"
+    }
+}
+
+/// The key of the words for the state. A no says what it was.
+fn state_text_key(r: &GateRow) -> String {
+    let key = format!("flowcmd.gate.state.{}", state_key(r));
+    match r.turned_down.filter(|_| state_key(r) == "turned_down") {
+        Some(why) => format!("{key}.{}", why.word()),
+        None => key,
     }
 }
 
@@ -489,10 +640,7 @@ pub fn row_text(r: &GateRow) -> String {
             ("name", &r.name),
             ("kind", gate_kind_name(r.kind)),
             ("round", &r.round.to_string()),
-            (
-                "state",
-                &t(&format!("flowcmd.gate.state.{}", state_key(r)), &[]),
-            ),
+            ("state", &t(&state_text_key(r), &[])),
         ],
     )
 }

@@ -40,12 +40,12 @@ fn a_gate_is_opened_linked_and_approved_from_the_command_line() {
     ok(&fx, &["gate", "open", "plan", "--kind", "design"]);
     ok(&fx, &["page", "set", "gate-plan", "https://example.com/pages/plan"]);
     assert_eq!(fx.human("Yes, I approve the plan except N-2.").code, 0);
-    let done = json_of(
-        &fx,
-        &["gate", "approve", "plan", "--except", "N-2", "--quote", "I approve the plan"],
-    );
+    // There is no yes to a part of a page.
+    refused(&fx, &["gate", "approve", "plan", "--except", "N-2", "--quote", "I approve the plan"]);
+    assert_eq!(json_of(&fx, &["gate", "show", "plan"])["state"], "turned_down");
+    assert_eq!(fx.human("Yes, I approve the plan.").code, 0);
+    let done = json_of(&fx, &["gate", "approve", "plan", "--quote", "I approve the plan"]);
     assert_eq!(done["acts"][0]["act"], "approve_gate");
-    assert_eq!(done["acts"][0]["except"][0], "N-2");
     let shown = json_of(&fx, &["gate", "show", "plan"]);
     assert_eq!(shown["approved"], true, "{shown}");
     assert!(ok(&fx, &["gate", "list"]).contains("plan"));
@@ -61,15 +61,12 @@ fn one_word_from_the_command_line_holds_every_act_and_the_flags_reach_it() {
     assert!(ok(&fx, &important).contains("D-1"));
     ok(&fx, &["gate", "open", "plan", "--kind", "design"]);
     ok(&fx, &["page", "set", "gate-plan", "https://example.com/pages/plan"]);
-    assert_eq!(fx.human("Yes, I approve the plan. Redo D-1. I am away.").code, 0);
-    let done = json_of(
-        &fx,
-        &[
-            "word", "--quote", "Yes, I approve the plan", "--gate", "plan", "--redo", "D-1",
-            "--absent",
-        ],
-    );
+    assert_eq!(fx.human("Yes, I approve the plan. Seen. I am away.").code, 0);
+    let words = ["word", "--quote", "Yes, I approve the plan", "--gate", "plan", "--seen", "--absent"];
+    let done = json_of(&fx, &words);
     assert_eq!(done["acts"].as_array().unwrap().len(), 3, "{done}");
+    assert_eq!(fx.human("Redo D-1.").code, 0);
+    json_of(&fx, &["word", "--quote", "Redo D-1", "--redo", "D-1"]);
     // The redo is recorded once, and only for an entry whose redo was asked.
     refused(&fx, &["decision", "redone", "D-9"]);
     ok(&fx, &["decision", "redone", "D-1"]);

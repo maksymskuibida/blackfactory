@@ -25,7 +25,7 @@ pub struct Head {
 }
 
 /// The keys of the head lines.
-const KEYS: [&str; 7] = [
+const KEYS: [&str; 8] = [
     "for",
     "repositories",
     "records",
@@ -33,7 +33,11 @@ const KEYS: [&str; 7] = [
     "state",
     "at",
     "waits",
+    ANSWERS,
 ];
+
+/// The head line of a hand-back with the version of the job that it answers, as `bf job handback` writes it.
+pub const ANSWERS: &str = "answers";
 
 /// The key of a head line, when the line is one.
 fn head_key(line: &str) -> Option<String> {
@@ -192,6 +196,17 @@ pub fn with_section(
     }
     lines.splice(start + 1..end, inside);
     joined(&lines)
+}
+
+/// Whether a text says anything but head lines, headings and the lines that `ours` knows as the engine's.
+pub fn has_words(text: &str, ours: &dyn Fn(&str) -> bool) -> bool {
+    let lines: Vec<&str> = text.lines().collect();
+    let head = lines.iter().position(|l| ends_head(l));
+    let head = head.unwrap_or(lines.len());
+    lines.iter().enumerate().any(|(i, l)| {
+        let is_head = i < head && head_key(l).is_some();
+        !(l.trim().is_empty() || l.starts_with('#') || is_head || ours(l))
+    })
 }
 
 /// A job is open unless its head says it is closed.

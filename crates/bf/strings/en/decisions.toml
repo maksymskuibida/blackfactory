@@ -177,6 +177,23 @@
 "decisions.turn.not_typed.do_this.2" = "If the human typed these words themselves, another session sent the same ones. Ask them to answer in other words, or with the name of what they approve."
 "decisions.turn.not_typed.worked_when" = "The command prints what the human's words decided."
 
+"decisions.turn.no_file.refused" = "take this message as the human's word"
+"decisions.turn.no_file.because" = "no transcript of its session is found, so nothing shows who wrote it"
+"decisions.turn.no_file.do_this.1" = "Ask the human to say it again in the chat of this session, and quote the new message. The hook is told then where Claude Code keeps the transcript."
+"decisions.turn.no_file.do_this.2" = "If that is refused too, compare `transcript_root` under `[human]` in `factory/policy.toml` with the folder where Claude Code keeps its transcripts, and tell the human."
+"decisions.turn.no_file.worked_when" = "The command prints what the human's words decided."
+
+"decisions.turn.no_row.refused" = "take this message as the human's word"
+"decisions.turn.no_row.because" = "Claude Code's transcript has no line that shows who wrote it"
+"decisions.turn.no_row.do_this.1" = "If the message has only just arrived, run the command once more: its line can be written a moment later."
+"decisions.turn.no_row.do_this.2" = "If it is still refused, ask the human to say it again in the chat of this session, and quote the new message."
+"decisions.turn.no_row.worked_when" = "The command prints what the human's words decided."
+
+"decisions.turn.no_mark.refused" = "take this message as the human's word"
+"decisions.turn.no_mark.because" = "its line in Claude Code's transcript does not say that the human typed it"
+"decisions.turn.no_mark.do_this.1" = "Ask the human to say it again in the chat of this session, and quote the new message."
+"decisions.turn.no_mark.worked_when" = "The command prints what the human's words decided."
+
 "decisions.turn.names_none.refused" = "decide with words that name none of the things that wait"
 "decisions.turn.names_none.because" = "the words name none of {waiting}, and the command does not decide every one of them"
 "decisions.turn.names_none.do_this.1" = "Ask the human which of {waiting} they mean."

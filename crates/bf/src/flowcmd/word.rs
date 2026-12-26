@@ -12,7 +12,9 @@
 
 mod acts;
 mod asked;
+mod by_gate;
 mod effect;
+pub(super) mod later;
 mod names;
 mod refusals;
 mod whole;
@@ -21,9 +23,10 @@ pub(crate) use super::clauses::{says_keep, sentences_of};
 use super::events::{reminder_given, REMINDER_GIVEN, WORD_RECORDED};
 use super::gather::{append, gather_any, gather_log, Want};
 use super::said::Said;
+use super::yes::{closed_beside, closed_lines};
 use super::{declined, said};
 pub(crate) use crate::decisions::acts::act_text;
-use crate::flow::decide::{Act, Open, Outdated};
+use crate::flow::decide::{Act, NoWhy, Open, Outdated};
 use crate::refusal::{from_key, R};
 use crate::rulefiles::list::{self as rules, joins};
 use crate::rulefiles::quick;
@@ -35,7 +38,10 @@ pub(super) use acts::left_out_of;
 pub use acts::open_change;
 pub(super) use acts::refuse_ids;
 use asked::{Asked, Message};
-use effect::{newer_shown, refuse_later, refuse_renamed, unsealed_covered};
+pub(super) use effect::refuse_without_text;
+use effect::{
+    gone_texts, newer_shown, refuse_later, refuse_renamed, unsealed_covered, without_text,
+};
 use names::{ids_ever, is_said, Names};
 use refusals::refuse_seen_beyond;
 use serde_json::Value;
@@ -47,6 +53,8 @@ pub struct WordIn {
     pub quote: String,
     /// A gate to approve and the promises the human leaves out of the approval.
     pub gate: Option<(String, Vec<String>)>,
+    /// A gate that the message says no to, and why.
+    pub turn_down: Option<(String, NoWhy)>,
     /// Open changes to approve, by id (a removed promise too).
     pub changes: Vec<String>,
     /// Entries of the list to keep as they are.
@@ -90,6 +98,10 @@ pub struct WordDone {
     pub rules_left: declined::Left,
     /// Promises of the gate that it does not approve, because a list or another page showed a newer text of them.
     pub newer_shown: Vec<String>,
+    /// Edits of the policy that this word leaves open, because no page and no list could show their text.
+    pub without_text: Vec<String>,
+    /// What the approval of a gate or the list as seen closed besides it, each with its id and its first line.
+    pub closed: Vec<(String, String)>,
     /// Entries the word keeps that the human asked to redo before: the redo stands until it is recorded.
     pub redo_stands: Vec<String>,
     /// The words that were taken, the message they stand in, and the caution.
@@ -117,12 +129,20 @@ fn as_filed(w: &WordIn) -> WordIn {
 /// Record one message of the human.
 pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let w = &as_filed(w);
+    whole::refuse_no_to_gate(cx, w)?;
     let mut asked = Asked::of(cx, w)?;
     let m = asked.message(cx, w)?;
     refuse_renamed(&asked.acts, &asked.lines, &cx.workspace_lines()?, m.turn)?;
     let all_ids = ids_ever(&asked.g, &asked.before, &asked.others);
     let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
     asked.judge(cx, w, &m, &all_ids, &names)?;
+
+    if !m.picked {
+        let human = cx.project().policy.human.clone();
+        let reader = asked.reader(&all_ids, &names, &human);
+        let noes = asked.noes_beside(&reader, &m.text, m.turn);
+        asked.acts.extend(noes);
+    }
 
     // The question is Claude's, so an id in it alone is not named by the human. An entry that was never shown is kept by
     // its id alone, not by the file that it is about.
@@ -137,18 +157,26 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let mut unsealed = unsealed_covered(acts, before, &asked.lines, &workspace, m.turn);
     let rules_left = declined::left_open(cx, w, &mut unsealed, m.said_there(&asked.lines))?;
     let then = asked.standing(m.turn);
-    refuse_later(acts, &then, &unsealed)?;
+    let gone = gone_texts(&asked.g);
+    refuse_later(acts, &then, &unsealed, &gone)?;
     asked.refuse_from_elsewhere(cx, w, m.turn)?;
+    later::refuse_older_yes(cx, w, &asked, &m, &all_ids, &names)?;
     let redo_asked = then.redo_asked.iter().filter(|id| w.keep.contains(id));
     let redo_stands: Vec<String> = redo_asked.cloned().collect();
     // What the human said was seen is the list as it stood when they spoke.
     let mut came_later: Vec<String> = Vec::new();
     if w.seen {
         came_later = declined::still_open(acts, before, &then, &unsealed);
-        let closed = declined::closed_as_seen(before, &came_later, &rules_left, w)?;
+        let closed = declined::closed_as_seen(before, &came_later, &rules_left, &gone, w)?;
         refuse_seen_beyond(&m.text, acts, &asked.g, &closed, &all_ids, &names)?;
     }
     came_later.retain(|id| !rules_left.contains(id));
+    let mut without_text = without_text(acts, &asked.lines, &then);
+    let (missing, came_later) = came_later.into_iter().partition(|id| gone.contains(id));
+    let missing: Vec<String> = missing;
+    without_text.extend(missing);
+    without_text.sort();
+    without_text.dedup();
     let said = Said {
         turn: m.turn,
         quote: w.quote.trim().to_string(),
@@ -171,9 +199,11 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     write(cx, w, &asked, &m, payload, &unsealed, reminder)?;
     Ok(WordDone {
         turn: m.turn,
+        closed: closed_beside(&asked.g, acts, before, &then, &unsealed),
         reminder,
         came_later,
         rules_left,
+        without_text,
         newer_shown: newer_shown(acts, &asked.g, &then),
         redo_stands,
         outdated,
@@ -258,6 +288,7 @@ pub fn done_text(d: &WordDone) -> String {
             other => act_text(other),
         });
     }
+    lines.extend(closed_lines(&d.closed));
     if !d.redo_stands.is_empty() {
         lines.push(t(
             "flowcmd.word.done.redo_stands",
@@ -270,6 +301,8 @@ pub fn done_text(d: &WordDone) -> String {
             &[("ids", &join(&d.newer_shown))],
         ));
     }
+    let without_text = d.without_text.iter();
+    lines.extend(without_text.map(|id| t("flowcmd.word.done.without_text", &[("id", id)])));
     if !d.came_later.is_empty() {
         lines.push(t(
             "flowcmd.word.done.came_later",
@@ -355,11 +388,11 @@ mod tests {
             ("Yes, N-1. No", &["N-1"]),
             ("No, look at N-1", &[]),
         ] {
-            let found = refusals_in(text, &ids, &names, &human);
+            let found = refusals_in(text, &ids, &names, &human, false);
             assert_eq!(found.len(), 1, "{text}");
             let got: Vec<&String> = ids
                 .iter()
-                .filter(|id| is_said(&names, &found[0].1, id))
+                .filter(|id| is_said(&names, &found[0].text, id))
                 .collect();
             assert_eq!(got, beside, "{text}");
         }

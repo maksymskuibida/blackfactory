@@ -68,11 +68,11 @@ You approve in chat, in your own words. The engine records your message once, wi
 | You say | It means |
 |---|---|
 | "Yes, build it." | The design gate is approved as it stands |
-| "Yes, except N-7." | Everything but N-7 is approved, and N-7 stays open |
+| "Yes, but rename the button." or "Yes, except N-7." | Nothing is approved. The change is made, and you see the page again |
 | "Seen. Keep the guesses." | The list for you was seen, and the open changes are approved by id |
 | "Change N-3 to ..." | The session edits the promise and shows you the changed lines |
 
-**A yes must not hold a no.** The engine reads your whole message. When it holds a word such as "not", "redo", "wait" or "later", it approves nothing as a whole. Phrases such as "no problem" and "no changes needed" are no such words. It approves the rest only when it also holds a yes and the session names each part you left out by its id: "Yes, but redo N-1" approves everything but N-1. "Redo N-1" alone approves nothing. When the engine cannot take your message as a yes, the session asks you once more: answer with the approval alone, and send other wishes in a message of their own. The words are lists in `factory/policy.toml`, so you can add the ones you use. On a machine that came to the project later, added words of refusal count at once and the rest only once you asked for that change.
+**A yes must not hold a no.** The engine reads your whole message. When it holds a word such as "not", "redo", "wait" or "later", it approves nothing as a whole. Phrases such as "no problem" and "no changes needed" are no such words. A yes that also asks for a change is a no to the whole page, also "Yes, but redo N-1", and so is a yes with such a word or one put as a question: the session tells you which words it read as the change, makes it, shows you the page again and needs a new yes. If you meant no change, say "Approve it as it is." When the engine cannot take your message as a yes, the session asks you once more: answer with the approval alone, and send other wishes in a message of their own. The words are lists in `factory/policy.toml`, so you can add the ones you use. Words of refusal that you add count at once. A change that makes a yes easier counts once you asked for it, and `bf doctor` names a list that does not count yet.
 
 A question approves nothing. A message from another session, an agent's report or the text of a hook is never your word. The gate page and `bf gate show` print the words the engine took as the decision, and the whole message.
 
@@ -106,11 +106,13 @@ To stop for the day, just stop. The state is in `factory/` and the state folder,
 
 ## 8. The final verification and the result page
 
-`bf verify start` prints the brief and a one-use token for the verifier. By default the verifier is a separate session you can watch, and an agent when you say so. It is never the one that asked for the verification. It works in a clean checkout of the content and runs its checks through the engine, which makes a checkout of its own for them, so each receipt is sealed and bound to the files it ran on. It writes one result for each promise with the proof.
+`bf verify start` prints the brief and a one-use token for the verifier. By default the verifier is a separate session you can watch, and an agent when you say so. It is never the one that asked for the verification. It works in a clean checkout of the content and runs the checks that the main session registered (`bf check list`) through the engine, which makes a checkout of its own for them, so each receipt is sealed and bound to the files it ran on. It writes one result for each promise with the proof.
 
 The final gate opens only when a design gate was approved earlier, no edited promise lacks a verdict, no change is open, a current passing verification exists and the folder is a clean checkout of what was verified. The result page shows what was built, the proof for each promise, who verified, the list of what was decided without you, and what the work left on your disk with its size. The merge itself is not the engine's business. The engine merges and pushes nothing of a code repository. The session asks you before it merges onto a main branch, and you may merge in your own terminal. In a project folder the factory shares the repository with your code, so there `bf sync` pushes the checked-out branch with the commits on it. The final gate keeps the commits, so what is merged later can be compared with what you approved.
 
-**What your yes covers.** Exactly the files and the promises that the page showed. Your yes is recorded and the gate does not count when something changed since the page was made, when a later verification is under way or failed, when you leave something out ("yes, except N-7"), or when you ask for a redo. The status says why. The session settles it, verifies again where that is needed, and brings you a new page. What changes after a yes that counted takes nothing back.
+**What your yes closes.** A yes to any gate also closes the entries under "Open list" on its page, as if you had said Keep. The note there names those it leaves open, such as a proposed rule. A rule file that was changed by hand is not in force through that yes: type `Keep RC-..` with the id the page shows. The session then tells you each entry that was closed.
+
+**What your yes to the final gate covers.** Exactly the files and the promises that the page showed. Your yes is recorded and the gate does not count when something changed since the page was made, when a later verification is under way or failed, or when you still wait for a redo. The status says why. The session settles it, verifies again where that is needed, and brings you a new page. What changes after a yes that counted takes nothing back.
 
 **When the work is finished.** When the last final gate is approved and nothing on the cleanup list is left without a reason to stay. Opening a final gate again, or a new entry on the cleanup list, makes it unfinished until that is settled.
 
@@ -125,24 +127,28 @@ The final gate opens only when a design gate was approved earlier, no edited pro
 
 ### A cloud machine with the key
 
-The main session and the verifier can run on a cloud machine that is thrown away after use. Every such machine also needs `bf` itself, because the hooks call it by name: without it no message of yours is recorded. Start the project on your lasting machine first. For a project that exists, `bf init` writes no key file while the variable is set. A new project started with the variable set gets a key of its own in a file, and on a cloud machine that key is lost with the disk.
+The main session and the verifier can run on a cloud machine that is thrown away after use. Every such machine also needs `bf` itself, because the hooks call it by name: without it no message of yours is recorded and nothing is checked. The session then tells you so with your first message, and Claude at each one. Start the project on your lasting machine first. For a project that exists, `bf init` writes no key file while the variable is set. A new project gets a key of its own in a file, with the variable set or not, and a key file made on a cloud machine is lost with that machine.
 
 1. **Copy the key.** It is the file `key` in the state folder, `~/.local/state/blackfactory/<project id>/key`, and `project_id` stands in `factory/config.toml`. Run one command in your own terminal, not in Claude Code, so that the key is never shown:
    - macOS: `pbcopy < ~/.local/state/blackfactory/<project id>/key`
    - Linux with Wayland: `wl-copy < ~/.local/state/blackfactory/<project id>/key`
    - Linux with X11: `xclip -selection clipboard < ~/.local/state/blackfactory/<project id>/key`
-2. **Put it into one cloud environment**, as a secret named `BF_PROJECT_KEY`. Use that environment for the main session and the verifier only.
-3. **Give builders and conductors an environment without it.** A program that reads its own environment sees the secret, and the engine cannot stop that. They build and hand back as a reader does.
+2. **Put it into one cloud environment**, as an environment variable named `BF_PROJECT_KEY`. Every session of that environment can read it, and so can whoever may open its settings. Use that environment for the main session and the verifier only.
+3. **Give builders and conductors an environment without it.** A program that reads its own environment sees the key, and the engine cannot stop that. They build and hand back as a reader does.
 4. **Install `bf` in the setup step of each environment**, with the key or without. Run `bf cloud setup` on your lasting machine and paste the script it prints into the setup step. When it says that no release could be downloaded, use the script of `bf cloud setup --from-source`, which needs `cargo` there.
 5. **Make sure that the instructions and hooks arrive.** Run `git check-ignore .claude/settings.json` in the folder that holds `factory/`.
    - It prints nothing: git carries `.claude/`. Commit it, and it arrives with the repository.
-   - It prints the path: git ignores `.claude/`, so a cloud machine gets no hooks. Take the ignore rule out and commit the folder, or add the installer to the setup step, after the script of step 4 and once the repository is there. It builds the engine first, so it needs `cargo` and `python3`:
+   - It prints the path: git ignores `.claude/`, so a cloud machine gets no hooks. Take the ignore rule out and commit the folder, or add the installer to the setup step, after the script of step 4 and once the repository is there. With `--engine` it takes the `bf` that is installed and builds nothing, so it needs `python3` and no `cargo`:
      ```bash
      git clone --branch v<version> <url of this repository> /tmp/blackfactory
-     env -u BF_PROJECT_KEY /tmp/blackfactory/harness/claude/install.sh <folder that holds factory/>
+     env -u BF_PROJECT_KEY /tmp/blackfactory/harness/claude/install.sh --engine "$(command -v bf)" <folder that holds factory/>
      ```
      `bf version` prints the version. The harness has to be the one of the `bf` you install, so without a release check out the commit that the script of `--from-source` names.
 6. **Check** in a session there with `bf doctor`: it says whether the key is right and where it comes from. `bf harness check` says whether the instructions and hooks are the ones of this engine.
+
+The script of `--from-source` fetches the commit that your `bf` was built from, so that commit must be on the public repository. When it is not, use a released version of `bf`, or a `bf` built from a public commit. The script names the newest one when `bf` knew it at its build.
+
+**The platform's own Stop hook.** In a cloud session, right after `bf init`, that hook may tell Claude to commit and push the factory's files. In a project folder, `factory/` is committed with your code, so it is committed and pushed with that branch. In a workspace, do not commit it for the hook: `bf sync` commits the factory's own files and pushes them. A session that may not push to the state branch answers it with `bf sync --waiting`. The hook can still ask for a push after that, because the commits lie on another branch. Leave it so, and do not push them. In a workspace never answer it with a plain push of the state branch: that would put waiting commits straight on it. After `bf init` in a workspace, commit `.gitignore` by hand once, then run `bf sync`. The sync does not commit that file, but it pushes your commit. Until both are done the hook goes on asking. The first `bf sync` makes the checked-out branch the state branch, so check out the branch you want first. That branch must track a branch of a remote. When it tracks none, the sync is refused, sends nothing, and prints what to do.
 
 On a machine that came to the project later, such as this one, a setting of `factory/policy.toml` that could ask less of you or let a check do more counts only once you asked for it. `bf doctor` names the settings that do not count.
 
@@ -188,6 +194,8 @@ Plugins, an unattended supervisor, opening pull requests from the engine, other 
 ## 16. Upgrade
 
 Upgrade when no gate is open or waits for another round, and no verification is under way. Pull the new version of this repository, build it (section 2) and run the installer again (section 3).
+
+**Two machines.** Upgrade every machine that works on the project before you go on. A yes that comes with a change is recorded as a no to the gate, and an older version does not know that record: there an older yes would still approve.
 
 **What goes stale.** In a project folder `.claude/` is part of the files that a verification saw, unless git ignores it. An install can change it. A run of the same version changes nothing. After an install that changes it, the last verification is no longer current, and a final gate that waits for your yes no longer counts.
 

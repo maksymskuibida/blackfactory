@@ -3,7 +3,8 @@
 //! The build fails, naming the key, for a doubled key, an empty text, a broken alias,
 //! a malformed named place and a named place that a caller does not fill. `{{` and `}}` write a
 //! literal brace. It also lists the files the harness installer puts in a project's `.claude` folder, with
-//! a hash of each, for `bf harness check`; the build fails, naming the file, when one is missing.
+//! a hash of each, for `bf harness check`; the build fails, naming the file, when one is missing. It records the
+//! commit the build is made from and whether the working tree had changes.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -23,8 +24,9 @@ fn main() {
     build_identity(&manifest);
 }
 
-/// The commit this build is made from, for `bf cloud setup`: `BF_BUILD_COMMIT`, empty where the source folder
-/// is not this repository's checkout.
+/// The commit this build is made from, for `bf --version` and `bf cloud setup`: `BF_BUILD_COMMIT`, empty where the
+/// source folder is not this repository's checkout or git does not run. `BF_BUILD_CHANGED` is `1` when the working
+/// tree was not clean.
 fn build_identity(manifest: &Path) {
     let git = |args: &[&str]| -> Option<String> {
         let out = std::process::Command::new("git")
@@ -33,6 +35,7 @@ fn build_identity(manifest: &Path) {
             .args(args)
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
             .output()
             .ok()?;
         out.status
@@ -40,12 +43,38 @@ fn build_identity(manifest: &Path) {
             .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
     };
     let mut commit = String::new();
+    let mut public = String::new();
+    let mut changed = "";
     if git(&["rev-parse", "--show-prefix"]).as_deref() == Some("crates/bf/") {
         commit = git(&["rev-parse", "HEAD"]).unwrap_or_default();
+        // A tree that git cannot report on is not called clean. The optional lock is left alone: the build
+        // writes nothing in the repository.
+        let status = [
+            "--no-optional-locks",
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+        ];
+        if git(&status).as_deref() != Some("") {
+            changed = "1";
+        }
+        // These two change what is compiled, so a change to them asks git again. The sources are watched above.
+        for name in ["Cargo.toml", "Cargo.lock"] {
+            println!(
+                "cargo:rerun-if-changed={}",
+                manifest.join("../..").join(name).display()
+            );
+        }
         // Build again when the commit moves. A path that does not exist is left out: cargo would run this
         // script at every build.
         let mut watched = vec!["HEAD".to_string(), "packed-refs".to_string()];
         watched.extend(git(&["symbolic-ref", "-q", "HEAD"]));
+        // The newest commit of this history that a remote-tracking branch of the public repository holds. It
+        // reads what the clone already has and fetches nothing. A push or a fetch moves it, so watch those too.
+        if let Some(remote) = public_remote(&git) {
+            public = newest_public(&git, &remote);
+            watched.push(format!("refs/remotes/{remote}"));
+        }
         for name in watched {
             if let Some(path) = git(&["rev-parse", "--git-path", &name]) {
                 let mut at = Path::new(&path);
@@ -65,6 +94,38 @@ fn build_identity(manifest: &Path) {
         }
     }
     println!("cargo:rustc-env=BF_BUILD_COMMIT={commit}");
+    println!("cargo:rustc-env=BF_BUILD_PUBLIC={public}");
+    println!("cargo:rustc-env=BF_BUILD_CHANGED={changed}");
+}
+
+/// The name of the remote of this clone that is the repository the package names.
+fn public_remote(git: &dyn Fn(&[&str]) -> Option<String>) -> Option<String> {
+    // `https://host/owner/name.git` and `git@host:owner/name` are one place: `host/owner/name`.
+    let place = |url: &str| {
+        let url = url.trim_end_matches('/').trim_end_matches(".git");
+        let url = url.split_once("://").map_or(url, |(_, rest)| rest);
+        let url = url.split_once('@').map_or(url, |(_, rest)| rest);
+        url.replacen(':', "/", 1).to_lowercase()
+    };
+    let wanted = place(&std::env::var("CARGO_PKG_REPOSITORY").ok()?);
+    git(&["remote"])?
+        .lines()
+        .map(str::to_string)
+        .find(|name| git(&["remote", "get-url", name]).is_some_and(|url| place(&url) == wanted))
+}
+
+/// `HEAD` when the remote holds it, else the newest commit below it that the remote holds, else empty.
+fn newest_public(git: &dyn Fn(&[&str]) -> Option<String>, remote: &str) -> String {
+    let remotes = format!("--remotes={remote}");
+    match git(&["rev-list", "--boundary", "HEAD", "--not", &remotes]) {
+        Some(list) if list.is_empty() => git(&["rev-parse", "HEAD"]).unwrap_or_default(),
+        Some(list) => list
+            .lines()
+            .find_map(|l| l.strip_prefix('-'))
+            .unwrap_or_default()
+            .to_string(),
+        None => String::new(),
+    }
 }
 /// `harness/claude/adapter.toml` compiled into `adapter::DATA`: the build fails, naming the
 /// key, for a missing or empty one.
@@ -335,6 +396,10 @@ fn harness_data(manifest: &Path, out_dir: &Path) {
     for n in dir_names(&hooks, "sh") {
         put(format!("hooks/{n}"), read(&hooks.join(&n)));
     }
+    put(
+        "hooks/no-engine.toml".into(),
+        read(&root.join("strings").join("no-engine.toml")),
+    );
     let ux = root.join("ux");
     for f in tree(&ux, "") {
         put(format!("ux/{f}"), read(&ux.join(&f)));

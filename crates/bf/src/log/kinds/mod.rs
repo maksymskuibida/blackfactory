@@ -121,6 +121,7 @@ pub enum Name {
     Spaces(Spaces),
     Hooks(Hooks),
     Duties(Duties),
+    Checks(Checks),
     Sync(Sync),
     RuleFiles(RuleFiles),
     OldRun(OldRun),
@@ -215,6 +216,15 @@ pub enum Duties {
     LetGo,
 }
 
+/// The checks that the main session registered by name, and those a verifier asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Checks {
+    Added,
+    Dropped,
+    Asked,
+    Declined,
+}
+
 /// The state folder, a taken log and a joined one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sync {
@@ -301,9 +311,9 @@ kinds! {
     Human::AbsentRelease = "absent.release" => line(row(TURN)),
     Human::AbsentRefused = "absent.refused" => line(row(TURN)),
     Flow::Begun = INTENT_BEGUN => line(row(NONE)),
-    Flow::GateOpened = GATE_OPENED => line(naming(&["shown[]"])),
+    Flow::GateOpened = GATE_OPENED => line(naming(&["shown[]", "without_text[]"])),
     Flow::PagePublished = PAGE_PUBLISHED => line(row(NONE)),
-    Flow::ListShown = LIST_SHOWN => line(naming(&["entries[]", "unsealed[]", "cleanup[]"])),
+    Flow::ListShown = LIST_SHOWN => line(naming(&["entries[]", "unsealed[]", "cleanup[]", "without_text[]"])),
     Flow::ModeSet = MODE_SET => line(row(NONE)),
     Flow::ChangeFiled = CHANGE_FILED => line(row(NONE)),
     Flow::ReminderGiven = REMINDER_GIVEN => line(row(TURN)),
@@ -359,6 +369,10 @@ kinds! {
     Duties::HandedBack = HANDED_BACK => line(row(NONE)).passed_over().by_scope().rests(Lies::Intent, Copy::None),
     Duties::RemoteCheck = REMOTE_CHECK => line(row(NONE)).passed_over().by_scope().rests(Lies::Intent, Copy::None),
     Duties::LetGo = LET_GO => line(row(WORD)).passed_over().by_scope().rests(Lies::Intent, Copy::None),
+    Checks::Added = CHECK_ADDED => line(row(NONE)).passed_over().by_scope().rests(Lies::Intent, Copy::Duties),
+    Checks::Dropped = CHECK_DROPPED => line(row(NONE)).passed_over().by_scope().rests(Lies::Intent, Copy::Duties),
+    Checks::Asked = CHECK_ASKED => line(naming(&["n"])).passed_over().by_scope().rests(Lies::Intent, Copy::None),
+    Checks::Declined = CHECK_DECLINED => line(row(NONE)).passed_over().by_scope().rests(Lies::Intent, Copy::None),
     Sync::StateCarried = STATE_CARRIED => line(row(NONE)).passed_over().by_scope().rests(Lies::Workspace, Copy::None),
     Sync::WaitingTaken = WAITING_TAKEN => line(row(NONE)).passed_over().by_scope().rests(Lies::Workspace, Copy::None),
     Sync::StateBranch = STATE_BRANCH => line(row(NONE)).passed_over().by_scope().rests(Lies::Workspace, Copy::None),

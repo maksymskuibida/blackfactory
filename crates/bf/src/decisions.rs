@@ -16,6 +16,7 @@ pub use crate::words::decide::{caution, judge_words, Decide, Words};
 pub(crate) use crate::words::decide::{first_hit, judges_turn, only_questions, without};
 pub(crate) use crate::words::names;
 pub use names::{holds_name, holds_space, name_places, names_space_loosely};
+pub(crate) use turns::left_unnamed;
 pub use turns::{judge, switch_turn, switch_turn_for, Kind, Named, Thing};
 // (Judging is defined below.)
 
@@ -359,28 +360,35 @@ pub fn decide_turn_in(
     Ok((turn.seq, turn.text))
 }
 
-/// The state without the messages that hold the quote and that the harness marks as written by itself or sent by
-/// another session: they decide nothing, so an older message the human typed is taken in their place. With none left
-/// the refusal names the mark. Every way to take the human's words asks this before the judge, because the mark is
+/// The state without the messages that hold the quote and that the transcript does not show as typed by the human: they
+/// decide nothing, so another message that the human typed is taken in their place. With none left the refusal says
+/// why. Every way to take the human's words asks this before the judge, because the mark is
 /// often not there yet when the prompt hook runs.
 pub fn only_typed(p: &Project, st: &State, quote: &str) -> R<State> {
     let mut out = st.clone();
-    let mut mark = None;
+    let mut why = None;
     let holds = |t: &crate::state::fold::Turn| !t.used && t.text.contains(quote.trim());
     let asked = st.turns.iter().filter(|t| holds(t)).map(Recorded::of_turn);
     let transcripts = Transcripts::of(p).expecting(asked);
     for turn in out.turns.iter_mut().filter(|t| holds(t)) {
-        let found = transcripts.not_typed(Recorded::of_turn(turn));
+        let found = transcripts.why_untyped(Recorded::of_turn(turn));
         turn.used = found.is_some();
-        mark = found.or(mark);
+        why = why.max(found);
     }
-    match mark {
-        Some(mark) if !out.turns.iter().any(holds) => Err(crate::refusal::from_key(
-            "decisions.turn.not_typed",
-            &[("mark", &mark)],
-        )),
+    match why {
+        Some(why) if !out.turns.iter().any(holds) => Err(why.refusal()),
         _ => Ok(out),
     }
+}
+
+/// Whether no line of the transcript says that somebody else wrote a message. A line that is not there yet is no such one, so
+/// a no counts at once, where a yes has to wait for its line.
+pub(crate) fn is_not_marked(p: &Project, turn: &Turn) -> bool {
+    let of = Recorded::of_turn(turn);
+    let transcripts = Transcripts::of(p).expecting(std::iter::once(of));
+    transcripts
+        .marked_untyped(Recorded::of_turn(turn))
+        .is_none()
 }
 
 /// `intents_open`, asking the command's context for the registry.

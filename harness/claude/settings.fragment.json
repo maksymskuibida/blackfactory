@@ -33,6 +33,10 @@
       "Bash(bf decision list *)",
       "Bash(bf decision redone *)",
       "Bash(bf change file *)",
+      "Bash(bf check drop *)",
+      "Bash(bf check list *)",
+      "Bash(bf check ask *)",
+      "Bash(bf check decline *)",
       "Bash(bf verify start *)",
       "Bash(bf verify run *)",
       "Bash(bf verify record *)",
@@ -108,6 +112,15 @@
           {
             "type": "command",
             "command": "bf hook prompt",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/no-engine.sh\" UserPromptSubmit",
             "timeout": 5
           }
         ]
@@ -200,6 +213,16 @@
             "type": "command",
             "command": "bf hook start",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/no-engine.sh\" SessionStart",
+            "timeout": 5
           }
         ]
       }

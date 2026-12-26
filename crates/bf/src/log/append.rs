@@ -233,7 +233,7 @@ pub(crate) fn append_lines<B: Beside>(
     };
     // Behind a damaged log a line gets the number that it keeps when the human takes the log.
     let before = match &base.whole {
-        Some(l) if !base.is_sound => settled(p, place, &key, &l.events)?.0.len() as u64,
+        Some(l) if !base.is_sound => settled(p, place, &key, &l.events)?.events.len() as u64,
         _ => base.count,
     };
     let own: Vec<Line> = items

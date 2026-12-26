@@ -109,10 +109,15 @@ class Bench:
         (self.notes / "calls").write_text("")
         self.put_git(NOTING_GIT % {"notes": self.notes, "git": self.git})
 
-    def human(self, world, text):
+    def human(self, world, text, is_written=True):
         """The human says something, with the id that the harness gives it. The transcript names the same id."""
         payload = {"session_id": World.MAIN, "cwd": str(world.root), "permission_mode": "default", "prompt_id":
                    "prompt-%06d" % (900_000 + self.said), "hook_event_name": "UserPromptSubmit", "prompt": text}
+        if is_written:
+            rows = world.transcripts / "typed" / (World.MAIN + ".jsonl")
+            rows.parent.mkdir(parents=True, exist_ok=True)
+            with open(rows, "a") as f:
+                f.write(row(900_000 + self.said, text, origin={"kind": "human"}))
         self.said += 1
         return world.bf("human-turn", stdin=json.dumps(payload))
 
@@ -120,12 +125,9 @@ class Bench:
 
     def one_project(self):
         """One project with a gate that waits for the words of the human, who has said other things since."""
-        world = World(self.at, self.programs[0]).begin()
-        policy = world.root / "factory/policy.toml"
-        root = 'transcript_root = "~/.claude/projects"'
-        if root not in policy.read_text():
-            sys.exit("the policy names no folder of transcripts to put another one in for")
-        policy.write_text(policy.read_text().replace(root, 'transcript_root = "%s"' % (self.work / "logs")))
+        world = World(self.at, self.programs[0])
+        world.transcripts = self.work / "logs"
+        world.begin()
         world.must("gate", "open", "design-1", "--kind", "design")
         world.must("page", "set", "gate-design-1", "https://pages.example.invalid/1")
         world.now += 1
@@ -148,7 +150,7 @@ class Bench:
         for i in range(6):
             self.human(world, "This is a later remark %d." % i)
         # The harness has not written the row of this one yet.
-        self.human(world, UNWRITTEN)
+        self.human(world, UNWRITTEN, is_written=False)
         return world
 
     def workspace(self):
@@ -166,6 +168,7 @@ class Bench:
 
         repository(world.root)
         world.must("init", "--workspace", "--name", "ws")
+        world.own_transcripts()
         for name in ("app", "lib", "web", "docs"):
             origin = self.at / (name + "-origin")
             repository(origin)

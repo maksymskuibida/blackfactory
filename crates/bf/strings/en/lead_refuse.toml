@@ -130,7 +130,7 @@
 "around.setters.refuse.no_off.refused" = "take off the rule {rule} with these words"
 "around.setters.refuse.no_off.because" = "no word that takes a rule off stands right beside the name {rule}. The engine reads no further into a sentence. The words are `removal_words` in the policy file"
 "around.setters.refuse.no_off.do_this.1" = "Ask the human whether {rule} may go, and quote a sentence such as \"Take {named} off\" or \"{named} can go\"."
-"around.setters.refuse.no_off.do_this.2" = "When the human writes in another language, ask them to add its words to `removal_words` in the policy file."
+"around.setters.refuse.no_off.do_this.2" = "When the human writes in another language, ask them to add its words to `removal_words` in the policy file. They count once that change is accepted on the human's words, and `bf doctor` names the list until then."
 "around.setters.refuse.no_off.worked_when" = "The command takes the words and says that {rule} is taken off."
 
 "around.setters.refuse.part.refused" = "set a rule with a part of a sentence"

@@ -1,0 +1,616 @@
+# What a message does to an open gate: `n` where it asks for a change to the page, so it approves nothing, and `y` where it is a
+# plain yes. `l` is a known limit: it asks for a change and approves all the same. Rows are added and never dropped. One that
+# is mended turns from `l` to `n`. `r` is a plain yes that is refused all the same: a verb of change, a condition or a word of
+# refusal in it can as well ask for a change, and one message more settles it.
+n|Please change the line of show, then it is fine.
+n|It is fine once you change the line of show.
+n|Yes, but please change the line of show.
+n|Please make show say "player two has 2", then I approve.
+n|Approved after you rename the button.
+n|Looks good, just fix the typo in the title.
+n|Yes. Also replace player two has 3 by player two has 2.
+n|Approve, but remove the second paragraph.
+n|Approved. One thing: the date should be 12 May.
+n|OK if you drop section 3.
+n|Yes, and rename the button.
+n|Yes and remove the footer.
+n|Yes, but the title is too long.
+n|Approved, provided you add a date.
+n|I approve. Could you also make the title shorter?
+n|Yes. Can you move the table up?
+n|Good. I'd like the title in blue.
+n|Approved once the title is fixed.
+n|Fine as soon as the date has been corrected.
+l|I approve the plan, and please add a test for the empty list.
+n|Yes, go ahead and remove section 3.
+l|Yes, make it blue.
+n|Yes, make the title blue.
+n|Approved. Take out the second paragraph.
+n|Yes. We should rename the button.
+n|Yes, the title needs to say 12 May.
+n|YES, BUT PLEASE CHANGE THE TITLE.
+n|Yes\n- remove the footer\n- rename the button
+n|Yes (but drop the last line).
+n|Yes - remove the footer.
+n|Approved, but do not change anything else.
+n|I want you to shorten the title. Otherwise approved.
+n|Ja, aber bitte ändere den Titel.
+n|Yes, but change it.
+n|Do not change anything yet.
+n|Approved. The fix is wrong.
+y|Yes.
+y|Approved.
+y|Approved, no changes.
+y|Approved. Nothing to change.
+y|I approve. Do not change anything.
+y|It is fine as it is.
+y|Yes, go ahead and build it.
+y|Yes, I approve the plan.
+y|I approve the changes.
+y|Approved, the fix looks right.
+y|Yes, the change to the login page is what I wanted.
+y|Approve it as it is.
+y|Yes, start building, then show me the result.
+y|Yes, build it.
+y|Go ahead.
+y|LGTM
+y|Looks good to me.
+y|Good change, approved.
+y|The update looks good. Approved.
+y|Change looks good.
+y|Approved. Please don't change anything.
+y|Yes, make it so.
+y|Yes, make the changes.
+y|Yes, go ahead and make it.
+y|Approved, make sure the tests pass.
+y|Yes, that should be fine.
+y|Yes, the add and remove buttons look right.
+y|I approve the change of the title.
+y|Approved. All changes are fine.
+y|Yes, let's move on.
+y|Yes, merge it and delete the branch.
+y|OK, this will change a lot. Approved.
+y|I like the new title. Yes.
+y|Yes, thank you for the fix.
+y|Yes, once the tests pass you can merge it.
+y|Approved, go on with the build and use the small model.
+y|Yes, I read the page and it is what I asked for.
+y|Yes, please.
+y|Yes, please build it.
+y|Yes, tell me when you are done.
+y|Yes, no need to change anything.
+n|Approved. The old title was better, please restore it.
+n|Yes, and drop RP-1 and rename the button.
+n|Approved if you also rename the button.
+n|Fine, I would prefer a blue title.
+n|Approved. Move the table above the text, please.
+n|OK, but show it in two columns.
+n|Approve it with the title changed.
+n|Yes. Update the date to 12 May.
+y|Yes. Drop RP-7.
+y|Approved. All good, no further changes.
+y|Yes, I approve this change.
+y|Approved. Great update!
+y|I have read the changes and I approve them.
+y|I approve the plan with all its changes.
+y|Yes, the new button works. Approved.
+y|Yes, the title was changed as I asked.
+y|Approved, now that the title is fixed.
+y|Good fix. Approved.
+y|Approved, you can start.
+y|Yes, I would like to see it built.
+y|Yes, add nothing.
+y|I approve it, go on and build what the page shows.
+n|Approved. The title is too long.
+l|Approved. Blue would be nicer.
+l|OK if show says "player two has 2".
+n|Approved. Show the date as 12 May.
+n|Approved. The word "the" is missing in the title.
+n|Yes, but it is too long.
+y|Approved. Please update me when it is done.
+y|Yes, remove the old login as planned.
+y|Yes, change the login page as the plan says.
+y|Yes, but be quick.
+y|Yes, but I am away tomorrow.
+y|It took a while, but I like it.
+y|Approved, however long it takes.
+y|Only the best. Approved.
+y|Nothing is missing. Approved.
+y|Yes, please make the pull request.
+y|Yes, that is how it should be.
+y|I approve removing the footer.
+y|Ship it.
+y|Let's do it.
+y|Good to go.
+y|Perfect, ship it.
+y|yes, merge it, nothing else to change
+y|Yes, I accept the new policy.
+y|Yes, remove the old engine as planned.
+y|Yes, rename the button as you proposed.
+y|Yes, build it and add the tests as the page says.
+y|Yes, and update the docs when it is built.
+y|Approved. Add it to the next release.
+y|Yes, include me in the review.
+y|Yes, but take your time.
+y|Yes, but do it carefully.
+y|Approved. You should start now.
+n|Yes, set the date to 12 May.
+n|Yes, call the button Send.
+n|Yes, put section 3 first.
+n|Yes, split section 2.
+n|Yes, merge sections 2 and 3.
+n|Yes, lower the limit to 5.
+n|OK, turn the button blue.
+n|Approved once the date is right.
+n|Approved on condition that the date is 12 May.
+n|Approved as long as you change the date.
+n|I approve provided that the title is shorter.
+n|Yes, without section 3.
+n|Yes, minus section 3.
+n|Yes, with one change: a blue button.
+n|Approved with a small correction in line 3.
+n|Yes, there is a typo in the title.
+n|Approved, although the title is too long.
+n|Yes, I want the title shorter.
+n|Approved. Use blue for the title.
+n|Yes, the title in blue please.
+n|Yes, with a shorter title.
+n|Yes. A shorter title, please.
+n|Approved, I want the title in blue.
+n|Approved. Please use a blue title.
+n|Approved. Bring the numbers down.
+n|Yes, soften the wording.
+n|OK, and tighten the last paragraph.
+n|Approved if the button is green.
+n|If the date is right, I approve.
+n|Once the title is shorter, it is approved.
+l|Good, but the footer looks odd.
+n|Approved. What about a shorter title?
+n|Yes. Could the title be blue?
+n|Looks good, only the date is incorrect.
+n|Yes, except for the last section.
+n|Approved apart from section 4.
+n|Fine by me, as long as the price is gone.
+l|I agree, but section 2 says the opposite.
+n|Yes. The limit must be 5.
+n|Approved. Highlight the second row.
+n|Yes, attach a picture to section 1.
+n|Yes, unless the date moved.
+l|Yes, though the wording is odd.
+y|Approved once the tests pass.
+y|Yes, merge the branch.
+y|Yes, push it.
+y|Yes, start with section 1.
+y|Yes, use the small model.
+y|Approved. Keep going.
+y|Yes, take your time.
+y|Approved. Let me know when it is live.
+y|Yes, exactly what I wanted.
+y|Yes, this is what I had in mind.
+y|Yes, the new title is much better.
+y|Approved. The shorter text reads well.
+y|Yes, and thank you.
+y|OK, great work on the title.
+y|Approved, I have no further comments.
+y|Approved, no further comments.
+y|Yes, I don't have any comments.
+y|I read all of it. Approved.
+y|Yes. Please build it this week.
+y|Yes, ship it today.
+y|Approved, and tell the team.
+y|Yes, if you ask me it is great.
+y|I approve it with pleasure.
+y|Approved with all its changes.
+y|I am happy with the design. Go ahead.
+y|I like the blue button. Approved.
+y|Yes, you can start with the login page.
+y|Yes, send me the link when it is ready.
+y|Yes to all of it.
+y|The plan is good, build it.
+y|Approved. I trust you with the rest.
+y|Yes, I think the way the page is split is right.
+y|All good. Go.
+y|Yes, run the tests and merge it.
+y|Approved, but no rush.
+y|Yes, please go on.
+y|Yes, do what the page says.
+y|I am fine with the title. Approved.
+y|Yes, I want this.
+y|Yes, I want to see it live.
+y|Sure, approved!
+y|Yes. The change of the date is right.
+y|I approve. The missing section is there now.
+y|Yes, all my notes are in. Approved.
+y|Ja, passt.
+y|Oui, c'est bon.
+n|Approved, if the date is right. Thanks.
+y|Yes. If the server is down, call me.
+n|Yes, bump the timeout to 30 seconds.
+n|Sounds good. Flip the order of the steps.
+n|OK. The export has to come first.
+n|Yes, get the logo out of the header.
+n|Approved. Try a darker background.
+n|Yes and give the table a caption.
+l|Go ahead, only make sure the title says Orders.
+n|I approve this if you leave out the export.
+l|Good to go after the wording is cleaned up.
+n|Yes, just without the banner.
+n|Yes. N-2 needs a number.
+n|Approved, pending the new title.
+n|Great. Let's have three columns.
+n|Yes, please also show the total.
+n|Approved. I miss the export button.
+n|Approved. The export should also work offline.
+l|OK but smaller.
+n|Yes, tidy up the last section.
+n|I agree with everything apart from the price.
+n|Yes. More space between the rows would help.
+l|Perfect, now shorten it a bit.
+l|Yes, with the export removed.
+y|Yes, that covers it.
+y|Yes, the wording is exactly right.
+y|Approved. The way you solved the export is clever.
+y|Yes, begin with whatever is easiest.
+y|Approved. I am out tomorrow, so go on without me.
+y|Yes, everything looks as it should.
+y|Yes, let the others know.
+y|Approved. Put it live when you can.
+y|OK, open the pull request.
+y|Yes, close the ticket afterwards.
+y|Yes, this matches what we discussed.
+y|Approved. Use as many agents as you need.
+y|Approved. This is better than I expected.
+n|Yes, and hide the total for guests.
+n|Yes. Also a legend for the chart.
+n|Approved. You forgot the legend.
+n|Yes, trade the chart for a list.
+n|Approved, assuming the chart goes.
+l|Yes, but use euros.
+l|Yes, but the chart first.
+n|It is good. The chart could be bigger.
+n|Approved with two sections instead of three.
+y|Approved. Ping me when the build is green.
+y|I accept the plan with the chart.
+y|Yes, continue with the next unit.
+y|Approved. Ask me if you get stuck.
+y|Yes, take it live.
+y|Yes, all three sections are good.
+n|Yes, but redo N-1.
+n|Approved except N-1, please redo it.
+n|Yes, except N-1.
+n|Yes, all of it but N-1.
+n|Yes, do not change it yet.
+y|Yes, do not change it.
+y|Yes, if you are sure, go on.
+y|Yes, once it is built, show me.
+y|Yes, thanks for fixing the typo.
+y|I approve the new version, with the replaced table.
+y|Yes, this is what it should look like.
+y|Approved. Replace the old engine with the new one, exactly as in the plan.
+y|Yes, swap the servers tonight.
+y|Yes, update it.
+y|OK, add it.
+y|Yes, but wake me if something breaks.
+y|Yes, if the tests are green, merge.
+y|Approved. If the build fails, tell me.
+y|Yes, it is what I should have asked for.
+y|Yes, that should be all.
+y|Approved. It should be a good release.
+y|Yes, without me.
+y|Yes, once it is live, tell the team.
+y|Yes, if it is ready, go.
+y|Yes, the typos are gone. Approved.
+y|I approve the page with the new title.
+y|Yes, provided is the word I was looking for, good text.
+y|Yes, put it in the next release.
+y|Yes, it must be done.
+y|Yes, how about that!
+y|Yes, you should have the go now.
+y|Approved, what a change!
+y|Yes, call me when it is done.
+y|Yes, that could be it.
+y|Yes, set it live.
+y|Yes, turn the old one off as planned.
+y|Yes, bring it on.
+y|Approved. Say thanks to the others.
+y|Yes, sort of what I expected. Approved.
+y|Yes, once is enough.
+n|Yes, but the date must be 12 May.
+n|Yes, please fix the heading.
+n|Approved, and delete the last row.
+n|Good. Change the order of the sections.
+n|Yes, after you update the date.
+n|OK, could you rename the second step?
+y|Yes, I trust the numbers. Approved.
+y|Approved. Tell me the cost afterwards.
+y|Yes, that is a big step forward.
+y|Yes, turn the plan into code.
+y|Approved, cut the release when ready.
+y|Yes, first the parser, then the page.
+y|Yes, move fast.
+y|I approve. You can delete your notes.
+y|Yes, add the tests first.
+y|Yes, the changes are small and clear.
+y|Yes, exactly like that.
+y|Approved, have a good weekend.
+y|Yes, put your best agent on it.
+y|Yes, if you think so.
+y|Approved. It took two rounds, but it was worth it.
+y|Yes, the title now says what it does.
+y|Yes, start now and raise your hand if you get stuck.
+y|Yes, one more time: approved.
+y|Approved. Split the work as you see fit.
+y|Yes, I agree to the limits.
+y|Yes, the plan has all I asked for.
+y|Yes, drop me a line when it is done.
+y|Approved, bring me the result tomorrow.
+y|Yes, set the agents to work.
+y|Yes, combine the two units if that is faster.
+y|OK by me, go.
+y|Yes, the table is right and so are the dates.
+y|Yes, merge when green.
+y|Approved. Now make it real.
+y|Yes, make me proud.
+y|Yes, make this your first task tomorrow.
+y|Yes, go with option A.
+y|I approve both pages.
+y|Yes, everything should be there now.
+y|Yes, you removed the old text, good.
+y|Approved. I would have done the same.
+y|Yes, just build it.
+y|Yes, please start and also tell the others.
+y|Yes, take the next step.
+y|Approved, move to the next step.
+y|Yes, get it over the line.
+y|Yes, the chart says it all.
+y|Yes, I like the title, go.
+y|Approved. Give me a date for the release.
+y|Yes, that puts a smile on my face.
+y|Yes, merge step one today.
+y|Yes, change nothing.
+y|Approved. Add my thanks to the team.
+y|Yes, delete the old branch afterwards.
+y|Yes, all the steps are clear.
+y|Yes, you have my word.
+y|Yes, we can start with step 1.
+y|Yes, replace me while I am away.
+y|Yes, this should have been done years ago.
+y|Yes, the new wording is spot on.
+y|Approved. What a relief!
+y|Yes, and by the way, the page looks great.
+y|Yes, the missing piece is there now.
+y|Yes, remove the scaffolding when you are done.
+y|I approve the plan as a whole.
+y|Yes, whatever it takes.
+y|Yes, it was too long before and now it is right.
+y|Yes, the error message is clear now.
+y|Yes to both: the plan and the budget.
+y|Yes, correct.
+n|Yes, take off the footer.
+y|Yes, that could be a great help to us.
+y|Yes, the new page needs a big hand.
+y|Yes, you all must be proud.
+l|Yes, and I need a search box.
+l|Yes. The third section is hard to read.
+l|I approve sections 1 and 2.
+n|Yes, all but the footer.
+y|Approved, without a doubt.
+y|Yes, without the slightest hesitation.
+y|Yes, I miss nothing.
+y|Yes, the change that you made is right.
+y|Yes, that is what the page should say.
+y|Yes, the text is short and says what it must say.
+y|Yes, make a start.
+y|Yes, make the switch.
+y|Yes, make the most of it.
+y|Yes, I'd rather have this than the old one.
+y|Approved, no more questions from me.
+y|Yes, no typos that I can see.
+y|Yes, ship it as soon as the tests pass.
+y|Yes, keep the title.
+y|Yes, change is good.
+r|Approved. Get the export done first.
+r|Yes, I want the export.
+r|Yes, add the button.
+r|Yes, add the export as the second step.
+r|Yes, and then delete the old page.
+r|Yes, correct the bug in the export.
+r|Yes, delete the old file like the plan says.
+r|Yes, drop the old login.
+r|Yes, let's add the login page.
+r|Yes, make my day.
+r|Yes, make the login page.
+r|Yes, remove the old code.
+r|Yes, rename the service.
+r|Yes, replace the old login page.
+r|Yes, section 2 should be the first to be built.
+r|Yes, try the new table layout.
+r|Yes, update the app.
+r|Approved, add the export and ship it.
+r|Yes, add the login page.
+r|Yes, please add the search.
+r|Yes, change the login.
+r|Yes, change the world!
+r|Yes, delete the old code.
+r|Yes, drop the old API.
+r|Yes, remove the old login.
+r|Yes, remove the feature flag at the end.
+r|Yes, rename the project.
+r|Yes, go ahead and replace the parser.
+r|Yes, simplify the code where you can.
+r|Yes, edit the files directly.
+r|Yes, make the page public.
+r|Yes, insert coin to continue.
+r|Yes, call the button done.
+r|Yes, if the price stays the same.
+r|Yes, once the holidays are over.
+r|Approved. The old title is too long, yours is right.
+r|Approve it as it is, and fix the title later.
+r|Approved, if the numbers hold.
+r|Approved. Don't touch the text.
+r|Approved. Fix the bug.
+r|Approved. I do not need to see it again.
+r|OK, I accept the cost of the redo.
+r|Yes, as long as it does not cost more.
+r|Yes, but the import can come in a later intent.
+r|Yes, do what N-1 says and remove the flag.
+r|Yes, fix it.
+r|Yes, fix that bug.
+r|Yes, fix the bug the way the page says.
+r|Yes, fix the crash.
+r|Yes, instead of the old one this is much better.
+r|Yes, instead of waiting let us start.
+r|Yes, let's fix the login.
+r|Yes, no need for another round.
+r|Yes, only do not wake me at night.
+r|Yes, the removed paragraph is not missed.
+r|Yes, unless you see a problem.
+r|Yes, what about lunch?
+r|Yes. Do not add anything.
+r|Yes. When could the first version be ready?
+r|Approved. What about the cost, did it stay under 5?
+r|Yes. Could the build start today?
+r|Yes, fix the bug.
+r|Yes, fix whatever breaks on the way.
+r|Approved. I will read the code later.
+r|Yes, I would not have thought of that myself.
+r|Yes, unless you see a reason to wait.
+y|All my changes are in. Approved.
+y|Approve. Make a release after it.
+y|Approve. Thanks for changing the title.
+y|Approved as long as the tests are green.
+y|Approved without changes.
+y|Approved without reservations.
+y|Approved, I would change nothing.
+y|Approved, add me as a reviewer.
+y|Approved, assuming the tests pass.
+y|Approved, build the change of the login page.
+y|Approved, but please hurry.
+y|Approved, but please write me when it is done.
+y|Approved, except that I am tired.
+y|Approved, once the build is done tell me.
+y|Approved, only the build is left now.
+y|Approved, put it on main.
+y|Approved, the mistake is gone.
+y|Approved, the title is correct now.
+y|Approved, the wording is clear now that the typo is gone.
+y|Approved, this is too good to be true.
+y|Approved, you changed the title as I asked.
+y|Approved. Good call to drop the second table.
+y|Approved. I have no changes.
+y|Approved. I see that a typo was fixed.
+y|Approved. I want this live today.
+y|Approved. I would like the builder to start now.
+y|Approved. It should work now.
+y|Approved. Keep the old login until the new one works.
+y|Approved. Merge it and delete the branch.
+y|Approved. One thing: thank you.
+y|Approved. Run the full suite before you merge.
+y|Approved. Set the timer and go.
+y|Approved. Show player two the first version.
+y|Approved. Start with section 1, then section 2.
+y|Approved. The added section is good.
+y|Approved. The button is exactly where I wanted it.
+y|Approved. The date is good for me.
+y|Approved. The missing date was my only worry and you added it.
+y|Approved. The rest should be easy.
+y|Approved. This is too kind of you.
+y|Approved. Update the ticket.
+y|Approved. We can add the import another time.
+y|Correct, approved.
+y|I approve all the changes you made.
+y|I approve that you remove the old login page.
+y|I approve the correction.
+y|I approve the removal of section 3.
+y|I approve the update.
+y|I approve, no changes needed.
+y|I approve, though I had to read it twice.
+y|I'd like to approve this.
+y|OK, but this is the last time I read a page this long.
+y|OK, use the time you need.
+y|The changes are fine, I approve.
+y|The date is right now. Yes.
+y|Yes, I also approve the plan of the tests.
+y|Yes, I am happy with the edit.
+y|Yes, I approve removing section 3.
+y|Yes, I have no changes to the title.
+y|Yes, I have seen the changes and I accept them.
+y|Yes, I hope it makes the page faster.
+y|Yes, I like the change to the footer.
+y|Yes, I want it like this.
+y|Yes, I want the new login.
+y|Yes, I'd like the first version by Friday.
+y|Yes, I'd like to see it running soon.
+y|Yes, I'd like you to build it.
+y|Yes, "Orders" is a good title.
+y|Yes, a mistake like last time is ruled out now.
+y|Yes, all three sections are clear.
+y|Yes, although it took long.
+y|Yes, and add nothing.
+y|Yes, and leave the old page up for now.
+y|Yes, and write the changelog.
+y|Yes, as long as it stays under 20 dollars.
+y|Yes, as soon as the build is green merge it.
+y|Yes, build all of it, nothing dropped.
+y|Yes, but I am away until Monday.
+y|Yes, but ask me first if you must spend more.
+y|Yes, but be careful with the data.
+y|Yes, but keep an eye on the cost.
+y|Yes, but no rush.
+y|Yes, but only because you asked nicely.
+y|Yes, but please be done by Friday.
+y|Yes, but this took a while.
+y|Yes, change the login as you planned it.
+y|Yes, change the login page as shown.
+y|Yes, clean up afterwards.
+y|Yes, could be a big win.
+y|Yes, drop the old table as described.
+y|Yes, everything should stay as it is.
+y|Yes, exactly that change.
+y|Yes, give the builder my thanks.
+y|Yes, good that you added the table.
+y|Yes, if it stays under 20 dollars.
+y|Yes, it could be better but it is good enough.
+y|Yes, it has to be today.
+y|Yes, it needs a lot of work but it is worth it.
+y|Yes, it should work on my phone too, as you wrote.
+y|Yes, keep the footer as shown.
+y|Yes, let's have it.
+y|Yes, make it happen.
+y|Yes, move forward with option B.
+y|Yes, move this to the build step.
+y|Yes, next time we add the import.
+y|Yes, one thing I love: the blue button.
+y|Yes, pending the tests.
+y|Yes, please make this happen soon.
+y|Yes, put it live tonight.
+y|Yes, put the first version online.
+y|Yes, replacing the table was right.
+y|Yes, set the work in motion.
+y|Yes, show me the first version on Monday.
+y|Yes, split the work between two builders.
+y|Yes, that must be a record.
+y|Yes, that would be nicer than what we have.
+y|Yes, the build should be quick.
+y|Yes, the footer can stay.
+y|Yes, the import can come in the next intent.
+y|Yes, the new price is right.
+y|Yes, the summary at the top would help everyone.
+y|Yes, there are no typos left.
+y|Yes, this must be the best page so far.
+y|Yes, this needs to be done.
+y|Yes, this needs to be fast.
+y|Yes, use the smaller design.
+y|Yes, when you are done, clean up the branches.
+y|Yes, without the old server this will be faster.
+y|Yes, you fixed the title, approved.
+y|Yes, you may merge and drop the branch.
+y|Yes, you removed the footer, good.
+y|Yes, you should be proud.
+y|Yes, you were right to remove the search box.
+y|Yes. Great that the footer is gone.
+y|Yes. I was worried about the date but it is right.
+y|Yes. Next time make the page shorter.
+y|You made the change I asked for. Approved.
+n|Yes, N-1 has to be faster, one second.
+n|Yes, the N-1 text should be shorter.

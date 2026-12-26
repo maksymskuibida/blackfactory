@@ -1,8 +1,9 @@
 //! The branch that carries the state: which it is, and where that is written down.
 
-use super::beside::Beside;
+use super::beside::{self, Beside};
 use crate::events::Place;
 use crate::refusal::{from_key, R};
+use crate::remote::own::{Kind, Own};
 use crate::remote::Factory;
 use crate::store::{layout, Project};
 use crate::strings::t;
@@ -11,7 +12,7 @@ use std::fs;
 
 /// The state branch, whether this sync is the one that names it, and what is checked out when that is another one. A
 /// machine with the key carries the lines of the logs from there, to the branch that a sealed line names or that none
-/// contradicts.
+/// contradicts. Where no branch is checked out, each machine uses the state branch or says why not.
 pub(super) fn branch_to_carry(f: &Factory, key: bool) -> R<(String, bool, Option<Beside>)> {
     let named = f.state_branch();
     if let Some(name) = named
@@ -24,16 +25,21 @@ pub(super) fn branch_to_carry(f: &Factory, key: bool) -> R<(String, bool, Option
         (Some(now), Some(state)) if now == state => Ok((state, false, None)),
         (Some(now), None) => Ok((now, true, None)),
         (now, Some(state)) => {
+            // Without a branch the state branch may only have to be checked out here, also without the key.
+            let on_none = now.is_none() && beside::upstream(f, &state)?.is_some();
             let at = now.unwrap_or_else(|| t("sync.detached", &[]));
             let sealed = crate::remote::witness::recorded_branch(f.p)?;
-            if key && sealed.is_none_or(|sealed| sealed == state) {
+            if (key || on_none) && sealed.is_none_or(|sealed| sealed == state) {
                 let beside = Beside {
                     state: state.clone(),
                     now: at,
+                    on_none,
                 };
                 return Ok((state, false, Some(beside)));
             }
-            let way = crate::remote::leave::way(f, &state, false)?;
+            let own = Own::read(f)?;
+            let carried = |path: &str| own.kind(path).is_some_and(|k| key || k != Kind::Log);
+            let way = crate::remote::leave::way(f, &state, Some(&carried))?;
             let left = match way.left.is_empty() {
                 true => String::new(),
                 false => format!(" {}", way.left),
@@ -57,29 +63,6 @@ pub(super) fn branch_to_carry(f: &Factory, key: bool) -> R<(String, bool, Option
             Err(from_key("sync.refuse.detached", &[("left", &left)]))
         }
     }
-}
-
-/// How many commits a "no" names before it counts the rest.
-const NAMED_COMMITS: usize = 20;
-
-/// The commits that a first push of the branch would publish, in words: those that no branch of a remote holds, the newest
-/// first.
-pub(super) fn not_on_a_remote(f: &Factory, branch: &str) -> R<String> {
-    let local = format!("refs/heads/{branch}");
-    if f.commit_of(&local)?.is_none() {
-        return Ok(t("sync.commits.none", &[]));
-    }
-    let all = f.must(&["log", "--format=%h %s", &local, "--not", "--remotes", "--"])?;
-    let all: Vec<&str> = all.lines().collect();
-    let named = all[..all.len().min(NAMED_COMMITS)].join("; ");
-    Ok(match all.len() {
-        0 => t("sync.commits.none", &[]),
-        n if n > NAMED_COMMITS => {
-            let more = (n - NAMED_COMMITS).to_string();
-            t("sync.commits.more", &[("commits", &named), ("n", &more)])
-        }
-        _ => named,
-    })
 }
 
 /// Write the state branch into the factory's configuration file, leaving the rest of it as it is.

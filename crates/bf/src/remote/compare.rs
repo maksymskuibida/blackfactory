@@ -104,6 +104,8 @@ pub struct Behind {
     pub remote_only_files: BTreeSet<String>,
     /// When the last fetch was, in seconds since 1970.
     pub fetched: Option<u64>,
+    /// The waiting branches of the remote that a sync has not taken in yet, as of that fetch.
+    pub waiting: Vec<String>,
 }
 
 impl Behind {
@@ -134,14 +136,6 @@ fn last_fetch(f: &Factory) -> R<Option<u64>> {
         .map(|d| d.as_secs()))
 }
 
-/// Whether no branch is checked out and none is named, so that there is no branch to compare.
-pub fn on_no_branch(p: &Project) -> R<bool> {
-    Ok(match Factory::open(p)? {
-        Some(f) => f.state_branch().is_none() && f.current_branch()?.is_none(),
-        None => false,
-    })
-}
-
 /// Compare, or `None` when there is nothing to compare with: no repository, no remote, or no branch to
 /// take.
 pub fn compare(p: &Project) -> R<Option<Behind>> {
@@ -157,10 +151,10 @@ pub fn compare(p: &Project) -> R<Option<Behind>> {
         },
     };
     // From another branch only the lines of the logs are carried, on a machine with the key.
-    let beside = f.state_branch().is_some()
-        && f.current_branch()?.as_ref() != Some(&branch)
-        && crate::reader::holds_key(p);
-    let upstream = match beside {
+    let now = f.current_branch()?;
+    let key = f.state_branch().is_some() && crate::reader::holds_key(p);
+    let mut beside = key && now.as_ref().is_some_and(|now| *now != branch);
+    let upstream = match beside || now.is_none() {
         true => super::sync::beside::upstream(&f, &branch)?,
         false => f.upstream(&branch)?,
     };
@@ -180,7 +174,7 @@ pub fn compare(p: &Project) -> R<Option<Behind>> {
         remote,
         ..Behind::default()
     };
-    let local = format!("refs/heads/{branch}");
+    let mut local = format!("refs/heads/{branch}");
     out.branch = branch;
     let tracked = match &upstream {
         Some(u) => f.commit_of(&u.tracking)?.map(|_| u.tracking.clone()),
@@ -194,12 +188,31 @@ pub fn compare(p: &Project) -> R<Option<Behind>> {
         out.unpushed_own = out.unpushed_files.clone();
         return Ok(Some(out));
     };
+    if key && now.is_none() {
+        beside = !super::sync::attach::not_carried(&f, &own, &there)?.is_empty();
+    }
+    if let Some(up) = &upstream {
+        out.waiting = waiting::still(&f, up, &there)?
+            .into_iter()
+            .map(|b| b.name)
+            .collect();
+    }
     if beside {
         // One that git ignores stays here, and the sync says so.
         let stay = ignored(&f, &own)?;
         let mut logs = super::sync::beside::unsent(&f, &there)?;
         logs.retain(|path| !stay.contains(path));
         out.uncommitted = logs.into_iter().map(|path| (path, Kind::Log)).collect();
+    }
+    // Without a branch the head counts, unless the state branch of this clone has commits that it lacks.
+    if now.is_none() {
+        let is_in = match f.commit_of(&local)? {
+            Some(here) => f.holds("HEAD", &here)?,
+            None => true,
+        };
+        if is_in {
+            local = "HEAD".to_string();
+        }
     }
     if f.commit_of(&local)?.is_none() {
         return Ok(Some(out));

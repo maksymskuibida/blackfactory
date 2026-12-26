@@ -67,6 +67,8 @@ fn intent_kind(parts: &[&str]) -> Option<Kind> {
     match parts {
         ["jobs", name] if names::is_name(name) => return Some(Kind::Job),
         ["handbacks", name] if names::is_name(name) => return Some(Kind::HandBack),
+        // The engine writes it itself, so it is no litter.
+        ["receipts", ".gitignore"] => return Some(Kind::Other),
         _ if parts.iter().any(|p| litter(p)) => return None,
         _ => {}
     }
@@ -96,7 +98,7 @@ pub fn factory_kind(rel: &str) -> Option<Kind> {
         ["spaces", space, "intents", name, rest @ ..] if !litter(space) && !litter(name) => {
             return intent_kind(rest)
         }
-        ["jobs" | "handbacks", _] => return intent_kind(&parts),
+        ["jobs" | "handbacks", _] | ["receipts", ".gitignore"] => return intent_kind(&parts),
         _ if parts.iter().any(|p| litter(p)) => return None,
         _ => {}
     }
@@ -279,6 +281,22 @@ mod tests {
         assert_eq!(k("spaces/s/code/app.md"), Some(Kind::Other));
         assert_eq!(k("config.toml"), Some(Kind::Other));
         assert_eq!(k("slowness.md"), Some(Kind::Other));
+    }
+
+    #[test]
+    fn the_ignore_file_of_the_receipts_is_carried_and_no_other_dot_file() {
+        for at in ["", "spaces/s/intents/i/"] {
+            let kind = |rel: &str| factory_kind(&[at, rel].concat());
+            assert_eq!(kind("receipts/.gitignore"), Some(Kind::Other), "{at}");
+            for rel in [
+                "receipts/.other",
+                "receipts/deep/.gitignore",
+                "records/.gitignore",
+                ".gitignore",
+            ] {
+                assert_eq!(kind(rel), None, "{at}{rel}");
+            }
+        }
     }
 
     #[test]

@@ -199,6 +199,15 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     done
 }
 
+/// A word as a shell reads it back: as it is when it holds plain signs alone, else in quotes.
+pub fn shell_word(w: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+@,:=%".contains(c);
+    match !w.is_empty() && w.chars().all(plain) {
+        true => w.to_string(),
+        false => format!("'{}'", w.replace('\'', "'\\''")),
+    }
+}
+
 /// `n` random bytes as hex, from the operating system.
 pub fn random_hex(n: usize) -> io::Result<String> {
     let mut f = fs::File::open("/dev/urandom")?;

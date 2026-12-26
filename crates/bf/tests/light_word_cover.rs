@@ -154,7 +154,8 @@ fn seen_covers_the_list_as_it_stood_when_the_human_spoke() {
     let said = no(&fx, &["word", "--quote", "seen the list", "--keep", "D-2"]);
     assert!(said.contains("before the human wrote"), "{said}");
     let said = ok(&fx, &["word", "--quote", "seen the list", "--seen"]);
-    assert!(!said.contains("D-1") && said.contains("Still open: D-2."), "{said}");
+    let named = said.contains("- D-1: ") && !said.contains("- D-2: ");
+    assert!(named && said.contains("Still open: D-2."), "{said}");
     assert_eq!(standing(&fx).open_list, [Open::Entry("D-2".into())]);
 }
 
@@ -420,7 +421,7 @@ fn a_gate_that_showed_a_removed_promise_wants_a_word_on_it_in_the_same_call() {
     open_and_link(&fx, "again");
     say(&fx, "Yes, approved, and N-2 may go.");
     let said = no(&fx, &["word", "--quote", "Yes, approved", "--gate", "again"]);
-    assert!(said.contains("--change N-2") && said.contains("--except N-2"), "{said}");
+    assert!(said.contains("--change N-2") && said.contains("Put the promises back"), "{said}");
     ok(&fx, &["word", "--quote", "Yes, approved", "--gate", "again", "--change", "N-2"]);
     let st = standing(&fx);
     assert!(st.open_changes.is_empty() && !st.approved.contains_key("N-2"));
@@ -528,6 +529,7 @@ fn one_prompt_that_arrives_twice_is_one_message() {
     fx.bf_stdin(&fx.root, &["human-turn"], &payload);
     fx.bf_stdin(&fx.root, &["human-turn"], &payload);
     assert_eq!(count(), before + 1);
+    fx.writes_typed("0b6f1c3e-aaaa-bbbb-cccc-1234567890ab", "Yes, I approve it.");
     ok(&fx, &["gate", "approve", "plan", "--quote", "I approve it"]);
     // Two hooks at one moment can both write their line. The second still decides nothing.
     let mut again = lines(&fx, "human.turn").pop().unwrap();
@@ -615,15 +617,20 @@ fn one_word_approves_a_gate_and_a_newer_text_shown_after_its_page() {
 }
 
 #[test]
-fn an_approval_may_speak_of_any_promise_of_its_page_and_leave_out_a_change_by_its_listed_id() {
+fn an_approval_may_speak_of_any_promise_of_its_page_and_leaves_no_change_out() {
     let fx = approved();
     ok(&fx, &["judge", "mode", "strict"]);
     decision(&fx, "D-1");
     strict_edit(&fx, "in two seconds");
     open_and_link(&fx, "again");
-    say(&fx, "Approve this, and keep the guesses. N-2 looks great.");
-    ok(&fx, &["word", "--quote", "Approve this", "--gate", "again", "--except", "chg-N-1", "--keep", "D-1"]);
-    assert_eq!(standing(&fx).open_list, [Open::Change("N-1".into())]);
+    say(&fx, "Approve this, and keep the guesses. N-1 and N-2 look great.");
+    let word = ["word", "--quote", "Approve this", "--gate", "again", "--keep", "D-1"];
+    // The message says nothing of N-1, so leaving it out is no answer of the human: nothing is recorded.
+    let said = no(&fx, &[&word[..], &["--except", "chg-N-1"]].concat());
+    assert!(said.contains("as a whole or not at all") && said.contains("chg-N-1"), "{said}");
+    assert!(!standing(&fx).gates.iter().any(|g| g.turned_down.is_some()));
+    ok(&fx, &word);
+    assert_eq!(standing(&fx).open_list, []);
 }
 
 #[test]
@@ -647,7 +654,7 @@ fn words_about_one_promise_do_not_approve_the_gate_or_the_list() {
     say(&fx, "N-2 is fine, honestly.");
     for quote in ["N-2 is fine", "is fine", "N-2 is fine, honestly."] {
         let said = no(&fx, &["gate", "approve", "plan", "--quote", quote]);
-        assert!(said.contains("--except"), "{said}");
+        assert!(said.contains("the gate is not approved"), "{said}");
         // Nothing is open before the first approval, so no step names a flag that would be refused.
         assert!(!said.contains("--change") && !said.contains("--keep"), "{said}");
     }
@@ -721,6 +728,7 @@ fn the_word_names_the_intent_when_the_same_gate_waits_in_two() {
     let tell = |p: &bf::store::Project, text: &str| {
         let line = json!({"text": text, "transcript": "match"});
         append(&mut Cx::new(p), vec![("human.turn".into(), line)]).unwrap();
+        typed_row(p.policy.human.transcript_root.as_ref(), "", text);
     };
     let approve = |p: &bf::store::Project, quote: &str| {
         let word = bf::flowcmd::word::WordIn {
@@ -770,8 +778,8 @@ fn a_message_decides(part: Part) {
         // No word of refusal, and no id that the command does not carry.
         ("Looks good to me.", "Looks good to me", &[], true),
         ("Yes, approved, and keep D-1.", "Yes, approved", &["--keep", "D-1"], true),
-        ("Yes, except N-1.", "Yes, except N-1", &["--except", "N-1"], true),
-        ("Yes, all of it but N-1.", "all of it but N-1", &["--except", "N-1"], true),
+        ("Yes, except N-1.", "Yes, except N-1", &["--except", "N-1"], false),
+        ("Yes, all of it but N-1.", "all of it but N-1", &["--except", "N-1"], false),
         ("No problem, go ahead.", "go ahead", &[], true),
         ("Yes, approve the changes.", "approve the changes", &[], true),
         ("Yes, no changes needed.", "Yes, no changes needed", &[], true),
@@ -802,7 +810,7 @@ fn a_message_decides(part: Part) {
         ("N-2 is hard to read.", "N-2 is hard to read", &["--except", "N-2"], false),
         ("N-1 is hard to read.", "N-1 is hard to read", &["--redo", "N-1"], false),
         ("Keep D-1, N-2 is unclear to me.", "Keep D-1", &["--keep", "D-1", "--except", "N-2"], false),
-        ("Yes, but N-2 is unclear to me.", "Yes", &["--except", "N-2"], true),
+        ("Yes, but N-2 is unclear to me.", "Yes", &["--except", "N-2"], false),
         // What the message names is agreed to by another option: the gate needs a yes of its own.
         ("Keep D-1.", "Keep D-1", &["--keep", "D-1"], false),
         ("D-1 is fine.", "D-1 is fine", &["--keep", "D-1"], false),
@@ -822,7 +830,7 @@ fn a_message_decides(part: Part) {
         ("Undo it, then go ahead.", "go ahead", &[], false),
         ("You cannot go ahead yet.", "go ahead", &[], false),
         ("Nobody go ahead before Monday.", "go ahead", &[], false),
-        ("Yes, but restore N-1.", "Yes", &["--redo", "N-1"], true),
+        ("Yes, but restore N-1.", "Yes", &["--redo", "N-1"], false),
         ("No, changes needed.", "changes needed", &[], false),
         ("No problem, but not now.", "No problem", &[], false),
         ("Yes. But redo N-1.", "Yes", &[], false),
@@ -831,22 +839,22 @@ fn a_message_decides(part: Part) {
         ("N-1 and N-2: not ready.", "N-1 and N-2", &[], false),
         ("N-1 and N-2 are fine, but N-2 is not ready.", "N-1 and N-2 are fine", &[], false),
         ("N-1 and N-2 no, D-1 yes.", "D-1 yes", &["--keep", "D-1"], false),
-        // The command names every id beside such a word: the approval covers the rest.
-        ("Yes, but redo N-1.", "Yes, but redo N-1", &["--redo", "N-1"], true),
-        ("Approve again, but redo N-1.", "Approve again", &["--redo", "N-1", "--except", "N-1"], true),
-        ("N-1 is fine, N-2 no.", "N-1 is fine", &["--except", "N-2"], true),
-        ("N-1 and N-2 are fine, but N-2 is not ready.", "N-1 and N-2 are fine", &["--except", "N-2"], true),
-        ("Redo N-1, N-2 is fine.", "N-2 is fine", &["--redo", "N-1"], true),
+        // There is no yes to the rest, also when the command names every id beside such a word.
+        ("Yes, but redo N-1.", "Yes, but redo N-1", &["--redo", "N-1"], false),
+        ("Approve again, but redo N-1.", "Approve again", &["--redo", "N-1", "--except", "N-1"], false),
+        ("N-1 is fine, N-2 no.", "N-1 is fine", &["--except", "N-2"], false),
+        ("N-1 and N-2 are fine, but N-2 is not ready.", "N-1 and N-2 are fine", &["--except", "N-2"], false),
+        ("Redo N-1, N-2 is fine.", "N-2 is fine", &["--redo", "N-1"], false),
         ("N-1, N-2: no", "no", &["--except", "N-2"], false),
         ("Yes, but redo N-1, N-2.", "Yes", &["--redo", "N-1"], false),
-        ("Yes, but redo N-1, D-1.", "Yes", &["--redo", "N-1,D-1"], true),
-        ("Yes, but not yet: N-1.", "Yes", &["--except", "N-1"], true),
+        ("Yes, but redo N-1, D-1.", "Yes", &["--redo", "N-1,D-1"], false),
+        ("Yes, but not yet: N-1.", "Yes", &["--except", "N-1"], false),
         ("I have seen it. Redo N-1.", "I have seen it", &["--redo", "N-1", "--seen"], false),
         ("Keep D-1, redo N-1.", "Keep D-1", &["--keep", "D-1", "--redo", "N-1"], false),
         // Nothing in the message says yes to the rest, also with the short forms of "not".
         ("N-1 is not ready.", "N-1 is not ready", &["--except", "N-1"], false),
         ("N-1 isn't ready.", "N-1 isn't ready", &["--except", "N-1"], false),
-        ("Yes, but N-1 isn't ready.", "Yes", &["--except", "N-1"], true),
+        ("Yes, but N-1 isn't ready.", "Yes", &["--except", "N-1"], false),
         ("That isn't ready.", "That isn't ready", &[], false),
         ("Redo N-1.", "Redo N-1", &["--redo", "N-1"], false),
         ("Redo N-1.", "Redo N-1", &["--redo", "N-1", "--except", "N-1"], false),
@@ -869,13 +877,6 @@ fn a_message_decides(part: Part) {
         args.extend_from_slice(flags);
         let o = fx.bf(&args);
         assert_eq!(o.code == 0, *counts, "{message:?} {quote:?} {flags:?}: {}", o.all());
-        if ["N-2 is unclear to me.", "N-2 is hard to read."].contains(message) {
-            assert!(o.all().contains("a word for the rest is missing"), "{}", o.all());
-        }
-        // The "no" for a message with refusal and no yes shows the word.
-        if *message == "N-1 is not ready." {
-            assert!(o.all().contains("a word of refusal, \"not\", and no word of approval"), "{}", o.all());
-        }
     }
 }
 
@@ -884,7 +885,7 @@ in_parts! {
 }
 
 #[test]
-fn a_change_taken_back_in_the_word_that_approves_the_gate_stays_open() {
+fn a_change_taken_back_with_a_yes_to_the_gate_stays_open_and_approves_nothing() {
     let fx = approved();
     ok(&fx, &["judge", "mode", "strict"]);
     strict_edit(&fx, "in a minute");
@@ -893,9 +894,10 @@ fn a_change_taken_back_in_the_word_that_approves_the_gate_stays_open() {
     open_and_link(&fx, "again");
     say(&fx, "Approve again, but redo N-1.");
     let quote = "Approve again, but redo N-1";
-    ok(&fx, &["word", "--quote", quote, "--gate", "again", "--redo", "N-1"]);
+    no(&fx, &["word", "--quote", quote, "--gate", "again", "--redo", "N-1"]);
     let st = standing(&fx);
     assert_eq!(st.approved["N-1"], was);
+    assert!(st.gates.iter().any(|g| g.name == "again" && g.turned_down.is_some() && !g.approved), "{st:?}");
     assert!(st.open_changes.len() == 1 && st.open_changes[0].redo, "{st:?}");
 }
 
@@ -1081,12 +1083,12 @@ fn a_message_the_harness_marks_as_sent_by_a_session_is_not_taken_as_the_humans_w
         }
     }
     // The words the human typed first are not blocked by a later message of a session that repeats them.
-    let typed = json!({"promptSource": "typed", "turnOrigin": "human"});
+    let typed = json!({"origin": {"kind": "human"}, "promptSource": "typed", "turnOrigin": "human"});
     let words = "Create the intent gamma.";
     send("t-1", words, typed);
     send("t-2", words, json!({"turnOrigin": "peer"}));
     ok(&fx, &["intent", "new", "gamma", "--do-not-make-current", "--quote", words]);
-    send("p-9", text, json!({"promptSource": "typed", "turnOrigin": "human"}));
+    send("p-9", text, json!({"origin": {"kind": "human"}, "promptSource": "typed", "turnOrigin": "human"}));
     ok(&fx, &approve);
     // Nor does the message of a session move another one to an intent.
     let words = "Work on the intent gamma now.";
@@ -1094,7 +1096,7 @@ fn a_message_the_harness_marks_as_sent_by_a_session_is_not_taken_as_the_humans_w
     send("u-1", words, json!({"turnOrigin": "peer"}));
     let said = tie(&fx);
     assert!(said.code != 0 && said.all().contains("not typed by the human"), "{}", said.all());
-    send("u-2", words, json!({"turnOrigin": "human"}));
+    send("u-2", words, json!({"origin": {"kind": "human"}, "turnOrigin": "human"}));
     let said = tie(&fx);
     assert_eq!(said.code, 0, "{}", said.all());
 }
@@ -1103,7 +1105,7 @@ fn a_message_the_harness_marks_as_sent_by_a_session_is_not_taken_as_the_humans_w
 #[test]
 fn the_words_of_a_session_approve_nothing_beside_those_of_the_human_and_theirs_still_do() {
     let session = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
-    let row = |text: &str, turn: &str| json!({"type": "user", "promptId": "p-1", "turnOrigin": turn, "message": {"content": text}});
+    let row = |text: &str, turn: &str| json!({"type": "user", "promptId": "p-1", "turnOrigin": turn, "origin": {"kind": turn}, "message": {"content": text}});
     let waited = |text: &str, kind: &str| {
         json!({"type": "attachment", "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": kind}}})
     };
@@ -1134,7 +1136,7 @@ fn the_words_of_a_session_approve_nothing_beside_those_of_the_human_and_theirs_s
     }
 }
 
-/// An older message of a session that waited has the same words as the human's, whose row has no mark. The refusal says the
+/// A later message of a session has the same words as the human's, which waited, so its row has another id. The refusal says the
 /// way out, and that way leads out.
 #[test]
 fn an_answer_in_other_words_passes_where_a_session_sent_the_same_ones() {
@@ -1144,13 +1146,16 @@ fn an_answer_in_other_words_passes_where_a_session_sent_the_same_ones() {
     open_and_link(&fx, "plan");
     let folder = fx.transcript_root().join("-some-project");
     fs::create_dir_all(&folder).unwrap();
-    let mut rows = vec![json!({"type": "attachment", "attachment": {"type": "queued_command", "origin": {"kind": "peer"},
-        "prompt": "I approve."}})];
+    let sent = json!({"type": "attachment", "attachment": {"type": "queued_command", "origin": {"kind": "peer"},
+        "prompt": "I approve."}});
+    let mut rows = Vec::new();
     let mut say = |pid: &str, text: &str| {
         let prompt = json!({"session_id": session, "prompt_id": pid, "prompt": text, "cwd": fx.root.to_string_lossy(),
             "hook_event_name": "UserPromptSubmit"});
         fx.bf_stdin(&fx.root, &["human-turn"], &prompt.to_string());
-        rows.push(json!({"type": "user", "promptId": pid, "message": {"content": text}}));
+        rows.push(json!({"type": "user", "promptId": format!("{pid}-waited"), "origin": {"kind": "human"},
+            "promptSource": "queued", "message": {"content": text}}));
+        rows.push(sent.clone());
         let text: String = rows.iter().map(|r| format!("{r}\n")).collect();
         fs::write(folder.join(format!("{session}.jsonl")), text).unwrap();
     };
@@ -1265,7 +1270,7 @@ fn words_on_an_item_that_is_no_promise_do_not_approve_the_gate() {
         ("J-2 is fine.", &[], false),
         ("C-3 is fine.", &[], false),
         ("Yes, but redo N-1 and J-2.", &["--redo", "N-1"], false),
-        ("Yes, but redo N-1.", &["--redo", "N-1"], true),
+        ("Yes, but redo N-1.", &["--redo", "N-1"], false),
         ("Yes, the whole plan is fine.", &[], true),
     ];
     for (message, flags, counts) in table {
@@ -1279,9 +1284,8 @@ fn words_on_an_item_that_is_no_promise_do_not_approve_the_gate() {
         args.extend_from_slice(flags);
         let o = fx.bf(&args);
         assert_eq!(o.code == 0, *counts, "{message:?} {flags:?}: {}", o.all());
-        if !counts {
-            assert!(lines(&fx, "word.recorded").len() == 1, "{message:?}");
-        }
+        let is_approved = standing(&fx).gates.iter().any(|g| g.name == "again" && g.approved);
+        assert_eq!(is_approved, *counts, "{message:?}");
     }
 }
 
@@ -1499,7 +1503,7 @@ fn words_on_a_removed_promise_or_a_kept_entry_reach_no_further() {
 }
 
 #[test]
-fn an_entry_left_out_of_an_approval_stays_on_the_list() {
+fn an_entry_left_out_of_an_approval_stays_on_the_list_and_the_gate_is_not_approved() {
     for flags in [&["--gate", "again", "--seen", "--except", "D-1"][..], &["--gate", "again", "--except", "D-1"]] {
         let fx = approved();
         for id in ["D-1", "D-2"] {
@@ -1509,8 +1513,9 @@ fn an_entry_left_out_of_an_approval_stays_on_the_list() {
         open_and_link(&fx, "again");
         let words = "Yes, approve again. I saw the list, but not D-1.";
         say(&fx, words);
-        let said = ok(&fx, &[&["word", "--quote", words], flags].concat());
-        assert_eq!(standing(&fx).open_list, [Open::Entry("D-1".into())], "{flags:?}: {said}");
-        assert!(said.contains("Left open on the list: D-1.") && !said.contains("Still open"), "{said}");
+        no(&fx, &[&["word", "--quote", words], flags].concat());
+        let st = standing(&fx);
+        assert!(st.open_list.contains(&Open::Entry("D-1".into())), "{flags:?}: {st:?}");
+        assert!(st.gates.iter().any(|g| g.name == "again" && g.turned_down.is_some()), "{flags:?}: {st:?}");
     }
 }

@@ -11,8 +11,8 @@ use crate::refusal::{from_key, Fail, R};
 use crate::remote::join::{lines, Pair, Stop};
 use crate::remote::own::Kind;
 use crate::remote::waiting::Branch;
-use crate::remote::{behind_a_copy, join, shown_dir, taken, waiting};
-use crate::store::{layout, Project};
+use crate::remote::{behind_a_copy, join, leave, shown_dir, taken, waiting};
+use crate::store::Project;
 use crate::strings::t;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -212,18 +212,22 @@ impl Run<'_, '_> {
         if lost.is_empty() {
             return Ok(());
         }
-        let command = self.command(&format!("reset --soft {base}"));
-        Err(from_key(
-            "sync.refuse.merge",
-            &[("files", &lost.join(", ")), ("command", &command)],
-        ))
-    }
-
-    /// The path of the workspace log in the repository.
-    fn workspace_path(&self) -> String {
-        let log = layout::workspace_log(&self.f.p.root);
-        let rel = log.strip_prefix(&self.f.p.root).unwrap_or(&log);
-        format!("{}{}", self.f.prefix, rel.to_string_lossy())
+        let way = match self.has_private(tip)? {
+            true => self.without(&[])?,
+            false => {
+                let commits = leave::commits(&self.f, base, head)?;
+                leave::Way {
+                    command: self.command(&format!("reset --soft {base}")),
+                    left: t("sync.merge.staged", &[("commits", &commits)]),
+                }
+            }
+        };
+        let of = [
+            ("files", &*lost.join(", ")),
+            ("command", &way.command),
+            ("left", &way.left),
+        ];
+        Err(from_key("sync.refuse.merge", &of))
     }
 
     /// Put the line that a waiting branch was taken in at the end of the workspace log as these commits leave it.
@@ -231,7 +235,7 @@ impl Run<'_, '_> {
         let Some(key) = self.f.p.read_key() else {
             return Err(crate::reader::no_write(self.f.p));
         };
-        let path = self.workspace_path();
+        let path = waiting::workspace_path(&self.f);
         let (here, there) = (
             self.f.blob(&branch.commit, &path)?,
             self.f.blob(tip, &path)?,
@@ -257,16 +261,6 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    /// The commits of waiting branches that the workspace log of a commit says were taken in. A machine without the
-    /// key cannot check that line, so it takes none for true.
-    pub(super) fn taken_at(&self, commit: &str) -> R<Vec<String>> {
-        let Some(key) = self.f.p.read_key() else {
-            return Ok(Vec::new());
-        };
-        let log = self.f.blob(commit, &self.workspace_path())?;
-        Ok(waiting::taken_in(&key, &log.unwrap_or_default()))
-    }
-
     /// Rebase what the working copy stands on onto `tip`. A conflict in a log that the join wrote anew is settled
     /// with the remote's text, because the joined one goes in at the end. One in a file of `solved`
     /// is settled with the text of `head`, and the answer names it. Any other one stops the sync, with the files of
@@ -283,7 +277,7 @@ impl Run<'_, '_> {
         // What a waiting branch brought is in the remote's commits already, under other numbers. What was committed
         // here up to that commit is not put on top a second time.
         let mut from = tip.to_string();
-        for commit in self.taken_at(tip)? {
+        for commit in waiting::taken_at(&self.f, tip)? {
             let held_by = |of: &str| git_in(copy, &["merge-base", "--is-ancestor", &commit, of]);
             if held_by(head)?.ok && !held_by(base)?.ok {
                 from = commit;

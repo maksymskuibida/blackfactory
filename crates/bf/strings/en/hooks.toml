@@ -10,6 +10,9 @@
 "absent.status.unreached" = "Hooks the harness has never called: {events}. The guard behind each is not served."
 "absent.status.not_counted" = "Which hooks the harness has called is not known on this machine: it does not hold the project's key, and the hooks leave no mark here."
 "absent.status.waits" = "Waiting for input: {line}"
+# The row of `bf doctor` on the messages that the human typed.
+"doctor.transcripts.name" = "typed messages"
+"doctor.transcripts.old" = "Claude Code {version} does not mark which messages the human typed, so the engine cannot tell them from others. Ask the human to update Claude Code to {since} or later."
 # The row of `bf doctor` on the hooks.
 "doctor.hooks.name" = "hooks"
 "doctor.hooks.all" = "the harness has called every hook of the engine in this project"

@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SESSION: &str = "sess-repo-sync";
+pub const SESSION: &str = "sess-repo-sync";
 
 /// A bare repository beside the workspace, made the repository's `origin` and filled from its main
 /// branch. Returns the bare repository and a second clone that commits to it.
@@ -27,7 +27,7 @@ fn add_remote(fx: &Fx, repo: &str) -> (PathBuf, PathBuf) {
 }
 
 /// A commit on the remote's main branch, made from the second clone. Returns its id.
-fn remote_commit(other: &Path, file: &str) -> String {
+pub fn remote_commit(other: &Path, file: &str) -> String {
     fs::write(other.join(file), "from the remote\n").unwrap();
     git(other, &["add", file]);
     git(other, &["commit", "-q", "-m", &format!("remote {file}")]);
@@ -86,7 +86,7 @@ fn say(fx: &Fx, text: &str) {
 
 /// The workspace with the space `docs` and one intent in it, none started, the repository `app` with a
 /// remote. Commands go through the session of the helpers above.
-fn world() -> (Fx, PathBuf, PathBuf) {
+pub fn world() -> (Fx, PathBuf, PathBuf) {
     let fx = Fx::workspace(&["app"]);
     let (bare, other) = add_remote(&fx, "app");
     let words = "Make a new space called docs.";
@@ -292,7 +292,7 @@ fn a_repository_that_cannot_be_brought_in_does_not_keep_back_the_ones_after_it()
 }
 
 /// Write `[repo] sync = "<word>"` into the space's policy file.
-fn set_sync(fx: &Fx, word: &str) {
+pub fn set_sync(fx: &Fx, word: &str) {
     let file = fx.root.join("factory/spaces/docs/policy.toml");
     let mut t = fs::read_to_string(&file).unwrap();
     if t.contains("sync = \"auto\"") {

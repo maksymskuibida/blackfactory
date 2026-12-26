@@ -9,6 +9,7 @@
 use super::results::Said;
 use crate::evidence::Receipt;
 use crate::flow::decide::{Content, VerifyItem};
+use crate::state::checks::{Book, Check, Lack, CHECK_LINE};
 
 /// What the receipts must have been made for.
 pub struct Wanted<'a> {
@@ -17,6 +18,25 @@ pub struct Wanted<'a> {
     pub verification: &'a str,
     /// The content the verification was started for.
     pub content: &'a Content,
+    /// The checks of the intent as they stand.
+    pub checks: &'a Book,
+    /// Who records, and who asked for the verification.
+    pub holder: &'a str,
+    pub asker: &'a str,
+}
+
+/// The session of an identity: an agent of it stands after a slash.
+fn session(who: &str) -> &str {
+    who.split_once('/').map_or(who, |(session, _)| session)
+}
+
+impl Wanted<'_> {
+    /// Whether the session that records registered the check itself. The one that asked for the verification may have: its
+    /// agent records for it, and that agent registered nothing.
+    fn is_own(&self, check: &Check) -> bool {
+        let recorder = session(self.holder);
+        !check.by.is_empty() && session(&check.by) == recorder && session(self.asker) != recorder
+    }
 }
 
 /// One named receipt, and why it does not count (`None` when it does).
@@ -58,6 +78,19 @@ pub fn fault_of(
     if said("commit") != repo.commit {
         return Some(Fault::NotFresh);
     }
+    let check = match wanted.checks.of_receipt(r) {
+        Ok(check) => check,
+        Err(Lack::NoCheck) => return Some(Fault::NoCheck),
+        Err(Lack::Gone) => return Some(Fault::CheckGone),
+        Err(Lack::Contested) => return Some(Fault::CheckContested),
+        Err(Lack::Other) => return Some(Fault::OtherCheck),
+    };
+    if r.check() != check.name {
+        return Some(Fault::OtherCheck);
+    }
+    if wanted.is_own(check) {
+        return Some(Fault::OwnCheck);
+    }
     if pass && r.v["exit"].as_i64() != Some(0) {
         return Some(Fault::DidNotEndWell);
     }
@@ -78,6 +111,15 @@ pub enum Fault {
     OtherContent,
     /// It did not run in the checkout that the engine makes.
     NotFresh,
+    /// It names no check that the main session registered.
+    NoCheck,
+    /// Its check was taken off since.
+    CheckGone,
+    CheckContested,
+    /// It is not of the command that stands under its name.
+    OtherCheck,
+    /// The session that records registered the check.
+    OwnCheck,
     DidNotEndWell,
 }
 
@@ -94,6 +136,11 @@ impl Fault {
             Fault::NotFresh => "verify.record.why.receipt.not_fresh",
             Fault::OtherRepository => "verify.record.why.receipt.other_repository",
             Fault::OtherContent => "verify.record.why.receipt.other_content",
+            Fault::NoCheck => "verify.record.why.receipt.no_check",
+            Fault::CheckGone => "verify.record.why.receipt.check_gone",
+            Fault::CheckContested => "verify.record.why.receipt.check_contested",
+            Fault::OtherCheck => "verify.record.why.receipt.other_check",
+            Fault::OwnCheck => "verify.record.why.receipt.own_check",
             Fault::DidNotEndWell => "verify.record.why.receipt.did_not_end_well",
         }
     }
@@ -115,6 +162,22 @@ pub fn items(said: &[Said], wanted: &Wanted, receipts: &[Receipt]) -> Vec<Verify
             }
         })
         .collect()
+}
+
+/// The lines of the checks whose receipts count here, by the seal each had first.
+pub fn lines_counted(said: &[Said], wanted: &Wanted, receipts: &[Receipt]) -> Vec<String> {
+    let mut out = Vec::new();
+    for s in said {
+        for id in &s.receipts {
+            let counts = fault_of(id, s.pass, wanted, receipts).is_none();
+            let of = receipts.iter().find(|r| counts && r.id() == id);
+            let line = of.and_then(|r| r.v[CHECK_LINE].as_str());
+            if let Some(line) = line.filter(|l| !out.iter().any(|o| o == l)) {
+                out.push(line.to_string());
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -141,19 +204,41 @@ mod tests {
         }
     }
 
+    fn line(name: &str, repo: &str, by: &str) -> serde_json::Value {
+        let seal = [name, repo].join(" of ");
+        json!({"kind": "check.added", "name": name, "repo": repo, "argv": ["true"], "by": by, "h": seal})
+    }
+
+    /// The checks `t` of both repositories and of one that is none of them, and `own`, which the verifier registered.
     fn wanted(c: &Content) -> Wanted<'_> {
+        let log = [
+            line("t", "app", "main"),
+            line("u", "api", "main"),
+            line("w", "web", "main"),
+            line("own", "app", "verifier"),
+        ];
         Wanted {
             intent: "one",
             verification: "V-1",
             content: c,
+            checks: Box::leak(Box::new(crate::state::checks::fold(&log))),
+            holder: "verifier/a1",
+            asker: "main",
         }
     }
 
     fn receipt(id: &str, repo: &str, hash: &str, exit: i64) -> Receipt {
         let commit = if repo == "api" { "c2" } else { "c1" };
+        let name = match repo {
+            "app" => "t",
+            "api" => "u",
+            _ => "w",
+        };
+        let line = [name, repo].join(" of ");
         Receipt {
             v: json!({"id": id, "type": "run", "verification": "V-1", "intent": "one", "repo": repo,
-                      "content_hash": hash, "commit": commit, "exit": exit}),
+                      "content_hash": hash, "commit": commit, "exit": exit, "check": name, "argv": ["true"],
+                      "check_line": line}),
             seal_ok: true,
             stale: false,
         }
@@ -236,6 +321,48 @@ mod tests {
                 Some(Fault::NotFresh)
             );
         }
+    }
+
+    #[test]
+    fn a_receipt_counts_only_for_the_check_as_the_main_session_registered_it() {
+        let c = content();
+        let w = wanted(&c);
+        let with = |key: &str, value: serde_json::Value| {
+            let mut r = receipt("rc-1", "app", "h-app", 0);
+            r.v[key] = value;
+            fault_of("rc-1", true, &w, &[r])
+        };
+        assert_eq!(with("exit", json!(0)), None);
+        assert_eq!(with("check_line", json!(null)), Some(Fault::NoCheck));
+        assert_eq!(with("check_line", json!("nothing")), Some(Fault::CheckGone));
+        assert_eq!(
+            with("check_line", json!("u of api")),
+            Some(Fault::OtherCheck)
+        );
+        assert_eq!(with("argv", json!(["true", "x"])), Some(Fault::OtherCheck));
+        assert_eq!(with("check", json!("other")), Some(Fault::OtherCheck));
+        assert_eq!(
+            with("check_line", json!("own of app")),
+            Some(Fault::OtherCheck)
+        );
+    }
+
+    #[test]
+    fn the_session_that_records_did_not_register_the_check_unless_it_asked_too() {
+        let c = content();
+        let mut r = receipt("rc-1", "app", "h-app", 0);
+        r.v["check"] = json!("own");
+        r.v["check_line"] = json!("own of app");
+        let rs = [r];
+        assert_eq!(
+            fault_of("rc-1", true, &wanted(&c), &rs),
+            Some(Fault::OwnCheck)
+        );
+        let asked = Wanted {
+            asker: "verifier",
+            ..wanted(&c)
+        };
+        assert_eq!(fault_of("rc-1", true, &asked, &rs), None);
     }
 
     #[test]

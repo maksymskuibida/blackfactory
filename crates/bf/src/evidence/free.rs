@@ -10,6 +10,7 @@ use super::{
     shell_operator_word, write_output_ignore, write_receipt, CHECK_SHELL,
 };
 use crate::refusal::{refuse, R};
+use crate::state::checks::{Check, ARGV, CHECK_LINE};
 use crate::state::duties::Duty;
 use crate::statecache::Cx;
 use crate::strings;
@@ -58,13 +59,32 @@ pub fn run(cx: &mut Cx, ask: &FreeRun) -> R<Value> {
     run_with(cx, ask, &[])
 }
 
-/// The same for a duty: the receipt names the duty, the line of the log that set it and the checkout. It names
-/// no verification, so no verification counts it.
-pub fn run_for_duty(cx: &mut Cx, ask: &FreeRun, duty: &Duty) -> R<Value> {
+/// The same for a check that the main session registered: the receipt names the line that did it.
+pub fn run_check(cx: &mut Cx, ask: &FreeRun, check: &Check) -> R<Value> {
+    run_with(cx, ask, &[(CHECK_LINE, json!(check.seal))])
+}
+
+/// The same for a duty: the receipt names the duty, the line of the log that set it, the checkout and its commit. It names
+/// no verification, so no verification counts it. `ran_in` is the session of the environment, for a run whose caller
+/// nobody told.
+pub fn run_for_duty(
+    cx: &mut Cx,
+    ask: &FreeRun,
+    duty: &Duty,
+    check: Option<&Check>,
+    ran_in: &str,
+) -> R<Value> {
     let checkout = crate::state::duties::checkout_id(ask.dir);
     let ask = FreeRun {
         verification: "",
         ..*ask
+    };
+    // Taken before the command starts, as the hash of the files is.
+    let commit = crate::verify::content::head_commit(ask.dir).unwrap_or_default();
+    let whole = cx.project().workspace;
+    let files = match commit.as_str() {
+        "" => String::new(),
+        c => crate::verify::content::tree_files_hash(ask.dir, c, whole)?,
     };
     let more = [
         ("duty", json!(duty.name)),
@@ -72,6 +92,10 @@ pub fn run_for_duty(cx: &mut Cx, ask: &FreeRun, duty: &Duty) -> R<Value> {
         ("duty_line", json!(duty.seal())),
         ("checkout", json!(checkout)),
         ("duty_branch", json!(branch_of(ask.dir))),
+        ("duty_commit", json!(commit)),
+        ("duty_commit_files", json!(files)),
+        ("ran_in", json!(ran_in)),
+        (CHECK_LINE, json!(check.map_or("", |c| c.seal.as_str()))),
     ];
     run_with(cx, &ask, &more)
 }
@@ -198,6 +222,7 @@ fn run_with(cx: &mut Cx, ask: &FreeRun, more: &[(&str, Value)]) -> R<Value> {
         "repo": ask.repo,
         "ran_by": ask.by,
         "command": ask.argv.join(" "),
+        ARGV: ask.argv,
         "program": CHECK_SHELL,
         "sandbox": sandbox_name(sandboxed),
         "program_note": program_note.unwrap_or_default(),

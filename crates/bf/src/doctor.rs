@@ -1,5 +1,6 @@
 //! `bf doctor`: health checks and `--perf` timings.
 
+use crate::context::caller::origin::Transcripts;
 use crate::evidence;
 use crate::guard;
 use crate::refusal::R;
@@ -127,6 +128,10 @@ fn machine(rows: &mut Rows, cx: &mut Cx) {
     );
     for (name, note) in crate::session::doctor_lines() {
         rows.add(&name, true, note, false);
+    }
+    let session = crate::session::current().id.as_deref();
+    if let Some(line) = session.and_then(|id| Transcripts::doctor_line(p, id)) {
+        rows.add(&t("doctor.transcripts.name"), true, line, false);
     }
     // The look at the space's files adds its lines.
     for (good, line) in crate::spacefiles::look_cx(cx).checks() {

@@ -62,7 +62,9 @@ impl Renamed<'_> {
             l["kind"] == LIST_SHOWN
                 && before
                 && l["session"] == session
-                && (holds(l, "entries", id) || holds(l, "unsealed", id))
+                && ["entries", "unsealed", "without_text"]
+                    .iter()
+                    .any(|key| holds(l, key, id))
         })
     }
 

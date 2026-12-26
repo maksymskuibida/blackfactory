@@ -11,7 +11,7 @@ A session that works on no intent, such as a conductor's or a verifier's, adds `
 | Command | What it is for | Who |
 |---|---|---|
 | `bf intent new NAME --quote "..."` | Start an intent on the human's words: its records folder and its log. The session then works on it | human's word |
-| `bf word --quote "..." [--gate NAME [--except IDS]] [--change IDS] [--seen] [--keep IDS] [--redo IDS] [--decline IDS] [--absent\|--back] [--loosen-judge]` | Record one human turn once, with every act it holds: approve a gate, approve changes by id, keep or redo lines of the list, the list was seen, less strict judge, absent or back. `--except` leaves the named promises of the gate open. When the message holds a word of refusal, every id beside it goes into `--except` or `--redo`. `--loosen-judge` lets the judge go back to `normal`. `bf gate approve NAME --quote ".."` and `bf judge mode normal --quote ".."` are thin forms of it | human's word |
+| `bf word --quote "..." [--gate NAME [--except IDS]] [--change IDS] [--seen] [--keep IDS] [--redo IDS] [--decline IDS] [--absent\|--back] [--loosen-judge]` | Record one human turn once, with every act it holds: approve a gate, approve changes by id, keep or redo lines of the list, the list was seen, less strict judge, absent or back. A yes with a change is recorded as a no to the gate and refused. A yes to a gate also closes the open list of its page, and the answer names each entry: tell the human. `--except` leaves only a proposed rule (`RP-1`) out of a gate. `--redo` beside a gate records what to redo with the no. `--loosen-judge` lets the judge go back to `normal`. `bf gate approve NAME --quote ".."` and `bf judge mode normal --quote ".."` are thin forms of it | human's word |
 | `bf gate open NAME --kind design\|look\|final [--file PATH] [--dir NAME=PATH]` | Open a gate: keep a snapshot of the promises and write its page data with the open list. `--file` names the record to show, and a final gate takes none. `--dir` names the folder of another repository | main session |
 | `bf gate list` / `bf gate show NAME` | Read gates, snapshots, page links and approvals | anyone |
 | `bf page set gate-NAME <url>` / `bf page list` | Tell the engine the link of the page built for a gate, or read the links | main session |
@@ -25,7 +25,11 @@ A session that works on no intent, such as a conductor's or a verifier's, adds `
 | `bf decision redone ID` | An entry the human asked to redo is redone, so it waits for them again | main session or conductor |
 | `bf change file ID --undo .. --redo-cost ..` | How to take back an open change and what a redo costs, shown beside it on the list | whoever made the change |
 | `bf verify start [--dir NAME=PATH]` | Start the final verification: print the brief and the verifier's token. Add how to run the product when you hand it over | main session or conductor |
-| `bf verify run --token T NAME [--repo NAME] -- COMMAND` | Run one program through the engine, with no shell, in a checkout of the commit that the engine makes, and write a sealed receipt. `--repo` is needed when the project has several repositories | verifier |
+| `bf check add NAME [--repo R] --why ".." -- PROGRAM ARGS` / `bf check drop NAME --why ".."` | Register a command that a verification or a duty runs by its name, or take it off, which ends its receipts. One program with its arguments; steps go into a script in the repository. `--repo` is needed with several repositories | main session |
+| `bf check ask NAME [--repo R] --token T --why ".." -- PROGRAM ARGS` | Ask the main session for a check that is not there | verifier |
+| `bf check decline NAME --why ".."` | Say no to what a verifier asked for. The human sees it on the final page | main session |
+| `bf check list` | The checks with their commands, those taken off, and what was asked for | anyone |
+| `bf verify run --token T NAME` | Run a registered check in a checkout of the commit that the engine makes, and write a sealed receipt | verifier |
 | `bf verify record --token T --file F --dir PATH` | Record the verifier's results, one `pass` or `fail` item with its proof for each promise. With several repositories give one `--dir NAME=PATH` for each | verifier |
 | `bf verify abandon V-n --why T` | Give up a verification that was started and will not be recorded; until then the final gate stays shut | main session or conductor |
 | `bf verify show [V-n]` | Read a verification: who, content, each promise's result | anyone |
@@ -45,7 +49,7 @@ A session that works on no intent, such as a conductor's or a verifier's, adds `
 | `bf audit` | Each decision made from the human's words, with the quote and the whole message |
 | `bf job list` / `bf job show NAME` | The jobs written for other sessions with their state and hand-back, or one job with the folder of the records, the policy's advice and the section on the way of building. Both work without `--intent`, unless several intents hold that name |
 | `bf job handback NAME [--reason DUTY=".."]... [--state WORD]` | Hand a job back with one line for each duty: its proof, or "missing". A missing firm duty needs a reason |
-| `bf duty add NAME --for everyone\|session:ID\|role:AGENT --proof check\|record\|evidence --why ".." [--firm] [--command ".."] [--quote ".."]` | Set what a worker shows before it hands work back. The lead's |
+| `bf duty add NAME --for everyone\|session:ID\|role:AGENT --proof check\|record\|evidence --why ".." [--firm] [--check CHECK] [--quote ".."]` | Set what a worker shows before it hands work back. The lead's |
 | `bf duty drop NAME --why ".." [--quote ".."]` / `bf duty list` | Take a duty off, or see each with its proofs |
 | `bf duty run NAME [--repo R] [-- COMMAND]` / `bf duty prove NAME --file PATH [--job JOB]` | Show a duty: run its check, or attach a record or evidence. Give `--job` whenever a record is about one job; attached from another session, it counts only with it |
 | `bf pulse` | How the build is doing, in numbers: what landed, also by hour, what is finished and did not land and what it waits for, what waits, the longest wait, the checks, the open lines of `factory/slowness.md`, and since when nothing moved |

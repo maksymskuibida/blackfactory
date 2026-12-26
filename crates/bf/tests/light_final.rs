@@ -146,6 +146,63 @@ fn code_that_changed_after_the_page_was_written_is_not_approved_by_it() {
     assert_eq!(status(&fx)["finished"], true);
 }
 
+/// What stands at the top of the page of the final gate, opened again on what is there now.
+fn top_of_the_next_page(p: &Project) -> String {
+    let opened = gate::open_at(&mut Cx::new(p), "done", "final", None, &[]).unwrap();
+    bf::run::page_set(p, "gate-done", "https://example.com/pages/done").unwrap();
+    let page: Value = serde_json::from_str(&fs::read_to_string(&opened.data_json).unwrap()).unwrap();
+    page["intro"].as_str().unwrap_or("").to_string()
+}
+
+/// Each page after a yes that did not count says why in one line, also when it is opened again without a new message, until a
+/// yes counts.
+#[test]
+fn the_next_page_says_that_the_yes_does_not_count_because_the_files_changed() {
+    let says = "Not approved yet: your last yes on this gate does not count, because the files changed after its page was made.";
+    for is_committed in [true, false] {
+        let fx = designed();
+        let p = fx.project();
+        verify(&fx, &p, &[]);
+        assert!(!top_of_the_next_page(&p).contains("Not approved yet"));
+        match is_committed {
+            true => commit(&fx.root, "late.txt", "nobody verified this\n"),
+            false => fs::write(fx.root.join("late.txt"), "not committed\n").unwrap(),
+        }
+        does_not_count(&fx, &yes(&fx), "the files are not the ones");
+        if !is_committed {
+            commit(&fx.root, "late.txt", "not committed\n");
+        }
+        verify(&fx, &p, &[]);
+        for _ in 0..2 {
+            let top = top_of_the_next_page(&p);
+            assert_eq!(top.lines().filter(|l| l.starts_with(says)).count(), 1, "{top}");
+        }
+        assert!(yes(&fx).get("outdated").is_none());
+        let top = top_of_the_next_page(&p);
+        assert!(!top.contains("Not approved yet"), "{top}");
+    }
+}
+
+/// Files that did not change are not blamed, and a no after the yes is the last word.
+#[test]
+fn the_next_page_names_the_other_reasons_and_only_the_last_word() {
+    let fx = designed();
+    let p = fx.project();
+    verify(&fx, &p, &[]);
+    open_final(&p, &[]);
+    let design = p.records_dir().join("design.md");
+    fs::write(&design, DESIGN.replace("in a second", "in a minute")).unwrap();
+    does_not_count(&fx, &yes(&fx), "the promises are not the ones");
+    fs::write(&design, DESIGN).unwrap();
+    let top = top_of_the_next_page(&p);
+    assert!(top.contains("your last yes on this gate does not count. The reason at that time: the promises are not"), "{top}");
+    assert!(!top.contains("files changed"), "{top}");
+    fx.human("Yes, but rename the button.");
+    assert_eq!(fx.bf(&["gate", "approve", "done", "--quote", "Yes, but rename the button."]).code, 2);
+    let top = top_of_the_next_page(&p);
+    assert!(top.contains("asked for a change") && !top.contains("does not count"), "{top}");
+}
+
 #[test]
 fn a_later_final_gate_under_another_name_ends_the_talk_of_the_older_one() {
     let fx = designed();
@@ -374,51 +431,40 @@ fn a_checkout_that_is_there_and_does_not_read_is_not_replaced() {
     does_not_count(&fx, &yes(&fx), "could not be compared");
 }
 
-/// The final gate is open on two promises. The human says `words`, and the command records them with `args`.
-fn partial_yes(words: &str, args: &[&str]) -> (Fx, Out, Value) {
-    let fx = designed();
-    let p = fx.project();
-    verify(&fx, &p, &[]);
-    open_final(&p, &[]);
-    fx.human(words);
-    let done = fx.must(&[&["word", "--gate", "done", "--quote", words], args].concat());
-    let v = status(&fx);
-    assert_eq!((&v["final_approved"], &v["finished"]), (&false.into(), &false.into()), "{v}");
-    assert!(v["checklist"].to_string().contains("does not count"), "{v}");
-    let gates = fx.must(&["gate", "list", "--json"]).json().to_string();
-    assert!(gates.contains("\"outdated\""), "{gates}");
-    (fx, done, v)
-}
-
+/// The final gate is open. A yes that leaves something out or has something redone is a no to the whole page: it finishes
+/// nothing, it is recorded as a no, and it waits for Claude and not for the human.
 #[test]
-fn a_yes_that_leaves_a_promise_out_covers_the_rest_and_finishes_nothing() {
-    let (fx, done, v) = partial_yes("Approved, except N-1.", &["--except", "N-1"]);
-    let why = "the word leaves out N-1";
-    assert!(done.stdout.contains(why), "{}", done.stdout);
-    assert!(!done.stdout.contains("Approved the gate"), "{}", done.stdout);
-    let list = v["checklist"].to_string();
-    assert!(list.contains(why) && !list.contains("open list"), "the entry is covered: {list}");
-    // Nothing moved, so no new verification is asked for.
-    assert!(!done.stdout.contains("verify what is there"), "{}", done.stdout);
-    assert!(!list.contains("verify what is there"), "{list}");
-    // The audit names no gate as settled by these words, and says why.
-    let audit = fx.must(&["audit"]).stdout;
-    assert!(audit.contains("did not count as approved: the word leaves out N-1"), "{audit}");
-    let rows = fx.must(&["audit", "--json"]).json().to_string();
-    assert!(rows.contains("\"plan\"") && !rows.contains("\"done\""), "{rows}");
-    // Opened again, a whole yes finishes the intent.
-    open_final(&fx.project(), &[]);
-    yes(&fx);
-    assert_eq!(status(&fx)["finished"], true);
-}
-
-#[test]
-fn a_yes_with_a_redo_in_the_same_message_finishes_nothing() {
-    let (_fx, done, v) = partial_yes("Approved, but redo D-1.", &["--redo", "D-1"]);
-    let why = "asked for a redo before the word was recorded";
-    assert!(done.stdout.contains(why) && !done.stdout.contains("Approved the gate"), "{}", done.stdout);
-    let list = v["checklist"].to_string();
-    assert!(list.contains(why) && list.contains("asked to redo D-1"), "{list}");
+fn a_yes_that_leaves_something_out_or_has_it_redone_is_a_no_to_the_final_gate() {
+    for (words, args) in [
+        ("Approved, except N-1.", ["--except", "N-1"]),
+        ("Approved, but redo D-1.", ["--redo", "D-1"]),
+    ] {
+        let fx = designed();
+        let p = fx.project();
+        verify(&fx, &p, &[]);
+        open_final(&p, &[]);
+        fx.human("Yes, I like it.");
+        fx.human(words);
+        let o = fx.bf(&[&["word", "--gate", "done", "--quote", words][..], &args].concat());
+        assert_eq!(o.code, 2, "{}", o.all());
+        assert!(o.stderr.contains("recorded as a no"), "{}", o.stderr);
+        let v = status(&fx);
+        assert_eq!((&v["final_approved"], &v["finished"]), (&false.into(), &false.into()), "{v}");
+        let list = v["checklist"].to_string();
+        assert!(list.contains("asked for a change at the gate done"), "{list}");
+        assert_eq!(list.contains("asked to redo D-1"), words.contains("D-1"), "{list}");
+        assert!(!fx.must(&["waiting"]).stdout.contains("done"));
+        // The yes from before the no is worth nothing.
+        let older = fx.bf(&["word", "--gate", "done", "--quote", "Yes, I like it."]);
+        assert_eq!(older.code, 2, "{}", older.all());
+        assert_eq!(status(&fx)["finished"], false);
+        if words.contains("N-1") {
+            // Opened again, a new yes finishes the intent.
+            open_final(&p, &[]);
+            yes(&fx);
+            assert_eq!(status(&fx)["finished"], true);
+        }
+    }
 }
 
 /// The human asks for a redo, then writes yes, and the redo is recorded done before the word is.

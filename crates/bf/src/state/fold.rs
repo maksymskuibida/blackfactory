@@ -302,6 +302,7 @@ impl Fold {
                 | Name::Spaces(_)
                 | Name::Hooks(_)
                 | Name::Duties(_)
+                | Name::Checks(_)
                 | Name::Sync(_)
                 | Name::RuleFiles(_)
                 | Name::OldRun(_)
@@ -331,6 +332,7 @@ impl Fold {
                 | Name::Spaces(Spaces::ProjectInit)
                 | Name::Hooks(_)
                 | Name::Duties(_)
+                | Name::Checks(_)
                 | Name::Sync(_)
                 | Name::RuleFiles(_),
             ) => {}
@@ -496,7 +498,7 @@ impl Fold {
             turn.used = true;
             let session = turn.session.clone();
             st.human_words.insert(seq);
-            st.flow_positions.counted(&in_time, &unknown);
+            st.flow_positions.counted(tseq, &in_time, &unknown);
             // "Absent" and "back" in a word move the one flag the typed command moves.
             if let Some(on) = super::flow::absent_of(ev) {
                 let moves = |a: &crate::flow::decide::Act| {

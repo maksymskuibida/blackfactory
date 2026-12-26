@@ -7,7 +7,7 @@
 
 use crate::events::Item;
 use crate::facts::content;
-use crate::flow::decide::{Content, Input, JudgeMode};
+use crate::flow::decide::{Content, Ev, Input, JudgeMode, Standing};
 use crate::flow::fingerprint::Promise;
 use crate::flow::page::{self, Fault, Page, ParseError};
 use crate::refusal::{from_key, refuse_owned, Fail, R};
@@ -53,6 +53,15 @@ impl Gathered {
             content: &self.content,
             mode: self.mode,
         }
+    }
+
+    /// The number of the verification that counts, and the content it was recorded for.
+    pub fn verified(&self, s: &Standing) -> Option<(u64, &Content)> {
+        let n = s.verification.as_ref()?.n;
+        self.log.events.iter().rev().find_map(|e| match e {
+            Ev::VerifyRecorded { n: m, content, .. } if *m == n => Some((n, content)),
+            _ => None,
+        })
     }
 }
 

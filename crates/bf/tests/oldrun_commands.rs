@@ -620,8 +620,13 @@ fn a_run_is_moved_in_its_own_chat_from_the_start_to_the_humans_yes_and_nothing_o
     assert!(asked.code == 0 && asked.stdout.contains("as D-1"), "{}", asked.all());
     run(&["gate", "open", "design", "--kind", "design"]);
     run(&["page", "set", "gate-design", "https://example.com/pages/design"]);
+    // A yes that asks for a change to the page approves nothing here either.
+    say("Yes, I approve the design, but please rename the button.");
+    let word = ["word", "--quote", "I approve the design", "--gate", "design"];
+    let o = fx.bf_env(&fx.root, &word, "", &[("CLAUDE_CODE_SESSION_ID", SESSION)]);
+    assert!(o.code == 2 && o.stderr.contains("\"but please rename the button\""), "{}", o.all());
     say("Yes, I approve the design.");
-    run(&["word", "--quote", "I approve the design", "--gate", "design"]);
+    run(&word);
     let status = run(&["status"]);
     assert!(!run(&["waiting"]).contains("gate design"), "{status}");
     assert!(new_log().contains("I approve the design"));

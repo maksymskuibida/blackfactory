@@ -2,7 +2,7 @@
 
 use super::clauses::clauses_of;
 use super::said::caution_of;
-use super::word::{left_out_of, refuse_ids, WordIn};
+use super::word::{left_out_of, refuse_ids, refuse_without_text, WordIn};
 use crate::events::Place;
 use crate::flow::decide::{Act, Open, Standing};
 use crate::refusal::{from_key, Fail, R};
@@ -93,7 +93,15 @@ fn refuse_named(named: &[String]) -> Fail {
 pub(super) fn left_open(cx: &mut Cx, w: &WordIn, covered: &mut Vec<String>, said: Turn) -> R<Left> {
     let seen = (w.seen && !said.picked).then_some(said.text);
     let mut left = Left {
-        unanswered: plain_answer::left_open(cx.project(), covered, &w.keep, seen),
+        unanswered: match w.seen {
+            true => plain_answer::left_open(cx.project(), covered, &w.keep, seen),
+            // A yes to a gate alone answers no proposal, also none that can no longer be made.
+            false => {
+                let proposed = rules::proposed(cx.project());
+                let stays = |id: &&String| proposed.contains_key(*id) && !w.keep.contains(id);
+                covered.iter().filter(stays).cloned().collect()
+            }
+        },
         named: Vec::new(),
     };
     if w.seen {
@@ -137,6 +145,7 @@ pub(super) fn closed_as_seen<'a>(
     before: &'a Standing,
     came_later: &[String],
     rules_left: &Left,
+    gone: &BTreeSet<String>,
     w: &WordIn,
 ) -> R<Vec<&'a String>> {
     let beside_more = w.gate.is_some() || w.loosen_mode || w.absent == Some(true);
@@ -156,6 +165,9 @@ pub(super) fn closed_as_seen<'a>(
     }
     // Words about a list that had shown none of this say nothing of it.
     Err(match (&rules_left.unanswered[..], &rules_left.named[..]) {
+        ([], []) if came_later.iter().all(|id| gone.contains(id)) => {
+            refuse_without_text(&came_later)
+        }
         ([], []) => refuse_ids("flowcmd.word.list_later", &came_later),
         ([], named) => refuse_named(named),
         (open, _) => refuse_ids("rules.answer.seen", open),

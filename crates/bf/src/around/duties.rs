@@ -6,23 +6,27 @@
 
 use crate::around::checklist::{HandbackDoubt, Rule, Rules, RulesSet};
 use crate::around::hooktable::{self, Scope};
+use crate::around::job_branch::{short, JobBranch};
 use crate::around::limits;
 use crate::context::caller::who::{under_another, Who};
 use crate::refusal::R;
+use crate::state::checks::{Lack, Under};
 pub(crate) use crate::state::duties::any;
 pub use crate::state::duties::{
     argv_of, checkout_id, copy_from, drop_quick, fold, who_json, About, Attached, Book, Duty,
     Owner, Proof, Ran, Seal,
 };
 use crate::state::duties::{
-    attached_of, names, quick_dir, quick_file, ran_of, text, who_of, write_quick, Quick, QuickShown,
+    attached_of, by_time, names, quick_dir, quick_file, ran_of, text, who_of, write_quick, Quick,
+    QuickShown,
 };
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
 use crate::util;
+use crate::verify::content;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -67,7 +71,7 @@ pub fn book(cx: &mut Cx) -> R<Book> {
     if book.duties.iter().any(|d| d.proof == Proof::Check) {
         let receipts = cx.receipts()?;
         for r in receipts.iter() {
-            let Some(mut ran) = ran_of(r, reader) else {
+            let Some(mut ran) = ran_of(r, reader, &book.checks) else {
                 continue;
             };
             if let Some(d) = book.duties.iter().find(|d| d.name == ran.duty) {
@@ -75,6 +79,7 @@ pub fn book(cx: &mut Cx) -> R<Book> {
             }
             book.ran.push(ran);
         }
+        by_time(&mut book.ran);
     }
     Ok(book)
 }
@@ -112,8 +117,12 @@ pub struct Now<'a> {
     reader: bool,
     dirs: BTreeMap<String, BTreeMap<String, PathBuf>>,
     seen: BTreeMap<(String, String), Option<String>>,
+    /// The commit that a checkout stands on, with the hash of its files.
+    heads: BTreeMap<(String, String), Option<(String, String)>>,
     /// For a hand-back: the repositories and the checkouts of them that the caller works in.
     here: Vec<(String, String)>,
+    /// For a hand-back: the branch of its job.
+    job: Option<JobBranch<'a>>,
 }
 
 impl Now<'_> {
@@ -123,18 +132,24 @@ impl Now<'_> {
             reader: crate::reader::is_reader(p),
             dirs: BTreeMap::new(),
             seen: BTreeMap::new(),
+            heads: BTreeMap::new(),
             here: Vec::new(),
+            job: None,
         }
     }
 
-    /// The same for a hand-back, which looks at the caller's own checkouts too.
-    pub fn at_handback(p: &Project) -> Now<'_> {
-        let places = crate::verify::content::places_of(p, &[]).unwrap_or_default();
+    /// The same for a hand-back, which looks at the caller's own checkouts too and at the branch of the job.
+    pub(crate) fn at_handback<'a>(p: &'a Project, job: JobBranch<'a>) -> Now<'a> {
+        let places = content::places_of(p, &[]).unwrap_or_default();
         let here = places
             .into_iter()
             .map(|place| (place.repo, checkout_id(&place.dir)))
             .collect();
-        Now { here, ..Now::of(p) }
+        Now {
+            here,
+            job: Some(job),
+            ..Now::of(p)
+        }
     }
 
     /// Whether the caller works in a checkout that was not looked at when a file was attached, and that holds
@@ -157,16 +172,45 @@ impl Now<'_> {
         if let Some(known) = self.seen.get(&key) {
             return known.clone();
         }
+        let whole = self.p.workspace;
+        let now = self
+            .dir(repo, checkout)
+            .and_then(|dir| content::disk_hash(&dir, whole).ok());
+        self.seen.insert(key, now.clone());
+        now
+    }
+
+    /// The folder of a checkout by its name in a receipt.
+    fn dir(&mut self, repo: &str, checkout: &str) -> Option<PathBuf> {
         let p = self.p;
         let dirs = self
             .dirs
             .entry(repo.to_string())
             .or_insert_with(|| checkouts(p, repo));
-        let now = dirs
-            .get(checkout)
-            .and_then(|dir| crate::verify::content::disk_hash(dir, p.workspace).ok());
-        self.seen.insert(key, now.clone());
-        now
+        dirs.get(checkout).cloned()
+    }
+
+    /// The commit that holds the files of a run on changes that were in no commit then: the one of the job's branch, or
+    /// the one that the checkout of the run stands on now. None when they are in neither.
+    fn holder(&mut self, r: &Ran) -> Option<String> {
+        if !is_uncommitted(r) {
+            return None;
+        }
+        if let Some(commit) = self.job.as_ref().and_then(|job| job.holder(r)) {
+            return Some(commit);
+        }
+        let key = (r.repo.clone(), r.checkout.clone());
+        if !self.heads.contains_key(&key) {
+            let whole = self.p.workspace;
+            let head = self.dir(&r.repo, &r.checkout).and_then(|dir| {
+                let commit = content::head_commit(&dir).ok()?;
+                let files = content::tree_files_hash(&dir, &commit, whole).ok()?;
+                Some((commit, files))
+            });
+            self.heads.insert(key.clone(), head);
+        }
+        let (commit, files) = self.heads.get(&key)?.as_ref()?;
+        (*files == r.content).then(|| commit.clone())
     }
 }
 
@@ -250,41 +294,116 @@ pub fn look(book: &Book, d: &Duty, o: &Owner, now: &mut Now) -> Met {
 }
 
 fn look_runs(book: &Book, d: &Duty, o: &Owner, now: &mut Now) -> Met {
-    let wanted = (!d.command.is_empty()).then(|| argv_of(&d.command).join(" "));
+    match book.checks.under(&d.check) {
+        _ if d.check.is_empty() => {}
+        Under::One(_) => {}
+        Under::Nothing => {
+            return Met::Missing(Some(t("duties.fault.check_gone", &[("check", &d.check)])))
+        }
+        Under::Contested => {
+            return Met::Missing(Some(t(
+                "duties.fault.check_contested",
+                &[("check", &d.check)],
+            )))
+        }
+    }
     let mut newest = None;
-    let mut failed: Option<&Ran> = None;
+    let mut failed: Vec<&Ran> = Vec::new();
     for r in book.ran.iter().rev() {
         let of_duty = r.duty == d.name && r.set == d.set && own_run(r.by.as_ref(), o);
-        if !of_duty || wanted.as_ref().is_some_and(|w| *w != r.command) {
+        if !of_duty {
+            continue;
+        }
+        if !d.takes(r) {
+            if let Some(why) = check_fault(d, r, now.reader) {
+                newest = newest.or(Some((r, why)));
+            }
             continue;
         }
         match run_fault(r, now) {
             None => {
-                let mut said = run_words(d, r);
-                if let Some(f) = failed {
-                    let parts = [
-                        ("id", f.id.as_str()),
-                        ("exit", &f.exit.to_string()),
-                        ("place", &run_place(f)),
-                    ];
-                    said.push_str(&t("duties.proof.newer_failed", &parts));
+                let mut said = run_words(d, r, now);
+                let note = now.job.as_ref().and_then(|job| job.note(&r.repo));
+                said.push_str(&note.unwrap_or_default());
+                said.push_str(&beside(book, d, r, o, now));
+                if let Some(f) = failed.iter().find(|f| !f.is_on_files_of(r)) {
+                    said.push_str(&other_run("duties.proof.newer_failed", f, now));
                 }
                 return Met::Shown(said);
             }
             Some(why) => {
                 if r.exit != 0 && r.seal != Seal::Broken {
-                    failed = failed.or(Some(r));
+                    failed.push(r);
                 }
                 newest = newest.or(Some((r, why)));
             }
         }
     }
     Met::Missing(newest.map(|(r, why)| {
-        t(
-            "duties.short",
-            &[("proof", &run_words(d, r)), ("why", &why)],
-        )
+        let mut said = run_words(d, r, now);
+        said.push_str(&beside(book, d, r, o, now));
+        t("duties.short", &[("proof", &said), ("why", &why)])
     }))
+}
+
+/// Whether a run is of the command that proves a duty, and its receipt was not changed. One without a seal is among them:
+/// it meets no duty where the key is, and that it failed is said all the same.
+fn is_of(d: &Duty, r: &Ran) -> bool {
+    r.duty == d.name && r.set == d.set && d.takes(r) && r.seal != Seal::Broken
+}
+
+/// The runs on the same files that ended the other way: every one that failed beside a run that passed, and the newest
+/// that passed beside one that failed. Whoever made them and whatever their times say, for two clocks may disagree and
+/// then nobody can tell which came later.
+fn beside(book: &Book, d: &Duty, r: &Ran, o: &Owner, now: &mut Now) -> String {
+    let passed = r.exit == 0;
+    let others = book.ran.iter().rev();
+    let others = others.filter(|x| is_of(d, x) && x.is_on_files_of(r) && (x.exit == 0) != passed);
+    let most = if passed { usize::MAX } else { 1 };
+    let mut said = String::new();
+    for x in others.filter(|_| d.takes(r)).take(most) {
+        said.push_str(&other_run("duties.proof.same_files", x, now));
+        match &x.by {
+            None if x.session != o.who.session => said.push_str(&run_by_untold(x)),
+            Some(by) if !own_run(Some(by), o) => {
+                let by = who_words(Some(by));
+                said.push_str(&t("duties.proof.runner", &[("by", &by)]));
+            }
+            _ => {}
+        }
+        if x.seal == Seal::None {
+            said.push_str(&t("duties.proof.not_sealed", &[]));
+        }
+    }
+    said
+}
+
+/// A run that is named beside the one a line is about.
+fn other_run(key: &str, r: &Ran, now: &mut Now) -> String {
+    let parts = [
+        ("id", r.id.as_str()),
+        ("exit", &r.exit.to_string()),
+        ("place", &run_place(r)),
+        ("commit", &run_commit(r, now.holder(r).as_deref())),
+    ];
+    t(key, &parts)
+}
+
+/// Why a receipt is of another command than the one that proves the duty, or nothing when it is of that one or the duty
+/// names none.
+fn check_fault(d: &Duty, r: &Ran, reader: bool) -> Option<String> {
+    if d.takes(r) {
+        return None;
+    }
+    let key = match r.check {
+        _ if r.seal == Seal::Broken => "duties.fault.seal",
+        _ if r.seal == Seal::None && !reader => "duties.fault.unsealed",
+        Err(Lack::Gone) => "duties.fault.of_a_check_gone",
+        Err(Lack::Contested) => "duties.fault.of_a_check_contested",
+        _ if d.check.is_empty() => "duties.fault.of_another_command",
+        _ => "duties.fault.of_another_check",
+    };
+    Some(t(key, &[("command", &d.command)]))
 }
 
 /// Why a receipt does not count now, or nothing when it does.
@@ -298,6 +417,9 @@ fn run_fault(r: &Ran, now: &mut Now) -> Option<String> {
     if r.exit != 0 {
         return said("duties.fault.exit");
     }
+    if let Some(why) = now.job.as_ref().and_then(|job| job.fault(r)) {
+        return Some(why);
+    }
     match now.files(&r.repo, &r.checkout) {
         None => said("duties.fault.not_compared"),
         Some(files) if files != r.content => said("duties.fault.older"),
@@ -309,27 +431,84 @@ fn run_fault(r: &Ran, now: &mut Now) -> Option<String> {
 fn run_place(r: &Ran) -> String {
     let key = match r.branch.as_str() {
         "" => "duties.place.repo",
+        // On no branch the start of the commit stands in its place.
+        b if r.commit.starts_with(b) => "duties.place.no_branch",
         _ => "duties.place.branch",
     };
     t(key, &[("repo", &r.repo), ("branch", &r.branch)])
 }
 
-fn run_words(d: &Duty, r: &Ran) -> String {
+/// Whether a run was on other files than its commit holds.
+fn is_uncommitted(r: &Ran) -> bool {
+    !r.commit.is_empty() && !r.commit_files.is_empty() && r.commit_files != r.content
+}
+
+/// The commit a run was on, whether the files were others than that commit holds, and the commit that holds those.
+fn run_commit(r: &Ran, holder: Option<&str>) -> String {
+    if r.commit.is_empty() {
+        return String::new();
+    }
+    let mut said = t("duties.proof.commit", &[("commit", short(&r.commit))]);
+    if is_uncommitted(r) {
+        said.push_str(&t("duties.proof.uncommitted", &[]));
+        if let Some(holder) = holder {
+            said.push_str(&t("duties.proof.held_by", &[("commit", short(holder))]));
+        }
+    }
+    said
+}
+
+/// Who ran it, when the guard did not say: the session of the environment, or nobody the engine could tell.
+fn run_by_untold(r: &Ran) -> String {
+    match r.session.as_str() {
+        "" => t("duties.proof.untold_runner", &[]),
+        session => t("duties.proof.runner_in", &[("session", session)]),
+    }
+}
+
+/// Where a run was made and by whom, for the terminal: the receipt as `bf duty run` wrote it, and its folder.
+pub fn ran_where(v: &Value, dir: &Path) -> String {
+    let receipt = crate::state::receipts::Receipt {
+        v: v.clone(),
+        seal_ok: false,
+        stale: true,
+    };
+    let Some(r) = ran_of(&receipt, false, &Default::default()) else {
+        return String::new();
+    };
+    let by = match &r.by {
+        Some(by) => t("duties.proof.runner", &[("by", &who_words(Some(by)))]),
+        None => run_by_untold(&r),
+    };
+    let values = [
+        ("place", run_place(&r)),
+        ("commit", run_commit(&r, None)),
+        ("folder", dir.display().to_string()),
+        ("by", by),
+    ];
+    let values: Vec<(&str, &str)> = values.iter().map(|(k, x)| (*k, x.as_str())).collect();
+    t("duties.ran.where", &values)
+}
+
+fn run_words(d: &Duty, r: &Ran, now: &mut Now) -> String {
     let command = match d.command.as_str() {
-        "" => &r.command,
-        named => named,
+        named if !named.is_empty() && d.takes(r) => named.to_string(),
+        // Of another command the words count, and how they were quoted is a part of them.
+        named if !named.is_empty() && !r.argv.is_empty() => crate::state::checks::shown(&r.argv),
+        _ => r.command.clone(),
     };
     let mut said = t(
         "duties.proof.receipt",
         &[
             ("id", &r.id),
-            ("command", command),
+            ("command", &command),
             ("exit", &r.exit.to_string()),
             ("place", &run_place(r)),
         ],
     );
+    said.push_str(&run_commit(r, now.holder(r).as_deref()));
     if r.by.is_none() {
-        said.push_str(&t("duties.proof.untold_runner", &[]));
+        said.push_str(&run_by_untold(r));
     }
     match r.seal {
         Seal::None => said.push_str(&t("duties.proof.not_sealed", &[])),
@@ -399,7 +578,8 @@ fn file_words(a: &Attached, now: &mut Now) -> String {
     said
 }
 
-/// Every proof of a duty for `bf duty list`, whoever gave it: each file, and the newest receipt of each runner.
+/// Every proof of a duty for `bf duty list`, whoever gave it: each file, and the newest receipt of each runner. Where runs
+/// on the same files ended both ways, each one that failed stands there too, and the newest that passed.
 pub fn all_proofs(book: &Book, d: &Duty, now: &mut Now) -> Vec<String> {
     let mut out = Vec::new();
     for a in &book.attached {
@@ -408,16 +588,36 @@ pub fn all_proofs(book: &Book, d: &Duty, now: &mut Now) -> Vec<String> {
         }
     }
     let mut runners = Vec::new();
+    let mut passed: Vec<&Ran> = Vec::new();
     for r in book.ran.iter().rev() {
-        if r.duty != d.name || r.set != d.set || runners.contains(&r.by) {
+        if r.duty != d.name || r.set != d.set {
             continue;
         }
-        runners.push(r.by.clone());
-        let words = run_words(d, r);
-        out.push(match run_fault(r, now) {
-            None => words,
-            Some(why) => t("duties.short", &[("proof", &words), ("why", &why)]),
-        });
+        let same = |x: &&Ran| is_of(d, x) && x.is_on_files_of(r);
+        let is_newest_pass = r.exit == 0 && !passed.iter().any(same);
+        if is_newest_pass && is_of(d, r) {
+            passed.push(r);
+        }
+        let ended_both_ways = is_of(d, r)
+            && (r.exit != 0 || is_newest_pass)
+            && book
+                .ran
+                .iter()
+                .any(|x| same(&x) && (x.exit == 0) != (r.exit == 0));
+        let is_newest = !runners.contains(&r.by);
+        if is_newest {
+            runners.push(r.by.clone());
+        }
+        if !is_newest && !ended_both_ways {
+            continue;
+        }
+        let words = run_words(d, r, now);
+        out.push(
+            match check_fault(d, r, now.reader).or_else(|| run_fault(r, now)) {
+                None => words,
+                Some(why) => t("duties.short", &[("proof", &words), ("why", &why)]),
+            },
+        );
     }
     out
 }
@@ -699,8 +899,65 @@ pub fn naming(space: &str, intent: &str) -> String {
     t(key, &[("space", space), ("intent", intent)])
 }
 
+/// The command that runs a check, as it is typed on this machine. One without the key takes no command by its name, so
+/// there the words follow, and `COMMAND` stands where the worker chooses them or nothing says which they are.
+pub(crate) fn typed(p: &Project, book: &Book, d: &Duty, at: &str, repo: Option<&str>) -> String {
+    let check = match book.checks.under(&d.check) {
+        Under::One(c) => Some(c),
+        _ => None,
+    };
+    let argv = match (check, d.command.as_str()) {
+        (Some(c), _) => Some(c.argv.clone()),
+        (None, "") => None,
+        (None, command) => Some(argv_of(command)),
+    };
+    let by_name = !crate::reader::is_reader(p) && argv.is_some();
+    let mut said = t("duties.how.command", &[("name", &d.name), ("at", at)]);
+    // The repository of a check stands with it, and only where it is run by its name.
+    let repo = match check {
+        Some(_) if by_name => None,
+        Some(c) => Some(c.repo.as_str()),
+        None => repo,
+    };
+    if let Some(repo) = repo.filter(|_| p.repos.len() > 1) {
+        said.push_str(&t("duties.how.command.repo", &[("repo", repo)]));
+    }
+    if !by_name {
+        let words = argv.map(|argv| crate::state::checks::shown(&argv));
+        let words = words.unwrap_or_else(|| t("duties.how.command.any", &[]));
+        said.push_str(&t("duties.how.command.own", &[("command", &words)]));
+    }
+    said
+}
+
+/// The same as `how` for a hand-back: a check is run on the branch of the job, wherever the caller stands.
+pub(crate) fn how_at_handback(book: &Book, d: &Duty, at: &str, now: &Now) -> String {
+    let there = |job: &JobBranch| {
+        let check = book.checks.standing().find(|c| c.name == d.check);
+        let ran = book.ran.iter().rev().find(|r| r.duty == d.name);
+        let repo = match (check, now.p.repos.as_slice()) {
+            (Some(c), _) => &c.repo,
+            (None, [only]) => &only.name,
+            (None, _) => &ran?.repo,
+        };
+        job.step(repo, &typed(now.p, book, d, at, Some(repo)))
+    };
+    let job = now.job.as_ref().filter(|_| d.proof == Proof::Check);
+    job.and_then(there).unwrap_or_else(|| {
+        if d.proof != Proof::Check || !now.reader {
+            return how(d, at);
+        }
+        let run = typed(now.p, book, d, at, None);
+        t("duties.how.run_typed", &[("command", &run)])
+    })
+}
+
 /// The command that shows a duty. `at` is the words that name the intent, for a caller who has none in hand.
 pub fn how(d: &Duty, at: &str) -> String {
+    if !d.check.is_empty() {
+        let values = [("name", d.name.as_str()), ("check", &d.check), ("at", at)];
+        return t("duties.how.run_check", &values);
+    }
     let key = match (d.proof, d.command.is_empty()) {
         (Proof::Check, false) => "duties.how.run_named",
         (Proof::Check, true) => "duties.how.run",
@@ -817,7 +1074,43 @@ pub(crate) fn rules(cx: &mut Cx, who: &Who, over: bool) -> Rules {
     }
 }
 
-/// The open jobs whose hand-back gives a reason in place of a firm proof, or lists no duties although some apply.
+/// The runs that failed on the same files as a run that passed and that these lines of a hand-back name, and that the
+/// lines do not name: they were made or came here after it. No time decides that, for two clocks may disagree.
+fn failed_not_named(book: &Book, lines: &[String]) -> Vec<String> {
+    let of_id = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    let words = lines.iter().flat_map(|l| l.split(|c| !of_id(c)));
+    let named: BTreeSet<&str> = words.collect();
+    let mut out = Vec::new();
+    for d in &book.duties {
+        let runs = || book.ran.iter().filter(|r| is_of(d, r));
+        let is_shown = |r: &&Ran| r.exit == 0 && named.contains(r.id.as_str());
+        let missed = |r: &&Ran| r.exit != 0 && !named.contains(r.id.as_str());
+        for r in runs().filter(missed) {
+            if runs().filter(is_shown).any(|x| x.is_on_files_of(r)) {
+                let exit = r.exit.to_string();
+                let of = [("id", r.id.as_str()), ("name", &d.name), ("exit", &exit)];
+                out.push(t("duties.proof.failed_run", &of));
+            }
+        }
+    }
+    out
+}
+
+/// The lines on duties of a hand-back: those of its sealed line, and those of the file.
+fn lines_of(book: &Book, job: &str, file: &[String]) -> Vec<String> {
+    let sealed = book
+        .handbacks
+        .get(job)
+        .and_then(|ev| ev["lines"].as_array());
+    let sealed = sealed.into_iter().flatten().filter_map(|l| l.as_str());
+    sealed
+        .map(str::to_string)
+        .chain(file.iter().cloned())
+        .collect()
+}
+
+/// The open jobs whose hand-back gives a reason in place of a firm proof, or lists no duties although some apply, or
+/// names a run that passed and not the one that failed on the same files.
 fn doubts(p: &Project, book: &Book) -> Vec<HandbackDoubt> {
     let mut out = Vec::new();
     // Jobs belong to an intent.
@@ -849,6 +1142,10 @@ fn doubts(p: &Project, book: &Book) -> Vec<HandbackDoubt> {
                 job: name(),
                 duties: reasons,
             });
+        }
+        let runs = failed_not_named(book, &lines_of(book, &job.name, &lines));
+        if !runs.is_empty() {
+            out.push(HandbackDoubt::FailedRun { job: name(), runs });
         }
         let untold = json!(untold_line());
         let sealed_lines = sealed.and_then(|ev| ev["lines"].as_array());
@@ -899,6 +1196,8 @@ pub struct ForJob {
     pub gone: Vec<String>,
     /// The section holds lines and no sealed line stands behind them.
     pub unsealed: bool,
+    /// The sentence on runs that failed on the same files and that the hand-back does not name.
+    pub failed: Option<String>,
 }
 
 pub(crate) fn for_job(cx: &mut Cx, name: &str, head: &crate::jobs::Head) -> ForJob {
@@ -932,13 +1231,22 @@ pub(crate) fn for_job(cx: &mut Cx, name: &str, head: &crate::jobs::Head) -> ForJ
         ..ForJob::default()
     };
     let file = std::fs::read_to_string(p.layout.handbacks_dir().join(name));
-    let (false, Ok(file)) = (crate::reader::is_reader(&p), file) else {
+    let Ok(file) = file else {
         return out;
     };
     let section: Vec<String> = crate::jobs::section(&file, &heading())
         .into_iter()
         .filter(|l| !l.trim().is_empty())
         .collect();
+    let runs = failed_not_named(&book, &lines_of(&book, name, &section));
+    out.failed = (!runs.is_empty()).then(|| {
+        let job = name.to_string();
+        let doubt = HandbackDoubt::FailedRun { job, runs };
+        crate::around::checklist::sentence(&crate::around::checklist::Line::Handback(doubt))
+    });
+    if crate::reader::is_reader(&p) {
+        return out;
+    }
     let Some(ev) = book.handbacks.get(name) else {
         out.unsealed = !section.is_empty();
         return out;

@@ -41,7 +41,8 @@ bf space edit drop
 "help.of.word" = """
 bf word --quote "WORDS" [--gate NAME [--except IDS]] [--change IDS] [--seen] [--keep IDS] [--redo IDS] [--decline IDS] [--absent|--back] [--loosen-judge]
   Record one message of the human once, with every act it holds. IDS is a list with commas.
-  --gate approves a gate, and --except leaves the named promises of it open.
+  --gate approves a gate as a whole. A message that asks for a change to its page is recorded as a no to it.
+  --except leaves a proposed rule out of the gate.
   --change approves changes. --keep and --redo answer entries of the open list, and --seen says that the list was seen.
   --decline closes a proposed change of a rule file that the human does not want.
   --absent and --back say that the human is away or back. --loosen-judge lets the judge be less strict."""
@@ -98,8 +99,8 @@ bf rule propose --level intent --text "RULE" --why TEXT
 "help.of.verify" = """
 bf verify start [--dir NAME=PATH]
   Start the final verification: print the brief and the verifier's token.
-bf verify run --token T NAME [--repo NAME] -- COMMAND
-  Run one program, with no shell, and write a sealed receipt.
+bf verify run --token T NAME
+  Run the check registered under the name and write a sealed receipt.
 bf verify record --token T --file FILE --dir PATH
   Record the verifier's results. With several repositories give one --dir NAME=PATH for each.
 bf verify abandon ID --why TEXT
@@ -107,8 +108,20 @@ bf verify abandon ID --why TEXT
 bf verify show [ID]
   Read a verification."""
 
+"help.of.check" = """
+bf check add NAME [--repo NAME] --why TEXT -- PROGRAM ARGS
+  Register a command that a verification or a duty runs by its name. Only the main session does.
+bf check drop NAME --why TEXT
+  Take a check off. Its receipts count no more.
+bf check list
+  The checks, those taken off, and what a verifier asked for.
+bf check ask NAME [--repo NAME] --token T --why TEXT -- PROGRAM ARGS
+  Ask the main session for a check. Only the verifier does.
+bf check decline NAME --why TEXT
+  Say no to what a verifier asked for."""
+
 "help.of.duty" = """
-bf duty add NAME --for everyone|session:ID|role:AGENT --proof check|record|evidence --why TEXT [--firm] [--command COMMAND] [--quote "WORDS"]
+bf duty add NAME --for everyone|session:ID|role:AGENT --proof check|record|evidence --why TEXT [--firm] [--check CHECK] [--quote "WORDS"]
   Set what a worker shows before it hands work back.
 bf duty drop NAME --why TEXT [--quote "WORDS"]
   Take a duty off.

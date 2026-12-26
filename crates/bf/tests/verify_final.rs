@@ -390,7 +390,7 @@ fn a_verification_under_way_keeps_the_final_gate_shut_until_it_is_recorded_or_gi
     fx.must(&["verify", "abandon", "V-2", "--why", "The machine of the verifier is gone."]);
     fx.refused(&["verify", "abandon", "V-2", "--why", "Again."]);
     assert_eq!(bf::verify::tokens::n_of(&p, &second.token), None);
-    fx.refused(&["verify", "run", "--token", &second.token, "x", "--", "true"]);
+    fx.refused(&["verify", "run", "--token", &second.token, "x"]);
 
     // The one before it is the newest again, and the human sees what was given up.
     let o = gate::open(&mut Cx::new(&p), "done", "final", None).unwrap();
@@ -457,10 +457,14 @@ fn the_no_for_a_folder_that_is_not_clean_leads_to_a_clean_checkout() {
     verified(&fx, &p, "- N-1 | pass | It loads.\n  steps: Opened it.\n");
     fs::write(fx.root.join("stray.txt"), "not committed\n").unwrap();
     let shut = fx.refused(&["gate", "open", "done", "--kind", "final"]);
-    assert!(shut.stderr.contains("--dir FOLDER"), "{}", shut.stderr);
-    // The step works as it is written.
-    let tree = fx.root.parent().unwrap().join("clean");
-    let path = tree.to_str().unwrap();
-    git(&fx.root, &["worktree", "add", "-q", "--detach", path]);
-    fx.must(&["gate", "open", "done", "--kind", "final", "--dir", path]);
+    // The steps work as they are written.
+    let printed: Vec<&str> = shut.stderr.split('`').skip(1).step_by(2).collect();
+    let step = |begins: &str| {
+        let found = printed.iter().find(|c| c.starts_with(begins));
+        *found.unwrap_or_else(|| panic!("{begins}: {}", shut.stderr))
+    };
+    let made = std::process::Command::new("sh").args(["-c", step("git -C ")]).output().unwrap();
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let open: Vec<&str> = step("bf gate open done --kind final --dir ").split(' ').skip(1).collect();
+    fx.must(&open);
 }

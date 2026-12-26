@@ -2,6 +2,7 @@
 
 pub mod accepted;
 pub mod copies;
+pub(crate) mod git_folder;
 pub mod head;
 pub mod layout;
 pub mod machine;
@@ -154,6 +155,13 @@ impl Project {
         if let Some((root, top)) = layout::find_roots(&start) {
             return Project::open(root, top, &start, chosen, need_intent);
         }
+        if let Some((tree, common)) = layout::copy_without_main(&start) {
+            let (tree, common) = (tree.to_string_lossy(), common.to_string_lossy());
+            return Err(crate::refusal::from_key(
+                "layout.no_main_checkout",
+                &[("tree", &tree), ("common", &common)],
+            ));
+        }
         Err(refuse(
             strings::t("sweep_core.store.discover_with_need.1", &[]),
             strings::t(
@@ -197,6 +205,19 @@ impl Project {
             self.take_policy_as_it_stands()?;
         }
         Ok(())
+    }
+
+    /// The policy of the space that this project was turned to after it was opened, held as at the opening.
+    pub fn take_policy_of_space(&mut self) {
+        self.policy = crate::policy::space::load_space(self);
+        if machine::holds_key(self) {
+            self.take_programs_that_are_here();
+            return;
+        }
+        if self.read_key().is_some() {
+            self.hold_the_policy();
+        }
+        self.take_own_programs();
     }
 
     /// A machine without the key has no accepted copy and can accept none: it reads the policy file as it

@@ -267,6 +267,16 @@ fn version_json_carries_the_fixed_test_seam_field() {
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     assert_eq!(v["test_seam"], serde_json::json!(SEAM));
     assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
+    // The commit and the changed files come together: both known, or both null without git.
+    assert_eq!(v["commit"].is_null(), v["changed_files"].is_null(), "{v}");
+    let o = Command::new(bin()).arg("--version").output().unwrap();
+    let text = String::from_utf8_lossy(&o.stdout).to_string();
+    let line = bf::cloud::version_line(
+        env!("CARGO_PKG_VERSION"),
+        v["commit"].as_str().unwrap_or(""),
+        v["changed_files"].as_bool().unwrap_or(false),
+    );
+    assert_eq!(text.lines().next(), Some(line.as_str()));
 }
 
 #[test]

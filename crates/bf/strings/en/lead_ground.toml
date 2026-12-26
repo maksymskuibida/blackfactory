@@ -13,6 +13,7 @@
 "around.check.handback.reason" = "The hand-back of {job} gives a reason in place of a proof for: {duties}."
 "around.check.handback.untold" = "The engine could not tell who handed back {job}."
 "around.check.handback.unsealed" = "The duties in the hand-back of {job} have no sealed line behind them, so nothing here held it. Look at them yourself."
+"around.check.handback.failed_run" = "The hand-back of {job} does not name what failed on the same files: {runs}. Look at it before you close the job."
 "around.check.handback.no_duties" = "The hand-back of {job} lists no duties, and some apply to it."
 "around.check.taken_off_untold" = "Taken off by someone the engine could not tell: {rules}."
 

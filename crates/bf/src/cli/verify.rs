@@ -3,11 +3,12 @@
 use super::{not_built, out, Args};
 use crate::evidence::free::{self, FreeRun};
 use crate::flow::decide::RepoContent;
-use crate::refusal::{from_key, R};
+use crate::refusal::{from_key, Fail, R};
 use crate::statecache::Cx;
 use crate::store::{s, Project};
+use crate::strings::t;
 use crate::verify::content::{self, Place};
-use crate::verify::{abandon, checkout, record, start, summary, tokens};
+use crate::verify::{abandon, checkout, checks, record, start, summary, tokens};
 
 pub(crate) fn cmd_verify(args: &Args, cx: &mut Cx) -> R<()> {
     match args.pos.get(1).map(|x| x.as_str()) {
@@ -38,8 +39,32 @@ pub(super) fn place_of(p: &Project, repo: Option<&str>) -> R<Place> {
     found.ok_or_else(|| from_key("verify.run.which_repo", &[]))
 }
 
-/// `bf verify run --token T NAME [--repo NAME] -- COMMAND...`: the engine runs the command in the checkout it makes
-/// for the verification the token belongs to, and writes a sealed receipt under the name.
+/// The "no" to a check by its name on a machine without the key, with the line that runs it there.
+fn no_key(args: &Args, cx: &mut Cx, name: &str) -> R<Fail> {
+    let p = cx.project().clone();
+    let at = super::job_cmd::naming_here(args);
+    let book = checks::book(cx)?;
+    let check = checks::standing(&book, name).ok();
+    let command = check.map_or_else(|| t("checks.form.any", &[]), |c| c.command());
+    let repo = check.map(|c| c.repo.as_str()).or(args.flag("repo"));
+    let repo = repo.filter(|_| p.repos.len() > 1);
+    let repo = repo.map(|r| t("checks.form.repo", &[("repo", r)]));
+    let of = [
+        ("name", name),
+        ("at", &at),
+        ("repo", repo.as_deref().unwrap_or("")),
+        ("command", &command),
+    ];
+    let form = t("checks.form.verify", &of);
+    let list = t("checks.form.list", &[("at", &at)]);
+    let values = [("name", name), ("form", &form), ("list", &list)];
+    Ok(from_key("checks.no.no_key", &values))
+}
+
+/// `bf verify run --token T NAME`: the engine runs the check of that name in the checkout it makes for the verification the
+/// token belongs to, and writes a sealed receipt under the name. The command stands in the log, where the main session
+/// registered it. A machine without the key cannot check who did, so there the command is written out on the line, and the
+/// receipt counts for no verification.
 fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
     let p = cx.project().clone();
     met(&p, args);
@@ -47,8 +72,10 @@ fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
     if args.flag("dir").is_some() {
         return Err(from_key("verify.run.dir", &[]));
     }
-    // A reader has no verification to run for: its receipt carries no seal and counts for none.
     let reader = crate::reader::is_reader(&p);
+    if reader && args.rest.is_empty() {
+        return Err(no_key(args, cx, name)?);
+    }
     let n = if reader {
         None
     } else {
@@ -60,11 +87,21 @@ fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
             crate::state::fold::require_sound(cx.state()?)?;
             return Err(from_key("verify.run.bad_token", &[]));
         };
+        if !args.rest.is_empty() || args.flag("repo").is_some() {
+            return Err(from_key("checks.no.own_command", &[("name", name)]));
+        }
         Some(n)
     };
-    free::fits(name, &args.rest)?;
+    let book = checks::book(cx)?;
+    let check = match n {
+        Some(_) => Some(checks::standing(&book, checks::name_of(name)?)?),
+        None => None,
+    };
+    let argv = check.map_or(&args.rest, |c| &c.argv);
+    let repo = check.map_or(args.flag("repo"), |c| Some(c.repo.as_str()));
+    free::fits(name, argv)?;
     let intent = p.layout.intent.clone().unwrap_or_default();
-    let place = place_of(&p, args.flag("repo"))?;
+    let place = place_of(&p, repo)?;
     let verification = n.map_or_else(String::new, |n| ["V", &n.to_string()].join("-"));
     let made = match n {
         Some(n) => {
@@ -82,12 +119,13 @@ fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
         }
         None => checkout::once(&p, &place.repo, &content::head_commit(&place.dir)?)?,
     };
+    checks::may_run(&p, name, argv, &made.dir, &crate::guard::no_to)?;
     let ask = FreeRun {
         name,
         intent: &intent,
         verification: &verification,
         repo: &place.repo,
-        argv: &args.rest,
+        argv,
         dir: &made.dir,
         made: Some(free::Made {
             commit: &made.commit,
@@ -96,7 +134,10 @@ fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
         }),
         by: "",
     };
-    let v = free::run(cx, &ask)?;
+    let v = match check {
+        Some(check) => free::run_check(cx, &ask, check)?,
+        None => free::run(cx, &ask)?,
+    };
     out(args, &v, || {
         let line = crate::strings::t(
             "verify.run.line",
@@ -130,13 +171,18 @@ fn cmd_run(args: &Args, cx: &mut Cx) -> R<()> {
 fn cmd_start(args: &Args, cx: &mut Cx) -> R<()> {
     let p = cx.project().clone();
     let caller = crate::context::caller::take(&p, args)?;
-    let started = start::start(cx, &caller, &dirs(args))?;
+    let mut started = start::start(cx, &caller, &dirs(args))?;
+    // A gate would be refused there, so it is said before anybody checks anything.
+    let places = content::places_of(&p, &dirs(args))?;
+    let on = content::started_content(&places)?;
+    started.old = crate::flowcmd::on_commit::start_lines(&p, &on, &places);
     let v = serde_json::json!({
         "verification": (["V", &started.n.to_string()].join("-")),
         "token": started.token,
         "promises": started.promises,
         "brief": started.brief,
         "gaps": started.gaps,
+        "old": started.old,
         "records": p.records_dir().display().to_string(),
     });
     out(args, &v, || {
@@ -144,6 +190,10 @@ fn cmd_start(args: &Args, cx: &mut Cx) -> R<()> {
         if !started.gaps.is_empty() {
             let gaps = started.gaps.join("; ");
             text.push_str(&crate::strings::t("verify.start.gaps", &[("gaps", &gaps)]));
+            text.push_str("\n\n");
+        }
+        for line in &started.old {
+            text.push_str(line);
             text.push_str("\n\n");
         }
         if started.dirty {
@@ -208,6 +258,7 @@ fn cmd_record(args: &Args, cx: &mut Cx) -> R<()> {
         "kept": done.kept,
         "passing": done.passing,
         "current": done.current,
+        "commits": done.commits.iter().map(|(repo, commit)| serde_json::json!({"repo": repo, "commit": commit})).collect::<Vec<_>>(),
     });
     out(args, &v, || {
         let t = crate::strings::t;
@@ -225,6 +276,14 @@ fn cmd_record(args: &Args, cx: &mut Cx) -> R<()> {
                 ("failed", &failed),
             ],
         );
+        for (repo, commit) in &done.commits {
+            let of = [
+                ("repo", repo.as_str()),
+                ("commit", crate::facts::trunk::short(commit)),
+            ];
+            text.push('\n');
+            text.push_str(&t("verify.record.ran_on", &of));
+        }
         for why in &done.why {
             text.push_str("\n  ");
             text.push_str(why);

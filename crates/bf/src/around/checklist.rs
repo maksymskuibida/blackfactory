@@ -2,7 +2,7 @@
 //! standing of the deciding function plus a few facts that other parts hold. Nothing here adds a rule and no
 //! line is an order: the checklist only says what is true and open.
 
-use crate::flow::decide::{ChangeKind, Open, Standing};
+use crate::flow::decide::{ChangeKind, GateInfo, NoWhy, Open, Standing};
 use crate::flowcmd::said::{outdated_next, outdated_words};
 use crate::strings::t;
 
@@ -39,8 +39,12 @@ pub struct Extra {
     pub rules: Rules,
     /// For a lead: the rules, limits and duties, that somebody the engine could not tell took off.
     pub rules_off: Vec<String>,
+    /// For the main session: what verifiers asked for and the names under which two checks stand, a sentence for each.
+    pub checks: Vec<String>,
     /// For a lead: the rules that somebody under another set or took off on the human's word, a sentence for each.
     pub off_on_word: Vec<String>,
+    /// The jobs whose work the verified commit does not hold, a sentence for each.
+    pub not_in_verified: Vec<String>,
 }
 
 /// The rules a lead set, as the caller of the checklist sees them. Empty for whoever has none.
@@ -93,6 +97,8 @@ pub enum HandbackDoubt {
     Untold { job: String },
     /// It has lines on duties, and no sealed line stands behind them.
     Unsealed { job: String },
+    /// Runs that failed on the files of one it was handed back with, and that it does not name.
+    FailedRun { job: String, runs: Vec<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +130,11 @@ pub enum Line {
     GateNoLink(String),
     /// A final gate whose opening counts no more after a sync joined two logs.
     GateMoved(String),
+    /// The human asked for a change to its page.
+    GateTurnedDown {
+        gate: String,
+        why: NoWhy,
+    },
     CleanupLeft(Vec<String>),
     /// The final gate is approved and something is still left.
     NotCleanedUp(Vec<String>),
@@ -136,7 +147,11 @@ pub enum Line {
     PolicyEdited,
     PolicyBroken,
     LedgerFault(String),
-    JobsBack(Vec<String>),
+    /// Jobs with a hand-back, and what waits for the human's word before they are closed, in words.
+    JobsBack {
+        names: Vec<String>,
+        first: Vec<String>,
+    },
     NotSent(usize),
     /// Branches of other machines wait on the remote.
     Waiting(Vec<String>),
@@ -156,6 +171,10 @@ pub enum Line {
     TakenOffUntold(Vec<String>),
     /// One rule that somebody under another took off on the human's word, as a sentence.
     TakenOffOnWord(String),
+    /// What waits for the main session about the checks, as a sentence.
+    Check(String),
+    /// A job whose work the verified commit does not hold, as a sentence.
+    NotInVerified(String),
 }
 
 /// The lines, in this order: the reminder, edited promises without a verdict, open changes, redo asked, the
@@ -188,6 +207,9 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
             Some(_) => {}
         }
     }
+    let lacks = x.not_in_verified.iter().cloned();
+    out.extend(lacks.map(Line::NotInVerified));
+    out.extend(x.checks.iter().cloned().map(Line::Check));
     let entries = s
         .open_list
         .iter()
@@ -213,6 +235,9 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
             if s.final_gate.as_ref() == Some(&g.name) {
                 out.push(Line::GateMoved(g.name.clone()));
             }
+        } else if let Some(why) = g.turned_down {
+            let gate = g.name.clone();
+            out.push(Line::GateTurnedDown { gate, why });
         } else if g.page_linked {
             out.push(Line::GateWaits(g.name.clone()));
         } else {
@@ -255,7 +280,10 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
         out.push(Line::LedgerFault(fault.clone()));
     }
     if !x.jobs_back.is_empty() {
-        out.push(Line::JobsBack(x.jobs_back.clone()));
+        out.push(Line::JobsBack {
+            names: x.jobs_back.clone(),
+            first: waits_for_the_human(s),
+        });
     }
     if x.not_sent > 0 {
         out.push(Line::NotSent(x.not_sent));
@@ -280,6 +308,21 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
     }
     out.extend(x.off_on_word.iter().cloned().map(Line::TakenOffOnWord));
     out
+}
+
+/// What waits for the human's word: the gates, those that count first, then the open changes. The entries of the open
+/// list are left out: nearly always some stand there, and no job waits for them.
+fn waits_for_the_human(s: &Standing) -> Vec<String> {
+    let last = s.final_gate.as_ref();
+    // Of the final gates that are over only the one opened last can still be approved.
+    let is_open = |g: &&GateInfo| {
+        !g.approved && (!(g.moved || g.outdated.is_some()) || last == Some(&g.name))
+    };
+    let gates = s.gates.iter().filter(is_open);
+    let gates = gates.map(|g| t("around.check.jobs.gate", &[("gate", &g.name)]));
+    let changes = s.open_changes.iter();
+    let changes = changes.map(|c| t("around.check.jobs.change", &[("id", &c.id)]));
+    gates.chain(changes).collect()
 }
 
 /// The lines of the rules alone: the caller's own, those for whoever is under it, and how many are set.
@@ -324,9 +367,19 @@ pub fn sentence(l: &Line) -> String {
         Line::PolicyEdited => t("around.check.policy", &[]),
         Line::PolicyBroken => t("around.check.policy_broken", &[]),
         Line::LedgerFault(fault) => fault.clone(),
-        Line::JobsBack(names) => t("around.check.jobs", &[("names", &names.join(", "))]),
+        Line::JobsBack { names, first } if first.is_empty() => {
+            t("around.check.jobs", &[("names", &names.join(", "))])
+        }
+        Line::JobsBack { names, first } => t(
+            "around.check.jobs.first",
+            &[("names", &names.join(", ")), ("first", &first.join(", "))],
+        ),
         Line::Waiting(names) => t("join.check.waiting", &[("branches", &names.join(", "))]),
         Line::TwoSessions(names) => t("join.check.sessions", &[("sessions", &names.join(", "))]),
+        Line::GateTurnedDown { gate, why } => t(
+            &format!("around.check.gate.turned_down.{}", why.word()),
+            &[("gate", gate)],
+        ),
         Line::GateMoved(g) => t("join.check.gate", &[("gate", g)]),
         Line::NotSent(n) => t("around.check.not_sent", &[("n", &n.to_string())]),
         Line::WayMissing => t("around.check.way", &[]),
@@ -357,7 +410,11 @@ pub fn sentence(l: &Line) -> String {
         Line::Handback(HandbackDoubt::NoDuties { job }) => {
             t("around.check.handback.no_duties", &[("job", job)])
         }
-        Line::TakenOffOnWord(said) => said.clone(),
+        Line::Handback(HandbackDoubt::FailedRun { job, runs }) => t(
+            "around.check.handback.failed_run",
+            &[("job", job), ("runs", &runs.join(", "))],
+        ),
+        Line::TakenOffOnWord(said) | Line::Check(said) | Line::NotInVerified(said) => said.clone(),
         Line::TakenOffUntold(rules) => t(
             "around.check.taken_off_untold",
             &[("rules", &rules.join(", "))],
@@ -565,7 +622,10 @@ mod tests {
                 Line::PolicyEdited,
                 Line::PolicyBroken,
                 Line::LedgerFault("L".into()),
-                Line::JobsBack(vec!["j-1".into()]),
+                Line::JobsBack {
+                    names: vec!["j-1".into()],
+                    first: vec![]
+                },
                 Line::NotSent(2)
             ]
         );
@@ -603,7 +663,14 @@ mod tests {
             Line::PolicyEdited,
             Line::PolicyBroken,
             Line::LedgerFault("L".into()),
-            Line::JobsBack(vec!["j-1".into()]),
+            Line::JobsBack {
+                names: vec!["j-1".into()],
+                first: vec![],
+            },
+            Line::JobsBack {
+                names: vec!["j-1".into()],
+                first: vec!["g".into()],
+            },
             Line::NotSent(2),
         ];
         for l in lines {

@@ -42,6 +42,8 @@ pub struct Brief<'a> {
     pub token: &'a str,
     /// What the checkout that the engine makes will lack, in words.
     pub gaps: &'a [String],
+    /// The checks that the main session registered, each in one line.
+    pub checks: &'a [String],
 }
 
 /// Indent every line of a text under a bullet.
@@ -108,6 +110,13 @@ pub fn text(b: &Brief) -> String {
         true => t("verify.brief.repo", &[]),
         false => String::new(),
     };
+    out.push(match b.checks {
+        [] => t("verify.brief.no_checks", &[]),
+        checks => {
+            let lines: Vec<String> = checks.iter().map(|c| format!("- {c}")).collect();
+            [t("verify.brief.checks_head", &[]), lines.join("\n")].join("\n\n")
+        }
+    });
     out.push(t(
         "verify.brief.how",
         &[
@@ -175,6 +184,7 @@ mod tests {
             removed: &removed,
             token: "tok123",
             gaps: &[],
+            checks: &["t: `true`".to_string()],
         });
         assert!(text.contains("V-3") || text.contains(" 3"), "{text}");
         assert!(text.to_lowercase().contains("trust nothing"), "{text}");
@@ -212,6 +222,7 @@ mod tests {
             removed: &[],
             token: "t",
             gaps: &[],
+            checks: &["t: `true`".to_string()],
         });
         assert_eq!(
             said.matches(&t("verify.brief.was", &[])).count(),

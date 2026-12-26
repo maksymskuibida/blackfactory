@@ -39,6 +39,7 @@ export function parseStatus(json: unknown): FactoryPanelStanding {
       pageLinked: o.page_linked === true,
       approved: o.approved === true,
       notCounted: str(o.outdated) !== '' || o.moved === true,
+      turnedDown: str(o.turned_down) !== '',
     }
   })
   return {

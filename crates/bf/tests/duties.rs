@@ -113,7 +113,13 @@ fn no(o: Out) -> Out {
 fn add(fx: &Fx, name: &str, whom: &str, proof: &str, more: &[&str]) {
     let why = "The lead wants to see it.";
     let base = ["duty", "add", name, "--for", whom, "--proof", proof, "--why", why];
-    ok(run(fx, session(LEAD), &[&base, more].concat()));
+    // `--check` takes the command here, and the check gets its name from it.
+    let mut more: Vec<String> = more.iter().map(|w| w.to_string()).collect();
+    if let Some(at) = more.iter().position(|w| w == "--check") {
+        more[at + 1] = check_of(&fx.project(), &more[at + 1]);
+    }
+    let more: Vec<&str> = more.iter().map(String::as_str).collect();
+    ok(run(fx, session(LEAD), &[&base[..], &more].concat()));
 }
 
 fn job(fx: &Fx, name: &str, text: &str) {
@@ -168,7 +174,7 @@ fn receipt(fx: &Fx) -> PathBuf {
 fn duty_check_counts_only_for_the_present_files() {
     let fx = project();
     job(&fx, "j", "Do it.\n");
-    add(&fx, "tests", "everyone", "check", &["--firm", "--command", "test ! -e broken"]);
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", "test ! -e broken"]);
     let worker = session(WORKER);
     let held = |why: &str| {
         let o = no(hand_back(&fx, worker, "j", &[]));
@@ -199,7 +205,7 @@ fn duty_check_counts_only_for_the_present_files() {
 fn a_check_in_a_worktree_is_compared_with_that_worktree() {
     let fx = project();
     job(&fx, "j", "Do it.\n");
-    add(&fx, "tests", "everyone", "check", &["--firm", "--command", "true"]);
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", "true"]);
     let tree = fx.root.parent().unwrap().join("tree");
     git(&fx.root, &["worktree", "add", "-q", "-b", "work", &tree.to_string_lossy()]);
     fs::write(tree.join("work.txt"), "x").unwrap();
@@ -222,16 +228,18 @@ fn a_firm_check_runs_only_the_named_command() {
     job(&fx, "j", "Do it.\n");
     let base = ["duty", "add", "tests", "--for", "everyone", "--proof", "check", "--why", "x"];
     let o = no(run(&fx, session(LEAD), &[&base[..], &["--firm"]].concat()));
-    assert!(o.stderr.contains("--command"), "{}", o.all());
-    add(&fx, "tests", "everyone", "check", &["--firm", "--command", "test -d factory && true"]);
+    assert!(o.stderr.contains("--check"), "{}", o.all());
+    let o = no(run(&fx, session(LEAD), &[&base[..], &["--command", "true"]].concat()));
+    assert!(o.stderr.contains("`bf check add"), "{}", o.all());
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", "test -d factory"]);
     let worker = session(WORKER);
     let o = no(run(&fx, worker, &["duty", "run", "tests", "--", "true"]));
-    assert!(o.stderr.contains("test -d factory && true"), "{}", o.all());
+    assert!(o.stderr.contains("test -d factory"), "{}", o.all());
     ok(run(&fx, worker, &["duty", "run", "tests"]));
     ok(hand_back(&fx, worker, "j", &[]));
     // A receipt of the duty as it was set before, with another command, meets nothing.
     ok(run(&fx, session(LEAD), &["duty", "drop", "tests", "--why", "x"]));
-    add(&fx, "tests", "everyone", "check", &["--firm", "--command", "true"]);
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", "true"]);
     no(hand_back(&fx, worker, "j", &[]));
     // A reminder takes the worker's own command, and its line names it.
     add(&fx, "lint", "everyone", "check", &[]);
@@ -246,7 +254,7 @@ fn a_run_of_another_worker_is_not_ones_own() {
     let fx = project();
     say(&fx, "second", BRIEF);
     job(&fx, "j", "Do it.\n");
-    add(&fx, "tests", "everyone", "check", &["--firm", "--command", "true"]);
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", "true"]);
     ok(run(&fx, session("second"), &["duty", "run", "tests"]));
     no(hand_back(&fx, session(WORKER), "j", &[]));
     // A session answers for its agents, and an agent for itself.
@@ -257,13 +265,40 @@ fn a_run_of_another_worker_is_not_ones_own() {
 }
 
 #[test]
+fn a_failed_run_of_another_worker_on_the_same_files_is_named() {
+    let fx = project();
+    say(&fx, "second", BRIEF);
+    job(&fx, "j", "Do it.\n");
+    // The file lies outside of the code, so both runs are on the same files.
+    let red = fx.root.parent().unwrap().join("red");
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", &format!("test ! -e {}", red.display())]);
+    ok(run(&fx, session(WORKER), &["duty", "run", "tests"]));
+    fs::write(&red, "x").unwrap();
+    ok(run(&fx, session("second"), &["duty", "run", "tests"]));
+    // A second run of the same worker that ends well hides nothing.
+    fs::remove_file(&red).unwrap();
+    ok(run(&fx, session("second"), &["duty", "run", "tests"]));
+    let o = ok(hand_back(&fx, session(WORKER), "j", &[]));
+    assert!(o.stdout.contains("on the same files") && o.stdout.contains("ended with exit 1"), "{}", o.all());
+    assert!(o.stdout.contains("run by session second"), "{}", o.all());
+    let said = proofs(&fx, "tests");
+    assert!(said.iter().any(|line| line.contains("exit 1") && line.contains("did not end well")), "{said:?}");
+    assert!(said.iter().any(|line| line.contains("exit 0")), "{said:?}");
+}
+
+#[test]
 fn a_runner_the_engine_could_not_tell_is_said() {
     let fx = project();
     job(&fx, "j", "Do it.\n");
-    add(&fx, "tests", "everyone", "check", &["--firm", "--command", "true"]);
-    ok(untold_in(&fx, &fx.root, WORKER, &["duty", "run", "tests"]));
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", "true"]);
+    ok(fx.bf(&["duty", "run", "tests"]));
     let o = ok(hand_back(&fx, session(WORKER), "j", &[]));
     assert!(o.stdout.contains("run by someone the engine could not tell"), "{}", o.all());
+    // With a session in the environment that one is named, and that it may have been an agent of it.
+    ok(untold_in(&fx, &fx.root, WORKER, &["duty", "run", "tests"]));
+    let o = ok(hand_back(&fx, session(WORKER), "j", &[]));
+    assert!(o.stdout.contains("run in session worker by itself or by an agent of it"), "{}", o.all());
+    assert!(!o.stdout.contains("could not tell"), "{}", o.all());
 }
 
 #[test]
@@ -401,7 +436,7 @@ fn duty_receipt_is_no_proof_for_the_final_verification() {
     use bf::flow::decide::{Content, RepoContent};
     use bf::verify::proof::{fault_of, Fault, Wanted};
     let fx = project();
-    add(&fx, "tests", "everyone", "check", &["--command", "true"]);
+    add(&fx, "tests", "everyone", "check", &["--check", "true"]);
     ok(run(&fx, session(WORKER), &["duty", "run", "tests"]));
     let p = fx.project();
     let receipts = evidence::load_receipts(&p).unwrap();
@@ -421,6 +456,9 @@ fn duty_receipt_is_no_proof_for_the_final_verification() {
             intent: r.v["intent"].as_str().unwrap(),
             verification,
             content: &content,
+            checks: &bf::state::checks::fold(&bf::events::load_log(&p).unwrap().events),
+            holder: "verifier",
+            asker: "asker",
         };
         assert_eq!(fault_of(r.id(), true, &wanted, &receipts), Some(Fault::OfDuty));
     }
@@ -555,7 +593,8 @@ fn a_worker_tied_to_no_intent_is_under_its_lead_all_the_same() {
     // It runs a check, attaches a file and hands back with no intent of its own.
     let lead = |args: &[&str]| ok(two.bf_env(&[args, &["--intent", "alpha"]].concat(), &[]));
     lead(&["duty", "drop", "tests", "--why", "x"]);
-    lead(&["duty", "add", "lint", "--for", "everyone", "--proof", "check", "--firm", "--command", "true", "--why", "x"]);
+    check_of(&two.project("default", "alpha"), "true");
+    lead(&["duty", "add", "lint", "--for", "everyone", "--proof", "check", "--firm", "--check", "true", "--why", "x"]);
     lead(&["duty", "add", "shot", "--for", "everyone", "--proof", "evidence", "--why", "x"]);
     let shot = two.root.parent().unwrap().join("shot.png");
     fs::write(&shot, "picture").unwrap();
@@ -579,7 +618,7 @@ fn the_quick_copy_is_made_again_from_the_log() {
 fn duties_read_without_the_key() {
     let fx = project();
     job(&fx, "j", "Do it.\n");
-    add(&fx, "tests", "everyone", "check", &["--firm", "--command", "true"]);
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", "true"]);
     add(&fx, "shot", "everyone", "evidence", &["--firm"]);
     let tmp = tempfile::tempdir().unwrap();
     let (root, state) = (tmp.path().join("clone"), tmp.path().join("state"));
@@ -603,7 +642,11 @@ fn duties_read_without_the_key() {
         let o = no(there(args));
         assert!(o.stderr.contains("does not hold the project's key"), "{}", o.all());
     }
-    ok(there(&["duty", "run", "tests"]));
+    // It cannot tell who registered the command, so the caller writes it out.
+    let o = no(there(&["duty", "run", "tests"]));
+    assert!(o.stderr.contains(&format!("`bf duty run tests --intent {intent} -- true`")), "{}", o.all());
+    assert!(o.stderr.contains(&format!("`bf duty list --intent {intent}`")), "{}", o.all());
+    ok(fx.bf_env(&root, &["duty", "run", "tests", "--intent", &intent, "--", "true"], "", &[("BF_STATE_HOME", &state)]));
     let shot = tmp.path().join("shot.png");
     fs::write(&shot, "picture").unwrap();
     ok(there(&["duty", "prove", "shot", "--file", &shot.to_string_lossy()]));
@@ -686,7 +729,7 @@ fn open_duties_are_named_once() {
     let fx = project();
     let (worker, helper) = (session(WORKER), agent(LEAD, "a1", "builder"));
     assert_eq!(hook(&fx, "stop", worker), "");
-    add(&fx, "tests", "everyone", "check", &["--command", "true"]);
+    add(&fx, "tests", "everyone", "check", &["--check", "true"]);
     add(&fx, "shot", "role:builder", "evidence", &[]);
     ok(fx.bf(&["hooks", "add", "stop", "--reminder", "Read the ledger.", "--end", "once"]));
     // One text with the reminder of the table, once.
@@ -744,7 +787,7 @@ fn a_worker_tied_to_no_intent_hears_of_the_one_intent_with_duties() {
 fn handback_lists_each_duty_with_its_proof_or_missing() {
     let fx = project();
     job(&fx, "j", "for: builder\n\nDo it.\n");
-    add(&fx, "tests", "everyone", "check", &["--command", "true"]);
+    add(&fx, "tests", "everyone", "check", &["--check", "true"]);
     add(&fx, "shot", "role:builder", "evidence", &[]);
     add(&fx, "other", "role:reviewer", "evidence", &["--firm"]);
     let worker = session(WORKER);
@@ -783,7 +826,7 @@ fn handback_lists_each_duty_with_its_proof_or_missing() {
 fn handback_holds_a_firm_duty_and_lets_a_reason_through() {
     let fx = project();
     job(&fx, "j", "Do it.\n");
-    add(&fx, "tests", "everyone", "check", &["--firm", "--command", "true"]);
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", "true"]);
     let worker = session(WORKER);
     let lines = fx.intent_log_lines().len();
     let o = no(hand_back(&fx, worker, "j", &["--state", "done"]));
@@ -825,7 +868,7 @@ fn handback_never_holds_for_a_reminder() {
 fn job_show_names_an_edited_duties_section() {
     let fx = project();
     job(&fx, "j", "Do it.\n");
-    add(&fx, "tests", "everyone", "check", &["--firm", "--command", "true"]);
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", "true"]);
     ok(hand_back(&fx, session(WORKER), "j", &["--reason", "tests=no time"]));
     let sealed = "- tests (firm): missing. Reason: no time";
     let v = fx.must(&["job", "show", "j", "--json"]).json();
@@ -909,7 +952,7 @@ fn an_untold_hand_back_takes_no_file_of_its_own_session_for_a_firm_duty() {
 fn a_receipt_names_its_branch_and_a_newer_run_that_failed() {
     let fx = project();
     job(&fx, "j", "Do it.\n");
-    add(&fx, "tests", "everyone", "check", &["--firm", "--command", "test ! -e broken"]);
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", "test ! -e broken"]);
     let tree = fx.root.parent().unwrap().join("tree");
     git(&fx.root, &["worktree", "add", "-q", "-b", "work", &tree.to_string_lossy()]);
     fs::write(tree.join("broken"), "x").unwrap();
@@ -993,7 +1036,7 @@ fn an_end_of_a_turn_that_was_told_reads_no_log_for_the_duties() {
 fn a_later_reason_without_a_seal_reaches_the_lead() {
     let fx = project();
     job(&fx, "j", "Do it.\n");
-    add(&fx, "tests", "everyone", "check", &["--firm", "--command", "true"]);
+    add(&fx, "tests", "everyone", "check", &["--firm", "--check", "true"]);
     let worker = session(WORKER);
     ok(run(&fx, worker, &["duty", "run", "tests"]));
     ok(hand_back(&fx, worker, "j", &[]));

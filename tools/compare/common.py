@@ -371,13 +371,17 @@ def copy_tree(source, target):
 def environment(home, state, session=None, **more):
     """The clean environment of every engine call: an own home folder, an own state folder, a fixed clock."""
     env = {"PATH": os.environ["PATH"], "HOME": str(home), "BF_STATE_HOME": str(state), "LANG": "C.UTF-8", "TZ": "UTC",
-           "BF_TEST_NOW": str(NOW), "GIT_CONFIG_NOSYSTEM": "1", "TMPDIR": str(home), "LD_PRELOAD": os.environ.get("LD_PRELOAD", "")}
+           "BF_TEST_NOW": str(NOW), "GIT_CONFIG_NOSYSTEM": "1", "TMPDIR": str(home), "BF_TEST_ACCOUNT_HOME": str(home),
+           "LD_PRELOAD": os.environ.get("LD_PRELOAD", "")}
     if session:
         env["BF_SESSION"] = session
     if "BF_KILL_TRACE" in os.environ:
         env["BF_KILL_TRACE"] = os.environ["BF_KILL_TRACE"]
     env.update({k: str(v) for k, v in more.items()})
     return env
+
+
+DEFAULT_TRANSCRIPTS = 'transcript_root = "~/.claude/projects"'
 
 
 class World:
@@ -390,6 +394,7 @@ class World:
         self.root = self.base / name
         self.state = self.base / (name + "-state")
         self.home = self.base / "home"
+        self.transcripts = self.base / "transcripts"
         self.engine = engine
         self.now = NOW
         self.said = []
@@ -398,7 +403,12 @@ class World:
         return environment(self.home, self.state, session, BF_TEST_NOW=self.now)
 
     def bf(self, *args, session=MAIN, stdin="", cwd=None):
-        return self.engine.run([str(a) for a in args], cwd or self.root, self.env(session), stdin)
+        said = self.engine.run([str(a) for a in args], cwd or self.root, self.env(session), stdin)
+        # The harness writes the row after the hook. A story that gives a prompt its id writes the rows itself.
+        if args[0] == "human-turn" and "prompt_id" not in stdin:
+            told = json.loads(stdin)
+            self.typed(told["prompt"], told["session_id"])
+        return said
 
     def must(self, *args, **more):
         code, out, err = self.bf(*args, **more)
@@ -420,6 +430,25 @@ class World:
                    "hook_event_name": "UserPromptSubmit", "prompt": text}
         return self.bf("human-turn", session=session, stdin=json.dumps(payload), cwd=cwd)
 
+    def typed(self, text, session=MAIN):
+        """The row of a message that the human typed. The words count only when a transcript has one."""
+        row = {"type": "user", "origin": {"kind": "human"}, "promptSource": "typed", "turnOrigin": "human",
+               "message": {"role": "user", "content": text}}
+        # A machine that came to the project later takes the default folder and not the one that the policy names.
+        for folder in (self.transcripts, self.home / ".claude/projects"):
+            rows = folder / "typed" / (session + ".jsonl")
+            rows.parent.mkdir(parents=True, exist_ok=True)
+            with open(rows, "a") as f:
+                f.write(json.dumps(row) + "\n")
+
+    def own_transcripts(self):
+        """The policy names a folder of transcripts of this world, never the one of the account."""
+        policy = self.root / "factory/policy.toml"
+        text = policy.read_text()
+        if DEFAULT_TRANSCRIPTS not in text:
+            sys.exit("the policy names no folder of transcripts to put another one in for")
+        policy.write_text(text.replace(DEFAULT_TRANSCRIPTS, 'transcript_root = "%s"' % self.transcripts))
+
     def begin(self, intent="main"):
         """A new project with one intent and three promises."""
         self.home.mkdir(parents=True, exist_ok=True)
@@ -431,6 +460,7 @@ class World:
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "first")
         self.must("init", "--name", "toy")
+        self.own_transcripts()
         self.human("I want a tiny tool that prints the word hello.")
         self.must("intent", "new", intent, "--quote", "I want a tiny tool that prints the word hello.")
         self.records(intent).mkdir(parents=True, exist_ok=True)

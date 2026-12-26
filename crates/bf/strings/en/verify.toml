@@ -19,7 +19,7 @@
 "verify.run.no_name.worked" = "The command prints a receipt with its name."
 "verify.run.no_command.refused" = "run a command for the verification"
 "verify.run.no_command.because" = "no command was given after `--`"
-"verify.run.no_command.step" = "Put the command after `--`, for example `bf verify run --token TOKEN unit-tests -- cargo test`."
+"verify.run.no_command.step" = "Put the command after `--`, for example `bf verify run unit-tests -- cargo test`."
 "verify.run.no_command.worked" = "The command prints a receipt with its exit code."
 "verify.run.operator.refused" = "run the command {name}"
 "verify.run.operator.because" = "the command holds `{word}`, which would reach the program as a plain word: the engine runs one program and its arguments, without a shell"
@@ -38,7 +38,7 @@
 
 "verify.run.no_token.refused" = "run a command for the verification"
 "verify.run.no_token.because" = "no verifier token was given, and a receipt is made only for the verification the token belongs to"
-"verify.run.no_token.do_this.1" = "Pass the token that `bf verify start` printed: `bf verify run --token TOKEN NAME -- COMMAND`."
+"verify.run.no_token.do_this.1" = "Pass the token that `bf verify start` printed: `bf verify run --token TOKEN NAME`."
 "verify.run.no_token.worked_when" = "The command prints a receipt."
 "verify.run.bad_token.refused" = "run a command for the verification"
 "verify.run.bad_token.because" = "the token is not the verifier token of any verification that is open"
@@ -51,7 +51,7 @@
 "verify.run.which_repo.worked_when" = "The command prints a receipt that names the repository."
 "verify.run.dir.refused" = "run a command for the verification"
 "verify.run.dir.because" = "`--dir` was given, and the engine makes the checkout itself, so that no file of another folder decides the result"
-"verify.run.dir.do_this.1" = "Leave `--dir` out: `bf verify run --token TOKEN NAME -- COMMAND`. With several repositories add `--repo NAME`."
+"verify.run.dir.do_this.1" = "Leave `--dir` out: `bf verify run --token TOKEN NAME`."
 "verify.run.dir.worked_when" = "The command prints a receipt."
 "verify.run.other_repo.refused" = "run a command for {verification}"
 "verify.run.other_repo.because" = "the repository {repo} was no part of the project when the verification was started"
@@ -81,6 +81,8 @@
 "verify.gap.in" = "in the submodule {path}: {gap}"
 "verify.run.gaps" = "The checkout lacks, because it is not on this machine: {gaps}."
 "verify.start.gaps" = "The checks will run without some of the content, because it is not on this machine: {gaps}. To have it checked too, fetch it in the project (`git submodule update --init --recursive`, `git lfs fetch`, `git fetch --refetch --filter=blob:limit=1t`)."
+"verify.brief.checks_head" = "These checks are registered. Whether one proves a promise is for you to judge:"
+"verify.brief.no_checks" = "No check is registered yet. Ask for each one you need, as below."
 "verify.brief.gaps" = "This is not on the machine where the verification was started, and the checkout that the engine makes lacks it: {gaps}. Give no promise a pass that rests on it."
 "verify.final.gaps" = "Caution: the checks ran without some of the content, because it was not on the machine: {gaps}."
 "verify.final.gaps_at_start" = "Caution: when the verification was started some of the content was not on the machine, and no receipt is about that repository: {gaps}."
@@ -127,9 +129,10 @@
 "verify.brief.how" = """How to bring the result back:
 
 1. Make a clean checkout of each repository in a new folder outside the project: `git worktree add --detach FOLDER COMMIT`, run in the repository. Do not use `git clone`: the engine takes a clone for another project. You use the product there and record from there. When the repository has submodules, run `git submodule update --init --recursive` in it. Remove it at the end with `git worktree remove --force FOLDER`.
-2. Keep the checkout clean. Your scripts and the results file belong outside it: one extra file there and the result cannot be recorded.
+2. Keep the checkout clean. Your notes and the results file belong outside it: one extra file there and the result cannot be recorded.
 3. Run every `bf` command from the project's folder, {project}.
-4. Run each command that can show a result through the engine: `bf verify run --token {token}{repo} NAME -- COMMAND`. The engine makes a checkout of its own for these runs and keeps it for the later ones, writes a sealed receipt and prints its id. Name a script of yours by its full path.
+4. Run each check that can show a result by its name: `bf verify run --token {token} NAME`. The engine makes a checkout of its own for these runs and keeps it for the later ones, writes a sealed receipt and prints its id. You cannot bring a command of your own.
+   When a promise needs a check that is not there, ask the main session for it: `bf check ask NAME --token {token}{repo} --why "WHAT IT SHOWS" -- COMMAND`. `bf check list` shows the answer. The human sees what was declined.
 5. Write one results file, one item for each promise: `- ID | pass | One sentence of what you saw.` or `- ID | fail | ...`. Under the item write `receipts: rc-00001, rc-00002`, or `steps:` and what you did where no command can show it.
 6. Record it: `bf verify record --token {token} --file RESULTS {folders}`.
 A verification you start again later makes this token useless."""
@@ -198,7 +201,13 @@ A verification you start again later makes this token useless."""
 "verify.record.why.receipt.not_fresh" = "{id}: {receipt} did not run in the checkout that the engine makes for a verification. Run the check again."
 "verify.record.why.receipt.other_repository" = "{id}: {receipt} was made in a repository that is no part of this verification."
 "verify.record.why.receipt.other_content" = "{id}: {receipt} was made on other files than the ones this verification was started for."
+"verify.record.why.receipt.no_check" = "{id}: {receipt} is of no check that the main session registered. Run a registered one with `bf verify run --token TOKEN NAME`."
+"verify.record.why.receipt.check_gone" = "{id}: the check of {receipt} was taken off after the run."
+"verify.record.why.receipt.check_contested" = "{id}: two machines registered different commands under the name of the check of {receipt}, so it counts for nothing."
+"verify.record.why.receipt.other_check" = "{id}: {receipt} is of another command than the check it names."
+"verify.record.why.receipt.own_check" = "{id}: your own session registered the check of {receipt}, and a verifier does not choose the command that proves its result."
 "verify.record.why.receipt.did_not_end_well" = "{id}: the command of {receipt} did not end with exit 0."
+"verify.record.ran_on" = "It ran on commit {commit} of {repo}."
 "verify.record.passing" = "Every promise passed with proof. The verification is {current}."
 "verify.record.current_yes" = "current"
 "verify.record.current_no" = "not current: the files or the promises are not the ones it was recorded for"
@@ -243,6 +252,11 @@ A verification you start again later makes this token useless."""
 "verify.final.unproven" = "passed, but its proof does not count"
 "verify.final.steps" = "Steps: {steps}"
 "verify.final.proof" = "Receipt {id} ({name}): `{command}`, exit {exit}, {sealed}"
+"verify.final.check_gone" = "Its check was taken off since."
+"verify.final.check_contested" = "Two machines registered different commands under its name since."
+"verify.final.failed_kind" = "failed runs"
+"verify.final.failed_all" = "Runs of this verification that failed, under any name: {n}."
+"verify.final.failed_run" = "Receipt {id} ({name}): `{command}`"
 "verify.final.failed_runs" = "Runs of {name} in this verification that failed: {ids}."
 "verify.final.sealed" = "sealed"
 "verify.final.not_sealed" = "seal does not hold"

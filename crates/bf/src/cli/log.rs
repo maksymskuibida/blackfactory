@@ -32,39 +32,7 @@ pub(crate) fn cmd_log(args: &Args, make_cx: &MakeCx) -> R<()> {
         return workspace_view(args, &cx);
     }
     if args.has("verify") {
-        // The whole check: the closed parts, the snapshot files and every link, for the intent's log
-        // and for the workspace log.
-        let log = events::load_whole(&p, events::Place::Intent)?;
-        let ws = match crate::upkeep::take::workspace_is_known(&p) {
-            true => Some(events::load_whole(&p, events::Place::Workspace)?),
-            false => None,
-        };
-        let bad = |l: &events::Log| !l.chain_ok || l.head_error.is_some();
-        let error = |l: &events::Log| l.chain_error.clone().or(l.head_error.clone());
-        let ok = !bad(&log) && !ws.as_ref().is_some_and(bad);
-        let first_bad = if bad(&log) {
-            Some(&log)
-        } else {
-            ws.as_ref().filter(|l| bad(l))
-        };
-        let v = json!({"chain_ok": ok, "events": log.events.len(),
-            "workspace_events": ws.as_ref().map(|l| l.events.len()),
-            "error": first_bad.and_then(error)});
-        out(args, &v, || match first_bad {
-            None => strings::t(
-                "cli.log.verify.ok",
-                &[("events", &log.events.len().to_string())],
-            ),
-            Some(l) => strings::t(
-                "cli.log.verify.broken",
-                &[("error", &error(l).unwrap_or_default())],
-            ),
-        });
-        if !ok {
-            crate::upkeep::told::after_a_command(&p, true);
-            std::process::exit(2);
-        }
-        return Ok(());
+        return verify_here(args, &p, !super::names_an_intent(args));
     }
     let log = cx.log()?;
     // One event whole, with every field, over several lines.
@@ -107,6 +75,55 @@ pub(crate) fn cmd_log(args: &Args, make_cx: &MakeCx) -> R<()> {
             let line = serde_json::to_string(&m)?;
             println!("{}", crate::reader::mark(&p, &line));
         }
+    }
+    Ok(())
+}
+
+/// `bf log --verify`: the whole check, with the closed parts, the snapshot files and every link, for the intent's log and
+/// for the workspace log. A call that works on no intent has the workspace log alone, and the answer names it. The project
+/// cannot say which one it is: where the first intent lies flat, it is open in every call.
+fn verify_here(args: &Args, p: &crate::store::Project, outside: bool) -> R<()> {
+    let whole = |place| events::load_whole(p, place);
+    let log = match outside {
+        true => None,
+        false => Some(whole(events::Place::Intent)?),
+    };
+    let ws = match crate::upkeep::take::workspace_is_known(p) {
+        true => Some(whole(events::Place::Workspace)?),
+        false => None,
+    };
+    let bad = |l: &&events::Log| !l.chain_ok || l.head_error.is_some();
+    let error = |l: &events::Log| l.chain_error.clone().or(l.head_error.clone());
+    let first_bad = log.iter().chain(&ws).find(bad);
+    let count = |l: &Option<events::Log>| l.as_ref().map(|l| l.events.len());
+    let v = json!({"chain_ok": first_bad.is_none(), "events": count(&log), "workspace_events": count(&ws),
+        "error": first_bad.and_then(error)});
+    out(args, &v, || {
+        if log.is_none() && ws.is_none() {
+            return strings::t("cli.log.verify.no_workspace", &[]);
+        }
+        let events = count(&log).or(count(&ws)).unwrap_or(0).to_string();
+        let said = match first_bad {
+            None => strings::t("cli.log.verify.ok", &[("events", &events)]),
+            Some(l) => {
+                let error = error(l).unwrap_or_default();
+                strings::t("cli.log.verify.broken", &[("error", &error)])
+            }
+        };
+        match outside {
+            false => said,
+            true => {
+                let place = events::head::WORKSPACE_WORD;
+                strings::t(
+                    "cli.log.verify.place",
+                    &[("place", place), ("result", &said)],
+                )
+            }
+        }
+    });
+    if first_bad.is_some() {
+        crate::upkeep::told::after_a_command(p, true);
+        std::process::exit(2);
     }
     Ok(())
 }

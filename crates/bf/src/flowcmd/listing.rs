@@ -116,10 +116,21 @@ fn of_the_policy(cx: &mut Cx) -> R<BTreeSet<String>> {
         .collect())
 }
 
-/// Whether an entry on an edit of the policy's text waits to be shown.
+/// The entries of these edits whose text no list can show.
+fn without_text(cx: &mut Cx) -> R<BTreeSet<String>> {
+    let lines = cx.log_lines()?;
+    Ok(crate::rulefiles::policy_edits_without_text(
+        cx.project(),
+        &lines,
+    ))
+}
+
+/// Whether an entry on an edit of the policy's text waits to be shown. One whose text is missing waits for its own id.
 pub fn policy_is_new(cx: &mut Cx, st: &Standing) -> bool {
     let ids = of_the_policy(cx).unwrap_or_default();
-    st.unshown.iter().any(|id| ids.contains(id))
+    let gone = without_text(cx).unwrap_or_default();
+    let mut new = st.unshown.iter().filter(|id| !gone.contains(*id));
+    new.any(|id| ids.contains(id))
 }
 
 fn write(
@@ -147,6 +158,10 @@ fn write(
         let policy = of_the_policy(cx)?;
         entries.retain(|id| !policy.contains(id));
     }
+    let gone = without_text(cx)?;
+    entries.retain(|id| !gone.contains(id));
+    // The human knows what such an id stands for, and has not seen its text.
+    let mut ids_alone: Vec<String> = Vec::new();
     let on_list: Vec<String> = st
         .open_list
         .iter()
@@ -190,6 +205,7 @@ fn write(
         for id in renamed {
             let to = match crate::rulefiles::list::joins(&id) {
                 true => &mut unsealed,
+                false if gone.contains(&id) => &mut ids_alone,
                 false => &mut entries,
             };
             if !to.contains(&id) {
@@ -198,13 +214,17 @@ fn write(
         }
     }
     if counted != Counts::Yes {
-        (changes, entries, unsealed) = Default::default();
+        (changes, entries, unsealed, ids_alone) = Default::default();
     }
     changes.extend(st.shown_gone.iter().cloned());
-    if changes.is_empty() && entries.is_empty() && unsealed.is_empty() {
+    let nothing = changes.is_empty() && entries.is_empty() && unsealed.is_empty();
+    if nothing && ids_alone.is_empty() {
         return Ok(counted);
     }
     let mut line = list_shown(&changes, &entries, &unsealed);
+    if !ids_alone.is_empty() {
+        line["without_text"] = serde_json::json!(ids_alone);
+    }
     if !session.is_empty() {
         line["session"] = serde_json::json!(session);
     }

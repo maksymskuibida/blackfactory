@@ -80,10 +80,16 @@ fn named_everywhere(fx: &Fx, token: &str, receipt: &serde_json::Value, gap: &str
     assert!(again.brief.contains(gap) && again.gaps[0].contains(gap), "{}", again.brief);
 }
 
+/// The name of a check that runs a line of the shell. Nobody can register such a one; the checkout does not ask.
+fn check(fx: &Fx, line: &str) -> String {
+    let name = format!("check-{}", &bf::util::sha256_hex(line.as_bytes())[..8]);
+    registered(&fx.project(), &name, &["sh", "-c", line]);
+    name
+}
+
 /// The receipt of one run of a line of the shell.
 fn run(fx: &Fx, token: &str, line: &str) -> serde_json::Value {
-    let args = ["verify", "run", "--json", "--token", token, "check", "--", "sh", "-c", line];
-    fx.must(&args).json()
+    fx.must(&["verify", "run", "--json", "--token", token, &check(fx, line)]).json()
 }
 
 fn holds(fx: &Fx, token: &str, line: &str) {
@@ -137,8 +143,7 @@ fn the_runs_of_one_verification_share_a_checkout_and_changed_files_go() {
     assert!(kept(&fx).is_empty(), "a start makes none");
     holds(&fx, &token, "echo 1 > built");
     holds(&fx, &token, "test -f built");
-    let args = ["verify", "run", "--token", &token, "x", "--", "sh", "-c", "echo 1 > new"];
-    let o = fx.refused(&args);
+    let o = fx.refused(&["verify", "run", "--token", &token, &check(&fx, "echo 1 > new")]);
     assert!(o.stderr.contains("changed the files"), "{}", o.stderr);
     holds(&fx, &token, "test ! -e new && test ! -e built");
     // A commit that a run made there does not stay either.
@@ -211,7 +216,7 @@ fn a_checkout_in_use_stays_and_an_old_one_of_another_intent_goes() {
     let place = kept(&fx).remove(0);
     fs::remove_dir_all(&place).unwrap();
     std::os::unix::fs::symlink(&fx.root, &place).unwrap();
-    let o = fx.refused(&["verify", "run", "--token", &token, "x", "--", "true"]);
+    let o = fx.refused(&["verify", "run", "--token", &token, &check(&fx, "true")]);
     assert!(o.stderr.contains("is taken by"), "{}", o.stderr);
 }
 
@@ -347,8 +352,8 @@ fn files_of_git_lfs_come_from_the_store_and_a_missing_one_is_named() {
     holds(&fx, &token, &same);
     // Written again with the same content, git has to read it anew, and it is no edit.
     holds(&fx, &token, "cp 'a b.bin' x && cat x > 'a b.bin' && rm x && test -z \"$(git status --porcelain)\"");
-    let args = ["verify", "run", "--token", &token, "x", "--", "sh", "-c", "echo 1 >> 'a b.bin'"];
-    assert!(fx.refused(&args).stderr.contains("changed the files"));
+    let adds = check(&fx, "echo 1 >> 'a b.bin'");
+    assert!(fx.refused(&["verify", "run", "--token", &token, &adds]).stderr.contains("changed the files"));
     holds(&fx, &token, &same);
     fs::remove_file(&kept).unwrap();
     let token = start(&fx);
@@ -405,8 +410,9 @@ fn a_filter_of_the_repositorys_own_settings_works_in_the_checkout() {
 fn a_failing_check_behind_a_shell_word_is_refused_or_keeps_its_exit() {
     let fx = with_design(Fx::light_intent());
     let token = start(&fx);
-    for word in ["|", "||", ";", "&&", "&"] {
-        let o = fx.refused(&["verify", "run", "--token", &token, "x", "--", "false", word, "true"]);
+    for (i, word) in ["|", "||", ";", "&&", "&"].iter().enumerate() {
+        registered(&fx.project(), &format!("x{i}"), &["false", word, "true"]);
+        let o = fx.refused(&["verify", "run", "--token", &token, &format!("x{i}")]);
         assert!(o.stderr.contains(&format!("`{word}`")), "{}", o.stderr);
     }
     assert!(bf::evidence::load_receipts(&fx.project()).unwrap().is_empty());
@@ -419,10 +425,15 @@ fn a_failing_check_behind_a_shell_word_is_refused_or_keeps_its_exit() {
 #[test]
 fn a_failed_run_of_the_same_check_is_shown_beside_the_proof() {
     let fx = with_design(Fx::light_intent());
+    ignore(&fx, "built");
     let token = start(&fx);
-    let bad = run(&fx, &token, "exit 1")["id"].as_str().unwrap().to_string();
-    let good = run(&fx, &token, "true")["id"].as_str().unwrap().to_string();
-    let late = run(&fx, &token, "exit 1")["id"].as_str().unwrap().to_string();
+    // One check, whose end hangs on what another run built.
+    let check = || run(&fx, &token, "test -f built")["id"].as_str().unwrap().to_string();
+    let bad = check();
+    holds(&fx, &token, "echo 1 > built");
+    let good = check();
+    holds(&fx, &token, "rm built");
+    let late = check();
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("results.md");
     fs::write(&file, format!("- N-1 | pass | It loads.\n  receipts: {good}\n")).unwrap();

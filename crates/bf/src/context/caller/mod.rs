@@ -94,6 +94,13 @@ pub fn ident_of(args: &Args) -> Option<String> {
             let hash = util::sha256_hex(says.as_bytes());
             return Some(format!("{word} {sub} {}", &hash[..16]));
         }
+        // The pass is for these very words, so that no other command is registered on it. What the shell changes in them
+        // before the command reads them gives another hash, and then the caller is not known.
+        ("check", _) => {
+            let says = json!([flag("repo"), args.rest]).to_string();
+            let hash = util::sha256_hex(says.as_bytes());
+            return Some(format!("{word} {sub} {} {}", at(2), &hash[..16]));
+        }
         ("hooks", "setter") | ("cleanup", "add") => vec![at(2), at(3)],
         ("hooks", "remove") | ("duty" | "job", _) | ("cleanup", "done" | "stays") => {
             vec![at(2), if sub == "prove" { flag("file") } else { "" }]

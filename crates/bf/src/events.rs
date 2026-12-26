@@ -24,7 +24,7 @@ pub use crate::log::load::{
 pub(crate) use crate::log::load::{log_from_bytes_with, seals_of, whole_text};
 #[cfg(feature = "test_seam")]
 pub use crate::log::probe;
-pub(crate) use crate::log::seals::{good_lines, lines_that_hold, Seals};
+pub(crate) use crate::log::seals::{good_lines, lines_that_hold};
 pub use crate::log::tail::{load_tail, CachedHead, Tail, TailRead};
 pub(crate) use crate::log::taking::{commits_named, kept_of};
 pub use crate::log::taking::{DAMAGED, REPLACED, REPLACED_AT, TAKEN, TAKING, UNSEALED};

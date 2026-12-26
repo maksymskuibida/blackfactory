@@ -20,7 +20,9 @@ fn in_main_checkout(file: &Path) -> Option<PathBuf> {
     if !top.join(".git").is_file() {
         return None;
     }
-    let main = store::main_root_from_gitdir(&store::git_dir_of(top)?)?;
+    let git = store::git_dir_of(top)?;
+    let main = store::git_folder::main_of_gitdir(&git);
+    let main = main.or_else(|| store::main_root_from_gitdir(&git))?;
     Some(main.join(file.strip_prefix(top).ok()?))
 }
 

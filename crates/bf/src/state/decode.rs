@@ -9,8 +9,12 @@ use super::flow::{
 };
 use super::said::{Again, Said};
 use super::snapshot::from_json;
-use crate::flow::decide::{abandoned_entry, in_ranges, Act, Ev, Shown, VerdictKind, VerifyItem};
+use crate::flow::decide::{
+    abandoned_entry, in_ranges, Act, Ev, GateKind, Shown, VerdictKind, VerifyItem,
+};
+use crate::log::kinds::flow::CHECKS;
 use crate::log::kinds::{Flow, Human, Name, Verify};
+use crate::store::accepted::RAW;
 use crate::strings::t;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,6 +46,7 @@ pub fn decode_with(
         }
         reader.take(at, seq, ev);
     }
+    reader.leave_out_old_proof();
     let Reader { mut out, hides, .. } = reader;
     // Whatever a caller adds comes after all of it, and knows it.
     if !hides.is_empty() {
@@ -100,6 +105,11 @@ struct Reader<'a> {
     moved: BTreeMap<u64, Vec<(u64, u64)>>,
     /// The lines that the line in hand did not know.
     hides: Vec<(u64, u64)>,
+    /// The records of an engine that let a verifier bring its own commands: the place of each among the events, and which
+    /// of its items rest on receipts.
+    old_records: Vec<(usize, Vec<bool>)>,
+    /// How many events there were at the last yes of the human to a final gate.
+    final_yes: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -114,6 +124,23 @@ impl<'a> Reader<'a> {
             opened_at: BTreeMap::new(),
             moved: BTreeMap::new(),
             hides: Vec::new(),
+            old_records: Vec::new(),
+            final_yes: 0,
+        }
+    }
+
+    /// Receipts of commands that a verifier brought prove nothing for a final gate that waits. What the human approved on
+    /// such a record stays as it is.
+    fn leave_out_old_proof(&mut self) {
+        for (at, rests) in &self.old_records {
+            if *at < self.final_yes {
+                continue;
+            }
+            if let Some(Ev::VerifyRecorded { items, .. }) = self.out.events.get_mut(*at) {
+                for (item, _) in items.iter_mut().zip(rests).filter(|(_, rests)| **rests) {
+                    item.receipts_ok = false;
+                }
+            }
         }
     }
 
@@ -155,6 +182,7 @@ impl<'a> Reader<'a> {
                 Name::Spaces(_)
                 | Name::Hooks(_)
                 | Name::Duties(_)
+                | Name::Checks(_)
                 | Name::Sync(_)
                 | Name::RuleFiles(_)
                 | Name::OldRun(_)
@@ -220,8 +248,9 @@ impl<'a> Reader<'a> {
                 entry: key("entry"),
             }),
             Flow::PolicyNoticed => {
-                // A line of an older engine, or about a very large text, holds the hash alone. What is not known is not shown.
-                let now = s(ev, "text").to_string();
+                // A line of an older engine, or about a very large text, holds the hash alone, which then stands for the text.
+                let hash = || [RAW, s(ev, "hash")].concat();
+                let now = ev["text"].as_str().map_or_else(hash, str::to_string);
                 let was = std::mem::replace(&mut self.policy, now.clone());
                 let text = EntryText {
                     kind: "policy".into(),
@@ -347,6 +376,10 @@ impl<'a> Reader<'a> {
                 caution: s(ev, "caution").to_string(),
             };
             self.out.said.insert(gate.clone(), said);
+            let is_final = |o: &Opened| o.gate == *gate && o.kind == GateKind::Final;
+            if self.out.opened.iter().any(is_final) {
+                self.final_yes = self.out.events.len();
+            }
         }
         if human {
             self.out.approved_texts.extend(approved_texts(ev));
@@ -370,6 +403,10 @@ impl<'a> Reader<'a> {
         };
         let content = || content_from_json(&ev["content"]);
         let key = |field: &str| s(ev, field).to_string();
+        if kind == Verify::Recorded && ev.get(CHECKS).is_none() {
+            let rests = items_of(ev, |i| !strings_of(i, "receipts").is_empty());
+            self.old_records.push((self.out.events.len(), rests));
+        }
         let event = match kind {
             Verify::Started => Ev::VerifyStarted {
                 n,

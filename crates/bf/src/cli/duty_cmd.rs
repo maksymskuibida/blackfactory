@@ -14,6 +14,7 @@ use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
 use crate::util;
+use crate::verify::checks;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -86,7 +87,7 @@ fn append(
     kind: &str,
     name: &str,
     set: bool,
-    make: &dyn Fn(&Book) -> Value,
+    make: &dyn Fn(&Book) -> R<Value>,
 ) -> R<()> {
     {
         let mut log = guards::intent_log(cx, &t("lock.step.write_run_log", &[]))?;
@@ -97,7 +98,7 @@ fn append(
             (false, false) => return Err(no(args, "unknown", &[("name", name)])),
             _ => {}
         }
-        log.append(vec![Item::new(kind, make(&book))])?;
+        log.append(vec![Item::new(kind, make(&book)?)])?;
     }
     duties::renew_quick(cx);
     Ok(())
@@ -109,21 +110,29 @@ fn add(args: &Args, cx: &mut Cx, asker: &Asker) -> R<()> {
     let given = args.flag("proof").unwrap_or("");
     let proof = Proof::named(given).ok_or_else(|| no(args, "proof", &[("given", given)]))?;
     let why = why_of(args)?;
-    let command = args.flag("command").unwrap_or("").trim().to_string();
-    let firm = args.has("firm");
-    if proof != Proof::Check && !command.is_empty() {
-        return Err(no(args, "command_of_file", &[("proof", proof.word())]));
+    if args.flag("command").is_some() {
+        return Err(no(args, "command", &[("name", &name)]));
     }
-    if proof == Proof::Check && firm && command.is_empty() {
-        return Err(no(args, "firm_command", &[("name", &name)]));
+    let check = args.flag("check").unwrap_or("").trim().to_string();
+    let firm = args.has("firm");
+    if proof != Proof::Check && !check.is_empty() {
+        return Err(no(args, "check_of_file", &[("proof", proof.word())]));
+    }
+    if proof == Proof::Check && firm && check.is_empty() {
+        return Err(no(args, "firm_check", &[("name", &name)]));
     }
     let setter = asker.may_set(cx, args.flag("quote"), &Act::Set(&[&name]))?;
     let mut line = json!({
-        "name": name, "scope": scope, "proof": proof, "firm": firm, "why": why, "command": command,
+        "name": name, "scope": scope, "proof": proof, "firm": firm, "why": why, "check": check,
         "what": duties::what(&name, firm, proof, &scope),
     });
     setter.put(&mut line);
-    append(args, cx, DUTY_ADDED, &name, true, &|_| line.clone())?;
+    append(args, cx, DUTY_ADDED, &name, true, &|book| {
+        if !check.is_empty() {
+            checks::standing(&book.checks, &check)?;
+        }
+        Ok(line.clone())
+    })?;
     out(args, &json!({"name": name, "firm": firm}), || {
         let firm = t(
             if firm {
@@ -159,7 +168,7 @@ fn drop_one(args: &Args, cx: &mut Cx, asker: &Asker) -> R<()> {
         let duty = was.map(|d| d.line.clone());
         let mut line = json!({"name": name, "why": why, "what": what, "duty": duty});
         setter.put(&mut line);
-        line
+        Ok(line)
     })?;
     out(args, &json!({"dropped": name}), || {
         t("duties.dropped", &[("name", &name)])
@@ -180,9 +189,9 @@ fn list(args: &Args, cx: &mut Cx) -> R<()> {
             let set_by = setters::said_by(by, !d.line["word"].is_null());
             let value = json!({
                 "name": d.name, "scope": d.scope, "firm": d.firm, "proof": d.proof, "why": d.why,
-                "command": d.command, "set_by": set_by, "at": d.line["at"], "proofs": proofs,
+                "command": d.command, "check": d.check, "set_by": set_by, "at": d.line["at"], "proofs": proofs,
             });
-            (value, shown(&p, d, &set_by, &proofs))
+            (value, shown(&p, &book, d, &set_by, &proofs))
         })
         .collect();
     let value = json!({
@@ -199,7 +208,7 @@ fn list(args: &Args, cx: &mut Cx) -> R<()> {
     Ok(())
 }
 
-fn shown(p: &Project, d: &Duty, set_by: &str, proofs: &[String]) -> String {
+fn shown(p: &Project, book: &Book, d: &Duty, set_by: &str, proofs: &[String]) -> String {
     let head = t(
         "duties.list.line",
         &[
@@ -223,6 +232,12 @@ fn shown(p: &Project, d: &Duty, set_by: &str, proofs: &[String]) -> String {
         ],
     );
     let mut lines = vec![crate::reader::mark(p, &head)];
+    if !d.check.is_empty() {
+        lines.push(match checks::standing(&book.checks, &d.check) {
+            Ok(check) => t("duties.list.check", &[("said", &checks::said(p, check))]),
+            Err(_) => t("duties.list.check_open", &[("check", &d.check)]),
+        });
+    }
     if !d.command.is_empty() {
         lines.push(t("duties.list.command", &[("command", &d.command)]));
     }
@@ -249,20 +264,41 @@ fn run(args: &Args, cx: &mut Cx, told: Option<Who>) -> R<()> {
             &[("name", name), ("proof", duty.proof.word())],
         ));
     }
-    let argv = match (duty.command.as_str(), args.rest.as_slice()) {
-        ("", []) => return Err(no(args, "no_command", &[("name", name)])),
-        ("", given) => given.to_vec(),
-        (named, []) => duties::argv_of(named),
-        (named, _) => {
-            return Err(no(
-                args,
-                "own_command",
-                &[("name", name), ("command", named)],
-            ))
-        }
+    let reader = crate::reader::is_reader(&p);
+    // A machine without the key cannot tell who registered a command, so there it is written out on the line.
+    let is_kept = !(duty.check.is_empty() && duty.command.is_empty());
+    if reader && is_kept && args.rest.is_empty() {
+        let at = super::job_cmd::naming_here(args);
+        let form = duties::typed(&p, &book, &duty, &at, args.flag("repo"));
+        let list = t("duties.how.list", &[("at", &at)]);
+        let of = match duty.check.as_str() {
+            "" => name,
+            check => check,
+        };
+        return Err(from_key(
+            "checks.no.no_key",
+            &[("name", of), ("form", &form), ("list", &list)],
+        ));
+    }
+    let check = match duty.check.as_str() {
+        "" => None,
+        _ if reader => None,
+        check => Some(checks::standing(&book.checks, check)?),
     };
-    let place = super::verify::place_of(&p, args.flag("repo"))
-        .map_err(|_| no(args, "which_repo", &[("name", name)]))?;
+    let own = |named: &str| no(args, "own_command", &[("name", name), ("command", named)]);
+    let argv = match (check, duty.command.as_str(), args.rest.as_slice()) {
+        (Some(c), _, []) if args.flag("repo").is_none() => c.argv.clone(),
+        (Some(c), _, _) => return Err(own(&c.command())),
+        (None, "", []) => return Err(no(args, "no_command", &[("name", name)])),
+        (None, "", given) => given.to_vec(),
+        (None, _, given) if reader => given.to_vec(),
+        (None, named, []) => duties::argv_of(named),
+        (None, named, _) => return Err(own(named)),
+    };
+    let repo = check.map_or(args.flag("repo"), |c| Some(c.repo.as_str()));
+    let place =
+        super::verify::place_of(&p, repo).map_err(|_| no(args, "which_repo", &[("name", name)]))?;
+    checks::may_run(&p, name, &argv, &place.dir, &crate::guard::no_to)?;
     let by = told.as_ref().map(setters::name).unwrap_or_default();
     let ask = FreeRun {
         name,
@@ -274,7 +310,10 @@ fn run(args: &Args, cx: &mut Cx, told: Option<Who>) -> R<()> {
         made: None,
         by: &by,
     };
-    let v = free::run_for_duty(cx, &ask, &duty)?;
+    // Without the guard's word the environment still names the session, and nobody says which agent of it runs this.
+    let found_in = args.ctx.as_ref().and_then(|c| c.session_id.clone());
+    let ran_in = found_in.filter(|_| told.is_none()).unwrap_or_default();
+    let v = free::run_for_duty(cx, &ask, &duty, check, &ran_in)?;
     duties::renew_quick(cx);
     out(args, &v, || {
         let exit = v["exit"].to_string();
@@ -285,7 +324,8 @@ fn run(args: &Args, cx: &mut Cx, told: Option<Who>) -> R<()> {
             "duties.ran.failed"
         };
         let mut said = t(key, &[("id", id), ("name", name), ("exit", &exit)]);
-        if crate::reader::is_reader(&p) {
+        said.push_str(&duties::ran_where(&v, &place.dir));
+        if reader {
             said.push_str(&t("duties.ran.unsealed", &[]));
         }
         said
@@ -366,7 +406,7 @@ fn prove(args: &Args, cx: &mut Cx, told: Option<Who>) -> R<()> {
     if crate::reader::is_reader(&p) {
         duties::note(&p, &line)?;
     } else {
-        append(args, cx, DUTY_PROVED, name, false, &|_| line.clone())?;
+        append(args, cx, DUTY_PROVED, name, false, &|_| Ok(line.clone()))?;
     }
     out(
         args,

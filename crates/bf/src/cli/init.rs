@@ -11,6 +11,14 @@ use std::path::Path;
 pub(crate) fn cmd_init(args: &Args) -> R<()> {
     // From a git worktree's copy of a workspace, the workspace is the main checkout's.
     let dir = crate::store::layout::as_in_main(&fs::canonicalize(start_dir(args))?);
+    // Such a project would be refused by every other command, so nothing of it is written.
+    if let Some((tree, common)) = crate::store::layout::tree_without_main(&dir) {
+        let (tree, common) = (tree.to_string_lossy(), common.to_string_lossy());
+        return Err(crate::refusal::from_key(
+            "layout.init_no_main_checkout",
+            &[("tree", &tree), ("common", &common)],
+        ));
+    }
     let workspace = args.has("workspace");
     // A workspace is a folder of its own that holds the factory and points at code repositories; it is
     // normally a private git repository, and gets one here if it is not one yet.
@@ -62,6 +70,10 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
     let gi = dir.join(".gitignore");
     let ignored = crate::store::bytes_of(&gi)?.unwrap_or_default();
     let ignored = String::from_utf8_lossy(&ignored).into_owned();
+    let main = match existed {
+        true => MainBranch::default(),
+        false => main_branch(&dir, workspace)?,
+    };
     for d in folders {
         fs::create_dir_all(d)?;
     }
@@ -74,17 +86,12 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| "project".into())
         });
-        let main = if workspace {
-            "main".to_string()
-        } else {
-            gitx::current_branch(&dir).unwrap_or_else(|| "main".into())
-        };
         let cfg = crate::strings::t(
             "cli.init.config_file",
             &[
                 ("project", &toml::Value::String(name).to_string()),
                 ("project_id", &project_id),
-                ("main", &toml::Value::String(main).to_string()),
+                ("main", &toml::Value::String(main.name).to_string()),
             ],
         );
         fs::write(crate::store::layout::config_file(&dir), cfg)?;
@@ -110,7 +117,7 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
         crate::store::add_lines(&gi, &[".bf/".to_string()])?;
     }
     if empty {
-        return finish_empty(args, &dir, from_elsewhere);
+        return finish_empty(args, &dir, from_elsewhere, main.detached);
     }
     let mut p = Project::discover_workspace(&dir)?;
     // A project with no flat first intent, or with one of the old flow, has no log of its own to put right.
@@ -124,7 +131,7 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
         p.reload_policy()?;
         p.write_guard()?;
         let _ = p.ensure_excludes()?;
-        said(args, &p, existed, new_key && key_made);
+        said(args, &p, new_key && key_made);
         return Ok(());
     }
     // The state folder, outside the project tree, owner only: the key and the log head.
@@ -143,8 +150,125 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
     p.write_guard()?;
     // A workspace whose code repositories live inside it keeps them out of its own git repository.
     let _ = p.ensure_excludes()?;
-    said(args, &p, existed, new_key && key_made);
+    said(args, &p, new_key && key_made);
     Ok(())
+}
+
+/// The main branch that a new project's settings name, and the line about it when no branch is checked out.
+#[derive(Default)]
+struct MainBranch {
+    name: String,
+    detached: Option<String>,
+}
+
+/// The checked-out branch, and `main` for a workspace, whose own branch is not built on. On a detached head it is `main`
+/// where that points at this commit, here or on the remote, then another local branch there, then one of the remote,
+/// else `main`. The line says which.
+fn main_branch(dir: &Path, workspace: bool) -> R<MainBranch> {
+    const USUAL: &str = "main";
+    if let Some(now) = gitx::current_branch(dir) {
+        return Ok(MainBranch {
+            name: if workspace { USUAL.into() } else { now },
+            detached: None,
+        });
+    }
+    let (name, why) = match workspace {
+        true => (
+            USUAL.into(),
+            usual_name(dir, USUAL, "cli.init.detached.workspace", &[]),
+        ),
+        false => branch_of_this_commit(dir, USUAL)?,
+    };
+    let line = crate::strings::t("cli.init.detached.line", &[("main", &name), ("why", &why)]);
+    Ok(MainBranch {
+        name,
+        detached: Some(line),
+    })
+}
+
+/// The branch that a detached head takes, and why.
+fn branch_of_this_commit(dir: &Path, usual: &str) -> R<(String, String)> {
+    let local = branches_here(dir, "refs/heads/")?;
+    let remote = gitx::remote_of(dir).unwrap_or_default();
+    let there = match remote.is_empty() {
+        true => Vec::new(),
+        false => branches_here(dir, &["refs/remotes", &remote, ""].join("/"))?,
+    };
+    let is_usual = |b: &&String| *b == usual;
+    let (name, of_remote) = if let Some(b) = local.iter().find(is_usual) {
+        (b, false)
+    } else if let Some(b) = there.iter().find(is_usual) {
+        (b, true)
+    } else if let Some(b) = local.first() {
+        (b, false)
+    } else if let Some(b) = there.first() {
+        (b, true)
+    } else {
+        // Two remotes and no `origin`: their branches may stand here, and none of them can be taken.
+        let any = branches_here(dir, "refs/remotes/")?;
+        let key = if any.is_empty() {
+            "cli.init.detached.none"
+        } else {
+            "cli.init.detached.unclear"
+        };
+        return Ok((usual.into(), usual_name(dir, usual, key, &any)));
+    };
+    let mut others: Vec<String> = local.iter().filter(|b| *b != name).cloned().collect();
+    if of_remote {
+        let more = there.iter().filter(|b| *b != name);
+        others.extend(more.map(|b| [remote.as_str(), b].join("/")));
+    }
+    let others = match others.is_empty() {
+        true => String::new(),
+        false => crate::strings::t(
+            "cli.init.detached.others",
+            &[("branches", &quoted(&others))],
+        ),
+    };
+    let key = match of_remote {
+        false => "cli.init.detached.local",
+        // The remote's branch may have a local one of its name that stands elsewhere.
+        true if gitx::branch_exists(dir, name) => "cli.init.detached.remote_moved",
+        true => "cli.init.detached.remote",
+    };
+    let vars = [("main", name), ("remote", &remote), ("others", &others)];
+    let why = crate::strings::t(key, &vars.map(|(k, v)| (k, v.as_str())));
+    Ok((name.clone(), why))
+}
+
+/// Why the usual name is written, and whether there is a local branch of that name.
+fn usual_name(dir: &Path, usual: &str, why: &str, branches: &[String]) -> String {
+    let there = match gitx::branch_exists(dir, usual) {
+        true => "cli.init.detached.exists",
+        false => "cli.init.detached.missing",
+    };
+    let why = crate::strings::t(why, &[("branches", &quoted(branches))]);
+    let there = crate::strings::t(there, &[("main", usual)]);
+    [why, there].join(", ")
+}
+
+fn quoted(names: &[String]) -> String {
+    let each: Vec<String> = names.iter().map(|b| ["`", b, "`"].concat()).collect();
+    each.join(", ")
+}
+
+/// The branches under `prefix` that point at the checked-out commit, by name. A remote's `HEAD` is no branch.
+fn branches_here(dir: &Path, prefix: &str) -> R<Vec<String>> {
+    let refs = gitx::must(
+        dir,
+        &[
+            "for-each-ref",
+            "--points-at=HEAD",
+            "--format=%(refname)",
+            prefix,
+        ],
+    )?;
+    let of_remote = prefix.starts_with("refs/remotes/");
+    let names = refs.lines().filter_map(|l| l.trim().strip_prefix(prefix));
+    Ok(names
+        .filter(|n| !(of_remote && (*n == "HEAD" || n.ends_with("/HEAD"))))
+        .map(|n| n.to_string())
+        .collect())
 }
 
 /// Write the settings and the policy of a new project. A file that is there already stays as it is.
@@ -177,8 +301,8 @@ fn note_programs(p: &Project, from_elsewhere: bool) -> R<()> {
 }
 
 /// The end of `bf init` for a new project of the one flow: the state folder with the key, the first line of
-/// the workspace's log and the guard table. No intent is made.
-fn finish_empty(args: &Args, dir: &Path, from_elsewhere: bool) -> R<()> {
+/// the workspace's log and the guard table. No intent is made. `detached` is the line about a detached head.
+fn finish_empty(args: &Args, dir: &Path, from_elsewhere: bool, detached: Option<String>) -> R<()> {
     let mut p = Project::discover_workspace(dir)?;
     note_programs(&p, from_elsewhere)?;
     p.ensure_state()?;
@@ -194,24 +318,33 @@ fn finish_empty(args: &Args, dir: &Path, from_elsewhere: bool) -> R<()> {
     p.write_guard()?;
     // A workspace whose code repositories live inside it keeps them out of its own git repository.
     let _ = p.ensure_excludes()?;
-    said(args, &p, false, false);
+    let mut answer = initialised(&p, true);
+    if let Some(line) = &detached {
+        answer["detached"] = json!({"main_branch": p.config.main_branch, "says": line});
+    }
+    out(args, &answer, || {
+        let done = crate::strings::t("cli.init.initialised", &[("project", &p.config.project)]);
+        match &detached {
+            Some(line) => format!("{done}\n{line}"),
+            None => done,
+        }
+    });
     Ok(())
 }
 
-fn said(args: &Args, p: &Project, existed: bool, new_key: bool) {
-    out(
-        args,
-        &json!({"initialised": !existed, "root": p.root.to_string_lossy(), "project": p.config.project}),
-        || {
-            if new_key && existed {
-                crate::strings::t("reader.init.new_key", &[])
-            } else if existed {
-                crate::strings::t("cli.init.refreshed", &[])
-            } else {
-                crate::strings::t("cli.init.initialised", &[("project", &p.config.project)])
-            }
-        },
-    );
+fn initialised(p: &Project, new: bool) -> serde_json::Value {
+    json!({"initialised": new, "root": p.root.to_string_lossy(), "project": p.config.project})
+}
+
+/// The answer for a project that was there already.
+fn said(args: &Args, p: &Project, new_key: bool) {
+    out(args, &initialised(p, false), || {
+        let key = match new_key {
+            true => "reader.init.new_key",
+            false => "cli.init.refreshed",
+        };
+        crate::strings::t(key, &[])
+    });
 }
 
 /// While the variable holds a key, no key file is written for a project that exists: the file would win over the

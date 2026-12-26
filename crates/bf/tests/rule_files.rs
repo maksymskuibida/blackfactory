@@ -108,6 +108,39 @@ impl Rules {
     }
 }
 
+/// The human changes a line of the policy between two turns, sees the change on the list and keeps it.
+pub fn policy_kept_by_the_human(fx: &Fx, from: &str, to: &str) {
+    let ran = |o: Out| {
+        assert_eq!(o.code, 0, "{}", o.all());
+        o
+    };
+    let payload = json!({"session_id": SESSION, "cwd": fx.root}).to_string();
+    let turn = |event: &str| ran(fx.bf_stdin(&fx.root, &["hook", event], &payload));
+    // A reminder at the end of a turn holds the first stop back, and the second one ends the turn.
+    let ends = || {
+        if turn("stop").stdout.contains("\"block\"") {
+            assert!(!turn("stop").stdout.contains("\"block\""));
+        }
+    };
+    turn("prompt");
+    ends();
+    fx.set_policy(from, to);
+    turn("prompt");
+    ran(fx.shows(&["decision", "list"]));
+    let open = fx.must(&["decision", "list", "--json"]).json()["open"].clone();
+    let is_it = |r: &&Value| {
+        let of = |key: &str| r[key].as_str().unwrap_or("").to_string();
+        of("id").starts_with("RC-") && of("what").contains("policy.toml")
+    };
+    let row = open.as_array().unwrap().iter().find(is_it);
+    let row = row.unwrap_or_else(|| panic!("no change of the policy on the list: {open}"));
+    let id = row["id"].as_str().unwrap();
+    let words = format!("Keep {id}.");
+    ran(fx.human(&words));
+    fx.must(&["word", "--quote", &words, "--keep", id]);
+    ends();
+}
+
 #[test]
 fn the_first_sight_accepts_the_files_as_they_stand_and_one_entry_lists_them() {
     let r = rules();
@@ -1516,17 +1549,111 @@ fn design_page(r: &Rules) -> String {
     fs::read_to_string(opened["data_json"].as_str().unwrap()).unwrap()
 }
 
-/// A log only grows, so a very large text does not go into it. The question about the edit stays.
+/// A policy text that is larger than the log keeps. `line` tells one from another.
+fn very_large(line: &str) -> String {
+    format!("# Policy\n\n{WAY}{}", format!("{line}\n").repeat(20_000))
+}
+
+/// The page fact `k` with this text.
+fn fact(k: &str, text: &str) -> Value {
+    json!({"k": k, "value": text})
+}
+
+/// A log only grows, so a very large text does not go into it. The question about the edit shows it from the file.
 #[test]
-fn a_very_large_policy_is_noticed_by_its_hash_alone() {
+fn a_very_large_policy_is_noticed_by_its_hash_and_the_question_shows_the_file() {
     let r = Rules { fx: Fx::new_real().light() };
-    r.write("factory/policy.md", &format!("# Policy\n\n{WAY}{}", "One more line.\n".repeat(20_000)));
+    let large = very_large("One more line.");
+    r.write("factory/policy.md", &large);
     let page = design_page(&r);
-    assert!(on_page(&page, "P-1")["facts"].is_null(), "the page holds the text");
+    assert!(on_page(&page, "P-1")["facts"] == json!([fact("now", &large)]), "the page lacks the text");
     let lines = r.fx.intent_log_lines();
     let noticed: Vec<&Value> = lines.iter().filter(|l| l["kind"] == "policy.noticed").collect();
     assert_eq!(noticed.len(), 1);
     assert!(noticed[0]["hash"].is_string() && noticed[0]["text"].is_null());
+}
+
+#[test]
+fn an_edit_that_makes_the_policy_very_large_shows_the_text_before_and_all_of_the_new_one() {
+    let r = Rules { fx: Fx::new_real().light() };
+    let (small, large) = (format!("# Policy\n\n{WAY}"), very_large("One more line."));
+    r.starts();
+    r.write("factory/policy.md", &small);
+    r.fx.must(&["next"]);
+    r.write("factory/policy.md", &large);
+    let page = design_page(&r);
+    let shown = on_page(&page, "P-2");
+    let names: Vec<&Value> = shown["facts"].as_array().unwrap().iter().map(|f| &f["k"]).collect();
+    assert_eq!(names, ["before", "now"]);
+    assert!(shown["facts"] == json!([fact("before", &small), fact("now", &large)]));
+    assert!(shown["text"].as_str().unwrap().contains("section on the way of building"));
+}
+
+/// Of a very large text that the file does not hold any more nothing but the hash is left. The question says so.
+#[test]
+fn a_very_large_policy_text_that_is_gone_is_said_to_be_gone() {
+    let r = Rules { fx: Fx::new_real().light() };
+    let small = format!("# Policy\n\n{WAY}");
+    r.starts();
+    r.write("factory/policy.md", &very_large("One more line."));
+    r.fx.must(&["next"]);
+    r.write("factory/policy.md", &small);
+    let page = design_page(&r);
+    let first = on_page(&page, "P-1")["facts"].clone();
+    assert_eq!(first[0]["k"], "now");
+    let gone = first[0]["value"].as_str().unwrap();
+    let later = " The entry P-2 on this list is about a later edit.";
+    let gone = gone.strip_suffix(later).unwrap_or_else(|| panic!("{gone}"));
+    assert!(gone.starts_with("This text cannot be shown."), "{gone}");
+    assert_eq!(on_page(&page, "P-2")["facts"], json!([fact("before", gone), fact("now", &small)]));
+}
+
+/// With no newer entry on the list, the question names none. Before the first turn no text is accepted, so a file that is
+/// gone or no text makes no entry.
+#[test]
+fn a_very_large_policy_text_that_is_gone_names_no_entry_that_is_not_on_the_list() {
+    let gone_alone = |hooks: bool, change: &dyn Fn(&Rules)| {
+        let r = Rules { fx: Fx::new_real().light() };
+        if hooks {
+            r.starts();
+        }
+        r.write("factory/policy.md", &very_large("One more line."));
+        r.fx.must(&["next"]);
+        change(&r);
+        let page = design_page(&r);
+        let said = on_page(&page, "P-1")["facts"][0]["value"].as_str().unwrap().to_string();
+        assert!(said.ends_with("and it is not the policy text in force."), "{said}");
+    };
+    gone_alone(false, &|r| fs::remove_file(r.path("factory/policy.md")).unwrap());
+    gone_alone(false, &|r| fs::write(r.path("factory/policy.md"), [0u8, 159, 146, 150]).unwrap());
+    gone_alone(true, &|r| {
+        r.write("factory/policy.md", &format!("# Policy\n\n{WAY}"));
+        r.shows_the_list();
+        r.fx.must(&["policy"]);
+        r.fx.must(&["next"]);
+        let o = r.word("Keep P-2.", &["--keep", "P-2"]);
+        assert_eq!(o.code, 0, "{}", o.all());
+    });
+}
+
+#[test]
+fn a_policy_that_is_empty_at_its_first_edit_is_said_to_be_empty() {
+    let r = Rules { fx: Fx::new_real().light() };
+    r.write("factory/policy.md", "");
+    let page = design_page(&r);
+    assert_eq!(on_page(&page, "P-1")["facts"], json!([fact("now", "The policy file was empty at this edit.")]));
+}
+
+#[test]
+fn a_policy_that_was_emptied_is_said_to_be_empty() {
+    let r = Rules { fx: Fx::new_real().light() };
+    let text = format!("# Policy\n\n{WAY}");
+    r.write("factory/policy.md", &text);
+    r.fx.must(&["next"]);
+    r.write("factory/policy.md", "");
+    let page = design_page(&r);
+    let empty = fact("now", "The policy file was empty at this edit.");
+    assert_eq!(on_page(&page, "P-2")["facts"], json!([fact("before", &text), empty]));
 }
 
 #[test]

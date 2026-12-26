@@ -1,20 +1,24 @@
-//! A sync while another branch than the state's is checked out, or none. The lines of the logs here go to the state branch
+//! A sync while another branch than the state's is checked out, or none and a file is in the
+//! way of using that one. The lines of the logs here go to the state branch
 //! and are joined there as those of a waiting branch are, with the same checks. The logs here become the joined ones, so
 //! this machine goes on where it is and gives no line up. Nothing is committed on the branch checked out, and no other
 //! file of it is carried: the report names those of the factory that differ.
 
+use super::report::Short;
 use super::sides::{begins, is_history};
 use super::{Rewritten, Run, MOVE_MS, RETRIES};
 use crate::events::Place;
 use crate::hook::shape;
+use crate::log::lines::{lacking, seals};
 use crate::log::place::log_at;
 use crate::project::kept;
 use crate::refusal::{from_key, R};
-use crate::remote::any_remote;
 use crate::remote::compare::uncommitted;
 use crate::remote::join::lines;
 use crate::remote::own::Kind;
-use crate::remote::{join, notice, shown_dir, shown_name, taken, waiting, Factory, Upstream};
+use crate::remote::{
+    join, leave, notice, shown_dir, shown_name, taken, waiting, Factory, Upstream,
+};
 use crate::store::{layout, Project};
 use crate::strings::t;
 use crate::{events, gitx, util};
@@ -30,34 +34,14 @@ pub(super) struct Beside {
     pub state: String,
     /// The branch checked out, or the words for none.
     pub now: String,
+    /// No branch is checked out, so the state branch is used when no file is in the way ([`super::attach`]).
+    pub on_none: bool,
 }
 
-/// What the state branch tracks. A clone made of one branch may have no branch of that name.
+/// What the state branch tracks. A clone made of one branch may have no branch of that name. None with several remotes when
+/// nothing says which one it is.
 pub(in crate::remote) fn upstream(f: &Factory, state: &str) -> R<Option<Upstream>> {
-    if let Some(up) = f.upstream(state)? {
-        return Ok(Some(up));
-    }
-    Ok(any_remote(f)?.map(|remote| Upstream {
-        merge: format!("refs/heads/{state}"),
-        tracking: format!("refs/remotes/{remote}/{state}"),
-        remote,
-    }))
-}
-
-/// The seals that the lines of a log had first. A line of this set lies in the log, whatever number it has now.
-pub(super) fn seals(text: Option<&str>) -> BTreeSet<String> {
-    let all = lines(text).into_iter();
-    let all = all.filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
-    let first = |e: serde_json::Value| {
-        let seal = e[events::FIRST_SEAL].as_str().or(e["h"].as_str());
-        seal.map(str::to_string)
-    };
-    all.filter_map(first).collect()
-}
-
-/// How many lines of `here` are not in `there`.
-fn lacking(there: Option<&str>, here: Option<&str>) -> usize {
-    seals(here).difference(&seals(there)).count()
+    leave::upstream_of(f, state)
 }
 
 /// Whether the joined log holds all that lies here: the same bytes at its beginning, or each line by its first seal.
@@ -87,6 +71,65 @@ fn logs_here(f: &Factory) -> Vec<(String, Project, Place)> {
         Some((format!("{}{below}", f.prefix), q, place))
     })
     .collect()
+}
+
+/// The logs here that hold fewer lines than this machine's head counts, each with what is wrong and the copy that holds the
+/// missing lines, if a step made one. A machine without the key counts none. One that cannot be read is left to the
+/// commands that rest on it.
+pub(super) fn short(f: &Factory) -> Vec<Short> {
+    if crate::reader::is_reader(f.p) {
+        return Vec::new();
+    }
+    let one = |(log, p, place): (String, Project, Place)| {
+        let head = events::read_head_at(&p, place)?;
+        let text = text_here(&p, place);
+        let lines = text.split(|b| *b == b'\n').filter(|l| !l.is_empty());
+        if lines.count() as u64 >= head.count {
+            return None;
+        }
+        let found = events::load_whole(&p, place).ok()?;
+        let is_short = crate::log::damage::is_short(&p, place, &found);
+        let why = found.head_error.filter(|_| is_short)?;
+        Some(Short {
+            log,
+            why,
+            last: head.last_hash,
+            is_over: false,
+        })
+    };
+    logs_here(f).into_iter().filter_map(one).collect()
+}
+
+fn text_here(p: &Project, place: Place) -> Vec<u8> {
+    let text = events::whole_text(p, place).map(|(text, _)| text);
+    text.unwrap_or_default()
+}
+
+/// The logs that are short after a sync, and those of `before` that are not any more, though the last line that this machine
+/// counted did not come back: the lines of the remote took its place, and nothing else says that it is gone.
+pub(super) fn short_after(f: &Factory, before: Vec<Short>) -> Vec<Short> {
+    let mut out = short(f);
+    let here = logs_here(f);
+    for mut one in before {
+        if out.iter().any(|now| now.log == one.log) {
+            continue;
+        }
+        let Some((_, p, place)) = here.iter().find(|(log, ..)| *log == one.log) else {
+            continue;
+        };
+        let text = text_here(p, *place);
+        let text = String::from_utf8_lossy(&text);
+        // A line that a join wrote anew keeps its first seal.
+        let is_last = |l: &str| {
+            let line: serde_json::Value = serde_json::from_str(l).unwrap_or_default();
+            line["h"] == one.last.as_str()
+        };
+        if !text.lines().any(is_last) && !seals(Some(&text)).contains(&one.last) {
+            one.is_over = true;
+            out.push(one);
+        }
+    }
+    out
 }
 
 /// The bytes of a log here, none when there is no such file. One that is there and cannot be read is a "no": taken for an
@@ -432,14 +475,15 @@ impl Run<'_, '_> {
     /// to it finds the lines that this machine knows.
     fn follow(&self, state: &str, aim: &str) -> R<()> {
         self.f.must(&["update-ref", &self.up.tracking, aim])?;
+        // With no branch checked out the next sync uses it where the head is, so it goes no further than that.
+        if self.f.current_branch()?.is_none() {
+            return Ok(());
+        }
         let local = format!("refs/heads/{state}");
         let Some(was) = self.f.commit_of(&local)? else {
             return Ok(());
         };
-        let copies = self.f.must(&["worktree", "list", "--porcelain"])?;
-        let is_out = copies
-            .lines()
-            .any(|l| l.strip_prefix("branch ") == Some(&local));
+        let is_out = super::attach::copy_on(&self.f, state)?.is_some();
         if !is_out && self.f.git(&["merge-base", "--is-ancestor", &was, aim])?.ok {
             self.f.must(&["update-ref", &local, aim, &was])?;
         }

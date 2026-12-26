@@ -37,6 +37,7 @@ fn the_fragment_allows_the_routine_factory_commands() {
         "Bash(bf progress *)",
         "Bash(bf gate list *)",
         "Bash(bf verdict give *)",
+        "Bash(bf check list *)",
         "Bash(bf verify run *)",
         "Bash(bf cleanup add *)",
         "Bash(git status *)",
@@ -45,6 +46,8 @@ fn the_fragment_allows_the_routine_factory_commands() {
     ] {
         assert!(allow.iter().any(|r| r == want), "missing allow rule {want}");
     }
+    // The one prompt that shows the command of a check before it is registered.
+    assert!(!allow.iter().any(|r| r.contains("bf check add") || r.contains("bf check *")));
 }
 
 #[test]

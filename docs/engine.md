@@ -29,10 +29,12 @@
 | `factory/policy.md` | The policy: the advisor's text, which the engine prints and enforces none of |
 | `factory/slowness.md` | Your list of what costs time in the build. `bf pulse` prints its open lines |
 | `factory/spaces/<space>/rules.md` | The rules of one space, beside its settings. The folder `rules/` there belongs to an earlier engine and holds no rule files |
-| `factory/policy.toml` | Settings of the engine. A machine with the key reads the accepted text of it, a reader reads the file. On a machine that came to the project later, a setting that could ask less of the human or let a check do more counts only once the human asked for it, and `bf doctor` names those that do not count |
+| `factory/policy.toml` | Settings of the engine. A machine with the key reads the accepted text of it, a reader reads the file. On a machine that came to the project later, a setting that could ask less of the human or let a check do more counts only once the human asked for it. On every machine that holds for the five word lists under `[human]`. `bf doctor` names the settings that do not count |
 | `.bf/` | Derived files, among them the guard table. Not in git |
 
 - A command finds `factory/` by walking up, a workspace above wins, and a git worktree of one uses the main checkout.
+- A project may keep git's own folder elsewhere (`git init --separate-git-dir`). Git does not record where the main checkout of such a repository is, so the engine never uses the copy in one of its worktrees. It uses a project around the worktree, or in the folder that the git folder lies in, when there is one. With neither it refuses and says why: work in the project folder. `bf init` in such a worktree is refused and writes nothing.
+- In a submodule of a project the project around it is used, also when the submodule holds a `factory/` of its own, unless that one is a workspace.
 - State is replayed from the log, and locks are taken in one order: intent, repositories, workspace, log.
 - A second command waits up to three minutes (`BF_LOCK_WAIT_MS` changes it) and is then refused.
 
@@ -99,6 +101,7 @@
 
 ## Calling it
 
+- `bf --version` prints the version and the commit the program was built from, plus `changed files` when the working tree was not clean at build time, or says that it was built without git.
 - `-C DIR` runs the command as from that folder.
 - `--space S` and `--intent I` name what one call acts on and move no session.
 - Without them, a command acts on the session's intent, and a call with no session id on the workspace's current intent.
@@ -136,11 +139,13 @@ A refusal has four parts, printed on stderr: `refused:` (what), `because:` (why)
 Records one message of the human, once, with every act it carries. Human's word.
 
 - `--quote W` is required.
-- `--gate NAME [--except IDS]` approves a gate, leaving out the named promises. An entry of the list named there stays open, also with `--seen`.
+- `--gate NAME [--except IDS]` approves a gate as a whole. The yes also keeps and closes the entries under "Open list" on its page, and the answer names each of them. See "What an approval of a gate closes". A message that asks for a change to its page is recorded as a no to it instead, and the command ends with a refusal. See "A yes that comes with a change".
+- `--except IDS` beside `--gate` leaves out a rule that is proposed or was changed by hand (`RP-1`, `RC-..`), which is no promise of the page. A proposed rule stays on the list anyway, and one changed by hand stays only with this option. With `--except` for anything else, or with `--redo`, the gate is not approved. `--redo` then records what the human wants redone beside the no.
 - `--change IDS` approves open changes.
 - `--keep IDS` and `--redo IDS` answer entries of the open list. `--keep` covers an entry that a printed list or a linked page had shown before the message, as it is now, and one that the human's own words name.
+- The ids behind an option stand with commas or, behind the only such option, with spaces. Any other word that stands loose in the line is refused, as in `bf word --quote W --absent now`; earlier versions passed over it.
 - `--decline IDS` closes a proposed change of a rule file (`RP-1`), so it stays out. Here a "no" beside the id is what the command does: "I do not want RP-1", "decline RP-1", "drop RP-1" and "no to RP-1" are taken, by `--keep` too. "Keep RP-1" and "yes to RP-1" ask for the change, so both options refuse them and name `bf verdict ask --proposal`, which takes the same words. A no counts only when the engine knows the whole message: each part of each sentence is one of the short forms listed in `strings/en/rules.toml`. A reason, a condition, a question, quoted words or anything else beside the no makes it ask again. One pair of quotation marks around the whole message does not count, because the list prints its sentences with them. Everything else is refused with both forms, also a message that does not name the id and a bare Yes or No picked in a question box. Of a proposal that takes a rule out, or whose new text only loses lines, "keep" and "drop" can mean the rule or the proposal, so they are read as neither. One that can no longer be made is also closed by "Keep RP-1".
-- `--seen` says the list was seen. It covers the entries that a printed list or a linked page had shown before the message, as they are now. A proposed change of a rule file is closed by it only when the message says nothing but that the list was seen, such as "Yes, I saw the list.", beside a redo, a yes to the plan or an answer on other ids. In every other case, and for a picked answer, it stays on the list, and the command says so.
+- `--seen` says the list was seen. It covers the entries that a printed list or a linked page had shown before the message, as they are now. An edit of the policy whose text is missing and was never shown stays open, and `bf next` says that the text is missing. A proposed change of a rule file is closed by it only when the message says nothing but that the list was seen, such as "Yes, I saw the list.", beside a redo, a yes to the plan or an answer on other ids. In every other case, and for a picked answer, it stays on the list, and the command says so.
 - `--absent` and `--back` set and clear the absent flag, with a message written after the flag was last moved.
 - `--loosen-judge` allows the judge to be less strict, with a message written after the mode was last set.
 - When the message is too old for one of these three options alone, the refusal names the option to leave out, and the rest of the message can be recorded.
@@ -149,26 +154,80 @@ Records one message of the human, once, with every act it carries. Human's word.
 - It refuses words that are not a fresh message of the human written after what it answers.
 - `--decline`, and `--keep` of a proposed rule or of a rule file changed by hand, refuse an older message when a newer one names that id or file and does not say the same, and show the newer one. It is the check of `bf verdict ask --proposal`, and `bf verdict ask --rule` makes it for a file that stands on the list as changed by hand when the judge is asked, and again when the verdict is given. With `--proposal` it does so too when a change by hand on the list brought the text of the proposal and the quoted words, or the question that they answer, name that change or its file, also when they name the proposal beside it, and also after the human took the change out of the file. Words that name neither the change nor its file are held only against what is said of the proposal or of the change by its id.
 - `--seen` leaves every rule open that another message of the human named since the list showed it, whatever that message says, and names those rules. What counts as a name, and what the option does not check, stands under "Known limits".
-- No other act looks for a newer message. "Approved.", then "Stop, I do not approve this.": the older quote still approves the gate, and a final gate then finishes the work. See "Known limits".
+- What `bf word` approves, keeps, closes or loosens is held against every newer message of the session. See "A later no" below. `--redo`, `--absent` and `--back` look for none.
 - It prints the words it took, the whole message, and a caution when the message also holds a word that points the other way. `bf gate show` prints them for an approved gate.
 
 **What a word approves.** One rule, for approving a gate or a change, for `--keep`, for `--seen` and for `--loosen-judge`. The engine reads the whole message, not only the quoted part.
 
 - A message with none of the policy's `refusal_words` (such as "not", "redo", "wait", "later", "unclear", "change it") approves what the command names.
+- A plain refusal of the approval approves nothing either, though it holds none of these words: "I approve nothing.", "Neither gate is approved.", "I take back my yes.", "We decline to approve this.", "I will approve it tomorrow." The phrases stand under `flowcmd.word.refuses` in `strings/en/flowcmd_word.toml` and are tied to the approval, so "Nothing to add. Approved." and "Approved. I decline the coffee." stay a yes. They do not count in a message with a sentence that holds a word of approval and nothing against it, such as "Approved.", but for the ones that take the approval back: "I withdraw my approval." and "I take it back." A sentence such as "Denied." or "I decline." counts unless an approval stands behind it, also with a lead-in: "Approved. Sorry, I take it back."
+- A few words are a no only where they are the whole message, such as "Nah." and "Forget it." They stand under `flowcmd.word.no_whole` in `strings/en/flowcmd_word.toml`.
 - The policy's `harmless_phrases` (such as "no problem" and "no changes needed") are taken out of the message first.
-- A message with such a word approves only through a command that says what is left out: `--except` or `--redo`, with every id that stands beside such a word. It must also hold one of the policy's `approval_words`, whatever the command approves. For `--seen` without a gate, words such as "I have seen the list" count as that, and so does "keep" for `--keep` while no gate of the intent is open. Neither word counts for what `--change` or `--loosen-judge` agrees to. The approval then covers the rest.
+- At a gate such a word approves nothing. Without a gate, a message with such a word approves only through a command that says what is left out: `--redo`, with every id that stands beside such a word. It must also hold one of the policy's `approval_words`, whatever the command approves. For `--seen` without a gate, words such as "I have seen the list" count as that, and so does "keep" for `--keep` while no gate of the intent is open. Neither word counts for what `--change` or `--loosen-judge` agrees to. The approval then covers the rest.
 - `--change` and `--keep` approve, so they leave nothing out, and an id they name must not stand beside such a word. "Change" alone is no word of refusal, but "change it" and "needs changes" are. Where a project has "change" in its own list, the word is no refusal beside an id they name, or in a message that also holds a word of approval.
 - Ids that the message names limit what it approves to those ids. "D-1 is fine" does not close the rest of the list with `--seen`, unless other words of the message say that the list was seen.
 - Beside `--gate`, `--loosen-judge` or `--absent`, `--seen` is held to the whole list, the proposed rules that it leaves open included: "OK. Drop RP-1." with `--seen --decline RP-1` is refused while RP-2 stands there too.
-- With `--except` or `--redo` beside something that is approved, the message must hold a word of approval, also when it holds no word of refusal. "N-2 is hard to read." approves nothing.
+- With `--redo` beside something that is approved, the message must hold a word of approval, also when it holds no word of refusal. "N-2 is hard to read." approves nothing.
 - When every id that the message names is agreed to with `--keep` or `--change`, a gate beside it needs a yes of its own: a word of approval or the name of the gate in a part of the sentence that names no id, or both of them together, as in "Approve the plan and keep D-1."
 - For a gate and for `--loosen-judge` a word of refusal counts whatever it is about, also in the answer to a proposed rule: "OK. I do not want RP-1." with `--gate` alone or with `--decline RP-1` approves nothing. With `--decline RP-1` the answer to the rule is recorded all the same, and the refusal says so.
-- `--except RP-1` leaves the rule out like any other id. So while the rule waits, "OK. I do not want RP-1." with `--gate NAME --except RP-1` approves the gate and does not answer the rule.
+- `--except RP-1` leaves the rule out. So while the rule waits, "OK. I do not want RP-1." with `--gate NAME --except RP-1` approves the gate and does not answer the rule.
 - `--absent` alone, or beside `--redo` alone, looks for no word of refusal: "Not yet." sets the flag. Beside an option that approves or closes something, `--decline` and `--keep` too, a message that is refused for such a word does not set the flag either.
 - An entry about a rule file is named by its id, by the path of the file or by the last part of the path. The last part counts only where no other rule file has it.
 - Words that name only some items of a page, as in "N-2 is fine", do not approve its gate, whether the item is a promise or not.
 - Everything else is refused. The refusal says why and asks for the approval in a message of its own, or for the command that names what is left out.
-- The engine reads no further into a sentence. The three lists stand under `[human]` in `factory/policy.toml` and are the project's to edit. A list that equals an older default was never edited, so it is read as the default of today. On a machine that came to the project later, words the project added to `refusal_words` count at once, and other changes of the three lists only once the human asked for them.
+- The engine reads no further into a sentence. The lists stand under `[human]` in `factory/policy.toml` and are the project's to edit. A list that equals an older default was never edited, so it is read as the default of today.
+- The engine's own word lists are the floor on every machine, also on the one the project was started on and before a first policy text is accepted. A change that makes a yes harder counts at once: a word added to `refusal_words`, or one taken out of `approval_words`, `harmless_phrases`, `removal_words` or `taking_words`. A change that makes a yes easier counts only once the human asked for it: a word taken out of `refusal_words`, or one added to any of the other four. A first sight of the file asks for nothing. An asked change makes count only the words it takes out or adds itself: words that stood so before it stay held, also when it touches the same line. To have such a word count, the list is put back and accepted, and then the change is asked for. A no that stands beside one of the engine's words of approval takes back an older yes also when the project took that word out of its list. In the same way a message that takes a second rule off with one of the engine's `removal_words` is still read as doing so. One of those four with none of the engine's words in it leaves the engine's list in force until then. `bf doctor` names the lists that do not count as written.
+
+**A yes that comes with a change.** At every gate, a message that approves and also asks for a change to what the page shows approves nothing. "Yes, but rename the button.", "It is fine once you change the title.", "Yes, except N-7." and "Yes, but redo N-1." are each a no to the whole page.
+
+- `bf word --gate` and `bf gate approve` record the message as a no to the gate, with what it says of the list, and refuse. The refusal names the words that were read as a change.
+- So is a yes that a word of refusal holds back ("Yes, but not the footer.") and one that stands in a message of nothing but questions ("Yes, could you change the title?"). The refusal says that a new yes is needed. The message is read for a no before the ids of the command are looked at, so a wrong id loses no no. A word of refusal about a rule is no no to the page.
+- A message is judged gate by gate. A sentence that is a plain yes, no, not yet or change of another gate of the intent says nothing of this one, whatever that gate waits for. "I approve the gate plan. The gate look is not approved." approves plan, and the same command records the no to look. When the command names look, it is refused, nothing is recorded, and it says to run the command for plan, because one message is recorded once.
+  - Only short known forms are taken so, such as "The gate look is not approved.", "Not yet for the gate look.", "The gate look has to wait." and "Rename the button on the gate look." Their words stand under `flowcmd.word.by_gate` in `strings/en/flowcmd_word.toml`. A sentence with any other word, such as "Not without the gate look.", is read as one on the gate in hand.
+  - Beside it the yes to this gate has to be plain too: "I approve the gate plan." or "Approved." The command may take nothing else from the message, such as `--keep`.
+  - Only a plain no is recorded for the other gate, not a change that the message asks for there.
+  - A plain no to the gate in hand is recorded there too: "Not the gate plan. The gate look is not approved.", or "Neither is this." behind the no to look.
+  - "No. The gate look is not approved." is no no to plan. Nothing is recorded, and an older yes to plan still counts. A bare "No" goes with a plain no to another gate behind it, and a bare "Yes" with a yes. Before a change or a wait, as in "No. The gate look has to wait.", the "No" counts for this gate.
+  - A message that says yes to two gates approves the one that the command names. The other needs a message of its own.
+- The message is used up, so no other quote from it approves anything.
+- A yes to that gate, or to a change of a promise on its page, counts only when it was written after the no. An older yes is refused.
+- The record says why it is a no: the message asked for a change, held the yes back or asked a question. The page of the gate says so at every opening until a yes.
+- A yes to a final gate that was recorded and does not count, for example because the files changed after the page was made, is told the same way: the next page says in one line why it does not count and that it needs a new yes.
+- The gate then waits for the change and not for the human: `bf gate list`, the checklist and `bf waiting` show it so. After the change, open it again and ask for a new yes.
+- A later plain yes to the same page counts, such as "Approve it as it is."
+- `--except` or `--redo` with an id that the message does not name is refused, and nothing is recorded.
+- What counts as a change is a short table of words under `flowcmd.word.asks` in `strings/en/flowcmd_word.toml`. It has verbs that order a change where an order can stand ("please remove ..", "once you rename .."), everyday verbs such as "put" that do so only beside a part of a page such as "title", and phrases such as "should be", "without the", "if the" and "too long". A part of the message that says "as planned", or that is about something on no page such as the docs, the tests or a rule, asks for none.
+- A plain yes comes first: what the table does not know, it passes over. See "Known limits".
+- A log of an earlier engine can hold a yes that left a promise out. It counts as it did then.
+
+**A later no.** An older yes counts for nothing once a newer message of the same session refuses, puts off or asks for a change: "No.", "Wait, not yet.", "Please rename the button." "Thanks!" and "When will it be ready?" take nothing back.
+
+- The check runs when `bf word --gate` or `bf gate approve` uses the yes. The refusal quotes the newer message and says what the human can type.
+- The newer message is recorded as a no to the gate, so the next page says that it is not approved yet. One that is used up already is not recorded again, and the older yes is refused all the same.
+- It is read with the words that judge a yes to a gate. What it says of a proposed rule does not count, and neither does what it says of another gate, read gate by gate as above. A part that names another waiting gate as a gate, between two commas, does not count either: "Thanks, the gate look is not approved." A no that goes on from it to this gate, such as "Neither is this." or "Same here.", counts. "Wait. I have to see the look gate first." counts, because its "Wait" stands in a part of its own. "Not yet, I want to have a look." counts, also when a gate is named look. A question counts only when it asks for a change or puts off, as in "Can you wait until Monday?" A message that is nothing but one of the noes under `flowcmd.word.no_whole`, such as "Pause." or "Forget it.", counts too. A picked answer counts only where a yes picked for the same question could approve the gate, and the refusal quotes it with its question. A "No" to "Shall I tidy the readme too?" takes nothing back.
+- The same check runs for `--change`, `--keep`, `--seen` and `--loosen-judge`. It leaves no line in the log there. A newer message that names only something else is passed over: "Redo D-2." takes no yes to D-1 back, but it takes back "I saw the list", because D-2 stands on that list. An answer to a proposed rule has a reading of its own.
+- Once the gate is approved, no later message takes the approval away. After a yes that was recorded and did not count, `bf gate open` records such a message, so the next page names the no and not the older reason.
+
+**What an approval of a gate closes.** A yes closes only what the page of the gate showed, as it stood there. The note under "Open list" says it on the page before the yes. This holds for all three kinds, `design`, `look` and `final`:
+
+| On the page | What a yes does with it |
+|---|---|
+| A promise | Its text on the page is approved, and an open change (`chg-..`) to that text is closed |
+| An open change of a promise that this page does not hold, as with `--file` | Stays open |
+| A promise that is gone | The yes is refused until the command names it too, with `--change` |
+| An important decision (`D-1`), also one without a seal, and a verification that was given up | Closed, as with Keep |
+| An edit of the policy (`P-1`), such as one of the way of building | Closed, as with Keep |
+| An edit of the policy whose text the page cannot show | Stays open. The log holds only the hash of a text above 256 KB, and that text is no longer in force. The page and the answer both say so. `Keep P-1`, recorded with `bf word`, closes it. "I have seen the list" closes it only when `bf next` had shown the text while it was in force |
+| The rule files that were taken as they stand (`RF-..`), an accepted change of the settings (`RA-..`), a rule of this intent | Closed, as with Keep |
+| A rule file changed by hand (`RC-..`) | The question is closed and nothing is accepted: the change is not in force. The page and the answer both say so and name the way: the human types `Keep RC-..`, recorded with `bf word --quote ".." --keep RC-..`, also after the yes |
+| A proposed rule (`RP-1`), also one that can no longer be made | Stays open |
+| An entry that waits for a redo | Stays open |
+| A note | Asks nothing, so nothing is closed |
+
+- An entry that was filed or redone after the page was made stays open.
+- What differs between the kinds is the gate itself. A yes to a `design` gate also lets a final gate open. A yes to a `final` gate counts only under the conditions below, and it closes the entries of its page also when the gate does not count.
+- `bf word` and `bf gate approve` name each entry that the approval closed, with its id and the first line of it, and `--json` holds them as `closed`. What the command names itself with `--keep` or `--change` is not told twice. When nothing else was closed, the answer says nothing of it.
+- With `--seen`, beside a gate or alone, the entries that the list had shown are closed and named the same way. So they are when the yes beside it is refused for a change and `--seen` still counts: the refusal names them.
 
 **What an approval of the final gate covers.** Exactly the files and the promises that its page showed. The engine reads both again when the word is recorded, in the checkout the gate was opened from. When that checkout is gone or not clean, the one the command runs in stands for it, if it is clean and holds the same files.
 
@@ -177,7 +236,7 @@ The word is recorded and the gate does not count as approved when:
 - the files or the promises are not the ones the page showed, or they cannot be compared,
 - the checkout is not clean and no other stands for it, also when its files are the ones the page showed: what is approved has to stand in a commit,
 - a verification that started after the page was made is under way, failed, or was about something else,
-- the word leaves something out, comes with a redo, or was written while the human waited for a redo,
+- the word was written while the human waited for a redo, or it is one of an earlier engine that left something out,
 - the human was shown another text of a promise after the page, or an entry of the page was redone since,
 - a sync brought lines of another machine that the page or the word did not know.
 
@@ -186,14 +245,23 @@ The word still covers the rest of what the page showed, and the answer and `bf s
 ### `bf gate`
 
 - `bf gate open NAME --kind design|look|final [--file PATH] [--dir NAME=PATH]` keeps a snapshot of the promises and writes the page data. Main session.
-- `bf gate approve NAME --quote W [--except IDS]` is a short form of `bf word --gate`, and takes its other flags too. Human's word.
-- It takes an older quote also when a newer message says the opposite: "Approved.", then "Stop, I do not approve this.": the older quote still approves, and at a final gate it finishes the work. Quote the newest message about the gate.
+- `bf gate approve NAME --quote W` is a short form of `bf word --gate`, and takes its other flags too. Human's word.
+- It refuses an older quote when a newer message takes that yes back.
 - `bf gate list` and `bf gate show NAME` read the gates, their snapshots and page links. Anyone.
 - A gate name has at most 60 letters, digits, `-`, `_` and `.`.
 - No gate opens while an edited promise has no verdict.
 - A `final` gate also needs an approved design gate, no open change and no entry waiting to be redone.
-- It needs a current, passing verification and a clean checkout of what was verified.
+- It needs a current, passing verification and a clean checkout of what was verified. When the verification ran on other files, the "no" names both commits and the command that verifies the right one.
+- A `final` gate is refused on an old commit, with `--dir` or without: one that the trunk has gone on from with other files. The "no" names both commits and the commands that verify the trunk. `bf verify start` says so before anybody checks anything.
+  - The trunk is the branch of the line `trunk:` in the way of building, else the repository's main branch, as it stands in this clone. The fetched branch decides only where there is no local one that git can compare with, so what others push closes no gate otherwise. Where it decides, `bf verify start`, the answer of `gate open`, its "no" and the top of the page say so with its commit. With several remotes and none called `origin`, the fetched branch counts when those that have it agree on its commit. When the fetched one holds other code that the local one lacks, `bf verify start`, the answer of `gate open` and the top of the page say so with both commits, and whether the verified commit has it. The fetched trunk itself is called that. Where git cannot compare the fetched one with the local one, they say that.
+  - The engine cannot always check it. The clone may have no branch of the trunk's name, neither local nor fetched, or git may be unable to compare the commits, because the clone is shallow or damaged. Then the gate is not refused, and `bf verify start`, the answer of `gate open` and the top of the page say in one line that the engine could not check that the verified commit is the newest of the trunk, with that commit.
+  - A shallow clone is not always in the way: what the history that is here proves still counts, so an old commit is refused where the way from it to the trunk is in the clone.
+  - Where no branch of the trunk's name is here and the main checkout is on some branch, a commit that this branch has gone on from with other files is refused too. The "no" says what it was compared with. Any other commit gets the line that it could not be checked.
+  - A commit that lacks only commits with the factory's own files is not old. Where a shallow or damaged clone hides how the two stand, a commit with the same files as the trunk counts as the trunk.
+- A verified commit that is ahead of the trunk or beside it opens the gate. The answer and the top of the page say which commit and branch it is and that it is not the trunk.
+- The answer and the page of a `final` gate name each job of the intent, open or closed, whose branch the verified commit does not hold. `bf status` and `bf next` name them too from the first verification until the intent is finished. It stops nothing. The branch is the one of the job, or of its hand-back when the job names none. A branch that is not known here is named at the gate only.
 - It reads the worktree the command stands in, and `--dir NAME=PATH` names the folder of another repository.
+- With several repositories the "no" of a `final` gate names each one that stands in the way: every old commit, every other commit than the verified one, and every folder with changes that no commit has. Each `bf` command it prints for them holds the folder of every repository, so one verification and one opening settle all of them. Where a clean checkout has to be made, its command is a step before them.
 - The page of a `final` gate that follows an earlier one has a section, before the one on the verification, that says what changed since: the files of the code in each repository between the commits of the two pages, and the promises. Other records and the engine's own folders are not compared, and the section says so. It compares with the final page that the human approved last, under whatever name. While no approval counts, it says so and compares with the last one that was published. A first page has no such section, and neither has one whose earlier page was recorded without its commit.
 
 ### `bf page`
@@ -205,7 +273,7 @@ The word still covers the rest of what the page showed, and the answer and `bf s
 ### `bf verdict`
 
 - `bf verdict ask` lists the edited promises with both texts and issues the judge's one-use token. Main session.
-- `bf verdict ask --rule <path> --quote <words>` asks the judge whether the human's words ask for the change of a rule file. `--proposal <id>` asks about a proposal: a change that went back, or a rule of `bf rule propose`. Several files may go with one quote. A file has one open ask at a time: a newer one ends the older one, says so, and the older judge's answer is refused, because each verdict changes the text that the next judge has to see. Main session.
+- `bf verdict ask --rule <path> --quote <words>` asks the judge whether the human's words ask for the change of a rule file. A message that also turns a proposal for that file down ("Keep RP-1 and RP-3. I do not want RP-2.") counts only when the file holds the wanted proposals word for word and nothing else new. A refusal names the other way, and what becomes of the text that was written. `--proposal <id>` asks about a proposal: a change that went back, or a rule of `bf rule propose`. Several files may go with one quote. A file has one open ask at a time: a newer one ends the older one, says so, and the older judge's answer is refused, because each verdict changes the text that the next judge has to see. Main session.
 - `bf verdict give --token T --file F` records the answers, and `--file -` reads them from stdin. Judge.
 - Each answer is one line, `- ID | fix or change | One sentence why.` For a rule change it is one line for each file, `- <path> | asked | why` or `- <path> | not asked | why`.
 - `ask` refuses when no edited promise waits for a verdict.
@@ -238,10 +306,10 @@ The word still covers the rest of what the page showed, and the answer and `bf s
 ### `bf verify`
 
 - `bf verify start [--dir NAME=PATH]` prints the brief and the verifier's token. Main session.
-- `bf verify run --token T NAME [--repo NAME] -- COMMAND` runs one command and writes a sealed receipt. Verifier.
+- `bf verify run --token T NAME` runs the check that is registered under the name (`bf check`) and writes a sealed receipt. Verifier.
 - `bf verify record --token T --file F [--dir PATH]` records one `pass` or `fail` item for each promise. Verifier.
 - An item names its proof with `receipts: rc-00001, rc-00002` or `steps: what was done`, and a `pass` with neither does not count as passed.
-- With several repositories, `run` needs `--repo`, and `record` needs one `--dir NAME=PATH` for each.
+- With several repositories `record` needs one `--dir NAME=PATH` for each. A check runs in the repository it was registered for.
 - `bf verify abandon V-n --why T` gives up a verification that was started and not recorded. The one before it is the newest again, and its token counts again. Main session.
 - While a verification is under way the final gate does not open. Once it is given up the one before it counts again, and the human sees it on the open list.
 - `bf verify show [V-n]` shows the newest verification that counts, or the one of that number. Anyone.
@@ -255,11 +323,32 @@ The word still covers the rest of what the page showed, and the answer and `bf s
   - It takes everything from this machine: submodules from the project's folder or from what git kept of them, and the contents of Git LFS files from the project's store. What this machine does not hold (a submodule, the contents of LFS files, files that a partial clone never fetched) is missing there as it is in the project. `start`, the brief, the sealed receipt and the top of the final gate's page name it. A run after it was fetched gets a new checkout.
   - Later runs of the verification use it again, with the output that earlier ones built. Its files are compared with the commit before and after each run, by the content hash, which leaves out ignored files and, in a project folder, `factory/`. A tag that a run makes stays. When a run changed them it gets no receipt, and the next run gets a new checkout.
   - It goes when the verification is recorded or given up, and when the next one is started or run. One that nobody used for a week goes too. A run under way keeps it.
-- Who runs the command does not matter and the receipt does not say it. The final gate's page shows the command, and beside a receipt the runs under the same name that failed.
-- `run` refuses a wrong token, a name with a space or slash, shell operators and a command that changes the files of the checkout.
+- Who runs a check does not matter and the receipt does not say it. The final gate's page shows the command, and every run of the verification that failed, whatever its name.
+- `run` refuses a wrong token, a name under which no check stands, a command or a repository of the caller's own, a command that the guard refuses to everybody and one that changes the files of the checkout.
+- A receipt counts only while the check it ran stands: `record` names one whose check was taken off, also when it was registered again, one whose name two machines gave to different commands, and one of a check that the session that records registered itself, unless that session asked for the verification too.
+- A record that an older engine wrote with receipts names no check. No final gate opens on it, and one that is not approved yet does not count it, so verify again. An approved gate stays.
 - `record` refuses an unknown or used verification, a wrong token, the one who asked, other content and an unclean folder.
 - A verification that did not pass is recorded all the same, and a receipt proves only what its command ran.
 - `bf verify record` and the page of a final gate say which receipts of the intent are missing, cannot be read, are a link or lie behind one, have a seal that does not hold or were written for another intent, and which evidence is gone or changed. A receipt is missing when its number lacks in the row, when a commit of this branch once added it, or when the log names it as the proof of a promise or of a scan. It stops nothing. What the human let go with `bf sync --let-go` is named with what it held.
+
+### `bf check`
+
+A check is a command with a name that a verification or a duty runs. It belongs to one intent. The main session chooses the commands, and a verifier and a worker bring none of their own to a check.
+
+- `bf check add NAME [--repo R] --why ".." -- PROGRAM ARGS` registers one. With several repositories `--repo` is a must. A name that stands is refused: take it off first. Main session.
+- `bf check drop NAME --why ".."` takes one off. Every receipt of it stops counting, also when the same command is registered again. It is refused while a duty names the check. Main session.
+- `bf check list` shows each check with its command, why, who registered it and when, those taken off, and what a verifier asked for and did not get. Anyone.
+- `bf check ask NAME [--repo R] --token T --why ".." -- PROGRAM ARGS` asks for a check. It registers nothing. Verifier, with its token.
+- `bf check decline NAME --why ".."` answers it with a "no". Registering a check of that name answers it too. Main session.
+- `add`, `drop` and `decline` refuse an agent, a session under another, a session that was named to set rules, and a caller that the engine cannot tell. The human's words with `--quote` do not change that. The guard's pass is for the very words of the call.
+- A check is one program with its arguments, word by word, and the engine runs it without a shell. `add` and `ask` refuse a shell operator, a line break or another sign that a reader does not see, a shell that is given a text to run (`sh -c`, also behind `env`, `timeout`, `nice` or `xargs`), and a word that is a path outside the repository (one that is absolute, or begins with `~` or `../`). The steps belong into a script in the repository, where they can be read and their changes show.
+- The guard judges the command at `add` and `ask`, and again at each run in the folder it runs in, as it judges a call of the shell.
+- `bf next` shows the main session what the verifier of the verification under way asked for.
+- After a sync two machines may have registered one name. With the same command in the same repository it is one check. Else nothing runs or counts under the name until the main session took it off and registered it again, and `bf next` says so. `drop` works then also while a duty names the check.
+- A machine without the project's key runs nothing by its name, neither a check nor the command of a duty, because it cannot check who registered it. The caller writes it out: `bf verify run NAME [--repo R] -- COMMAND` or `bf duty run NAME -- COMMAND`. The receipt has no seal and counts for no verification.
+- `bf head accept` ends every check, and every command that an older engine kept in a duty, whose line this machine's key had not sealed, and names them. So a project that was cloned from elsewhere brings no command that runs.
+
+The page of every gate has a section "Checks": each check with its command, why and who registered it. It marks what was added, changed or taken off since the page that the human approved last, what was registered after the verification was started, and a check whose command names a file that changed after it was registered. The final page also lists what verifiers of the intent asked for and did not get as they asked, whichever verification it was for. The section asks nothing and holds up nothing.
 
 ### `bf scan`
 
@@ -275,40 +364,50 @@ The word still covers the rest of what the page showed, and the answer and `bf s
 - Anyone, on a machine with or without the key. It commits the factory's own files, fetches, puts the local commits on top of the remote's and pushes.
 - The factory's own files are what the engine keeps under `factory/`, jobs and hand-backs, the rule files and the files on the installer's list `.claude/.bf-harness`.
 - The rule files are the policy files, `factory/spaces/<space>/rules.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `.claude/rules` and the paths that the line `rules:` in the head of `factory/policy.md` adds. `CLAUDE.local.md` belongs to one machine and is watched only when that line names it.
+- A file whose name starts with a dot is taken for litter below `factory/`. The one exception is `<I>/receipts/.gitignore`, which the engine writes itself so that git leaves out the whole outputs of runs.
 - Nothing else is committed, and whatever else is changed or staged stays as it is. A file that git ignores stays out, also by an ignore file of the person's own git settings, and an ignored factory folder is a "no".
 - The first run writes the checked-out branch as `state_branch` into `factory/config.toml`. Later runs carry the state to that branch only. On a machine with the key the sync also writes the branch into the workspace log, and again after it changed. A new machine whose `factory/config.toml` names another branch than the newest such line, or none, is not made from the log: the "no" names the commands. Without such a line its logs are held against every branch of the remote that the clone holds.
-- While another branch than the state branch is checked out, or none, a machine with the key carries the lines of the logs alone. They are joined with those of the state branch as the lines of a waiting branch are, with the same checks, and the logs here become the joined ones. Nothing is committed on the branch checked out, and the report names the factory's other files that were changed there and differ. The state branch of the clone moves along when it is only behind and no working copy has it checked out. Waiting branches are left to a sync on the state branch. A log that git ignores there is not carried and stays as it is.
+- While another branch than the state branch is checked out, a machine with the key carries the lines of the logs alone. They are joined with those of the state branch as the lines of a waiting branch are, with the same checks, and the logs here become the joined ones. Nothing is committed on the branch checked out, and the report names the factory's other files that were changed there and differ. The state branch of the clone moves along when it is only behind and no working copy has it checked out. Waiting branches are left to a sync on the state branch. A log that git ignores there is not carried and stays as it is.
+- With no branch checked out and a state branch named, as in a session that starts from a kept setup, the sync first moves the state branch of the clone forward to the commit that is checked out, checks it out there and says so in one line. No file changes by that, and what follows is the sync of any clone on the state branch. It works with and without the key.
+- It is a "no" when that commit is not on the remote's state branch, when the state branch of the clone has commits that it lacks, when another working copy has the branch checked out or rebases it, or, on a machine without the key, when files that no sync carries stand in the way of what the remote brings. The "no" changes no branch and no file. It prints one command that leads on: nothing is forced and nothing is reset. Commits that hold only the factory's files go along with the state branch. Any other commit that the remote lacks is set aside on a branch named `kept-<commit>`, also when the state branch of the clone holds it, so that no printed step publishes it.
+- Where files that no sync carries stand in the way of what the remote brings, a machine with the key still sends the lines of its logs from there, as from another branch, and names those files. A machine that has lines to send while it stands on a commit of its own is told to make a branch there, from which only the lines go.
 - After a switch to an older branch the logs here can lack lines that the state branch holds. The same sync brings them back.
 - On a machine without the key another branch is a "no". It names the lines of the logs that the state branch lacks, and prints commands that work in this clone. So is a state branch that the newest sealed line does not name.
 - With no state branch named and no branch checked out it is a "no" that asks for the name.
-- A branch that tracks no branch of a remote is a "no". It names the commits that the first push would publish, and, while no state branch is named, asks which branch the state belongs on.
+- A state branch that is checked out and tracks no branch of a remote is a "no". The sync asks each remote whether it has the branch. When one has it, the printed command only has the branch here track it, and publishes nothing. With several remotes the "no" asks which one it is, and gives a step for each. When the remote has no such branch, the first push cannot avoid publishing: the text says so and names every commit. While no state branch is named, it also asks which branch the state belongs on. `bf sync --check` opens no connection, so it goes by the last fetch.
+- No printed step publishes a commit with a product file, pushes to another remote than the state branch's own, or sends an empty commit. The one exception is that first push. A new machine that has to fetch the state branch while several remotes are there asks which one holds it. A commit that holds only what a sync carries goes along, and the step says so. Any other commit on the state branch that is checked out is kept on a branch `kept-<commit>` and taken back, and no file changes: the next sync commits what the factory owns, and what else it held stays changed here. Each such step is one that the guard lets a session run.
+- While another branch or none is checked out and the state branch tracks nothing, a repository with several remotes gets a "no" that asks which one holds the state: one may be a fork, and the sync guesses none.
 - A `state_branch` that git takes for no name of a branch is a "no", and every name in a printed command is quoted.
 - It never makes a merge commit, never uses the stash and never resolves a conflict: it takes the rebase back and names the files.
 - After a conflict Claude puts what both sides say into the files here and runs `bf sync --solved <commit>`, with the commit of the remote that the "no" names. The sync takes the files that the "no" listed as they stand here, while the remote's texts are still the ones of that commit, and names them. It joins the logs itself.
 - When one side removed a rule file and the other holds another accepted text of it, the "no" says so and names two ways on: the text stays, or the removal is taken. The human says which. What changes the accepted text of this machine needs their words and the judge, as every change of a rule file does.
-- With other uncommitted changes and a remote that moved, it keeps its commit and names the files in the way. A staged change counts, and so does a file here that no commit holds and that the remote brings with another text, also when git ignores it.
-- A merge commit made here is taken apart when the remote moved. When a file would not end as the merge left it, the sync is a "no" that names the file.
+- With other uncommitted changes and a remote that moved, it keeps its commit and names the files in the way. The printed command commits them on a branch `kept-<commit>`, which no sync sends, and takes them out of the files here. A changed submodule is named in words and gets no command, because git leaves its folder as it is. Where only the index holds another text of a file, the command keeps the whole index on a branch `kept-<commit>-staged`, takes that text out of the index and writes no file, so a session may run it for a log too. A staged change counts, and so does a file here that no commit holds and that the remote brings with another text, also when git ignores it.
+- A merge commit made here is taken apart when the remote moved. When a file would not end as the merge left it, the sync is a "no" that names the file. A merge that holds only the factory's files is turned into staged changes by the printed command, and so is any other, which a branch `kept-<commit>` keeps first.
 - A `pre-push` hook of the person's own does not run for a sync.
 - Whoever may push to the state branch is trusted with the factory's state. The key keeps them from adding a line to a log, and the logs of a machine that already works with the key stay the record: its sync refuses a log that lost or changed a line.
 - A log only grows. One that lost lines here or on the remote is a "no", and so is a new line of the remote without a good seal. A machine without the key never sends a log. Where its log holds lines that nobody else has, the "no" gives their number and asks for the key first.
-- The engine takes nothing of a log away that it cannot give back whole. Before it cuts off the end of a log, writes one anew after a taking or puts a joined log in its place, it copies the file below `.git` when something of it would be gone, and the command names the copy. After a sync the copies stand in its report (`kept` with `--json`), and after any other command on standard error. A hook that adds a message to such a log makes the copy and has nowhere to say so.
+- The engine takes nothing of a log away that it cannot give back whole. Before it cuts off the end of a log, writes one anew after a taking or puts a joined log in its place, it copies the file below `.git` when something of it would be gone, and the command names the copy. After a sync the copies stand in its report (`kept` with `--json`), and after any other command on standard error. A hook that makes such a copy, as when it adds a message to the log, names it in its answer, as a line that the human sees. The hooks of an event whose answer shows no text name it on standard error only.
+- A sync commits a file of the factory as it lies here. A staged text that would be nowhere after that is copied below `.git` first, and the sync names the copy in its report or with its "no". That is so when neither the file, nor the last commit, nor another file that goes along holds the text, also where a folder now stands in the place of the file or the other way round. A rule file that is left out keeps what is staged of it.
 - A printed step that writes over a log, a rule file, a receipt or a piece of evidence, or takes one away, makes a copy of the file below `.git` first when the file holds a line that the step does not bring back. The command names the copy, and it goes on only while the file is still what the copy holds: run twice, or after new lines, `cmp` prints a line that the two files differ and the step changes nothing. The way on is the step that the `bf` command prints when it is run again. Whether a step makes a copy depends on what the file holds when the step is printed. Where a step leaves the name of the file open, its text says to copy the file first.
-- When a log is shorter than it was, what the commands say of it names the copy that holds the missing lines, if such a step made one.
+- A printed step of a sync that puts a log, a receipt or a piece of evidence back in the index too first keeps everything that is staged on a branch `kept-<commit>-staged`, when the staged text of the file is neither the one on the disk nor that of the last commit.
+- When a log is shorter than it was, what the commands say of it names the copy that holds the missing lines, if such a step made one. A command that answers in text names it once, unless it names the copy of another log too. A sync goes through with a log that lacks only lines which were never sent. On a machine with the key it names each such log, and the copy if there is one (`short` with `--json`). When the remote's log grew meanwhile, its lines take the place of the missing ones and the log verifies again. The sync that does this says once that the lines are gone, also when it ends with a "no", and no later command does.
 - A log that the human took with `bf head accept` goes in the place of the one it replaces and of no other, here and on every other machine with the key. Lines that another machine wrote on the old one meanwhile go after it. When the remote had such lines before the taken log was sent, the sync is a "no", and the human takes the log again with them.
 - A log that grew on both sides is joined on a machine with the key. The remote's lines stay as they are, and the lines written here go after them with new numbers and new seals. Numbers and ids that name a moved line follow it, and the sync prints each id that changed.
 - An id that a sync gave to the entry of the other machine means that entry from then on. `bf word` and `bf verdict ask` take words on it only after the main session showed the list again. `bf hooks remove` takes such an id only after the session read `bf hooks list` again.
 - A moved word of the human covers nothing that first appears in the lines put before it. A moved verification does not count when the other machine started, recorded or gave up one, and a moved opening or approval of a final gate does not count when the other machine wrote anything of the flow. The sync says what to do again.
 - When both sides hold messages of the human from different sessions, the checklist names the sessions until a later sync joins nothing.
 - It rebases in a working copy of its own below `.git`, so no file here is taken back on the way. While it moves the result in, it holds the lock of every log. A message of the human that comes meanwhile is kept and enters its log afterwards.
+- A "no" about something else also names the commits of the state branch that bring files which are not the factory's, because the next sync sends them, and prints the command that keeps them on a branch `kept-<commit>` and takes them back here. It changes no file. The command does nothing when the branch no longer holds the commit that it goes back to. While a merge, a rebase or a pick is unfinished no command is printed: the text names the commits and leads to `bf sync --check`. A "no" whose own steps set such commits aside does not say it, and neither does one before the first fetch of the remote's branch.
 - A push sends the branch, so other commits on it are listed first. A push refused because the remote moved is tried once more.
 - When the remote refuses the push for another reason, the commits go to the branch `bf-waiting/<state branch>/<machine>`, and the sync says so with git's reason. `bf sync --waiting` goes there directly. When that takes the place of files which this machine had waiting there, as a sync from another branch can, the report names them and says that they stand only in this clone.
-- On a machine with the key a sync takes in the waiting branches it finds, the oldest first, and deletes each one after the push while it still stands at the commit that was taken. One with a conflict or a bad seal is named and left as it is. A machine without the key only names them.
+- On a machine with the key a sync takes in the waiting branches it finds, the oldest first, and deletes each one after the push while it still stands at the commit that was taken. Some hosts let a machine push and not delete: the sync says so once, no later sync takes that branch in again, and the next one on a machine that may delete it does. A machine that may not delete its own waiting branch moves it to the commit that the state branch stands at. One with a conflict or a bad seal is named and left as it is. A machine without the key only names them, and cannot tell which of them were taken in already.
 - On a machine that has the key from its environment, the end of each turn of a session runs the sync when the remote lacks something. The end of an agent does not. A "no" is handed to Claude once.
 - A rule file whose text is not accepted is left out. Of `factory/policy.md` the section on the way of building goes all the same, with the accepted text around it, and the file here stays as it is.
 - A receipt or a kept file of evidence is written once. When one was changed or removed since, also in a commit that was not sent, the sync is a "no" that names each, says what it held and gives the git command that puts it back. The files of a run of the earlier flow are left out.
 - `bf sync --let-go NAME --quote W` lets one go as it is now, on the human's recorded words. NAME is the one that the "no" gives, with the intent before it, such as `main/rc-00012`. The whole message says only that it goes, such as "main/rc-00012 can go", with one of the `removal_words` of the policy. The same of another file and a short yes or a thank you may stand beside it. The message was written after a sync of this machine told of the change. A sealed line of the intent's log keeps it, and the sync goes on. It counts for the text that goes and for one sync: when the file changes again, when it was put back and goes once more, or when a new receipt has its number, that needs another word.
 - Two machines that each wrote a receipt under one name before they met have a conflict in which one of the two is lost. Whichever is kept, the sync asks for the human's word to let the other one go.
-- `bf sync --check` changes nothing and opens no connection. It prints what the remote lacks and, as of the last fetch, what only the remote has.
+- Every "no" of `bf sync --waiting` names that command again in its steps.
+- `bf sync --check` changes nothing and opens no connection. What a sync says "no" to before it reaches the remote is the same "no" there, with the same exit code, but for a factory that git ignores, which is private to this machine. It also says when a sync would use the state branch at the commit that is checked out, and names the waiting branches of the last fetch. It prints what the remote lacks and, as of the last fetch, what only the remote has.
 - `bf next` has a line when the remote lacks some of the factory's own files. A project that never ran `bf sync` does not get it. A notice says so before a tool call that starts a session on another machine, and another comes before the first `bf sync` to a remote.
 - `remote_session_tools` and `remote_session_commands` in `harness/claude/adapter.toml` name those calls.
 
@@ -320,17 +419,27 @@ The word still covers the rest of what the page showed, and the answer and `bf s
 - `bf job list` shows each job, whom it is for, its state and its hand-back. It names a job or a hand-back whose name does not fit, and a hand-back for no job.
 - `bf job show NAME` prints the job, the folder of the records, the records it names and the first 40 lines of the policy's advice, with the path of the file that holds the rest. The section on the way of building follows whole, or one sentence that nothing is agreed.
 - It also prints the rules that fit the job's `for:` line, and on a machine with the key the duties of its hand-back from their sealed line. A line of the section `## Duties` that differs from it is named.
+- When the text of a job changes after a session read it with `bf job show`, the next `bf` command of that session says so in one line on stderr, whatever the command and whether it went through. The line prints the `diff` command that shows the change. It comes once for each new text, and again when the session hands that job back. Reading the job again takes the new text as read, and the line then compares it with the one read before (`changed` in `--json`). It blocks nothing.
 - In a session that works on no intent, `bf next` prints the refusing entries that hold there. A session under another reads that it adds `--intent NAME` to its commands, and a lead reads the rules of its workers under a line that says so.
 - In a session that works on no intent, as in a fresh clone, `list` and `show` read the jobs of every open intent. A name that several intents hold needs `--space` and `--intent`.
-- `bf next` names the open jobs that have a hand-back. For a lead it also names those whose hand-back gives a reason in place of a firm proof, lists no duties although some apply, has duties with no sealed line behind them, or was handed back by someone the engine could not tell.
+- `bf next` names the open jobs that have a hand-back. It says to close them only while no gate and no open change waits for the human's word, and else names what waits, the gates first. For a lead it also names those whose hand-back gives a reason in place of a firm proof, lists no duties although some apply, has duties with no sealed line behind them, or was handed back by someone the engine could not tell.
 
 **`bf job handback NAME [--reason DUTY=".."]... [--state WORD]`** hands a job back.
 
 - It takes the duties for everyone, for the caller's session, for its agent type and for the `for:` line of the job.
 - It prints one line for each: the duty with its proof, or the word "missing".
-- It writes the same lines into the section `## Duties` of the hand-back, the time into the head line `at:`, and `--state` into `state:`. It makes the file when there is none and leaves every other line as it is.
+- It writes the same lines into the section `## Duties` of the hand-back, the time into the head line `at:`, the version of the job into `answers:`, and `--state` into `state:`. It makes the file when there is none and leaves every other line as it is.
 - A firm duty with neither a proof nor a reason is a "no", and nothing is written. With `--reason` for each such duty it goes through and shows the reason, and the lead decides.
+- When the job names a branch, a check counts only for the files of the commit that branch stands at: the local branch or the one the last fetch left, whichever holds the other. Where each has commits of its own and other files, the engine cannot tell which is the work and the duty is not met until the two are brought together. The factory's own files are left out. So a run on changes that were committed unchanged afterwards counts, and one on changes that the branch lacks does not.
+  - Else the receipt does not meet the duty. The answer names both commits and the command that runs the check in a checkout of the right one.
+  - When the files of that commit cannot be read here, no run meets the duty, one on the same commit neither, and the answer says why they could not be read.
+  - The first word of the line `branch:` is a branch, and so is each word that stands alone after a comma. Every other word is a remark: in `door, main is the base` the branch is `door`. Of several branches in one repository the first counts.
+  - A branch that is not known here meets no duty, also when only another repository of the project has it, or when another branch of the line is known. The answer gives the command that fetches it.
+  - A repository that the line `repositories:` of the job leaves out is not compared, and the line of the duty says so.
+  - With no branch in the job there is nothing to compare, and the line still says which commit it was.
+- The head line `answers:` and the sealed line name the version of the job that the hand-back is about, as the SHA-256 of its text. An edit of the job, also one that closes it, makes another version.
 - A reminder holds nothing. A hand-back written by hand works too.
+- The text of the hand-back is the worker's to write. While the file holds nothing but head lines, headings and the lines of the duties, the command says so in one line, with what the job asks for: the section of the job whose heading names the report or the hand-back, or a line such as `Hand back: ..`. Any words of the worker's own end that, because the engine does not judge a text.
 - When the engine cannot tell the caller, as inside a script, the hand-back says so, asks for the duties of every role and session, because it cannot tell which hold, and counts a file that any agent of the session attached as the caller's own.
 - When an agent hands back, a file its own session attached counts as its own only if that session is itself under another. A lead's record on the work of its agent counts.
 - On a machine without the key a proof without a seal holds nothing, and its line says "not sealed".
@@ -357,16 +466,22 @@ The word still covers the rest of what the page showed, and the answer and `bf s
 
 A duty is something a worker shows before it hands work back. It belongs to one intent. The engine sets none.
 
-- `bf duty add NAME --for everyone|session:ID|role:NAME --proof check|record|evidence --why ".." [--firm] [--command "COMMAND"]` sets one. Without `--firm` it is a reminder.
+- `bf duty add NAME --for everyone|session:ID|role:NAME --proof check|record|evidence --why ".." [--firm] [--check CHECK]` sets one. Without `--firm` it is a reminder.
 - `bf duty drop NAME --why ".."` takes it off. To change a duty, drop it and add it again: what the old one was shown with does not count for the new one.
 - Who sets and drops one is as for a refusing entry of `bf hooks`: the main session, a session it named, or any session with `--quote` of the human's words. Another caller gets a "no" that says how to ask.
 - When the engine could not tell who took a duty off, the lead's `bf next` names it until somebody known sets it again.
 - `bf duty list [--json]` shows each duty with whom it is for, how firm it is, why, who set it and its proofs. Anyone.
 - `bf duty run NAME [--repo R] [-- COMMAND]` runs a check with the runner of the final verification and writes its receipt.
-  - It runs the command that `--command` named, through a shell, and takes no other. A firm check always has one.
-  - A reminder without `--command` takes the worker's command after `--`.
+  - It runs the check that `--check` named, in the repository of that check, and takes no other command. A firm duty with the proof `check` always names one.
+  - A reminder without `--check` takes the worker's command after `--`. The guard judges it first.
+  - When the check was taken off on another machine, or two machines gave its name to different commands, the duty is open and says so.
+  - A duty that an older engine set with a command of its own holds until it is dropped. Its command is a line for the shell. On a machine without the key a run counts for it as `sh -c 'COMMAND'`, which the step prints, or as the plain words when they mean the same.
   - The receipt counts while its seal holds, the command ended well and the checkout it ran in holds the same content. Else the line says "for older files" or "could not be compared", and the duty is open again.
-  - Its line names the repository and the branch, and a newer run of the same worker that failed.
+  - Its line names the repository, the branch and the commit, changes that this commit does not hold with the commit that holds them now, and a newer run of the same worker that failed. `bf duty run` prints the same with the folder and who ran it. When the guard did not name the caller, the session of the environment is named, which may stand for an agent of it.
+  - Runs are ordered by the time in their receipts. When runs on the same files ended both ways, the line and `bf duty list` name both and never leave out one that failed, whoever ran it and whatever the clocks of the machines say.
+  - "The same" is decided by the hash of the files. An older failed run on other uncommitted changes of the same commit is not named in the hand-back.
+  - A failed run that is made or arrives after the hand-back, on the files of the passed run that the hand-back names, is told in one line by `bf job show`, and by `bf status` and `bf next` while the job is open. A receipt of another machine is known here once a sync brought it.
+  - A failed run on other files, such as a later commit of the branch, is told by `bf duty list` alone.
   - It counts for the session that ran it or whose agent did. An agent answers for itself.
   - It proves nothing for the final verification, which refuses it.
 - `bf duty prove NAME --file PATH [--job JOB]` attaches a record or a piece of evidence of at most 10 MB. It copies the file to `<I>/evidence/` and keeps its fingerprint and who attached it.
@@ -423,8 +538,14 @@ A duty is something a worker shows before it hands work back. It belongs to one 
 
 `bf cloud setup` prints a shell script for the setup step of a cloud environment, and does nothing else. It needs no project.
 
-- The script downloads the Linux x86-64 program of this engine's version from its release, checks its SHA-256 against the release's checksum file, installs it and runs `bf --version`.
+- The script downloads the Linux x86-64 program of this engine's version from its release, checks its SHA-256 against the release's checksum file, asks it for its version in a temporary folder, installs it and runs `bf --version`.
+- The release holds a file with the commit its program was built from, and the script compares it with what the program says. A release without that file is accepted, with one line that says the commit could not be checked.
+- A program that says "changed files", or more than one line, is refused. A program that says another version or commit is refused too.
+- A run that is refused leaves the `bf` that was installed before as it was. That holds for the script of `--from-source` too.
 - The engine cannot know whether that release exists. When the download fails, the script says so and names the other way.
+- When the program downloads and a later file of the release does not, the refusal names that file.
+- Another `bf` earlier on the `PATH`, with another version line, is a refusal. A link there that leads to the installed `bf` is not another one.
+- A temporary folder that cannot run programs, as one mounted noexec, is a refusal that says to set `TMPDIR`.
 - `bf cloud setup --from-source` prints a script that builds the source at the commit this program was built from.
 - `BF_INSTALL_DIR` names the folder of the program, `/usr/local/bin` without it.
 - The script installs the program only. The instructions and hooks arrive with the repository when `.claude/` is committed. Where git ignores that folder they do not arrive, and the setup step has to run the harness's installer too. The steps are in [using.md](using.md), "A cloud machine with the key".
@@ -467,6 +588,8 @@ Prints what may have been forgotten: missing verdicts, open changes, the verific
 
 Prints the progress line, what waits for the human and the checklist. When the workspace log does not verify, one line says so and why. Anyone. `--json` adds the gates and whether the design and final gates are approved, the absent flag and whether the intent is finished.
 
+Once the final gate is approved, it gives the approved commit of each repository, also when the intent is finished. When the fetched trunk holds other code that the local one lacks, one line says so with both commits, and whether the approved commit has all of it. Where the clone has no local branch of the trunk's name, the line comes when the fetched one holds other code that the approved commit lacks. Where git cannot compare two of these commits, because the clone is shallow or damaged, the line says which two. `--json` gives these lines as `trunk`. The status fetches nothing, so it knows the trunk as it was fetched last. The jobs whose branch the commit lacks are named until the intent is finished, as `bf gate` says.
+
 ### `bf waiting`
 
 Lists what waits for the human. Anyone.
@@ -496,6 +619,9 @@ Lists each decision made from the human's words, with the quote and the whole me
 ### `bf init`
 
 - `bf init [--name N]` sets up the folder, which must be a git repository. Anyone.
+- In a project folder the checked-out branch becomes `main_branch` in `factory/config.toml`. In a workspace it is always `main`, because nothing is built on the workspace's own branch.
+- On a detached head a project folder gets a branch that points at this commit: `main` first, here or on the remote, then another local branch, then another one of the remote. Without any it gets `main`, and also where several remotes have branches there and none is named `origin`.
+- On a detached head `bf init` says in one line which name it wrote, why, whether a local branch of that name is missing, that it wrote no `state_branch`, and how to change both.
 - It makes no intent. The first one comes from `bf intent new` on the human's words.
 - `bf init --workspace` sets up a folder that holds only the factory and points at code repositories.
 - It creates `factory/`, `.bf/` and the key, and adds `.bf/` to `.gitignore`. In `factory/` it writes the settings, and `policy.md` with its title alone. A file that is there already stays as it is. A second run keeps what is there.
@@ -506,7 +632,7 @@ Lists each decision made from the human's words, with the quote and the whole me
 - `--public` writes `public` for the repository into `factory/workspace.toml`. The notice before a push goes by it, and without it the notice says that the repository may be public.
 - The path must be the top of its own git repository, and not the workspace or its `factory`, `.bf`, `.claude` or `.git` folder.
 - `bf repo list` shows the repositories and where their main branches stand.
-- `bf repo sync [NAME] [--quote W]` fetches the repository's remote and moves the main branch only fast-forward. Where a linked worktree has the branch checked out, its files move along, and changes there that are not committed are a "no". It needs an intent in hand.
+- `bf repo sync [NAME] [--quote W]` fetches the repository's remote and moves the main branch only fast-forward. Where a linked worktree has the branch checked out, its files move along, and changes there that are not committed are a "no". Without a name it tries every repository, and one "no" names each that could not be brought in, with its reason and its steps, what was done for the others, and that the human's word was taken. It needs an intent in hand.
 - When the policy asks for it, the first sync in a space needs the human's word.
 - `sync` refuses a repository with no such branch or remote, or with uncommitted changes.
 
@@ -532,15 +658,20 @@ Lists each decision made from the human's words, with the quote and the whole me
 ### `bf log`
 
 - `bf log [--tail N]` prints the events, and `bf log --whole N` one event in full. Anyone.
-- `bf log --verify [--all]` checks the seal, the chain and the head. With `--all` it also names the receipts and the evidence of each intent that are missing, changed or unreadable, and what the human let go. A missing or changed one ends it with `2`.
+- `bf log --verify [--all]` checks the seal, the chain and the head, of the intent's log and of the workspace log. In a session that works on no intent it checks the workspace log alone and says so. With `--all` it also names the receipts and the evidence of each intent that are missing, changed or unreadable, and what the human let go. A missing or changed one ends it with `2`.
 - No command writes behind a broken line of the log it writes to, and a command that counts the human's word says no while the workspace log or the intent's log does not verify.
 - The hooks still record what the human said and the away flag on a broken intent log, and any command writes the messages that wait there, so no word of theirs is lost and the flag comes off; nothing counts as approved on that log until it verifies again.
 
 ### `bf head`
 
-`bf head accept --quote W` takes a log that does not verify or match its head, and chains it again under the current key. Human's word: the whole message is one of the sentences of `taking_words` in the policy, such as "take the log", alone or with the log's name behind it, the human wrote it in a session that was told everything that is wrong with the log as it lies there, and after that, and no newer message of theirs speaks of the log, refuses or puts off. In a question box the answer itself has to say it, and a plain yes takes nothing. On a new machine that is not made from the log yet, the default sentences count alone.
+`bf head accept --quote W` takes a log that does not verify or match its head, and chains it again under the current key. Human's word: the whole message is one of the sentences of `taking_words` in the policy, such as "take the log", alone or with the log's name behind it, the human wrote it in a session that was told everything that is wrong with the log as it lies there, and after that, and no newer message of theirs speaks of the log, refuses or puts off. In a question box the answer itself has to say it, and a plain yes takes nothing. A sentence added to the list counts once the human asked for that change, and until then an English one takes the log. On a new machine that is not made from the log yet, the default sentences count alone.
 
 A taking gives no line a right that it did not have. A line that had no good seal, is a copy, or stands behind a line that was written after it is taken out, whatever it says, and counts for nothing. The text before the taking gives the numbers and the kinds of these lines, and the line `head.accept` keeps what they said. Only the lines that begin a log or make a space or an intent stay, each with its names alone: a text that such a line accepts is not accepted by it. The text before the taking names these lines and their kinds too. Every other line keeps its number, because lines name each other by it, and an empty line `log.taken_out` stands where a number would be missing. So a decision whose own line or message was damaged is gone, and the human decides again. After `bf init --new-key` the lines from before stay, and nothing new can rest on the human's words among them.
+
+In the workspace log the taking looks at two more things, both as the log lay and as the taking leaves it.
+
+- An entry of the hook table that runs a command or an action of the engine goes on only when this machine's key had sealed its line and the quick copy in the state folder holds it. Every other one is ended and named. An entry that only reminds or refuses goes on.
+- A rule file or a policy file is named, and `bf next` lists it for the human at once, when this machine's key had not sealed the newest accepted line for it, or when its text is not the one this machine knew. That holds also when the line says that the file is deleted, and the list says so then. Its accepted text is the newest one in the log as the taking leaves it. A line that is taken out neither replaces a text nor deletes a file. Only a file that would have no accepted line left keeps the text it had, or else the one on the disk. While another branch than the state branch is checked out, such a file is only named, and the next turn on the state branch brings it on the list.
 
 ### `bf doctor`
 
@@ -673,12 +804,13 @@ Your own entries. Each is a sealed line of the workspace log with a quick copy i
 - `bf hooks add pre-tool --refuse "what is off limits and why"` needs at least one of `--tool`, `--match` and `--path`.
 - `bf hooks remove H-n --why ".."` takes it off, and the reason is required.
 - It stops agents, and sessions that the log records as started by another session or that stand on the cleanup list with a maker. It never stops any other session, the session that set it, or one that may set rules.
-- It never stops a line that is one `bf` call. A command that such a call carries after `--`, as in `bf verify run NAME -- COMMAND`, is matched itself.
+- A session counts as started by another one when its first message is that one's: its text or its line in the transcript says so, or the line is a task notification with `clientPlatform = claude_code_mcp_seed`, which is how Claude Code marks the first message of a session that a session started. A notification without that name, such as a scheduled wake, places nobody.
+- It never stops a line that is one `bf` call. A command that such a call carries after `--`, as in `bf duty run NAME -- COMMAND`, is matched itself, and so is the command of the check that `bf verify run NAME` or `bf duty run NAME` runs by its name.
 - The first entry that matches answers. It says what was stopped, why, who set the rule and when, and how to ask for a change.
 - Whatever goes wrong lets the call through: a table that does not parse, a field the engine does not know, a gate that cannot be looked up, too much time.
 - It stops what matches, and not a worker that looks for a way around it. The permission modes stay the real limit.
 - Only the main session, or a session it names, sets a refusal and takes it off. `bf hooks setter add SESSION` names one more session, `bf hooks setter drop SESSION` takes the name off, and only the main session runs these two.
-- `--quote W` with the human's recorded words sets or removes a refusal from any session. The message is not used up by it. To set one, quote a whole sentence. To remove one, the message is newer than the refusal, and the quoted sentence holds a word of taking off right beside its name ("Take H-1 off", "Drop H-1", "H-1 can go"). The words are `removal_words` in the policy, English ones by default: "drop ..." stands before the name and "... off" after it. A project adds those of its own language there; a policy with no such line has the English ones, and a line of its own replaces them. The engine reads the whole message, whatever is quoted: it takes off no other rule and holds no question mark and no word that can mean no, not yet or only in part. So "H-1 is no longer needed" removes nothing. An answer in a question box takes off only the rule that the answer itself names. A newer message that names the refusal, or answers a question that does, and would not remove it by itself, stops an older one. A duty is named with the word duty or rule beside it.
+- `--quote W` with the human's recorded words sets or removes a refusal from any session. The message is not used up by it. To set one, quote a whole sentence. To remove one, the message is newer than the refusal, and the quoted sentence holds a word of taking off right beside its name ("Take H-1 off", "Drop H-1", "H-1 can go"). The words are `removal_words` in the policy, English ones by default: "drop ..." stands before the name and "... off" after it. A project adds those of its own language there; a policy with no such line has the English ones, and a line of its own replaces them once the human asked for it. The engine reads the whole message, whatever is quoted: it takes off no other rule and holds no question mark and no word that can mean no, not yet or only in part. So "H-1 is no longer needed" removes nothing. An answer in a question box takes off only the rule that the answer itself names. A newer message that names the refusal, or answers a question that does, and would not remove it by itself, stops an older one. A duty is named with the word duty or rule beside it.
 - When the engine cannot tell the caller, a refusal is set or removed all the same. `bf hooks list` says so, and a removal shows on the checklist of the lead, until a day after a lead saw it. So does what a session under another set or removed with `--quote`, with the words.
 - Every refusal set or taken off is a line of the workspace log, and `bf ledger --json` lists them under `engine.rules`.
 
@@ -693,27 +825,50 @@ What the engine cannot see or stop, in one list. The rule file that the installe
 - A script file that takes up a session and passes words to it is not read by the guard, and those words are recorded as the human's.
 - A script that types into a false terminal, or a tool that types into the window of an app, cannot be told from a human. Of such typing the guard refuses only the command of the absent flag, and only from the tools it knows.
 - The brief with which a script starts a new session counts in that session as a message of the human.
-- A message that Claude Code's transcript marks as sent by a session, or as written by Claude Code itself, is refused. Every line of the transcript with the id of the message and its words is asked, and one that says "not typed" wins over one that says "typed". A line with the same id and other words says nothing. The summary of a conversation and a line of an agent can refuse a message, and never show that it was typed.
-- A message that waited while Claude worked has a line without an id. It is known by exactly its words, when no line with its id and exactly its words decides.
-- When the transcript has no line for a message, or only a mark that the engine does not know, the message counts. It finds no line for a message of a session that the transcript holds with other line ends or other forms of its letters, for several waiting messages that arrived as one, and where the line cannot be read.
+- Typed words count only when Claude Code's transcript has a line with `origin.kind = human` for them. `turnOrigin` and `promptSource` alone prove nothing: the summary of a conversation and what Claude Code goes on with by itself can have them. The transcript is read when the words are used, so a line that is written after the prompt hook ran still counts.
+- A message is refused as not typed when a line of it is marked as sent by a session, or as written by Claude Code itself. A message in the middle of a turn is refused too when its line has `mayNotBeTyped` or `textNotTyped`, as a comment on an artifact has. On a message of the human that starts a turn these two refuse nothing, because answers that were typed can have them. `mayBeFromLink` and `hostSaysNotTyped` refuse nothing anywhere.
+- A comment on an artifact that starts a turn may count as typed. The main session is told to ask for the yes in the chat when a message says that it came from a comment.
+- A message is refused as well when the transcript has no line of it, or only lines without a mark or with an `origin.kind` that the engine does not know. The way out is to ask the human to say it again in the chat.
+- Claude Code marks typed messages from version 2.1.181 on, by a measurement in a terminal: 2.1.179 does not, and 2.1.180 was never published. In an older version the engine cannot tell a typed message from others, so there only a mark that says "not typed" refuses one, and `bf doctor` says to update. A version that no line names counts as one that marks.
+- The transcripts are looked for below `transcript_root` under `[human]` in `factory/policy.toml`, and in each other folder that the prompt hook was told of on this machine. The guard does not protect such another folder against writing. When no transcript of the session is found, no typed word counts, and the refusal says so.
+- A message that was recorded without a session id has no transcript, so its words do not count. Claude Code always sends one.
+- An answer in a question box has no line of its own and counts as recorded, unless a line with its id says otherwise.
+- `bf oldrun` shows old messages of the human beside a pick. They decide nothing there, so one without a line is shown.
+- Every line of the transcript with the id of the message and its words is asked, and one that says "not typed" wins over one that says "typed". A line with the same id and other words says nothing. The summary of a conversation and a line of an agent can refuse a message, and never show that it was typed.
+- A message that waited while Claude worked has a line without an id, or with another id than the prompt hook was given. It is known by exactly its words, when no line with its id and exactly its words decides. A line that only has the words among others does not outweigh it. When several lines have exactly the words, the last one decides. Several that arrived as one are known by their whole lines.
+- When Claude Code writes several waiting messages as one line, in another form than one below the other, they have no line of their own and are refused. The way out is to say it again.
+- No line is found for a message that the transcript holds with other forms of its letters, and where the line cannot be read. Other line ends and spaces make no difference.
 - Words that the human typed can be refused, and the way out is to answer in other words, or with the name of what they approve:
   - when the summary of the conversation or a line of an agent has the same words and a mark that says "not typed".
-  - when a line that Claude Code added beside the message (`isMeta`) has exactly the words, and the human's own line waited or has a block behind the words.
-  - when an older message of a session that waited had the same words, and the human's line has no mark.
+  - when a message of a session or a comment has the same words and came after the human's own, which waited.
   - when Claude Code marks the human's own line with `promptSource = system` beside the marks of the human.
+  - when the prompt that runs is a message of a session with exactly the words, and the human types them in the middle of that turn.
+  - when two typed messages arrive as one line, and one of them is a whole line of the prompt that runs, which the human did not type.
 - Words of a session can count as the human's:
-  - when they waited, and their line has more around the words.
-  - when their line has a block behind the words, and a line of the human with the same id has the words as one of its texts.
-  - when a line that Claude Code added beside a message (`isMeta`) has no other mark and more around the words.
-- The engine does not judge what a sentence means. A "no" that holds none of the policy's `refusal_words` can be taken as a yes, so add the missing word to that list.
+  - when their own line is not there, and the human once typed the same words, or a message with them as whole lines.
+- The engine does not judge what a sentence means. A "no" that holds none of the policy's `refusal_words` can be taken as a yes, so add the missing word to that list. No word of approval is asked for, so the engine does not catch "I hate it." or "What a nice day.": Claude must not quote them as a yes.
+- A message that holds both an approval in a sentence of its own and a refusal in one of the phrases under `flowcmd.word.refuses` approves, as "OK. I approve nothing." does. A future approval approves already beside an approval in the same sentence: "OK, I will approve it tomorrow."
+- A refusal in other words than those is not caught, such as "The plan is denied, sorry.", "I would have approved it a week ago." or "Good grief."
 - A picked answer is read without its question: "Drop RP-1", picked under "What should I not do with the rules?", closes the proposal RP-1 with `--decline`. Claude writes both the question and the answers. The line of the message in the log keeps the question beside the pick, and the output of `bf word` shows both.
 - When the quoted words name no id ("Keep the Friday rule.") and the rule was written in other words into another file than its proposal is for, a later "I do not want RP-1." does not stop the verdict on that file. Nothing says that the two are the same rule.
 - A later message that speaks of a proposed rule without its id, such as "Drop that one after all.", does not stop a verdict that was asked for before it. Only an id with a dash, one space or nothing between its two parts counts as one: "RP-1", "RP 1" and "RP1" do, and "RP-2 and 1", "RP #1", "RP-01" or a range such as "RP-0 to RP-4" do not name RP-1.
 - `--seen` does not check that the quoted words say the list was seen, except for a proposed change of a rule file, which closes only on words that say so and nothing else about it. "What a nice day." closes the other entries that the list had shown. Another message since the list holds back only a rule (`RP-...` or `RC-...`) that it names by its id, written "RP-1", "RP 1" or "RP1". The name of a file that was changed by hand counts too, but only in a message newer than the quoted one. A looser spelling does not count.
 - A proposed rule (`RP-...`) that a newer message names only by the name of its file is still closed by "the list was seen". Only a change by hand (`RC-...`) stays open then.
-- A word of approval counts for the whole message, whatever it is said of: "N-2 is fine." with `--except N-2` approves the rest.
-- Any message without a word of refusal approves what the command names: "What a nice day.", "Yes, drop RP-1." and "OK, decline RP-1." with `--gate` approve the gate. The engine shows the message with the approval, and Claude has to quote words that are about the gate.
-- A newer message does not stop an older approval of a gate. "Approved.", then "Stop, I do not approve this.": `bf word --gate` or `bf gate approve` with the older quote still approves, and at a final gate it finishes the work. Only words on proposed rules, on rule files changed by hand and on the list as seen are held against other messages.
+- A yes to a gate that asks for a change in words the table does not know still approves it. Claude must not quote such a yes. The rows marked `l` in `crates/bf/tests/fixtures/gate_change.txt` are known. The kinds are:
+  - "but" or "please" with a verb that is not in the table: "Yes, but use euros.", "Yes, make it blue."
+  - "but" with a remark: "Yes, but the chart first.", "Good, but the footer looks odd."
+  - a yes that waits for something, with "when", "after" or a condition in other words: "Good to go after the wording is cleaned up.", "OK if show says 2."
+  - a wish with no part of a page such as "title" or "section" in it: "Yes, and I need a search box.", "Approved. Blue would be nicer."
+  - a complaint: "Yes. The third section is hard to read."
+  - a yes to some parts only that names none by its id: "I approve sections 1 and 2."
+  - a question behind a yes of its own: of "Yes. Can we call it Orders?" the "Yes" alone approves.
+  - other languages, but for a few verbs of German, French and Spanish.
+- A plain yes that holds a verb of change or a condition is refused, although it may only restate the page: "Yes, add the login page.", "Yes, remove the old code." and "Yes, if the price stays the same." By its words nobody can tell it from a request. The refusal names the words, and "Approve it as it is." approves. The rows marked `r` in the same table are the known ones.
+- A sentence that the words do not read as a no takes no yes back, such as "This is wrong." The other way round, a harmless sentence with a word of refusal takes a yes back that is not recorded yet, such as "I will not be here tomorrow." or "Don't forget to update the changelog." The human has to say yes again.
+- An engine from before this rule passes over a no that is recorded in the log, so an older yes still approves on a machine that has one.
+- A no to a page that reaches this machine by a sync after a yes was recorded here does not take that approval back.
+- Any message without a word of refusal and without a change approves what the command names: "What a nice day.", "Yes, drop RP-1." and "OK, decline RP-1." with `--gate` approve the gate. The engine shows the message with the approval, and Claude has to quote words that are about the gate.
+- A no takes a yes back only before the yes is recorded, and only in the session of the yes. Once a gate is approved, "Stop, I do not approve this." changes nothing in the engine: Claude has to open the gate again.
 
 **Commands that the guard does not read**
 
@@ -728,12 +883,12 @@ What the engine cannot see or stop, in one list. The rule file that the installe
 - A path to the log through a variable that the line does not set, or that was set from `$PWD` before the line changes the folder.
 - Paths that only another command prints, as in `find ... | xargs rm`, a `while read` loop behind a pipe or `rm $(...)`, and paths that reach a command through `set --` or through `CDPATH`.
 - A command that takes a folder above the state folder whole through a rare option, a pattern of another shell, a function, an array or a link made on the same line.
-- The stored command of a duty at `bf duty run NAME`. It is judged once, at `bf duty add`, so a path upward in it can lead elsewhere from another checkout.
 
 **What a session can still do**
 
 - The notes on the last watch and on the scheduled task lie in the state folder of one machine. A cloud machine that is rebuilt empty has lost them, so no line says there that the watch is gone. The scheduled task still wakes the session.
 - `bf job show` and `bf pulse` tell who the lead is by the session alone. An agent that reads a job after the watch is gone can get the line "No watch runs", and the lead then hears of it late.
+- What was read of a job is kept for each session, in the project's `.bf` folder of one machine. So a session that opened the job's file without `bf job show` is not told that its text changed, one that edits a job it had read is told of its own edit, and the agents of one session share what was read.
 - On a machine without the project's key the guard names no caller, so an agent there gets the sentences for a lead in `bf next` too.
 - A rule that the human declined, or still has to answer, can still hold for one intent when the words are changed, when an item of kind `rule` is written by hand into a record of the intent (such as `rules.md`), when the text is the new one of a proposed `--change`, or when the rule stands in the new text of a whole file proposed with `--new`. It then holds at once and shows on the list for the human, without a word about the proposal.
 - The engine does not notice that the lead took a rule out of a record without the human's word. The entry leaves the list with it.
@@ -772,11 +927,23 @@ What the engine cannot see or stop, in one list. The rule file that the installe
 - Two damaged versions of a log, pushed with plain git, can each lack good lines of the other. The "no" then prints a command that brings back one and next the other, in turn, and the human sees the same two commands again and again. Somebody has to bring the lines together by hand.
 - A plain yes in other words, such as "Yes, I approve the log.", takes no log. The human sees the sentence that does, and writes it.
 - A receipt proves what its command ran, and nothing about code that the command did not run.
-- A shell that the verifier starts itself, as in `sh -c 'a | b'`, ends as its last command does. The receipt shows the command.
+- A script that a check runs ends as its last command does, so one that pipes a failing command into another can pass.
+- The page of a gate shows the command of a check and not what is in its script. The one who built the thing may have written the script. The page says when the script changed after the check was registered.
+- The main session asks for a verification and also chooses its checks. What stands against a weak check is the verifier, who may refuse to pass on it, and the page.
+- `bf check add` finds only a text that is given to a shell it knows. `python3 -c`, `perl -e`, `awk` and `busybox sh -c` take a text too. The page shows it as part of the command.
+- A path outside the repository inside a longer word of a check, such as `--config=/tmp/x` or `a/../../x`, is not found.
+- `bf check add` is on no allow list, so Claude Code asks before it runs and shows the command. In auto mode there may be no prompt at all. The page of the final gate shows each registered command with who registered it.
+- A duty runs its check in the folder of the worker, who can edit the script that the check starts. The receipt counts for those files only.
+- An old commit of a branch that the trunk does not hold is not found: `gate open` compares with the trunk alone, and work on top of the verified commit may be meant for later. The line that names the jobs tells of it where a job names that branch.
+- Where the trunk is not in the clone, or the clone is shallow or damaged, a final gate can open on an old commit. The page says that this could not be checked. Fetch the trunk with its history, and open the gate again.
+- A trunk that moves between the opening of a final gate and its approval takes nothing back: the approval is about the commit that the page showed. The answer to the approval says so when the trunk of this clone has gone on.
+- Whether a job's work is in the verified commit is read from its commits. A squash merge, a rebase merge and work that was dropped read the same as work that was forgotten.
+- A hand-back knows the branch of a job as of the last fetch. What was pushed from another clone since is not seen, so read the commit in the line.
+- A session that no log places under another counts as a main session, so it can register a check. The page names who registered each one.
 - The checkout of a verification is fresh and the machine is not. A check still gets the caller's `CARGO_HOME`, `RUSTUP_HOME` and `TMPDIR`, the policy's `env` list and the home folder, and a cache or a tool there can change a result.
 - That checkout has no branches and no remote to fetch from (in a partial clone it shows the name `origin`), and nothing of the project lies beside it, so a check that reads `../` or a branch by its name fails there.
 - Of git's settings for files (filters, line ends, ignored files) it knows those of the repository itself. Files behind a filter of the person's settings come as they are committed.
-- An older engine calls the receipts of this one badly sealed. A verification under way while the engine is updated needs its runs again.
+- An older engine calls the receipts of this one badly sealed. A verification under way while the engine is updated needs its runs again, and its checks have to be registered. An older engine takes a duty that names a check for one that any command proves. It still runs a command of the verifier's own and can open a final gate on it, so update every machine first. It stops at a sync that has to move a line about a check, because it does not know the kind.
 - The engine cannot know who wrote the code. The record says who verified.
 - `bf oldrun check` holds a proposal in the entry of a contradiction to the times only when its reason has a word for "younger", such as "later" or "newer". "R-1 holds, because R-3 is the older one." is not compared, so a reader has to see from the dates that it is wrong.
 - An edit of a rule file by hand, made after a turn that the human cut off and before their next message, goes back like an edit of the session and is kept as a proposal.
@@ -804,6 +971,7 @@ What the engine cannot see or stop, in one list. The rule file that the installe
 - After the printed `git restore` on a machine without the key, the log is behind its state folder once the key returns, and `bf` says that it does not verify until the kept copy is put back or the log is taken.
 - When that log was committed and the remote moved, the sync after the printed step stops with "Both sides changed" on the log and asks for `--solved`.
 - A rule file whose name is not UTF-8 is not taken back, and the sync ends with git's own error until the file is renamed.
+- The page of a gate shows an edited policy whole, however large it is. One of many megabytes can make the page too large to publish, and the gate is then approved only after the policy is shorter and the gate is opened again.
 
 **Keep**
 

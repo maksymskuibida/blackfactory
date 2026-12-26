@@ -832,6 +832,8 @@ fn content_hash_with(top: &Path, exclude_factory: bool) -> R<String> {
         let mut rm = vec![
             "rm".to_string(),
             "-r".into(),
+            // What is staged there may differ from both the disk and HEAD, and git would keep it.
+            "-f".into(),
             "--cached".into(),
             "-q".into(),
             "--ignore-unmatch".into(),

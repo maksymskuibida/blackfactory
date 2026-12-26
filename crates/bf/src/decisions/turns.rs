@@ -218,13 +218,20 @@ fn settled(thing: &Thing, kind: Kind) -> Vec<Vec<String>> {
     }
 }
 
+/// What of these an answer in a question box does not name, in its question or itself. Without all of them it is about
+/// something else, and neither its yes nor its no is about this.
+pub(crate) fn left_unnamed<'a>(turn: &Turn, settles: &'a [Vec<String>]) -> Option<&'a Vec<String>> {
+    let known = Known::new(settles.iter().flatten().cloned());
+    let about = turn.about();
+    settles.iter().find(|w| !known.holds(&about, w))
+}
+
 /// Why an answer in a question box cannot decide, or none when it may. It is about its question and nothing else,
 /// so the two together name what is decided. Where only the question does, the answer has to be a yes.
 fn why_not_picked(thing: &Thing, kind: Kind, turn: &Turn) -> Option<crate::refusal::Fail> {
     let settles = settled(thing, kind);
-    let about = turn.about();
     let known = Known::new(settles.iter().flatten().cloned());
-    if let Some(ways) = settles.iter().find(|w| !known.holds(&about, w)) {
+    if let Some(ways) = left_unnamed(turn, &settles) {
         let name = ways.first().map(String::as_str).unwrap_or("");
         return Some(refusal(
             "asked_else",

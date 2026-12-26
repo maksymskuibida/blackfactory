@@ -1,6 +1,6 @@
 //! What the deciding function answers: what is true now, for every fixed thing of the flow.
 
-use super::event::{EntryId, Fp, GateKind, Id, JudgeMode, Shown, Who};
+use super::event::{EntryId, Fp, GateKind, Id, JudgeMode, NoWhy, Shown, Who};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +81,8 @@ pub struct GateInfo {
     /// A final gate whose opening does not count: a sync put lines of another machine before it. It has to be opened
     /// again.
     pub moved: bool,
+    /// The human's last word on this opening is a no, and why. None once they approved it.
+    pub turned_down: Option<NoWhy>,
 }
 
 impl GateInfo {

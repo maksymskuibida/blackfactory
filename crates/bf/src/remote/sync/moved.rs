@@ -5,7 +5,7 @@ use super::beside::gives_back;
 use super::rebase::counts_no_more;
 use super::report::Joined;
 use super::solved::{conflicts_of, Listed};
-use super::{refuse_listing, Onto, Rewritten, Run, MOVED_TRIES, MOVE_MS};
+use super::{Onto, Rewritten, Run, MOVED_TRIES, MOVE_MS};
 use crate::around::hooktable;
 use crate::events::{Head, Place};
 use crate::log::place::log_at;
@@ -13,7 +13,7 @@ use crate::project::kept;
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::compare::over;
 use crate::remote::own::Kind;
-use crate::remote::{join, taken};
+use crate::remote::{join, leave, taken};
 use crate::rulefiles::carry;
 use crate::store::Project;
 use crate::{events, gitx};
@@ -92,6 +92,55 @@ impl Run<'_, '_> {
         }
     }
 
+    /// Whether a sync of this machine carries the file at a path.
+    fn is_carried(&self, path: &str) -> bool {
+        let kind = self.own.kind(path);
+        kind.is_some_and(|kind| self.key || kind != Kind::Log)
+    }
+
+    /// The commands after which a sync from here sends none of these files and no commit with a product file.
+    pub(super) fn without(&self, files: &[String]) -> R<leave::Way> {
+        let carried = |path: &str| self.is_carried(path);
+        let sends = leave::on_it::Sends {
+            branch: &self.report.branch,
+            up: &self.up,
+            carried: &carried,
+        };
+        sends.without(&self.f, files)
+    }
+
+    /// Whether the state branch has a commit that the remote lacks, `there`, and that no sync may send.
+    pub(super) fn has_private(&self, there: &str) -> R<bool> {
+        leave::is_private(&self.f, there, "HEAD", &|path| self.is_carried(path))
+    }
+
+    /// The command that takes the commits after `to` back and changes no file. When commits since `there`, which is what the
+    /// remote has, hold more than files of the factory, all of them go back, and a branch keeps them first. Gives the commit
+    /// that is the head then, too.
+    pub(super) fn taken_back(
+        &self,
+        there: Option<&str>,
+        to: Option<&str>,
+    ) -> R<(leave::Way, Option<String>)> {
+        let carried = |path: &str| self.is_carried(path);
+        let mut way = leave::on_it::kept_first(&self.f, &self.report.branch, there, &carried)?;
+        let to = match way.command.is_empty() {
+            true => to,
+            false => there,
+        };
+        let back = match to {
+            Some(to) => self.command(&format!("reset {to}")),
+            None => [self.command("update-ref -d HEAD"), self.command("reset")].join(" && "),
+        };
+        if way.command.is_empty() {
+            way.command = back;
+        } else {
+            way.command = [way.command, back].join(" && ");
+            way.left.insert(0, ' ');
+        }
+        Ok((way, to.map(str::to_string)))
+    }
+
     /// Refuse to move the files while one of them, or what is staged, holds a change that no commit has.
     fn guard_unsaved(&self) -> R<()> {
         let mut dirty = self
@@ -118,10 +167,20 @@ impl Run<'_, '_> {
             .find(|p| !self.key && self.own.kind(p) == Some(Kind::Log))
         {
             let restore = self.restore(path)?;
-            return Err(self.log_keyless(path, "HEAD", &restore, &restore)?);
+            return Err(self.log_keyless(path, "HEAD", &restore, &restore.command)?);
         }
         if !dirty.is_empty() {
-            return Err(refuse_listing("sync.refuse.in_the_way", &[], &dirty));
+            if let Some(no) = leave::for_submodules(&self.f, &dirty)? {
+                return Err(no);
+            }
+            let way = self.without(&dirty)?;
+            let files = dirty.join(", ");
+            let of = [
+                ("files", files.as_str()),
+                ("command", &way.command),
+                ("left", &way.left),
+            ];
+            return Err(from_key("sync.refuse.in_the_way", &of));
         }
         Ok(())
     }
@@ -274,6 +333,11 @@ impl Run<'_, '_> {
         if paths.is_empty() {
             return Ok(Vec::new());
         }
+        // Before the first commit all that is staged differs.
+        let against = match self.f.commit_of("HEAD")? {
+            Some(head) => head,
+            None => self.empty()?,
+        };
         let raw = self.f.list(&over(
             &[
                 "diff",
@@ -282,7 +346,7 @@ impl Run<'_, '_> {
                 "-z",
                 "--no-abbrev",
                 "--no-renames",
-                "HEAD",
+                &against,
             ],
             paths,
         ))?;

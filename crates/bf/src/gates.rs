@@ -1,6 +1,6 @@
 //! The human's turns: which prompt is the human's, and what is recorded of it.
 
-use crate::context::caller::origin::{expand_home, is_peer_mark, origin_in, Origin};
+use crate::context::caller::origin::{expand_home, is_peer_mark, note_folder, origin_in, Origin};
 use crate::events::{self};
 use crate::refusal::R;
 use crate::statecache::Cx;
@@ -338,6 +338,9 @@ fn workspace_count_with_spool(cx: &Cx) -> u64 {
 /// tied to no intent. No lock of a log is taken. Returns whether it is the human's, and the spool id.
 pub fn human_turn_spooled(cx: &Cx, payload: &Value, unplaced: bool) -> R<(bool, String)> {
     let p = &cx.project().clone();
+    if let Some(file) = payload["transcript_path"].as_str() {
+        note_folder(p, file, payload_session(payload));
+    }
     match classify_prompt(payload, &p.root.to_string_lossy(), &p.policy.human) {
         Ok((text, transcript)) => {
             let session = payload_session(payload);

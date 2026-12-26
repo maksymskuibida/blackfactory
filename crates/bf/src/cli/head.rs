@@ -62,9 +62,19 @@ fn beside_lines(v: &serde_json::Value) -> Vec<String> {
         let key = "rebuild.hooks.ended_with_the_log";
         out.push(crate::strings::t(key, &[("entries", &entries)]));
     }
+    let checks = of("checks_ended");
+    if !checks.is_empty() {
+        let key = "checks.ended_with_the_log";
+        out.push(crate::strings::t(key, &[("names", &checks)]));
+    }
     if !files.is_empty() {
         let key = "rebuild.rules.taken_with_the_log";
         out.push(crate::strings::t(key, &[("files", &files)]));
+    }
+    let later = of("rules_later");
+    if !later.is_empty() {
+        let key = "rebuild.rules.taken_elsewhere";
+        out.push(crate::strings::t(key, &[("files", &later)]));
     }
     let damaged = v[events::DAMAGED].as_u64().unwrap_or(0);
     if damaged > 0 {

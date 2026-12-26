@@ -19,6 +19,7 @@ pub(crate) fn act_text(act: &Act) -> String {
             "flowcmd.word.done.gate_except",
             &[("name", gate), ("ids", &join(except))],
         ),
+        Act::TurnDown { gate, .. } => t("flowcmd.word.done.turned_down", &[("name", gate)]),
         Act::ApproveChanges { items } => t("flowcmd.word.done.changes", &[("ids", &ids(items))]),
         Act::RedoChanges { items } => t("flowcmd.word.done.redo_changes", &[("ids", &ids(items))]),
         Act::Seen => t("flowcmd.word.done.seen", &[]),

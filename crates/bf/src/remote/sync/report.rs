@@ -1,6 +1,7 @@
 //! What a sync is asked, and what it says that it did.
 
 use crate::remote::own::Kind;
+use crate::strings::t;
 use std::collections::BTreeMap;
 
 /// How a sync is asked for.
@@ -19,6 +20,8 @@ pub struct Ask {
 pub struct LeftOut {
     pub path: String,
     pub restore: String,
+    /// What the command does first with a text that is only staged, in words.
+    pub staged: String,
     pub own: usize,
 }
 
@@ -29,6 +32,12 @@ pub struct Report {
     pub branch: String,
     /// The commit the branch ends on, short.
     pub commit: String,
+    /// No branch was checked out, and the state branch went forward to this commit, short, which was the head, and is
+    /// checked out now.
+    pub used: Option<String>,
+    /// No branch was checked out, and these files stood in the way of what the remote brings, so only the lines of the logs
+    /// went.
+    pub blocked: Vec<String>,
     /// The state branch was named by this sync.
     pub named: bool,
     /// What went to the remote and what came from it, by kind: files, and for a log its new lines.
@@ -52,8 +61,10 @@ pub struct Report {
     pub first_push: bool,
     /// The logs whose lines here went after lines of the remote.
     pub joined: Vec<Joined>,
-    /// The waiting branches taken in, each with why it was not deleted, if so.
-    pub taken: Vec<(String, Option<String>)>,
+    /// The waiting branches taken in, each with why it still stands on the remote, if so.
+    pub taken: Vec<(String, Option<Kept>)>,
+    /// The waiting branches that an earlier sync took in and that this one could delete.
+    pub cleared: Vec<String>,
     /// The waiting branches left as they are, each with why.
     pub skipped: Vec<(String, String)>,
     /// The waiting branches a machine without the key found.
@@ -62,6 +73,8 @@ pub struct Report {
     pub unfinished: Vec<String>,
     /// The copies of the logs that were shortened or written anew, in words.
     pub kept: Vec<String>,
+    /// The logs that lack lines which this machine counted: after the sync, or before it when they did not come back.
+    pub short: Vec<Short>,
     /// The files that both sides changed and that were taken as they stand here.
     pub solved: Vec<String>,
     /// The branch checked out, or the words for none, when only the lines of the logs went from there to the state branch.
@@ -70,6 +83,28 @@ pub struct Report {
     pub stays: Vec<String>,
     /// The commits went to this machine's waiting branch and not to the state branch.
     pub waits: Option<Waits>,
+}
+
+/// A log that lacks lines which this machine counted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Short {
+    /// Its path in the repository.
+    pub log: String,
+    pub why: String,
+    /// The seal of the last line that was counted.
+    pub(super) last: String,
+    /// It verifies again, with lines of the remote and without the missing ones.
+    pub is_over: bool,
+}
+
+impl Short {
+    pub fn says(&self) -> String {
+        let key = match self.is_over {
+            true => "sync.was_short",
+            false => "sync.short",
+        };
+        t(key, &[("log", &self.log), ("why", &self.why)])
+    }
 }
 
 /// What a join did to one log.
@@ -85,6 +120,24 @@ pub struct Joined {
     pub gate: Option<String>,
     /// The sessions of the human's messages, when there are two or more.
     pub sessions: Vec<String>,
+}
+
+/// Why a waiting branch that was taken in still stands on the remote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kept {
+    /// The remote did not let this machine delete it.
+    Refused,
+    /// Its machine sent more to it since.
+    Moved,
+}
+
+impl Kept {
+    pub fn key(self) -> &'static str {
+        match self {
+            Kept::Refused => "refused",
+            Kept::Moved => "moved",
+        }
+    }
 }
 
 /// The waiting branch the commits went to, and git's reason when the state branch did not take them.

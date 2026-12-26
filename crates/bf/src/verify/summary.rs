@@ -7,6 +7,7 @@ use crate::flow::decide::{decide, Ev, Standing};
 use crate::flowcmd::events::VERIFY_STARTED;
 use crate::flowcmd::gather::{gather, gather_any, Gathered, Want};
 use crate::refusal::{err, R};
+use crate::state::checks::{Book, Lack};
 use crate::statecache::Cx;
 use crate::strings::t;
 use crate::util::rfc3339;
@@ -23,6 +24,8 @@ pub struct Proof {
     pub sealed: bool,
     /// The runs under the same name in the same verification that failed.
     pub failed: Vec<String>,
+    /// What became of its check since, in words; empty while it stands.
+    pub since: String,
 }
 
 /// One promise in the newest verification.
@@ -54,9 +57,11 @@ pub struct Summary {
     pub gaps: Vec<String>,
     /// What was missing at the start in a repository that no receipt of the record is about.
     pub gaps_at_start: Vec<String>,
+    /// Every run of this verification that failed, whatever its name: the receipt, the name and the command.
+    pub failed_runs: Vec<(String, String, String)>,
 }
 
-fn proof_of(id: &str, receipts: &[Receipt]) -> Proof {
+fn proof_of(id: &str, receipts: &[Receipt], checks: &Book) -> Proof {
     let found = receipts.iter().find(|r| r.id() == id);
     let text = |k: &str| {
         found
@@ -92,7 +97,28 @@ fn proof_of(id: &str, receipts: &[Receipt]) -> Proof {
             .filter(|r| failed_beside(r))
             .map(|r| r.id().to_string())
             .collect(),
+        since: match found.map(|r| checks.of_receipt(r)) {
+            Some(Err(Lack::Gone)) => t("verify.final.check_gone", &[]),
+            Some(Err(Lack::Contested)) => t("verify.final.check_contested", &[]),
+            _ => String::new(),
+        },
     }
+}
+
+/// The sealed receipts of the runs of verification `n` that did not end well.
+fn failed_runs(n: u64, receipts: &[Receipt]) -> Vec<(String, String, String)> {
+    let verification = name_of(n);
+    let is_failed = |r: &&Receipt| {
+        r.seal_ok
+            && r.is_run()
+            && r.v["verification"] == verification.as_str()
+            && r.v["exit"].as_i64() != Some(0)
+    };
+    let command = |r: &Receipt| r.v["command"].as_str().unwrap_or("").to_string();
+    let failed = receipts.iter().filter(is_failed);
+    failed
+        .map(|r| (r.id().to_string(), r.check().to_string(), command(r)))
+        .collect()
 }
 
 /// The newest verification that counts, with what its record says of each promise. `raw` is the log as
@@ -125,6 +151,7 @@ pub fn of(
             .iter()
             .find(|i| i["id"].as_str() == Some(id))
     };
+    let checks = crate::state::checks::fold(raw);
     let results = g
         .promises
         .iter()
@@ -147,7 +174,7 @@ pub fn of(
                     .map(|a| {
                         a.iter()
                             .filter_map(|x| x.as_str())
-                            .map(|id| proof_of(id, receipts))
+                            .map(|id| proof_of(id, receipts, &checks))
                             .collect()
                     })
                     .unwrap_or_default(),
@@ -194,6 +221,7 @@ pub fn of(
             .map(str::to_string)
             .collect(),
         gaps_at_start: at_start.map(str::to_string).collect(),
+        failed_runs: failed_runs(n, receipts),
     })
 }
 
@@ -323,6 +351,9 @@ pub fn json(s: Option<&Summary>) -> Value {
         "first_seen": s.first_seen,
         "gaps": s.gaps,
         "gaps_at_start": s.gaps_at_start,
+        "failed_runs": s.failed_runs.iter().map(|(id, name, command)| json!({
+            "id": id, "name": name, "command": command,
+        })).collect::<Vec<_>>(),
         "content": s.content.iter().map(|(repo, commit, files)| json!({
             "repo": repo, "commit": commit, "files_hash": files,
         })).collect::<Vec<_>>(),
@@ -366,6 +397,10 @@ pub(crate) fn proof_line(p: &Proof) -> String {
             ("sealed", &sealed),
         ],
     );
+    if !p.since.is_empty() {
+        line.push(' ');
+        line.push_str(&p.since);
+    }
     if !p.failed.is_empty() {
         let failed = [("name", p.name.as_str()), ("ids", &p.failed.join(", "))];
         line.push(' ');

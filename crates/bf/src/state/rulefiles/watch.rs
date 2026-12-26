@@ -117,6 +117,17 @@ pub fn branch_shown(p: &Project) -> String {
     state_branch(p, &copy::dir(p))
 }
 
+/// Whether there is a file at `path` on the disk or in the state branch, for a checkout of another branch, where nothing
+/// is watched.
+pub(super) fn is_somewhere(p: &Project, path: &str) -> bool {
+    let Some((top, _, _)) = repository(&p.root) else {
+        return false;
+    };
+    let there = format!("{}:{path}", branch_shown(p));
+    let kind = crate::gitx::must(&top, &["cat-file", "-t", &there]);
+    top.join(path).is_file() || kind.is_ok_and(|kind| kind.trim() == "blob")
+}
+
 impl Watch {
     /// The watch of the project, or `None` where nothing is watched: outside a repository, and while another branch
     /// than the state branch is checked out. Before a state branch is named, the branch checked out is taken.

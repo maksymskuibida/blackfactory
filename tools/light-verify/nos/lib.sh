@@ -33,6 +33,7 @@ begin() {
   PROJ=$SC/proj
   STATE_HOME=$SC/state
   SESSION_JSONL=$SC/session-transcript.jsonl
+  TROOT=$SC/transcripts
   discover_main_session
   OTHER_SESSION=other-session-0002
   VERIFIER_SESSION=verifier-session-0003
@@ -252,13 +253,14 @@ as_main() { as_session "$MAIN_SESSION" "$@"; }
 # send_prompt SESSION TEXT [key=value...] : the UserPromptSubmit hook payload, through the engine's
 # prompt hook. Extra pairs go into the payload (agent_id=..., source=..., prompt_id=...). Each message gets
 # its own prompt id unless the caller names one. The session transcript holds the previous message only,
-# as the harness writes it after the hook ran. LAST_PAYLOAD keeps the payload so it can be sent again.
+# as the harness writes it after the hook ran. A message with no extra pairs is one that the human typed, and its row
+# says so; NO_ROW=1 leaves the row to the caller. LAST_PAYLOAD keeps the payload so it can be sent again.
 PROMPT_N=0
 send_prompt() {
   local sid=$1 text=$2
   shift 2
   PROMPT_N=$((PROMPT_N + 1))
-  local payload
+  local payload extra=$#
   payload=$(jmake "session_id=$sid" "cwd=$PROJ" "transcript_path=$SESSION_JSONL" \
     "permission_mode=default" "hook_event_name=UserPromptSubmit" "prompt=$text" \
     "prompt_id=p-$PROMPT_N" "$@")
@@ -268,6 +270,14 @@ send_prompt() {
 import sys, json
 print(json.dumps({"type": "user", "promptId": sys.argv[2], "message": {"role": "user", "content": sys.argv[1]}}))
 ' "$text" "p-$PROMPT_N" >>"$SESSION_JSONL"
+  if [ "$extra" = 0 ] && [ "${NO_ROW:-0}" = 0 ]; then
+    mkdir -p "$TROOT/typed"
+    python3 -I -c '
+import sys, json
+print(json.dumps({"type": "user", "promptId": sys.argv[2], "origin": {"kind": "human"}, "promptSource": "typed",
+                  "turnOrigin": "human", "message": {"role": "user", "content": sys.argv[1]}}))
+' "$text" "p-$PROMPT_N" >>"$TROOT/typed/$sid.jsonl"
+  fi
   return 0
 }
 

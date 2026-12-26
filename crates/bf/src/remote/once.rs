@@ -3,7 +3,7 @@
 
 use super::compare::{over, uncommitted};
 use super::own::{Kind, Own};
-use super::{behind_a_copy, shown_dir, Factory, Upstream};
+use super::{behind_a_copy, leave, shown_dir, Factory, Upstream};
 use crate::events::{read_head_at, Place};
 use crate::hook::shape;
 use crate::log::kinds::lead::LET_GO;
@@ -146,9 +146,15 @@ pub(super) fn guard(
         )
     }));
     let mut steps = vec![part("tell", &[])];
+    let mut names = Vec::new();
     for c in &all {
-        let command = command_back(f, c)?;
-        steps.push(part("back", &[("name", &c.name), ("command", &command)]));
+        let back = command_back(f, c, &mut names)?;
+        let of = [
+            ("name", &*c.name),
+            ("command", &back.command),
+            ("staged", &back.left),
+        ];
+        steps.push(part("back", &of));
     }
     steps.push(part("let_go", &[("name", &first.name)]));
     Err(refuse_owned(
@@ -170,7 +176,8 @@ fn in_index(f: &Factory, path: &str) -> R<(String, Option<String>)> {
 }
 
 /// The command that puts a file back. Git does not touch one that it is told to skip, so that is taken off first.
-fn command_back(f: &Factory, c: &Changed) -> R<String> {
+/// `names` are those of the branches that the commands before it make.
+fn command_back(f: &Factory, c: &Changed, names: &mut Vec<String>) -> R<leave::Way> {
     let (top, path) = (shown_dir(&f.top), shown_dir(c.path.as_ref()));
     let back = format!(
         "git -C {top} restore --source={} --staged --worktree -- {path}",
@@ -181,7 +188,9 @@ fn command_back(f: &Factory, c: &Changed) -> R<String> {
         false => back,
     };
     let held = f.blob(&c.commit, &c.path)?;
-    Ok(behind_a_copy(f, &c.path, held.as_deref(), &back))
+    let mut way = leave::staged_first(f, &c.path, names)?.before(&back);
+    way.command = behind_a_copy(f, &c.path, held.as_deref(), &way.command);
+    Ok(way)
 }
 
 /// The commits that a file is held against.

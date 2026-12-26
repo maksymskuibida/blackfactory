@@ -3,9 +3,10 @@
 //! alone. The engine answers such a word with one sentence, from `old_answer` and nowhere else.
 
 use super::{
-    absent, audit, cleanup_cmd, cloud, doctor, duty_cmd, flow_cmd, group, guard, handback_cmd,
-    harness_cmd, head, hook, hooks_cmd, human_turn, init, intent, job_cmd, ledger_cmd, log, oldrun,
-    page, pulse_cmd, repo, rule_cmd, space, sync_cmd, verify, views_cmd, watch_cmd, Args,
+    absent, audit, check_cmd, cleanup_cmd, cloud, doctor, duty_cmd, flow_cmd, group, guard,
+    handback_cmd, harness_cmd, head, hook, hooks_cmd, human_turn, init, intent, job_cmd,
+    ledger_cmd, log, oldrun, page, pulse_cmd, repo, rule_cmd, space, sync_cmd, verify, views_cmd,
+    watch_cmd, Args,
 };
 use crate::base::commands;
 use crate::hook::MakeCx;
@@ -64,6 +65,7 @@ const TABLE: &[Row] = &[
     row("cleanup", &[], Opens(cleanup_cmd::cmd_cleanup)),
     row("hooks", &[], Opens(hooks_cmd::cmd_hooks)),
     row("duty", &[], Context(duty_cmd::cmd_duty)),
+    row("check", &[], Context(check_cmd::cmd_check)),
     row("job", &["handback"], Context(handback_cmd::cmd_handback)),
     row("job", &[], Opens(job_cmd::cmd_job)),
     row("pulse", &[], Context(pulse_cmd::cmd_pulse)),

@@ -1,16 +1,19 @@
 //! What a command asks of a message of the human, and the message that answers it.
 
 use super::acts::{acts_of, settles, without_settings};
+use super::by_gate::{Form, Reader};
 use super::effect::{keep_texts, no_effect, standing_with, with_word};
 use super::names::Names;
 use super::refusals::agrees;
 use super::{whole, WordIn};
+use crate::decisions::names::holds_name;
 use crate::decisions::{decide_turn_in, same_light_gate_waiting, Judging, Kind};
-use crate::flow::decide::{decide, Act, Outdated, Standing};
+use crate::flow::decide::{decide, Act, NoWhy, Outdated, Standing};
 use crate::flowcmd::declined::{Declined, Turn};
 use crate::flowcmd::events::{decide_of, gate_kind_name, positions, word_recorded, Positions};
 use crate::flowcmd::gather::{gather_any, Gathered, Want};
 use crate::flowcmd::said::{self, Again, Said};
+use crate::policy::HumanPol;
 use crate::refusal::{from_key, R};
 use crate::rulefiles::{list as rules, plain_answer};
 use crate::standing::own;
@@ -119,10 +122,12 @@ impl Asked {
             _ => 1,
         };
         let mut pick = |acts: &[Act], after: u64| {
+            // What a no to a page asks for was read before it came here.
+            let is_no = acts.iter().any(|a| matches!(a, Act::TurnDown { .. }));
             let judging = Judging {
                 same_wait,
                 settles: settles(acts),
-                reads_refusal: agrees(acts),
+                reads_refusal: agrees(acts) || is_no,
                 ..Judging::default()
             };
             let (kind, what) = (decide_of(acts), Kind::Gate);
@@ -162,6 +167,71 @@ impl Asked {
         })
     }
 
+    /// The gates that wait for the human's word.
+    pub(super) fn waiting(&self) -> Vec<String> {
+        let gates = self.before.gates.iter();
+        let waiting = gates.filter(|i| i.page_linked && !i.approved && i.outdated.is_none());
+        waiting.map(|i| i.name.clone()).collect()
+    }
+
+    /// What the words on each gate are read with: every gate of the intent, whatever it waits for.
+    pub(super) fn reader<'a>(
+        &self,
+        all_ids: &'a BTreeSet<String>,
+        names: &'a Names,
+        human: &'a HumanPol,
+    ) -> Reader<'a> {
+        Reader {
+            gates: self.before.gates.iter().map(|i| i.name.clone()).collect(),
+            all_ids,
+            names,
+            human,
+        }
+    }
+
+    /// Another gate that waits and that the message names and says yes to, when it can approve that gate.
+    pub(super) fn yes_to_another(
+        &self,
+        reader: &Reader,
+        message: &str,
+        gate: &str,
+        turn: u64,
+    ) -> Option<String> {
+        let approves = |other: &String| {
+            let act = Act::ApproveGate {
+                gate: other.clone(),
+                except: Vec::new(),
+            };
+            let own = reader.yes_beside(message, other);
+            own.is_some_and(|own| holds_name(&own, other)) && self.positions.after(&[act]) < turn
+        };
+        let mut others = self.waiting().into_iter().filter(|other| other != gate);
+        others.find(approves)
+    }
+
+    /// The no to each other gate that the message holds, for those that waited for a word when it was written.
+    pub(super) fn noes_beside(&self, reader: &Reader, message: &str, turn: u64) -> Vec<Act> {
+        let of = self.acts.iter().find_map(|a| match a {
+            Act::ApproveGate { gate, .. } | Act::TurnDown { gate, .. } => Some(gate),
+            _ => None,
+        });
+        let Some(gate) = of else {
+            return Vec::new();
+        };
+        let waiting = self.waiting();
+        let others = reader.read(message, gate).others;
+        let of = |other: &String, form: Form| others.contains(&(other.clone(), form));
+        // Only a plain no is recorded, and none where the message says yes to that gate too.
+        let is_no = |other: &String| of(other, Form::No) && !of(other, Form::Yes);
+        let noes = waiting.into_iter().filter(is_no);
+        noes.map(|gate| Act::TurnDown {
+            gate,
+            why: NoWhy::HeldBack,
+        })
+        .filter(|act| self.positions.after(std::slice::from_ref(act)) < turn)
+        .collect()
+    }
+
     /// Refuse a message that speaks against what the command takes from it.
     pub(super) fn judge(
         &self,
@@ -171,12 +241,22 @@ impl Asked {
         all_ids: &BTreeSet<String>,
         names: &Names,
     ) -> R<()> {
-        let gates = self.before.gates.iter();
-        let waiting = gates.filter(|i| i.page_linked && !i.approved && i.outdated.is_none());
-        let waiting: Vec<String> = waiting.map(|i| i.name.clone()).collect();
+        let waiting = self.waiting();
         let no = Declined::of(cx, w, &self.before, m.said_there(&self.lines))?;
+        // The yes to this gate beside a no to another is judged by the words on this one. What else the command takes from
+        // the message is judged by all of it.
+        let human = cx.project().policy.human.clone();
+        let own = w
+            .gate
+            .as_ref()
+            .filter(|_| !m.picked && whole::is_gate_alone(w));
+        let own = own.and_then(|(gate, _)| {
+            let reader = self.reader(all_ids, names, &human);
+            reader.no_in(&m.text, &[])?;
+            reader.yes_beside(&m.text, gate)
+        });
         let whole = whole::Whole {
-            text: &m.text,
+            text: own.as_ref().unwrap_or(&m.text),
             about: m.picked.then_some(&m.about),
             acts: &self.acts,
             w,

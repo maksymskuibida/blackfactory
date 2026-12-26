@@ -13,12 +13,13 @@ use super::said::Said;
 use super::snapshot::{from_json, to_json, Snap};
 use crate::events::PUT_BEFORE;
 use crate::flow::decide::{
-    in_ranges, Act, Content, Ev, GateKind, JudgeMode, RepoContent, Shown, VerdictKind, VerifyItem,
+    in_ranges, Act, Content, Ev, GateKind, JudgeMode, NoWhy, RepoContent, Shown, VerdictKind,
+    VerifyItem,
 };
 pub use crate::log::kinds::flow::{
-    BEGUN, CHANGE_FILED, CLEANUP_ADDED, CLEANUP_REMOVED, CLEANUP_STAYS, CLEARED, DECISION_ADDED,
-    ENTRY_REDONE, FAILS, GATE_OPENED, LIST_SHOWN, MODE_SET, OLD_RUN, OUTSIDE_GIT, PAGE_PUBLISHED,
-    POLICY_NOTICED, REMINDER_GIVEN, VERDICT_ASKED, VERDICT_GIVEN, VERDICT_REFUSED,
+    BEGUN, CHANGE_FILED, CHECKS, CLEANUP_ADDED, CLEANUP_REMOVED, CLEANUP_STAYS, CLEARED,
+    DECISION_ADDED, ENTRY_REDONE, FAILS, GATE_OPENED, LIST_SHOWN, MODE_SET, OLD_RUN, OUTSIDE_GIT,
+    PAGE_PUBLISHED, POLICY_NOTICED, REMINDER_GIVEN, VERDICT_ASKED, VERDICT_GIVEN, VERDICT_REFUSED,
     VERIFY_ABANDONED, VERIFY_RECORDED, VERIFY_STARTED, WORD_RECORDED,
 };
 use crate::log::kinds::{Flow, Name};
@@ -356,6 +357,9 @@ pub fn act_json(a: &Act) -> Value {
         Act::ApproveGate { gate, except } => {
             json!({"act": "approve_gate", "gate": gate, "except": ids_json(except)})
         }
+        Act::TurnDown { gate, why } => {
+            json!({"act": "turn_down", "gate": gate, "why": why.word()})
+        }
         Act::ApproveChanges { items } => json!({
             "act": "approve_changes",
             "items": items.iter().map(|(id, fp)| json!({"id": id, "fp": fp})).collect::<Vec<_>>(),
@@ -396,6 +400,10 @@ pub fn act_from_json(v: &Value) -> Option<Act> {
         "approve_gate" => Act::ApproveGate {
             gate: s(v, "gate").to_string(),
             except: strings_of(v, "except"),
+        },
+        "turn_down" => Act::TurnDown {
+            gate: s(v, "gate").to_string(),
+            why: NoWhy::of_word(s(v, "why")).unwrap_or(NoWhy::Change),
         },
         "approve_changes" => Act::ApproveChanges { items: items_of(v) },
         "redo_changes" => Act::RedoChanges { items: items_of(v) },
@@ -489,6 +497,9 @@ pub struct Positions {
     /// Every line that set the judge mode. Words that allow a looser judge come after the newest one they knew.
     #[serde(default)]
     pub modes: Vec<u64>,
+    /// The messages in which the human asked for a change to the page of a gate. A yes to it comes after them.
+    #[serde(default)]
+    pub turned_down: Vec<(u64, String)>,
 }
 
 /// The lines of the log that a moved line did not know, from the first to the last of each range: a sync put them
@@ -561,8 +572,11 @@ impl Positions {
 
     /// Take in that a word of the human counted with these acts. `hides` holds the lines it did not know: a gate
     /// opened there waits on.
-    pub fn counted(&mut self, acts: &[Act], hides: &[(u64, u64)]) {
+    pub fn counted(&mut self, turn: u64, acts: &[Act], hides: &[(u64, u64)]) {
         for a in acts {
+            if let Act::TurnDown { gate, .. } = a {
+                self.turned_down.push((turn, gate.clone()));
+            }
             if let Act::ApproveGate { gate, .. } = a {
                 let newest = self.openings.iter().rev().find(|o| &o.1 == gate);
                 if !newest.is_some_and(|o| in_ranges(hides, o.0)) {
@@ -572,23 +586,32 @@ impl Positions {
         }
     }
 
+    /// The newest message that turned the page of a gate down, of those that are not in `hides`.
+    fn no_to(&self, gate: &str, hides: &[(u64, u64)]) -> u64 {
+        let of = |(at, g): &&(u64, String)| g == gate && !in_ranges(hides, *at);
+        let noes = self.turned_down.iter().filter(of);
+        noes.map(|(at, _)| *at).max().unwrap_or(0)
+    }
+
     /// `after` for a word that did not know the lines in `hides`.
     pub fn after_hiding(&self, acts: &[Act], hides: &[(u64, u64)]) -> u64 {
         if hides.is_empty() {
             return self.after(acts);
         }
         let known = |o: &&(u64, String, Vec<u64>)| !in_ranges(hides, o.0);
+        let link = |gate: &String| {
+            let of = self
+                .openings
+                .iter()
+                .rev()
+                .filter(known)
+                .find(|o| &o.1 == gate);
+            let link = of.and_then(|o| o.2.iter().find(|l| !in_ranges(hides, **l)));
+            link.copied().unwrap_or(u64::MAX)
+        };
         let after = |a: &Act| match a {
-            Act::ApproveGate { gate, .. } => {
-                let of = self
-                    .openings
-                    .iter()
-                    .rev()
-                    .filter(known)
-                    .find(|o| &o.1 == gate);
-                let link = of.and_then(|o| o.2.iter().find(|l| !in_ranges(hides, **l)));
-                link.copied().unwrap_or(u64::MAX)
-            }
+            Act::ApproveGate { gate, .. } => link(gate).max(self.no_to(gate, hides)),
+            Act::TurnDown { gate, .. } => link(gate),
             Act::LoosenMode => {
                 let mut newest = self.modes.iter().rev();
                 newest
@@ -621,18 +644,18 @@ impl Positions {
     }
 
     /// The position the human's message must lie after for these acts: the page of the gate for an approval of
-    /// it, and the last setting of the judge mode for a looser judge. The absent flag has its position in the state
+    /// it and the newest message that turned it down, and the last setting of the judge mode for a looser judge. The absent flag has its position in the state
     /// (`State::absence_before`). The other acts have none, because the deciding function compares each with what was
     /// shown or filed before the message. An approval of a gate whose page has no link lies after nothing.
     pub fn after(&self, acts: &[Act]) -> u64 {
+        let link = |gate: &String| {
+            let linked = self.linked_after_open.get(gate).copied().flatten();
+            linked.unwrap_or(u64::MAX)
+        };
         acts.iter()
             .map(|a| match a {
-                Act::ApproveGate { gate, .. } => self
-                    .linked_after_open
-                    .get(gate)
-                    .copied()
-                    .flatten()
-                    .unwrap_or(u64::MAX),
+                Act::ApproveGate { gate, .. } => link(gate).max(self.no_to(gate, &[])),
+                Act::TurnDown { gate, .. } => link(gate),
                 Act::LoosenMode => self.modes.last().copied().unwrap_or(0),
                 _ => 0,
             })
@@ -662,7 +685,7 @@ pub(super) fn s<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(|x| x.as_str()).unwrap_or("")
 }
 
-pub(super) fn strings_of(v: &Value, key: &str) -> Vec<String> {
+pub(crate) fn strings_of(v: &Value, key: &str) -> Vec<String> {
     v.get(key)
         .and_then(|x| x.as_array())
         .map(|a| {

@@ -14,7 +14,7 @@ branch: the branch to work on
 state: open
 ```
 
-The conductor passes `--intent NAME` with that name on every `bf` command, because its session works on no intent. `bf job show NAME` prints the job with the folder of the records and the policy's advice. The hand-back goes into `handbacks/NAME` beside `jobs`, with a `state:` line of its own; `bf job handback NAME` writes it with the duties. While the work waits to land, a head line `waits:` there says for what (a reader, a check, a ruling, the human), and `bf pulse` shows it.
+The conductor passes `--intent NAME` with that name on every `bf` command, because its session works on no intent. `bf job show NAME` prints the job with the folder of the records and the policy's advice. The hand-back goes into `handbacks/NAME` beside `jobs`, with a `state:` line of its own; `bf job handback NAME` writes it with the duties. Where the job names a branch, a check counts only for the files that the branch holds, so call `bf duty run` in the checkout of that branch and commit the work before the hand-back. While the work waits to land, a head line `waits:` there says for what (a reader, a check, a ruling, the human), and `bf pulse` shows it.
 
 ## Goal
 
@@ -42,7 +42,7 @@ Work the conductor may begin at once, with its limit, even if other parts still 
 
 ## What is fixed
 
-Anything that must not happen or must be done in this project, and why. Examples: a public repository (audit before a push), a live system not to be touched, how something is installed. Name what the job may put on the disk and where, for the cleanup list. The conductor treats these as hard edges.
+Anything that must not happen or must be done in this project, and why. Examples: a public repository (audit before a push), a live system not to be touched, how something is installed. Name what the job may put on the disk and where, for the cleanup list. The conductor treats these as hard edges. For a session on a cloud machine, copy these sentences in: "In a workspace, when a cloud platform's Stop hook asks for a push, run `bf sync` (with `--waiting` where the job says so) and never a plain push of the state branch. After `--waiting` the hook may ask again: leave it."
 
 ## The rest is your call
 

@@ -396,7 +396,7 @@ fn wait_of_job(b: &Back) -> String {
 }
 
 /// The words of a head line that names several things.
-fn words(line: &str) -> impl Iterator<Item = &str> {
+pub(super) fn words(line: &str) -> impl Iterator<Item = &str> {
     line.split([',', ' ', '\t'])
         .map(|w| w.trim_matches(['`', '"', '\'', '.', ';']))
         .filter(|w| !w.is_empty())

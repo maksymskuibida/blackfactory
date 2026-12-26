@@ -8,7 +8,7 @@ use crate::log::place::log_at;
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::join::lines;
 use crate::remote::own::Kind;
-use crate::remote::{behind_a_copy, copy_first, join, shown_dir, taken};
+use crate::remote::{behind_a_copy, copy_first, join, leave, shown_dir, taken};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
@@ -17,14 +17,20 @@ impl Run<'_, '_> {
         format!("git -C {} {words}", shown_dir(&self.f.top))
     }
 
-    pub(super) fn restore(&self, path: &str) -> R<String> {
+    /// The command that puts a file back as the last commit has it. A text that is only staged is kept first.
+    pub(super) fn restore(&self, path: &str) -> R<leave::Way> {
         let held = self.f.blob("HEAD", path)?.is_some();
-        let words = if held {
-            "restore --source=HEAD --staged --worktree --"
+        let known = ["--literal-pathspecs", "ls-files", "--", path];
+        let shown = shown_dir(path.as_ref());
+        let command = |words: &str| self.command(&format!("{words} {shown}"));
+        let back = if held {
+            command("restore --source=HEAD --staged --worktree --")
+        } else if self.f.must(&known)?.is_empty() {
+            command("clean -f --")
         } else {
-            "clean -f --"
+            command("rm -f -q --")
         };
-        Ok(self.command(&format!("{words} {}", shown_dir(path.as_ref()))))
+        Ok(leave::staged_first(&self.f, path, &mut Vec::new())?.before(&back))
     }
 
     /// How many lines of the log here the commit lacks.
@@ -39,10 +45,20 @@ impl Run<'_, '_> {
 
     /// The "no" for a changed log on a machine without the key. `back` takes the change out. When the file holds lines that
     /// `commit` lacks, `whole` does it, behind a copy of the file, and the key is the way that loses nothing.
-    pub(super) fn log_keyless(&self, path: &str, commit: &str, back: &str, whole: &str) -> R<Fail> {
+    pub(super) fn log_keyless(
+        &self,
+        path: &str,
+        commit: &str,
+        back: &leave::Way,
+        whole: &str,
+    ) -> R<Fail> {
         let own = self.only_here(path, commit)?;
         if own == 0 {
-            let of = [("path", path), ("command", back)];
+            let of = [
+                ("path", path),
+                ("command", &*back.command),
+                ("staged", &back.left),
+            ];
             return Ok(from_key("sync.refuse.log_keyless", &of));
         }
         let (keep, copy) = copy_first(&self.f, path)?;
@@ -53,6 +69,7 @@ impl Run<'_, '_> {
                 ("n", &own.to_string()),
                 ("copy", &copy),
                 ("command", &format!("{keep} && {whole}")),
+                ("staged", &back.left),
             ],
         ))
     }
@@ -69,11 +86,19 @@ impl Run<'_, '_> {
         for path in logs {
             if !self.key {
                 changes.remove(&path);
-                let restore = self.restore(&path)?;
+                let leave::Way {
+                    command: restore,
+                    left: staged,
+                } = self.restore(&path)?;
                 let own = self.only_here(&path, "HEAD")?;
                 let head = self.f.blob("HEAD", &path)?;
                 let restore = behind_a_copy(&self.f, &path, head.as_deref(), &restore);
-                self.report.left_out.push(LeftOut { path, restore, own });
+                self.report.left_out.push(LeftOut {
+                    path,
+                    restore,
+                    staged,
+                    own,
+                });
                 continue;
             }
             // Bytes that are no text must not hide which line holds them.

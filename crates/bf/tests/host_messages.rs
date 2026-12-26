@@ -154,7 +154,7 @@ fn the_transcript_rows_own_marks_decide_when_the_row_is_found() {
         row(
             "p6",
             "The app was quit while you were working. Please continue from where you left off.",
-            json!({"promptSource": "typed"}),
+            json!({"origin": {"kind": "human"}, "promptSource": "typed"}),
         ),
         row(
             "p7",

@@ -216,6 +216,12 @@ fn the_settings_fragment_wires_one_guard_one_human_turn_and_no_human_act_in_the_
             }
         }
     }
+    // The one entry that is no command of the engine speaks when the engine is missing, at two events.
+    let no_engine = "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/no-engine.sh\" ";
+    let (spoken, all): (Vec<_>, Vec<_>) = all.into_iter().partition(|c| c.starts_with(no_engine));
+    let events: Vec<&str> = spoken.iter().map(|c| &c[no_engine.len()..]).collect();
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(events.contains(&"SessionStart") && events.contains(&"UserPromptSubmit"), "{events:?}");
     for c in &all {
         assert!(
             c.starts_with("bf guard ") || c == "bf human-turn" || c.starts_with("bf hook "),

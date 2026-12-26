@@ -107,7 +107,7 @@ nnyy yyyy yyyy yyyy|I approve the proposal. Drop RP-1.
 nnyy yyyy yyyy yyyy|Approved, drop RP-1.
 nnnn nnnn nnnn nnnn|Not approved. Drop RP-1.
 nnyy yyyy yyyy yyyy|Approved? Drop RP-1.
-nnyy yyyy yyyy yyyy|I approve nothing. Drop RP-1.
+nnnn nnnn nnnn nnnn|I approve nothing. Drop RP-1.
 nnnn nnnn nnnn nnnn|I do not approve. Drop RP-1.
 nnnn nnnn nnnn nnnn|I never approved it. Drop RP-1.
 nnnn nnnn nnnn nnnn|I approve it later. Drop RP-1.
@@ -174,7 +174,7 @@ nnyy yyyy yyyy yyyy|Yes, I saw it. Drop RP-1.
 nnyy yyyy yyyy yyyy|Yes, I am sure. Drop RP-1.
 nnyy nnnn nnnn nnnn|OK, understood. I do not want RP-1.
 nnyy yyyy yyyy yyyy|I approve the budget. Drop RP-1.
-nnyy yyyy yyyy yyyy|Tomorrow I approve the plan. Drop RP-1.
+nnnn nnnn nnnn nnnn|Tomorrow I approve the plan. Drop RP-1.
 nnyy yyyy yyyy yyyy|He said yes, build it. Drop RP-1.
 nnyy yyyy yyyy yyyy|OK, that is clear. RP-1 is nonsense.
 nnyy yyyy yyyy yyyy|We should approve the design. Drop RP-1.

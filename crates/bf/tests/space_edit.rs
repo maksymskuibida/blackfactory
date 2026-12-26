@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::Write;
 
-const A: &str = "sess-a";
+pub const A: &str = "sess-a";
 const SPACE: &str = "default";
 
 fn hook(fx: &Fx, session: &str, text: &str) {
@@ -43,7 +43,7 @@ fn hook(fx: &Fx, session: &str, text: &str) {
     f.write_all(line.as_bytes()).unwrap();
 }
 
-fn bfs(fx: &Fx, session: &str, args: &[&str]) -> Out {
+pub fn bfs(fx: &Fx, session: &str, args: &[&str]) -> Out {
     fx.bf_env(&fx.root, args, "", &[("BF_SESSION", session)])
 }
 
@@ -89,7 +89,7 @@ pub fn pass(fx: &Fx, sid: &str, age: u64) {
     fs::write(file, body.to_string()).unwrap();
 }
 
-fn put_in_force(fx: &Fx, rel: &str, text: &str) {
+pub fn put_in_force(fx: &Fx, rel: &str, text: &str) {
     let p = fx.project();
     let lock = bf::lock::workspace(&p, "test").unwrap();
     spacefiles::write(
@@ -107,7 +107,7 @@ fn in_force(fx: &Fx, rel: &str) -> std::path::PathBuf {
     spacefiles::space_dir(&fx.project(), SPACE).join(rel)
 }
 
-fn copy_dir(fx: &Fx) -> std::path::PathBuf {
+pub fn copy_dir(fx: &Fx) -> std::path::PathBuf {
     spacefiles::edit::edit_dir(&fx.project(), SPACE)
 }
 
@@ -121,7 +121,7 @@ fn ws_events(fx: &Fx, kind: &str) -> Vec<Value> {
 }
 
 /// A session outside any intent with a copy made.
-fn ready(fx: &Fx) {
+pub fn ready(fx: &Fx) {
     tie(fx, A, None, false);
     let o = bfs(fx, A, &["space", "edit"]);
     assert_eq!(o.code, 0, "{}", o.all());

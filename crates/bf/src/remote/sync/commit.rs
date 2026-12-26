@@ -1,5 +1,6 @@
 //! The commit of the factory's own files, on the state branch and with nothing else in it.
 
+use super::beside::short;
 use super::sides::begins;
 use super::Run;
 use crate::events::Place;
@@ -15,8 +16,9 @@ use crate::remote::{taken, waiting};
 use crate::rulefiles::carry;
 use crate::strings::t;
 use crate::{events, gitx, util};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 
 impl Run<'_, '_> {
@@ -119,7 +121,12 @@ impl Run<'_, '_> {
         // The guard borrows the lock of the sync, which nothing else of the run asks while it lives.
         let mut one = self.one.take().expect("the lock of the sync is held");
         let what = t("sync.lock.what", &[]);
-        let done = one.every_log(&what).and_then(|_logs| act(self));
+        let done = one.every_log(&what).and_then(|_logs| {
+            if self.short.is_none() {
+                self.short = Some(short(&self.f));
+            }
+            act(self)
+        });
         self.one = Some(one);
         done
     }
@@ -235,12 +242,18 @@ impl Run<'_, '_> {
             .iter()
             .filter(|p| index.contains(p) || self.f.top.join(p).symlink_metadata().is_ok())
             .collect();
+        self.keep_staged(paths)?;
         let pathspec = ["--literal-pathspecs", "add", "-A"];
         if !present.is_empty() {
             write(&present)?;
             let mut args = pathspec.to_vec();
             args.extend([from.as_str(), "--pathspec-file-nul"]);
             self.f.must(&args)?;
+        }
+        // A file that was only taken out of the index is now as the last commit has it, and git makes no empty commit.
+        let left = uncommitted(&self.f, &self.own)?;
+        if !paths.iter().any(|p| left.contains_key(p)) {
+            return Ok(());
         }
         let all: Vec<&String> = paths.iter().collect();
         write(&all)?;
@@ -257,6 +270,103 @@ impl Run<'_, '_> {
             "--pathspec-file-nul",
         ])?;
         Ok(())
+    }
+
+    /// Copy each text that is staged and that would be nowhere after a commit of these files as they lie here. git also
+    /// takes what is staged out of the index where a file and a folder changed places.
+    fn keep_staged(&self, paths: &[String]) -> R<()> {
+        let of = |path: &String| path.trim_end_matches('/').to_string();
+        let goes: BTreeSet<String> = paths.iter().map(of).collect();
+        let is_touched = |path: &str| {
+            let mut above = path.match_indices('/').map(|(at, _)| &path[..at]);
+            let below = format!("{path}/");
+            let next = goes.range::<str, _>((Bound::Included(below.as_str()), Bound::Unbounded));
+            goes.contains(path)
+                || above.any(|folder| goes.contains(folder))
+                || next.take(1).any(|x| x.starts_with(&below))
+        };
+        let mut staged = self.staged(&[".".to_string()])?;
+        staged.retain(|(path, _)| is_touched(path));
+        let mut at_head = None;
+        for (path, entry) in staged {
+            // Another repository keeps its own commits.
+            let entry = entry.as_deref().and_then(|e| e.split_once(','));
+            let Some((_, id)) = entry.filter(|(mode, _)| *mode != "160000") else {
+                continue;
+            };
+            if at_head.is_none() {
+                at_head = Some(self.texts_at_head()?);
+            }
+            // The last commit may hold it under another name.
+            if at_head.as_ref().is_some_and(|all| all.contains(id)) {
+                continue;
+            }
+            let bytes = self.f.bytes_of(id)?;
+            let here = self.f.top.join(&path).symlink_metadata();
+            let is_there = here.is_ok_and(|m| !m.is_dir()) && !self.is_behind_a_link(&path);
+            if self.lies_here(&path, id, &bytes)? || self.goes_elsewhere(paths, &bytes) {
+                continue;
+            }
+            kept::keep_staged(self.f.p, &path, &bytes, is_there)?;
+        }
+        Ok(())
+    }
+
+    /// The ids of all that the last commit holds.
+    fn texts_at_head(&self) -> R<BTreeSet<String>> {
+        if self.f.commit_of("HEAD")?.is_none() {
+            return Ok(BTreeSet::new());
+        }
+        let all = self.f.list(&["ls-tree", "-r", "-z", "HEAD"])?;
+        let ids = all.iter().filter_map(|row| row.split(' ').nth(2));
+        let ids = ids.filter_map(|rest| rest.split('\t').next());
+        Ok(ids.map(str::to_string).collect())
+    }
+
+    /// Whether a folder above the path is a link: git takes in the link, and nothing of what lies behind it.
+    fn is_behind_a_link(&self, path: &str) -> bool {
+        let mut above = Path::new(path).ancestors().skip(1);
+        above.any(|dir| !dir.as_os_str().is_empty() && self.f.top.join(dir).is_symlink())
+    }
+
+    /// Whether the file at `path` still gives a staged text back: as git would take the file in, it begins with that text,
+    /// or it is a log that holds each line of it.
+    fn lies_here(&self, path: &str, id: &str, bytes: &[u8]) -> R<bool> {
+        let file = self.f.top.join(path);
+        if self.is_behind_a_link(path) {
+            return Ok(false);
+        }
+        let there = file.symlink_metadata();
+        if there.as_ref().is_ok_and(|m| m.is_symlink()) {
+            return Ok(fs::read_link(&file)?.as_os_str().as_encoded_bytes() == bytes);
+        }
+        if !there.is_ok_and(|m| m.is_file()) {
+            return Ok(false);
+        }
+        let here = self.f.must(&["hash-object", "-w", "--", path])?;
+        if here == id {
+            return Ok(true);
+        }
+        let here = self.f.bytes_of(&here)?;
+        if here.starts_with(bytes) {
+            return Ok(true);
+        }
+        let mut all = here.split(|b| *b == b'\n');
+        let mut lines = bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty());
+        let is_log = self.own.kind(path) == Some(Kind::Log);
+        // In the same order, each as a whole: a seal alone does not say that the line is what it was.
+        Ok(is_log && lines.all(|line| all.any(|l| l == line)))
+    }
+
+    /// Whether one of these files holds the text, so that it goes into the commit under another name.
+    fn goes_elsewhere(&self, paths: &[String], bytes: &[u8]) -> bool {
+        paths.iter().any(|path| {
+            let file = self.f.top.join(path);
+            let there = file.symlink_metadata();
+            there.is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+                && !self.is_behind_a_link(path)
+                && fs::read(&file).is_ok_and(|here| here == bytes)
+        })
     }
 
     /// What the remote holds of the state branch and of the waiting ones, asked of the remote.

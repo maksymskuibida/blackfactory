@@ -179,6 +179,37 @@ pub fn free_run(
         .unwrap_or_else(|| panic!("no receipt {}", v["id"]))
 }
 
+/// A check as the main session registered it, written straight into the log: what the engine refuses to register is for
+/// the tests of `named_checks`. Nothing is written for one that stands with the same command already.
+pub fn registered(p: &bf::store::Project, name: &str, argv: &[&str]) {
+    let book = bf::state::checks::fold(&bf::events::load_log(p).unwrap().events);
+    let repo = &p.repos[0].name;
+    if book
+        .standing()
+        .any(|c| c.name == name && c.argv == argv && c.repo == *repo)
+    {
+        return;
+    }
+    let line = serde_json::json!({
+        "name": name, "repo": repo, "argv": argv, "why": "A test runs it.", "by": "the-main-session", "files": {},
+    });
+    bf::context::record::append(p, "check.added", line).unwrap();
+}
+
+/// The same for a duty: gives the name of the check, which is made of the words of its command.
+pub fn check_of(p: &bf::store::Project, command: &str) -> String {
+    let argv: Vec<&str> = command.split(' ').collect();
+    let plain = |w: &&str| w.chars().any(|c| c.is_ascii_alphanumeric());
+    let name: Vec<&str> = argv
+        .iter()
+        .filter(|w| plain(w))
+        .map(|w| w.trim_matches('-'))
+        .collect();
+    let name = name.join("-").to_lowercase();
+    registered(p, &name, &argv);
+    name
+}
+
 /// On macOS with `BF_TEST_SANDBOX_REQUIRE=1`, fail (never skip) unless the environment's switch is
 /// `all`, the probe succeeds, and a check's receipt on `fx` says `sandbox-exec`. Without the variable,
 /// or on another system, it asserts nothing.
@@ -345,7 +376,7 @@ fn run_pause(which: &'static std::thread::LocalKey<std::cell::RefCell<Pause>>) {
 }
 
 /// Copy a folder tree, keeping modes and links.
-fn copy_tree(from: &Path, to: &Path) {
+pub fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir(to).unwrap_or_else(|e| panic!("create {}: {e}", to.display()));
     for e in fs::read_dir(from).unwrap() {
         let e = e.unwrap();
@@ -1189,7 +1220,49 @@ impl Fx {
         }
     }
 
+    /// The row that Claude Code writes for a message the human typed, after the prompt hook ran. Without it the words decide
+    /// nothing. A payload with a `prompt_id` gets none: its test writes the rows itself.
+    fn row_after_hook(&self, stdin: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(stdin) else {
+            return;
+        };
+        // A payload without a session is one that no Claude Code sends. Its row lies under the empty name.
+        let id = v["session_id"].as_str().unwrap_or("");
+        let Some(text) = v["prompt"].as_str() else {
+            return;
+        };
+        let is_name = !id.contains('/');
+        if v["hook_event_name"] != "UserPromptSubmit" || !v["prompt_id"].is_null() || !is_name {
+            return;
+        }
+        self.writes_typed(id, text);
+    }
+
+    /// A row of the transcript of a session for words that the human typed.
+    pub fn writes_typed(&self, session: &str, text: &str) {
+        // On a machine that came to the project later the policy's folder does not count, and the default one does.
+        let home = self.state_base.parent().unwrap().join("account-home");
+        for root in [self.transcript_root(), home.join(".claude/projects")] {
+            typed_row(&root, session, text);
+        }
+    }
+
     pub fn bf_env(&self, dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {
+        let out = self.bf_env_unrecorded(dir, args, stdin, env);
+        if stdin.contains("UserPromptSubmit") {
+            self.row_after_hook(stdin);
+        }
+        out
+    }
+
+    /// The same without the row that Claude Code writes in its transcript for a typed message.
+    pub fn bf_env_unrecorded(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        stdin: &str,
+        env: &[(&str, &str)],
+    ) -> Out {
         self.stand_in_current(args, env);
         // The hook records the message of a session tied to nothing in the workspace log and ties
         // nothing itself. A session of these tests that speaks through the hook is, unless the
@@ -1472,6 +1545,18 @@ impl Fx {
     }
 }
 
+/// A row as Claude Code writes it for words that the human typed, in a transcript below the folder of them all.
+pub fn typed_row(root: &Path, session: &str, text: &str) {
+    let row = serde_json::json!({"type": "user", "promptId": "typed", "origin": {"kind": "human"},
+        "promptSource": "typed", "turnOrigin": "human", "message": {"role": "user", "content": text}});
+    let folder = root.join("typed");
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join(format!("{session}.jsonl"));
+    let mut open = fs::OpenOptions::new();
+    let mut file = open.create(true).append(true).open(file).unwrap();
+    file.write_all(format!("{row}\n").as_bytes()).unwrap();
+}
+
 pub fn assert_four_parts(text: &str) {
     for part in [
         "refused: ",
@@ -1738,6 +1823,20 @@ pub fn lines_that_fill_the_state(held: u64) -> Vec<(String, serde_json::Value)> 
             word_recorded(at(22), "I am away still", 0, &[Act::SetAbsent { on: true }]),
         ),
         ("mode.set", json!({"mode": "strict"})),
+        (
+            "page.published",
+            json!({"name": "gate-second", "url": "https://example.com/pages/second"}),
+        ),
+        (
+            "human.turn",
+            turn("Yes, but rename the button.", "s1", "p-10"),
+        ),
+        ("word.recorded", {
+            let gate = "second".to_string();
+            let why = bf::flow::decide::NoWhy::Change;
+            let no = [Act::TurnDown { gate, why }];
+            word_recorded(at(26), "Yes, but rename the button.", at(25), &no)
+        }),
     ];
     rows.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
 }

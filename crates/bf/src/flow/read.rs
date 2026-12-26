@@ -50,6 +50,7 @@ pub(super) fn standing(facts: Facts, input: &Input) -> Standing {
             approved: g.approved,
             outdated: g.outdated.clone(),
             moved: g.moved,
+            turned_down: g.turned_down.last().map(|no| no.1).filter(|_| !g.approved),
         })
         .collect();
     let final_gate = facts.gates.last_final.clone();

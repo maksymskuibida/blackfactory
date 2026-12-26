@@ -7,7 +7,7 @@ use super::list::{newly_named, settings_changed};
 use super::plain_answer::{plain_yes, reading, About, Reading};
 use super::propose::{other_form, own_proposals, put_in, state, Change};
 use super::quick::{self, Ask, Message, Pair, Quick};
-use super::rule::{is_archived, step_of, text_now, Step};
+use super::rule::{is_archived, made_in, step_of, text_now, Step};
 use super::seen::Seen;
 use super::stands::has_piece;
 use super::turn::watch_of;
@@ -26,7 +26,7 @@ use crate::flow::decide::Reason;
 use crate::flowcmd::renamed::Renamed;
 use crate::flowcmd::token;
 use crate::log::kinds::flow::{GATE_OPENED, LIST_SHOWN};
-use crate::refusal::{from_key, R};
+use crate::refusal::{from_key, Fail, R};
 use crate::remote::own::space_of_rules;
 use crate::state::rulefiles::in_force::knew;
 use crate::statecache::Cx;
@@ -131,12 +131,12 @@ fn find_quote(
     let asked: Vec<&Said> = all.iter().filter(holds).collect();
     let transcripts =
         Transcripts::of(&p).expecting(asked.iter().map(|m| Recorded::of_line(&m.line)));
-    let mut mark = None;
+    let mut why = None;
     let mut fits: Vec<&Said> = Vec::new();
     for m in asked {
-        match transcripts.not_typed(Recorded::of_line(&m.line)) {
-            Some(found) => mark = Some(found),
+        match transcripts.why_untyped(Recorded::of_line(&m.line)) {
             None => fits.push(m),
+            found => why = why.max(found),
         }
     }
     let newest = fits.into_iter().reduce(|a, b| {
@@ -147,8 +147,8 @@ fn find_quote(
         }
     });
     let said = newest.cloned();
-    let said = said.ok_or_else(|| match mark {
-        Some(mark) => from_key("decisions.turn.not_typed", &[("mark", &mark)]),
+    let said = said.ok_or_else(|| match why {
+        Some(why) => why.refusal(),
         None => from_key("rulefiles.ask.no_quote", &[]),
     })?;
     Ok((said, all))
@@ -180,7 +180,17 @@ fn refuse_turned_down(
                 Some(own) => names(other) && !names(own),
             }
         };
-        let ids = ids_of(p, q, change, &also);
+        let mut ids = ids_of(p, q, change, &also);
+        // "Keep RP-1. I do not want RP-2." asks for the file with RP-1 in it, once that is all that was written.
+        let mixed = quoted.filter(|m| id.is_none() && holds_the_wanted(p, q, change, &m.text));
+        if let Some(m) = mixed {
+            let brought = ids_of(p, q, change, &|_, _| false);
+            let declined = |id: &String| {
+                let about = proposed.get(id).copied().unwrap_or(About::Brings);
+                reading(&m.text, id, about) == Some(Reading::Declines)
+            };
+            ids.retain(|id| brought.contains(id) || !declined(id));
+        }
         let mut closed = ids.iter().filter_map(|id| q.closed.get(id));
         if closed.any(|last| before(said, last, all)) {
             return Err(from_key("rulefiles.ask.closed", &[("path", &change.path)]));
@@ -195,10 +205,51 @@ fn refuse_turned_down(
         let names = |text: &str| reading(text, id, about).is_some();
         let agrees = |m: &Said| plain_yes(&m.text, id, about);
         if no_itself || newer_against(said, all, &names, &agrees).is_some() {
-            return Err(from_key("rulefiles.ask.turned_down", &[("id", id)]));
+            let mut no = from_key("rulefiles.ask.turned_down", &[("id", id)]);
+            let of_file = changes.iter().any(|(_, asked)| asked.is_none());
+            if let (Fail::Refused(r), true) = (&mut no, of_file) {
+                r.do_this
+                    .push(t("rulefiles.ask.turned_down.mixed", &[("id", id)]));
+            }
+            return Err(no);
         }
     }
     Ok(())
+}
+
+/// Whether the change is what the message asks for of the proposals for this file, and nothing else: each rule that it wants, made
+/// one after the other in the text from before. Only then is it sure that no rule is in it that the message turns down in other
+/// words. Lines count in any order. Blank ones do not, nor the heading that the engine puts over added rules.
+fn holds_the_wanted(p: &Project, q: &Quick, change: &Change, message: &str) -> bool {
+    let proposed = super::list::proposed(p);
+    let sealed = q.proposals.iter().map(|x| (&x.id, &x.path, &x.step));
+    let own = own_proposals(p);
+    let all = sealed.chain(own.iter().map(|x| (&x.id, &x.path, &x.step)));
+    let wanted = all.filter(|(id, path, _)| {
+        let about = proposed.get(*id).copied().unwrap_or(About::Brings);
+        **path == change.path && reading(message, id, about) == Some(Reading::Wants)
+    });
+    let mut text = change.old.clone();
+    let mut any = false;
+    for (_, _, step) in wanted {
+        if !step.is_one() {
+            return false;
+        }
+        let Ok(made) = made_in(step, text.as_deref()) else {
+            return false;
+        };
+        (text, any) = (Some(made), true);
+    }
+    let own = t("rules.heading", &[]);
+    let counts = |l: &String| !l.is_empty() && l.trim_start_matches('#').trim() != own;
+    let lines = |text: &Option<String>| {
+        let text = text.as_deref().unwrap_or("");
+        let all = text.lines().map(|l| l.trim().to_string());
+        let mut all: Vec<String> = all.filter(counts).collect();
+        all.sort();
+        all
+    };
+    any && lines(&text) == lines(&change.new)
 }
 
 /// The mark of a pair of an ask whose change was on the list as one made by hand.
@@ -568,8 +619,44 @@ fn marked_message(said: &Said, quote: &str, mark: &str) -> String {
 }
 
 /// `bf verdict ask --rule <path> --proposal <id> --quote <words>`: record who asked about which texts on which words,
-/// and give the judge's token.
+/// and give the judge's token. A refusal says what becomes of a text that was written into a rule file for it.
 pub fn ask(
+    cx: &mut Cx,
+    caller: &Called,
+    rules: &[String],
+    proposals: &[String],
+    quote: &str,
+) -> R<Asked> {
+    let mut asked = ask_judge(cx, caller, rules, proposals, quote);
+    if let Err(Fail::Refused(r)) = &mut asked {
+        let p = cx.project().clone();
+        r.do_this.extend(what_stands(&p, rules));
+    }
+    asked
+}
+
+/// What becomes of the text in those of these files that hold another one than the accepted. A change that was there before the turn
+/// is no text of the session: it stays, and nobody may take it out for this ask.
+fn what_stands(p: &Project, rules: &[String]) -> Vec<String> {
+    let q = quick::fresh(p).ok();
+    let Some((q, w)) = q.and_then(|q| Some((q.clone(), watch_of(p, &q)?))) else {
+        return Vec::new();
+    };
+    let by_hand = super::turn::outside(p, &w, &q);
+    let paths = rules.iter().filter_map(|path| named(&w, path).ok());
+    let differs = paths.filter(|path| state(&w, &q, path) != q.accepted(path));
+    differs
+        .map(|path| match by_hand.iter().find(|c| c.path == path) {
+            Some(c) => t(
+                "rulefiles.ask.by_hand",
+                &[("path", &path), ("id", &super::list::outside_id(c))],
+            ),
+            None => t("rulefiles.ask.written", &[("path", &path)]),
+        })
+        .collect()
+}
+
+fn ask_judge(
     cx: &mut Cx,
     caller: &Called,
     rules: &[String],

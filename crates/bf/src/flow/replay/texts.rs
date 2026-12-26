@@ -18,6 +18,8 @@ pub(in crate::flow) struct Texts {
     pub(in crate::flow) shown: HashMap<Id, Vec<(usize, Option<Shown>)>>,
     /// The changes the human asked to take back.
     pub(in crate::flow) taken_back: HashSet<Shown>,
+    /// For each promise of a page that the human turned down, where those messages stand.
+    turned_down: HashMap<Id, Vec<usize>>,
 }
 
 impl Texts {
@@ -101,8 +103,20 @@ impl Texts {
         newer_texts
     }
 
+    /// The human turned down a page with these promises. One that was approved and is not on it was shown as removed.
+    pub(super) fn turn_down(&mut self, at: usize, snapshot: &[(Id, Fp)]) {
+        let of_page = snapshot.iter().map(|(id, _)| id);
+        for id in of_page.chain(self.approved.keys()) {
+            self.turned_down.entry(id.clone()).or_default().push(at);
+        }
+    }
+
     pub(super) fn approve(&mut self, word: &Word, parts: &Parts, items: &[(Id, Option<Fp>)]) {
         for (id, fp) in items {
+            let mut noes = self.turned_down.get(id).into_iter().flatten();
+            if noes.any(|no| !word.stood(parts, *no)) {
+                continue;
+            }
             // Only the pair of texts shown last before the message: words about a newer text do not cover an older one
             // that is put back, nor words from before a difference was gone the one that returns.
             let last = self

@@ -5,13 +5,13 @@ description: Craft knowledge for verifying a built result against its promises. 
 
 # Verifying a result against its promises
 
-You check that what was designed is what got built. `bf verify start` prints the brief and the verifier's one-use token. The brief lists the promises, the content to check and the form of each command. It names no check: which commands prove a promise is your call.
+You check that what was designed is what got built. `bf verify start` prints the brief and the verifier's one-use token. The brief lists the promises, the content to check, the checks that the main session registered and the form of each command. Which of the checks prove a promise is your call.
 
 ## Method
 
-1. Read the brief. It lists each promise with its ID, and says which ones were edited after the approval. For each promise write down what a person would see if it is kept, and pick the command or the steps that show exactly that. A command that would also pass with the promise broken proves nothing. Never skip a check because it looks slow.
-2. Make a clean checkout of the content the brief names, one folder for each repository, to use the product in and to record from. Keep your scripts, your notes and the results file outside it.
-3. Run each command through the engine: `bf verify run --token T NAME -- COMMAND`, with `--repo NAME` when the project has several repositories. `NAME` is a short name you choose. The engine makes the checkout it runs in and keeps it, so a second run finds what the first one built. A command you ran by hand is no proof.
+1. Read the brief. It lists each promise with its ID, and says which ones were edited after the approval. For each promise write down what a person would see if it is kept, and pick the check or the steps that show exactly that. Read the command of a check and the script it starts: one that would also pass with the promise broken proves nothing. Whoever asked for the verification chose the checks, so this judgement is yours to make. Never skip a check because it looks slow.
+2. Make a clean checkout of the content the brief names, one folder for each repository, to use the product in and to record from. Keep your notes and the results file outside it.
+3. Run each check by its name: `bf verify run --token T NAME`. The engine makes the checkout it runs in and keeps it, so a second run finds what the first one built. A command you ran by hand is no proof. When a check is missing, ask for it with `bf check ask NAME --token T --why ".." -- PROGRAM ARGS` and go on with the other promises until `bf check list` shows the answer. After a no, take the steps by hand and write them down, or say `fail`.
 4. A check that already ran on the same content runs again only with a reason you can write down, and you say it in your report. Do not repeat a failing check until it passes and call that flakiness.
 5. Judge each promise by what you observe in the built result, from its text and not from how the code was written.
 6. Settle each promise as `pass` or `fail`:

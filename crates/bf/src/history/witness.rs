@@ -15,11 +15,11 @@ mod missing;
 
 use crate::events;
 use crate::events::Place;
-use crate::project::factory::{any_remote, shown_dir, shown_name, Factory};
+use crate::project::factory::{any_remote, pushed_to, shown_dir, shown_name, Factory};
 use crate::refusal::R;
 use crate::store::Project;
 use crate::strings::t;
-pub use asked::{any_to_ask, commits_known, is_branch_name, remote_name};
+pub use asked::{any_to_ask, commits_known, is_branch_name, remote_name, remote_to_push};
 use asked::{from_top, lacking, versions, Asked};
 pub use commands::{commit_here, restore_command};
 use commands::{cut_of, restore, short};
@@ -153,9 +153,13 @@ fn standing_of(f: &Factory) -> R<Standing> {
         Some(_) => shown_name(&head),
         None => open.concat(),
     };
+    let push_to = match pushed_to(f, &branch)? {
+        Some(remote) => shown_name(&remote),
+        None => shown_name(&t("rebuild.command.open_remote", &[])),
+    };
     let push = [
         ("top", top.as_str()),
-        ("remote", &to),
+        ("remote", &push_to),
         ("from", &source),
         ("to", &from),
     ];

@@ -172,8 +172,10 @@ impl Cloud {
         ]);
         self.bf(&["gate", "open", "plan", "--kind", "design"]);
         self.bf(&["page", "set", "gate-plan", "https://example.com/x"]);
-        self.human("Yes, I approve the plan. Redo D-1.");
-        self.bf(&["word", "--quote", "Yes, I approve the plan", "--gate", "plan", "--redo", "D-1"]);
+        self.human("Yes, I approve the plan.");
+        self.bf(&["word", "--quote", "Yes, I approve the plan", "--gate", "plan"]);
+        self.human("Redo D-1.");
+        self.bf(&["word", "--quote", "Redo D-1.", "--redo", "D-1"]);
         self.bf(&["decision", "redone", "D-1"]);
         self.bf(&["cleanup", "add", "build", "/tmp/b", "--why", "a build folder"]);
         self.bf(&["cleanup", "done", "C-1"]);
@@ -185,8 +187,9 @@ impl Cloud {
         self.bf(&["hooks", "remove", "H-1"]);
         self.seen(None, &["hooks", "setter", "add", "conductor-1"], "");
         self.bf(&["pulse", "record", "cloud build", "passed"]);
+        self.seen(None, &["check", "add", "works", "--why", "It shows that it works.", "--", "true"], "");
         self.bf(&[
-            "duty", "add", "tests", "--for", "everyone", "--proof", "check", "--firm", "--command", "true",
+            "duty", "add", "tests", "--for", "everyone", "--proof", "check", "--firm", "--check", "works",
             "--why", "The lead wants to see it.",
         ]);
         self.bf(&["duty", "run", "tests"]);
@@ -195,6 +198,8 @@ impl Cloud {
         fs::write(jobs.join("tables"), "Lay the tables.\n").unwrap();
         self.bf(&["job", "handback", "tables"]);
         self.bf(&["duty", "drop", "tests", "--why", "The work is done."]);
+        self.seen(None, &["check", "add", "gone", "--why", "x", "--", "true"], "");
+        self.seen(None, &["check", "drop", "gone", "--why", "x"], "");
         // The human's other words: on a decision, a change of a promise, the judge, the list and being away.
         self.bf(&[
             "decision", "add", "--important", "--what", "Two screens.", "--why", "Easier.", "--undo",
@@ -231,7 +236,9 @@ impl Cloud {
         let start = self.seen(None, &["verify", "start", "--json"], "");
         let token = start.json()["token"].as_str().unwrap().to_string();
         let verifier = Some(("verifier-1", "verifier"));
-        self.seen(verifier, &["verify", "run", "--token", &token, "works", "--", "true"], "");
+        self.seen(verifier, &["verify", "run", "--token", &token, "works"], "");
+        self.seen(verifier, &["check", "ask", "more", "--token", &token, "--why", "x", "--", "true"], "");
+        self.seen(None, &["check", "decline", "more", "--why", "x"], "");
         let file = self.results();
         self.seen(verifier, &["verify", "record", "--token", &token, "--file", &file], "");
         self.bf(&["gate", "open", "done", "--kind", "final"]);
@@ -631,10 +638,12 @@ fn no_started_process_sees_the_key() {
     run(&["hook", "stop"], &stop.to_string());
     // A check.
     c.design(DESIGN);
+    fs::write(fx.root.join("env.sh"), format!("env > '{}/check'\n", out.display())).unwrap();
+    fx.commit_all("a script that tells its environment");
+    c.seen(None, &["check", "add", "env", "--why", "It tells the environment.", "--", "sh", "env.sh"], "");
     let start = c.seen(None, &["verify", "start", "--json"], "");
     let token = start.json()["token"].as_str().unwrap().to_string();
-    let check = format!("env > '{}/check'", out.display());
-    run(&["verify", "run", "--token", &token, "env", "--", "sh", "-c", &check], "");
+    run(&["verify", "run", "--token", &token, "env"], "");
 
     for name in ["git", "hook", "check"] {
         let text = fs::read_to_string(out.join(name)).unwrap_or_default();

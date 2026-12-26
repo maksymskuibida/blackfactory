@@ -28,7 +28,11 @@ const PICKED_CATCH_UP_MS: u64 = 3_000;
 pub(crate) fn run(args: &Args, make_cx: &MakeCx, warm: &MakeCx) -> R<()> {
     let event = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
     let payload: Value = serde_json::from_str(&read_stdin()).unwrap_or(Value::Null);
-    if let Some(answer) = answer(args, event, &payload, make_cx, warm) {
+    let mut said = answer(args, event, &payload, make_cx, warm);
+    if !crate::around::hooktable::MUTE_EVENTS.contains(&event) {
+        said = with_copies(said);
+    }
+    if let Some(answer) = said {
         println!("{}", pretty(&answer));
     }
     // A stop past its deadline ends the process now.
@@ -177,6 +181,19 @@ fn with_message(answer: Option<Value>, said: Option<Say>) -> Option<Value> {
         v["hookSpecificOutput"]["additionalContext"] = context;
     }
     Some(v)
+}
+
+/// The answer of a hook with the copies that it kept of the logs, for the human. The harness shows nobody what a hook that
+/// went well writes to standard error.
+pub(crate) fn with_copies(answer: Option<Value>) -> Option<Value> {
+    if answer.as_ref().is_some_and(|v| !v.is_object()) {
+        return answer;
+    }
+    let copies = Say {
+        human: crate::project::kept::to_say(),
+        conductor: Vec::new(),
+    };
+    with_message(answer, Some(copies))
 }
 
 /// The project the harness says its session belongs to. A session may stand in a folder outside it.

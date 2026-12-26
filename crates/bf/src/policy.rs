@@ -4,6 +4,7 @@ use crate::words::decide::Words;
 use serde::{Deserialize, Serialize};
 
 pub mod check;
+pub mod lists;
 pub mod space;
 
 /// The defaults: what a key that an accepted policy or an old record lacks reads. They live

@@ -112,6 +112,15 @@ pub fn remote_name(p: &Project) -> String {
     find().unwrap_or_else(|| "origin".to_string())
 }
 
+/// The name of the remote that holds a branch, for a command that pushes: left open when nothing says which it is.
+pub fn remote_to_push(p: &Project, branch: &str) -> R<String> {
+    let known = match Factory::open(p)? {
+        Some(f) => factory::pushed_to(&f, branch)?,
+        None => None,
+    };
+    Ok(known.unwrap_or_else(|| crate::strings::t("rebuild.command.open_remote", &[])))
+}
+
 /// Whether the clone holds a branch of the remote that can be asked about the logs.
 pub fn any_to_ask(p: &Project) -> R<bool> {
     let Some(f) = Factory::open(p)? else {

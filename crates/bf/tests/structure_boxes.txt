@@ -50,11 +50,13 @@ flow/replay/word.rs
 flow/standing.rs
 
 [words]  # how a text of the human is read; no log, no file
+words/asks.rs
 words/clauses.rs
 words/decide.rs
 words/host.rs
 words/mod.rs
 words/names.rs
+words/refuses.rs
 
 [shell]  # the reader of shell lines; no table, no file
 shell.rs
@@ -68,6 +70,7 @@ shell/patterns.rs
 shell/quotes.rs
 shell/scan.rs
 shell/scan/heredoc.rs
+shell/texts.rs
 shell/words.rs
 shell/wrappers.rs
 
@@ -81,6 +84,7 @@ lock.rs
 lock/raw.rs
 policy.rs
 policy/check.rs
+policy/lists.rs
 policy/space.rs
 programs.rs
 project/factory.rs
@@ -94,6 +98,7 @@ sandbox.rs
 store.rs
 store/accepted.rs
 store/copies.rs
+store/git_folder.rs
 store/head.rs
 store/layout.rs
 store/machine.rs
@@ -136,6 +141,7 @@ history/witness/lines.rs
 history/witness/look.rs
 history/witness/missing.rs
 remote/leave.rs
+remote/leave/on_it.rs
 
 # Layer 5: State
 
@@ -149,6 +155,7 @@ session/files.rs
 session/state.rs
 state/absent.rs
 state/decode.rs
+state/checks.rs
 state/duties.rs
 state/flow.rs
 state/fold.rs
@@ -184,6 +191,7 @@ context/caller/asked.rs
 context/caller/judge.rs
 context/caller/mod.rs
 context/caller/origin.rs
+context/caller/origin/folders.rs
 context/caller/origin/held.rs
 context/caller/table.rs
 context/caller/tools.rs
@@ -217,6 +225,7 @@ facts/reasons.rs
 facts/renamed.rs
 facts/said.rs
 facts/token.rs
+facts/trunk.rs
 facts/content.rs
 
 [approval]  # which message of the human decides what
@@ -259,6 +268,8 @@ standing/own.rs
 standing/summary.rs
 
 [upkeep]  # state folder made again, a log taken as it stands
+remote/back.rs
+remote/own.rs
 upkeep/catch_up.rs
 upkeep/mod.rs
 upkeep/rebuild.rs
@@ -283,6 +294,7 @@ failing.rs
 verify/abandon.rs
 verify/brief.rs
 verify/checkout.rs
+verify/checks.rs
 verify/kept.rs
 verify/mod.rs
 verify/proof.rs
@@ -302,15 +314,19 @@ flowcmd/moved.rs
 flowcmd/listing.rs
 flowcmd/mod.rs
 flowcmd/mode.rs
+flowcmd/on_commit.rs
 flowcmd/since.rs
 flowcmd/verdict.rs
 flowcmd/word.rs
 flowcmd/word/acts.rs
 flowcmd/word/asked.rs
+flowcmd/word/by_gate.rs
 flowcmd/word/effect.rs
+flowcmd/word/later.rs
 flowcmd/word/names.rs
 flowcmd/word/refusals.rs
 flowcmd/word/whole.rs
+flowcmd/yes.rs
 run.rs
 
 [remote]  # sync, join, code repositories, cloud script
@@ -322,13 +338,14 @@ remote/mod.rs
 remote/notice.rs
 remote/numbers.rs
 remote/once.rs
-remote/own.rs
 remote/sessions.rs
 remote/sync.rs
+remote/sync/attach.rs
 remote/sync/beside.rs
 remote/sync/commit.rs
 remote/sync/guard.rs
 remote/sync/moved.rs
+remote/sync/no_upstream.rs
 remote/sync/rebase.rs
 remote/sync/report.rs
 remote/sync/sides.rs
@@ -349,6 +366,8 @@ around/duties.rs
 around/harness.rs
 around/hooktable.rs
 around/intent_rules.rs
+around/job_branch.rs
+around/job_work.rs
 around/limits.rs
 around/mod.rs
 around/notices.rs
@@ -360,6 +379,8 @@ around/pulse.rs
 around/rule_words.rs
 around/setters.rs
 around/space_rules.rs
+around/back_text.rs
+around/jobs_read.rs
 around/wake.rs
 around/watch.rs
 jobs.rs
@@ -448,6 +469,7 @@ cli/audit.rs
 cli/cleanup_cmd.rs
 cli/cloud.rs
 cli/doctor.rs
+cli/check_cmd.rs
 cli/duty_cmd.rs
 cli/flow_cmd.rs
 cli/group.rs

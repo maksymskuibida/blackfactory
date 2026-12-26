@@ -1,0 +1,8 @@
+# Strings of the hook that speaks when the engine is missing or does not start (`hooks/no-engine.sh`). The installer copies this file beside
+# that script. Flat quoted keys, `"no_engine.some.key" = "text"`, one line each, and each text is a JSON string as it stands. The script fills `{state}` with one of the first two.
+
+"no_engine.missing" = "is not installed"
+"no_engine.broken" = "is installed but does not start"
+
+"no_engine.claude" = "Black Factory's engine `bf` {state} on this machine: none of the human's messages is recorded, so none of them can count as an approval, and nothing is checked. Install it now if you can: in a clone of Black Factory's source run `cargo build --release`, then `mkdir -p ~/.local/bin && ln -sf \"$PWD/target/release/bf\" ~/.local/bin/bf`, with ~/.local/bin on the PATH of the hooks. On a cloud machine the lasting way is the setup step of the environment: the human runs `bf cloud setup` on their own machine and pastes the script it prints there. If you have not told the human yet, say so in your next answer, and ask them to repeat once it is installed what must count."
+"no_engine.human" = "Black Factory's engine `bf` {state} on this machine: none of your messages is recorded and nothing is checked. Install it as docs/using.md of Black Factory says (section 2, or section 9 for a cloud machine), and then repeat what must count."

@@ -1,10 +1,10 @@
 //! The waiting branch: where the commits of a machine go that may not push to the state branch. Only that machine
-//! writes it. The next sync on a machine with the project's key takes it in and deletes it.
+//! writes it. The next sync on a machine with the project's key takes it in and deletes it, where the remote lets it.
 
 use super::{Factory, Upstream};
 use crate::events::{event_hash, WAITING_TAKEN};
 use crate::refusal::R;
-use crate::store::Project;
+use crate::store::{layout, Project};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
@@ -74,6 +74,32 @@ pub fn known(f: &Factory, up: &Upstream) -> R<Vec<Branch>> {
         .collect())
 }
 
+/// The waiting branches of the last fetch that still bring something: `tip`, a commit of the state branch, neither holds
+/// their commit nor says that a sync took it in. A host may refuse to delete a branch, and then it stands there with
+/// nothing new.
+pub fn still(f: &Factory, up: &Upstream, tip: &str) -> R<Vec<Branch>> {
+    let all = known(f, up)?;
+    if all.is_empty() {
+        return Ok(all);
+    }
+    let taken = taken_at(f, tip)?;
+    let mut out = Vec::new();
+    for branch in all {
+        if !taken.contains(&branch.commit) && !f.holds(tip, &branch.commit)? {
+            out.push(branch);
+        }
+    }
+    Ok(out)
+}
+
+/// The same as of the last fetch, also of the state branch. All of them when that is not known.
+pub fn still_known(f: &Factory, up: &Upstream) -> R<Vec<Branch>> {
+    match f.commit_of(&up.tracking)? {
+        Some(tip) => still(f, up, &tip),
+        None => known(f, up),
+    }
+}
+
 /// Whether this machine's waiting branch holds the commit `head`, as of the last push or fetch.
 pub fn holds(f: &Factory, up: &Upstream, head: &str) -> R<bool> {
     let name = own_name(f.p, up)?;
@@ -93,7 +119,7 @@ pub fn for_checklist(p: &Project) -> Vec<String> {
         let Some(up) = f.upstream(&branch)? else {
             return Ok(Vec::new());
         };
-        Ok(known(&f, &up)?.into_iter().map(|b| b.name).collect())
+        Ok(still_known(&f, &up)?.into_iter().map(|b| b.name).collect())
     };
     match crate::reader::is_reader(p) {
         true => find().unwrap_or_default(),
@@ -101,9 +127,26 @@ pub fn for_checklist(p: &Project) -> Vec<String> {
     }
 }
 
+/// The path of the workspace log in the repository.
+pub fn workspace_path(f: &Factory) -> String {
+    let log = layout::workspace_log(&f.p.root);
+    let rel = log.strip_prefix(&f.p.root).unwrap_or(&log);
+    format!("{}{}", f.prefix, rel.to_string_lossy())
+}
+
+/// The commits of waiting branches that the workspace log of a commit says were taken in. A machine without the key
+/// cannot check that line, so it takes none for true.
+pub fn taken_at(f: &Factory, commit: &str) -> R<Vec<String>> {
+    let Some(key) = f.p.read_key() else {
+        return Ok(Vec::new());
+    };
+    let log = f.blob(commit, &workspace_path(f))?;
+    Ok(taken_in(&key, &log.unwrap_or_default()))
+}
+
 /// The commits of waiting branches that a workspace log says were taken in, the newest first. Only a line that the key
 /// sealed counts, so nobody without it can say that a branch was taken.
-pub fn taken_in(key: &str, workspace_log: &str) -> Vec<String> {
+fn taken_in(key: &str, workspace_log: &str) -> Vec<String> {
     workspace_log
         .lines()
         .rev()

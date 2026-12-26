@@ -10,6 +10,8 @@
 use super::rebuild;
 use crate::events::{self, load_whole, read_head_at, Place};
 use crate::history::witness;
+use crate::log::damage::kept_copy;
+use crate::project::factory::KEPT;
 use crate::refusal::{from_key, R};
 use crate::remote::shown_name;
 use crate::state::fold::State;
@@ -30,6 +32,8 @@ pub struct Fault {
     pub p: Project,
     pub place: Place,
     text: String,
+    /// The part of the text that names the copy with the lines that are gone.
+    copy: Option<String>,
     /// Whether good lines go with it, which the text names.
     pub loses: bool,
     is: About,
@@ -71,8 +75,11 @@ impl Fault {
             ("what", what.join("; ")),
         ];
         let of = of.each_ref().map(|(k, v)| (*k, v.as_str()));
+        let text_of_all = t("events.take.fault", &of);
+        let copy = read_head_at(p, place).and_then(|h| kept_copy(p, events, &h.last_hash));
         Ok(Fault {
-            text: t("events.take.fault", &of),
+            copy: copy.filter(|copy| text_of_all.contains(copy)),
+            text: text_of_all,
             is: About::now(p, place, &text)?,
             p: p.clone(),
             place,
@@ -83,6 +90,30 @@ impl Fault {
     /// What is printed, noted and written into the log.
     pub fn text(&self) -> String {
         self.text.clone()
+    }
+
+    /// The text for a command that named the copy before it.
+    fn text_behind_the_copy(&self, printed: &str) -> String {
+        let again = || t("events.kept_copy.again", &[]);
+        match &self.copy {
+            Some(copy) if printed.contains(copy) => self.text.replacen(copy, &again(), 1),
+            _ => self.text(),
+        }
+    }
+}
+
+/// The faults in one text, behind what this command printed already. The one copy that was named there is not named twice.
+/// Beside another copy each is named, because "above" would not say which one is meant.
+fn in_words_behind(printed: &str, faults: &[Fault]) -> String {
+    let all = in_words(faults);
+    let copies: BTreeSet<&str> = [printed, all.as_str()]
+        .into_iter()
+        .flat_map(|text| text.split(KEPT).skip(1))
+        .map(|name| name.split('`').next().unwrap_or(name))
+        .collect();
+    match copies.len() {
+        1 => joined(faults.iter().map(|f| f.text_behind_the_copy(printed))),
+        _ => all,
     }
 }
 
@@ -248,8 +279,11 @@ impl About {
 
 /// All of them in one text.
 pub fn in_words(faults: &[Fault]) -> String {
-    let all: Vec<String> = faults.iter().map(Fault::text).collect();
-    all.join(". ")
+    joined(faults.iter().map(Fault::text))
+}
+
+fn joined(texts: impl Iterator<Item = String>) -> String {
+    texts.collect::<Vec<_>>().join(". ")
 }
 
 /// The logs that a command of this project rests on.
@@ -279,8 +313,11 @@ pub(crate) fn gone(p: &Project, place: Place) -> Option<u64> {
 /// What the engine finds wrong with a log on a machine that has its state.
 fn wrong_with(p: &Project, place: Place) -> R<Option<(events::Log, Vec<String>)>> {
     if let Some(n) = gone(p, place) {
-        let what = t("events.take.gone", &[("n", &n.to_string())]);
-        return Ok(Some((load_whole(p, place)?, vec![what])));
+        let mut what = vec![t("events.take.gone", &[("n", &n.to_string())])];
+        let log = load_whole(p, place)?;
+        let head = read_head_at(p, place);
+        what.extend(head.and_then(|h| kept_copy(p, &log.events, &h.last_hash)));
+        return Ok(Some((log, what)));
     }
     if !place.log_path(p).is_file() {
         return Ok(None);
@@ -468,6 +505,17 @@ static SPOKE: AtomicBool = AtomicBool::new(false);
 /// The "no" of this command says already what comes before any taking.
 static SAID: AtomicBool = AtomicBool::new(false);
 
+/// What this command printed that names a copy of a log.
+static NAMED: Mutex<String> = Mutex::new(String::new());
+
+/// The command prints this text for a person, as its answer or as its "no". With `--json` the answer goes to a program
+/// that may read nothing else, so it is not noted.
+pub fn prints(text: &str) {
+    if text.contains(KEPT) {
+        *NAMED.lock().unwrap_or_else(|e| e.into_inner()) += text;
+    }
+}
+
 pub fn spoke() {
     SPOKE.store(true, Ordering::Relaxed);
 }
@@ -502,7 +550,8 @@ fn was_told(p: &Project, fault: &Fault, session: &str) -> bool {
 }
 
 fn print(p: &Project, faults: &[Fault]) {
-    let all = in_words(faults);
+    let printed_before = NAMED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let all = in_words_behind(&printed_before, faults);
     eprintln!("{}", t("events.take.all_wrong", &[("all", &all)]));
     let _ = printed(p, faults);
 }

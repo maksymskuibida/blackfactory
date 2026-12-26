@@ -1,6 +1,6 @@
 //! The waiting branches: those that a sync takes in, and this machine's own.
 
-use super::report::Waits;
+use super::report::{Kept, Waits};
 use super::sides::begins;
 use super::solved::conflicts_of;
 use super::{Onto, Run, MOVE_MS};
@@ -15,18 +15,18 @@ use crate::strings::t;
 
 impl Run<'_, '_> {
     /// Put the commits of the waiting branches on top of the commits here, the oldest branch first. One that does not go
-    /// is left as it is and named: what waits never stands in the way of what this machine sends. Gives the commit they
-    /// end on and the branches taken.
-    pub(super) fn take_waiting(&mut self, tip: &str) -> R<(String, Vec<Branch>)> {
+    /// is left as it is and named: what waits never stands in the way of what this machine sends. One that the remote's
+    /// state branch at `tip` has in it already is passed over. Gives the commit they end on and the branches taken.
+    pub(super) fn take_waiting(&mut self, tip: &str, head: &str) -> R<(String, Vec<Branch>)> {
         let own = waiting::own_name(self.f.p, &self.up)?;
-        let (mut aim, mut taken) = (tip.to_string(), Vec::new());
+        let (mut aim, mut taken) = (head.to_string(), Vec::new());
         self.report.skipped.clear();
-        for branch in waiting::known(&self.f, &self.up)? {
+        for branch in waiting::still(&self.f, &self.up, tip)? {
             // What this machine sent there itself is in its own commits.
             if branch.name == own && self.is_ours(&branch.commit)? {
                 continue;
             }
-            // One that an earlier sync took and did not delete.
+            // One that an earlier sync took here and could not send.
             if self.is_in(&branch.commit, &aim)? {
                 taken.push(branch);
                 continue;
@@ -116,7 +116,9 @@ impl Run<'_, '_> {
 
     /// Whether the commits up to `head` took in the commit of a waiting branch.
     pub(super) fn is_in(&self, commit: &str, head: &str) -> R<bool> {
-        Ok(self.taken_at(head)?.iter().any(|c| c == commit))
+        Ok(waiting::taken_at(&self.f, head)?
+            .iter()
+            .any(|c| c == commit))
     }
 
     /// Whether a commit is one this machine had before the sync moved its commits.
@@ -133,36 +135,110 @@ impl Run<'_, '_> {
         Ok(false)
     }
 
-    /// Delete the waiting branches whose commits are on the state branch now, each only while it still stands at the
-    /// commit that was taken.
-    pub(super) fn delete_waiting(&mut self, taken: Vec<Branch>) -> R<()> {
+    /// Delete the waiting branches whose commits are on the state branch now, which stands at `landed`, each only while it
+    /// still stands at the commit that was taken. One that was in the state branch at `tip` already goes too, and when the
+    /// remote does not let it go, nothing is said: the sync that took it in did.
+    pub(super) fn delete_waiting(
+        &mut self,
+        taken: Vec<Branch>,
+        tip: Option<&str>,
+        landed: &str,
+    ) -> R<()> {
         let own = waiting::own_name(self.f.p, &self.up)?;
-        let mut gone = taken.clone();
-        for branch in waiting::known(&self.f, &self.up)? {
-            if branch.name == own && !gone.contains(&branch) && self.is_ours(&branch.commit)? {
-                gone.push(branch);
+        let all = waiting::known(&self.f, &self.up)?;
+        let still = match tip {
+            Some(tip) if self.key && !self.ask.waiting => waiting::still(&self.f, &self.up, tip)?,
+            _ => all.clone(),
+        };
+        let (mut go, mut ours) = (Vec::new(), None);
+        for branch in all {
+            let is_ours = branch.name == own && self.is_ours(&branch.commit)?;
+            if is_ours {
+                ours = Some(branch.clone());
+            }
+            if is_ours || taken.contains(&branch) || !still.contains(&branch) {
+                go.push(branch);
             }
         }
-        for branch in gone {
-            let name = branch.on_remote();
-            let lease = format!("--force-with-lease={name}:{}", branch.commit);
-            let spec = format!(":{name}");
-            let done = self.f.git_remote(&[
-                "push",
-                "--quiet",
-                "--no-verify",
-                &lease,
-                &self.up.remote,
-                &spec,
-            ])?;
-            if done.ok {
+        let kept = self.deleted(&go)?;
+        for (branch, kept) in go.into_iter().zip(kept) {
+            if taken.contains(&branch) {
+                self.report.taken.push((branch.name, kept));
+            } else if ours.as_ref() == Some(&branch) {
+                if kept == Some(Kept::Refused) {
+                    self.empty_own(&branch, landed)?;
+                }
+            } else if kept.is_none() {
+                self.report.cleared.push(branch.name);
+            }
+        }
+        Ok(())
+    }
+
+    /// Delete waiting branches with one push, however many a host keeps, and say why each that still stands does. Git's own
+    /// words for that differ with the host, so the remote is asked where they stand.
+    fn deleted(&self, go: &[Branch]) -> R<Vec<Option<Kept>>> {
+        if go.is_empty() {
+            return Ok(Vec::new());
+        }
+        let names: Vec<String> = go.iter().map(Branch::on_remote).collect();
+        let mut args = vec!["push".to_string(), "--quiet".into(), "--no-verify".into()];
+        for (name, branch) in names.iter().zip(go) {
+            args.push(format!("--force-with-lease={name}:{}", branch.commit));
+        }
+        args.push(self.up.remote.clone());
+        args.extend(names.iter().map(|name| format!(":{name}")));
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let done = self.f.git_remote(&args)?;
+        let seen = match done.ok {
+            true => None,
+            false => Some(self.listing()?),
+        };
+        let mut out = Vec::new();
+        for (name, branch) in names.iter().zip(go) {
+            let kept = match &seen {
+                None => None,
+                Some(seen) if !seen.ok => Some(Kept::Refused),
+                // One that is not there went, by this push or by another machine.
+                Some(seen) => waiting::refs(&seen.stdout).get(name).map(|there| {
+                    match *there == branch.commit {
+                        true => Kept::Refused,
+                        false => Kept::Moved,
+                    }
+                }),
+            };
+            if kept.is_none() {
                 let tracking = waiting::tracking(&self.up, &branch.name);
                 self.f.git(&["update-ref", "-d", &tracking])?;
             }
-            if taken.contains(&branch) {
-                let why = (!done.ok).then_some(done.stderr);
-                self.report.taken.push((branch.name, why));
-            }
+            out.push(kept);
+        }
+        Ok(out)
+    }
+
+    /// Move this machine's own waiting branch, which it may not delete, to `landed`, where the state branch stands. A
+    /// rebase gave them other hashes, and at the old ones it would look to every machine as if something still waits.
+    /// When the remote does not take that either, the next sync with the key takes the branch in.
+    fn empty_own(&self, branch: &Branch, landed: &str) -> R<()> {
+        if self.f.holds(landed, &branch.commit)? {
+            return Ok(());
+        }
+        let name = branch.on_remote();
+        let lease = format!("--force-with-lease={name}:{}", branch.commit);
+        let spec = format!("{landed}:{name}");
+        let moved = self.f.git_remote(&[
+            "push",
+            "--quiet",
+            "--no-verify",
+            "--no-follow-tags",
+            "--no-signed",
+            &lease,
+            &self.up.remote,
+            &spec,
+        ])?;
+        if moved.ok {
+            let tracking = waiting::tracking(&self.up, &branch.name);
+            self.f.must(&["update-ref", &tracking, landed])?;
         }
         Ok(())
     }

@@ -1,6 +1,7 @@
 //! The refusing entry of the hook table: who sets one and takes it off, what it stops, and what it never stops.
 
 use crate::common;
+use crate::rule_files::policy_kept_by_the_human;
 use bf::events::{HOOK_ADDED, HOOK_REMOVED, SETTER_ADDED};
 use common::*;
 use serde_json::{json, Value};
@@ -709,6 +710,32 @@ fn refuse_passes_the_setter_and_a_single_bf_call() {
         assert!(t.stopped("worker", &bash(line)).is_some(), "{line}");
     }
     assert_eq!(t.stopped("worker", &bash("bf verify run t -- git pull")), None);
+
+    // What a check runs stands in the log, and it is matched like a command on the line.
+    let p = t.fx.project();
+    registered(&p, "push", &["git", "push", "origin"]);
+    registered(&p, "pull", &["git", "pull"]);
+    t.ok("lead", &["duty", "add", "d", "--for", "everyone", "--proof", "check", "--why", "x", "--check", "push"]);
+    for line in [
+        "bf verify run --token t push",
+        "bf verify run --intent first --token t push",
+        "bf duty run d",
+        "cd x && bf duty run d",
+    ] {
+        assert!(t.stopped("worker", &bash(line)).is_some(), "{line}");
+    }
+    // Another check, one that is not there, and a call that only names the words.
+    for line in [
+        "bf verify run --token t pull",
+        "bf verify run --token t nothing",
+        "bf duty run nothing",
+        "bf verify run --intent nothing --token t push",
+        "bf check ask x --token t --why y -- git push",
+        "bf check list",
+    ] {
+        assert_eq!(t.stopped("worker", &bash(line)), None, "{line}");
+    }
+    assert_eq!(t.stopped("lead", &bash("bf verify run --token t push")), None);
 }
 
 #[test]
@@ -953,8 +980,24 @@ fn a_project_takes_rules_off_in_its_own_language_once_its_policy_has_the_words()
     let off = ["hooks", "remove", &id, "--why", "x", "--quote", "H-1 entfernen"];
     let said = t.no("worker", &off);
     assert!(said.contains("`removal_words`"), "{said}");
-    t.fx.set_policy("removal_words = [", "removal_words = [\"... entfernen\", ");
+    let own = "removal_words = [\"... entfernen\", ";
+    policy_kept_by_the_human(&t.fx, "removal_words = [", own);
     t.ok("worker", &off);
+}
+
+/// A word that the project took out of its list still tells that a message is about two rules.
+#[test]
+fn a_word_that_was_taken_out_hides_no_second_rule() {
+    let t = team();
+    let one = t.limit(&["--path", "src"]);
+    let two = t.limit(&["--path", "docs"]);
+    t.fx.set_policy("\"drop ...\", ", "");
+    let words = format!("Take {one} off. Drop {two}.");
+    t.say("worker", &words);
+    let quote = format!("Take {one} off.");
+    t.no("worker", &["hooks", "remove", &one, "--why", "x", "--quote", &quote]);
+    let quote = format!("Drop {two}.");
+    t.no("worker", &["hooks", "remove", &two, "--why", "x", "--quote", &quote]);
 }
 
 #[test]

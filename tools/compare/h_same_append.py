@@ -54,6 +54,7 @@ def cut_short(n, text, session=World.MAIN):
     copy_tree(keep, n.base)
     shutil.rmtree(keep)
     said = w.engine.run(["human-turn"], w.root, dict(env, BF_KILL_AT=str(at)), prompt(n, text, session))
+    w.typed(text, session)
     trace.unlink(missing_ok=True)
     assert said[0] == -9 and list(w.state.rglob("turn-*.json")), "no message waits: %s" % (said,)
 

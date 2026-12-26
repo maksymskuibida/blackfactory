@@ -21,7 +21,8 @@ macro_rules! eprint {
 
 mod absent;
 mod answers;
-pub(crate) mod cleanup_cmd;
+pub(crate) mod check_cmd;
+mod cleanup_cmd;
 mod cloud;
 mod doctor;
 mod duty_cmd;
@@ -128,8 +129,10 @@ pub fn main_with(raw: Vec<String>) -> i32 {
         }
     };
     for line in crate::project::kept::to_say() {
+        crate::upkeep::told::prints(&line);
         eprintln!("{line}");
     }
+    tell_of_changed_jobs(&args);
     heard(&args, code);
     #[cfg(feature = "test_seam")]
     seam_stats();
@@ -159,6 +162,17 @@ fn seam_stats() {
         "home": home_given,
     });
     let _ = fs::write(path, v.to_string());
+}
+
+/// Say which jobs changed since this session read them. The commands that are not heard stay silent here too: the
+/// hooks, the guard and the status line, whose output has readers of its own.
+fn tell_of_changed_jobs(args: &Args) {
+    if !commands::is_heard(args) || help::asked(args) {
+        return;
+    }
+    for line in job_cmd::changed_since_read(args) {
+        eprintln!("{line}");
+    }
 }
 
 /// Note which messages of the human were there when a command said "no" to a log.
@@ -445,7 +459,9 @@ fn fail_code(args: &Args, json_mode: bool, f: Fail) -> i32 {
                         &[("refused", &r.refused), ("context", &ctx)],
                     );
                 }
-                eprint!("{}", r.text());
+                let text = r.text();
+                crate::upkeep::told::prints(&text);
+                eprint!("{text}");
             }
             if hook {
                 1
@@ -474,6 +490,7 @@ pub(crate) fn out(args: &Args, v: &Value, human: impl FnOnce() -> String) {
             println!("{}", pretty(&with_context(args, &v)));
         } else {
             let t = human();
+            crate::upkeep::told::prints(&t);
             let ctx = context_text(args);
             let text = [ctx.as_str(), t.trim_end_matches('\n'), line.as_str()]
                 .iter()
@@ -489,6 +506,7 @@ pub(crate) fn out(args: &Args, v: &Value, human: impl FnOnce() -> String) {
         println!("{}", pretty(&with_context(args, v)));
     } else {
         let t = human();
+        crate::upkeep::told::prints(&t);
         let ctx = context_text(args);
         if !ctx.is_empty() {
             println!("{ctx}");
@@ -631,7 +649,7 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
             p.layout.space = c.space.clone();
             p.layout.intent = None;
             if c.space != crate::store::layout::DEFAULT_SPACE {
-                p.policy = crate::policy::space::load_space(&p);
+                p.take_policy_of_space();
             }
             return Ok(p);
         }
@@ -671,6 +689,12 @@ fn token_owner_place(args: &Args) -> Option<(String, String, String)> {
 /// The space and the intent of the token's verification or ask, when the command consumes the token.
 fn token_place(args: &Args) -> Option<(String, String)> {
     token_owner_place(args).map(|(space, intent, _)| (space, intent))
+}
+
+/// Whether the call names an intent, by its flags, its session, the workspace's current one, or its token or working copy.
+/// Flags that name a space alone name none.
+pub(crate) fn names_an_intent(args: &Args) -> bool {
+    args.ctx.as_ref().is_none_or(|c| c.intent.is_some()) || token_place(args).is_some()
 }
 
 /// The context of a call that works on no intent: a session with an id and no intent in its file acts
@@ -964,22 +988,28 @@ fn refuse_archived(args: &Args, cx: &mut Cx) -> R<()> {
 /// Whether this build is the test build (the cargo feature `test_seam`).
 pub const TEST_SEAM: bool = cfg!(feature = "test_seam");
 
-/// `bf --version` and `bf version`: the version, and in `--json` the fixed field `test_seam`. A test
+/// `bf --version` and `bf version`: the version and the commit the build was made from, and in `--json` also the
+/// fixed field `test_seam`. A build made without git has no commit: `commit` and `changed_files` are null. A test
 /// build says so to the human too.
 fn print_version(args: &Args) {
+    let build = crate::cloud::this_build();
+    let changed = !env!("BF_BUILD_CHANGED").is_empty();
     if args.has("json") {
+        let known = !build.commit.is_empty();
         println!(
             "{}",
-            pretty(&json!({"version": env!("CARGO_PKG_VERSION"), "test_seam": TEST_SEAM}))
+            pretty(&json!({
+                "version": build.version,
+                "commit": known.then_some(build.commit),
+                "changed_files": known.then_some(changed),
+                "test_seam": TEST_SEAM,
+            }))
         );
         return;
     }
     println!(
         "{}",
-        crate::strings::t(
-            "cli.version.line",
-            &[("version", env!("CARGO_PKG_VERSION"))]
-        )
+        crate::cloud::version_line(build.version, build.commit, changed)
     );
     // The line and its key exist only in a build with the feature.
     #[cfg(feature = "test_seam")]

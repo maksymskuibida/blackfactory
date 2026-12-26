@@ -98,7 +98,6 @@ ledger: shows-a-run, caller(ledger: list)
 ledger nosuch: gone, caller(ledger: list)
 legal: gone
 log: needs-no-intent
-    log --verify: reads-an-intents-log
     log --whole: reads-an-intents-log
 log rotate: whole-check-step, needs-no-intent, sealed
 map: gone

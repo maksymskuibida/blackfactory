@@ -260,20 +260,20 @@ fn copy_of(p: &Project, events: &[Value], waits: bool) -> R<()> {
 
 /// The entries that must not go on when a log that does not verify is sealed anew: a project that was cloned from
 /// elsewhere brings no command that runs. Gives each in words, and the lines that end them.
+/// `held` has the numbers of the lines that this machine's key had sealed.
 ///
-/// - One that runs something, a command or an action of the engine, goes on only when `key` sealed its line and this
-///   machine's quick copy held it before. The log alone cannot say that a line which ended it was cut off.
+/// - One that runs something, a command or an action of the engine, goes on only when this machine's key sealed its line
+///   and its quick copy held it before. The log alone cannot say that a line which ended it was cut off.
 /// - One that this engine cannot read may run something, so it ends too.
 pub(crate) fn unproven(
     events: &[Value],
-    key: &str,
+    held: &[u64],
     copy: Option<&QuickCopy>,
 ) -> (Vec<String>, Vec<(String, Value)>) {
-    let mut seals = super::Seals::new(key);
     let mut open: Vec<(String, &Value, bool)> = Vec::new();
     for e in events.iter().filter(|e| is_hook_line(e)) {
         let id = e["id"].as_str().unwrap_or("").to_string();
-        let holds = seals.hold(e);
+        let holds = e["seq"].as_u64().is_some_and(|n| held.contains(&n));
         open.retain(|(other, _, _)| *other != id);
         if e["kind"] == HOOK_ADDED {
             open.push((id, &e["entry"], holds));

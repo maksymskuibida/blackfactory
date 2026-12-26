@@ -20,15 +20,17 @@
 
 "join.solved" = "Taken as they stand here, in place of the remote's texts: {files}."
 "join.taken" = "Took in the waiting branch {branch}."
-"join.taken_kept" = "Took in the waiting branch {branch}, and left it on the remote: {why}"
+"join.taken.refused" = "Took in the waiting branch {branch}. It could not be deleted from here and does no harm: a sync on a machine that may delete it removes it, or the human does."
+"join.taken.moved" = "Took in the waiting branch {branch}. Its machine sent more to it since, and the next `bf sync` takes that in."
+"join.cleared" = "Deleted the waiting branch {branch}, which an earlier sync took in."
 "join.skipped" = "Left the waiting branch {branch} as it is: {why}"
 "join.skipped.conflict" = "both sides changed {files}."
-"join.known" = "On the remote waits {branch}. A machine that holds the project's key takes it in with `bf sync`."
+"join.known" = "On the remote waits {branch}, or it was taken in already. Only a machine that holds the project's key can tell, and takes it in with `bf sync`."
 "join.waits" = "The commits here went to the waiting branch {branch}. The next `bf sync` on a machine that holds the project's key takes them in."
 "join.waits.replaced" = "They took the place of what this machine had waiting there: {files}. That stands only in this clone now, in the commit {commit}. A sync on {state} sends what that branch holds here."
 "join.waits.why" = "{remote} did not take a push to the state branch: {why}"
 
-"join.check.waiting" = "On the remote wait {branches}. A machine that holds the project's key takes them in with `bf sync`."
+"join.check.waiting" = "On the remote wait {branches}, or they were taken in already. Only a machine that holds the project's key can tell, and takes them in with `bf sync`."
 "join.check.sessions" = "Two main sessions wrote to this intent: {sessions}. Go on in one of them."
 "join.check.gate" = "The final gate {gate} does not count: a sync brought lines of another machine that its page does not know. Open it again."
 
@@ -48,8 +50,8 @@
 "join.refuse.seal_committed.refused" = "Nothing was pushed."
 "join.refuse.seal_committed.because" = "Line {seq} of {path} in a commit made here does not carry a good seal of this project's key, so the commit does not travel."
 "join.refuse.seal_committed.do_this.1" = "Run `bf log --verify` and show the human what it says. Mending the log is theirs."
-"join.refuse.seal_committed.do_this.2" = "When the log is whole, take these commits back with `{command}`: {commits}. No file changes. What was staged is not staged any more: copy a staged text that differs from its file first."
-"join.refuse.seal_committed.do_this.3" = "Commit again what is yours of them. The files of the factory need no commit from you. After a merge that was made by hand, files of the remote's commits may be left over: commit those too."
+"join.refuse.seal_committed.do_this.2" = "When the log is whole, take these commits back with `{command}`: {commits}.{left} No file changes. What was staged is not staged any more: copy a staged text that differs from its file first."
+"join.refuse.seal_committed.do_this.3" = "Commit nothing again. The next sync commits the files of the factory itself. What is not the factory's own stays changed in the files here: bring it to the remote the way this project does it, because a sync would send a commit of it on this branch."
 "join.refuse.seal_committed.do_this.4" = "Run `bf sync` again after that."
 "join.refuse.seal_committed.worked_when" = "`bf log --verify` passes and `bf sync` goes through."
 

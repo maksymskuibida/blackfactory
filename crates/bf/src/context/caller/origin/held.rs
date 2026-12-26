@@ -4,7 +4,7 @@
 //! the text of one alone is held. When the next one is read, the rows that the coming messages need are taken out of the
 //! text before it goes, and they answer until the file changes.
 
-use super::{of_prompt, waited, Row};
+use super::{of_any_prompt, of_prompt, Row};
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, Metadata};
 use std::io::Read;
@@ -55,21 +55,21 @@ impl Stamp {
 #[derive(Clone, Copy)]
 pub(super) enum Ask<'a> {
     OfPrompt(&'a str),
-    Waited,
+    OfAnyPrompt,
 }
 
 /// The rows of one transcript that were asked for, or will be.
 #[derive(Default)]
 struct Rows {
     of_prompts: HashMap<String, Vec<Row>>,
-    waited: Option<Vec<Row>>,
+    of_any_prompt: Option<Vec<Row>>,
 }
 
 impl Rows {
     fn get(&self, ask: Ask) -> Option<Vec<Row>> {
         match ask {
             Ask::OfPrompt(id) => self.of_prompts.get(id).cloned(),
-            Ask::Waited => self.waited.clone(),
+            Ask::OfAnyPrompt => self.of_any_prompt.clone(),
         }
     }
 
@@ -82,7 +82,9 @@ impl Rows {
                 }
                 &self.of_prompts[id]
             }
-            Ask::Waited => self.waited.get_or_insert_with(|| waited(text)),
+            Ask::OfAnyPrompt => self
+                .of_any_prompt
+                .get_or_insert_with(|| of_any_prompt(text)),
         }
     }
 }
@@ -169,7 +171,7 @@ impl Held {
             {
                 t.rows.find(Ask::OfPrompt(id), &text);
             }
-            t.rows.find(Ask::Waited, &text);
+            t.rows.find(Ask::OfAnyPrompt, &text);
         }
         text.into_bytes()
     }
@@ -192,7 +194,7 @@ fn read(file: &Path, mut buffer: Vec<u8>) -> Option<(Option<Stamp>, String)> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Recorded, Transcripts};
+    use super::super::{Recorded, Transcripts, Untyped};
     use super::*;
     use serde_json::json;
     use std::fs;
@@ -214,7 +216,7 @@ mod tests {
             let text = self.0.as_ref().map_or("", |(_, text)| text);
             match ask {
                 Ask::OfPrompt(id) => of_prompt(text, id),
-                Ask::Waited => waited(text),
+                Ask::OfAnyPrompt => of_any_prompt(text),
             }
         }
     }
@@ -325,7 +327,7 @@ mod tests {
         fn asks(&mut self, dice: &mut Dice) {
             for _ in 0..1 + dice.below(8) {
                 let ask = match dice.below(4) {
-                    0 => Ask::Waited,
+                    0 => Ask::OfAnyPrompt,
                     _ => Ask::OfPrompt(PROMPTS[dice.below(5) as usize]),
                 };
                 for file in &self.files {
@@ -339,8 +341,14 @@ mod tests {
                     let files = folders.map(|e| e.path().join("s-1.jsonl"));
                     files.flat_map(|f| old.rows(&f, ask)).collect::<Vec<Row>>()
                 };
-                let old = super::super::mark_of(message(id, words), old);
-                assert_eq!(self.whole.not_typed(message(id, words)), old);
+                let old = super::super::why_untyped(message(id, words), old);
+                // A file that is gone is told apart by the engine alone.
+                let new = self.whole.why_untyped(message(id, words));
+                let new = new.map(|x| match x {
+                    Untyped::NoFile => Untyped::NoRow,
+                    x => x,
+                });
+                assert_eq!(new, old);
             }
         }
     }
@@ -390,7 +398,7 @@ mod tests {
         leave_alone();
         let ask_all = |case: &mut Case| {
             for id in PROMPTS {
-                for ask in [Ask::OfPrompt(id), Ask::Waited] {
+                for ask in [Ask::OfPrompt(id), Ask::OfAnyPrompt] {
                     for file in &case.files {
                         assert_eq!(case.new.rows(file, ask), case.old.rows(file, ask));
                     }
