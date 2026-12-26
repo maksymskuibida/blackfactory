@@ -2,11 +2,8 @@
 
 use super::acts::left_out_of;
 use super::asked::Asked;
-use super::later::only_no_to_another;
 use super::names::{ids_ever, Names};
-use super::refusals::{
-    no_to_gate, refuse_other_names, refuse_part_only, refuse_refusing, refuse_unnamed,
-};
+use super::refusals::{refuse_other_names, refuse_part_only, refuse_refusing, refuse_unnamed};
 use super::{record, WordIn};
 use crate::flow::decide::{Act, GateInfo, NoWhy, Standing};
 use crate::flowcmd::declined::Declined;
@@ -111,6 +108,22 @@ impl Whole<'_> {
     }
 }
 
+/// Whether the command takes nothing from the message but the yes to the whole page of a gate.
+pub(super) fn is_gate_alone(w: &WordIn) -> bool {
+    let others = WordIn {
+        gate: None,
+        ..w.clone()
+    };
+    let is_whole = w.gate.as_ref().is_some_and(|(_, except)| except.is_empty());
+    is_whole && w.turn_down.is_none() && others.settles_nothing()
+}
+
+/// The ids that the command leaves out of the yes or has redone. A rule is on no page.
+fn half_of(w: &WordIn) -> Vec<&String> {
+    let except = w.gate.iter().flat_map(|(_, except)| except);
+    except.chain(&w.redo).filter(|id| !joins(id)).collect()
+}
+
 /// Read the message for a no to the gate before anything else that the command names is looked at. A yes that comes with a change
 /// to the page is one, and so is a yes held back by a word of refusal or put as a question: the page needs a new yes. The no is
 /// recorded with what the message says of the list, so no quote from it and no older yes approves the page.
@@ -138,33 +151,55 @@ pub(super) fn refuse_no_to_gate(cx: &mut Cx, w: &WordIn) -> R<()> {
     };
     let all_ids = ids_ever(&asked.g, &asked.before, &asked.others);
     let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
-    let half = except.iter().chain(&w.redo).filter(|id| !joins(id));
-    let half: Vec<&String> = half.collect();
+    let half = half_of(w);
     let human = cx.project().policy.human.clone();
-    let Some((why, words)) = no_to_gate(&m.text, &half, &all_ids, &names, &human) else {
+    let reader = asked.reader(&all_ids, &names, &human);
+    let Some(of_whole) = reader.no_in(&m.text, &half) else {
         return Ok(());
     };
+    let of_gate = match m.picked {
+        true => None,
+        false => Some(reader.read(&m.text, gate)).filter(|said| !said.others.is_empty()),
+    };
+    let own = of_gate.as_ref().map(|said| said.own.as_str());
+    // A yes to this gate beside a no to another one goes on to the other checks.
+    if own.is_some() && is_gate_alone(w) && reader.yes_beside(&m.text, gate).is_some() {
+        return Ok(());
+    }
+    let plain_no = || {
+        let words = reader.plain_no(of_gate.as_ref()?, gate)?;
+        Some((NoWhy::HeldBack, words))
+    };
+    let of_own = own.and_then(|own| reader.no_in(own, &half));
+    let of_own = of_own.or_else(plain_no);
+    let is_no = own.is_none() || of_own.is_some();
+    let (why, words) = of_own.unwrap_or(of_whole);
     // Words on another gate are no answer to this one.
-    let of_gate = [Act::ApproveGate {
+    let act = [Act::ApproveGate {
         gate: gate.clone(),
         except: Vec::new(),
     }];
-    let waiting = asked.waiting();
-    if refuse_other_names(&m.text, &of_gate, &asked.g, &all_ids, &names, &waiting).is_err() {
+    let (text, waiting) = (own.unwrap_or(&m.text), asked.waiting());
+    if refuse_other_names(text, &act, &asked.g, &all_ids, &names, &waiting).is_err() {
         return Ok(());
     }
-    // Nor is a plain no to another gate, whatever that one waits for.
-    let other = only_no_to_another(&m.text, Some(gate), &asked).filter(|_| !m.picked);
-    if let Some(other) = other {
-        let of = [("name", gate), ("other", &other), ("words", &words)];
+    let others = of_gate.iter().flat_map(|said| &said.others);
+    if let (false, Some((other, _))) = (is_no, others.into_iter().next()) {
+        let of = [("name", gate), ("other", other), ("words", &words)];
         let of = of.map(|(k, v)| (k, v.as_str()));
         // What is approved takes no no any more, so there is nothing to record for it.
-        let is_approved = |i: &GateInfo| i.name == other && i.approved;
+        let is_approved = |i: &GateInfo| &i.name == other && i.approved;
         let key = match asked.before.gates.iter().any(is_approved) {
             true => "flowcmd.word.approved_gate",
             false => "flowcmd.word.other_gate",
         };
         return Err(from_key(key, &of));
+    }
+    // One message is recorded once. The command on the gate that it approves records this no too.
+    let approved = asked.yes_to_another(&reader, &m.text, gate, m.turn);
+    if let Some(other) = approved.filter(|_| !m.picked) {
+        let of = [("name", gate.as_str()), ("other", &other)];
+        return Err(from_key("flowcmd.word.yes_beside", &of));
     }
     let alone = of(why);
     let with_the_rest = WordIn {

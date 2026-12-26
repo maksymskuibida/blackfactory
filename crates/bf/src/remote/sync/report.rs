@@ -20,6 +20,8 @@ pub struct Ask {
 pub struct LeftOut {
     pub path: String,
     pub restore: String,
+    /// What the command does first with a text that is only staged, in words.
+    pub staged: String,
     pub own: usize,
 }
 

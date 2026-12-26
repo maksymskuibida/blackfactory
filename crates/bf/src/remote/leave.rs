@@ -131,10 +131,17 @@ impl<'a> Steps<'a> {
 
     /// A step over files, or none without one.
     fn add_files(&mut self, key: &str, files: &[&String]) {
+        // git reads these signs in a name as a pattern.
+        let is_pattern = |b: &&String| b.starts_with(':') || b.contains(['*', '?', '[', '\\']);
+        let plain = self.top.clone();
+        if files.iter().any(is_pattern) {
+            self.top += " --literal-pathspecs";
+        }
         let files: Vec<String> = files.iter().map(|b| shown_dir(b.as_ref())).collect();
         if !files.is_empty() {
             self.add(key, &[("files", &files.join(" "))]);
         }
+        self.top = plain;
     }
 
     /// The names in a sentence are not quoted.
@@ -296,8 +303,9 @@ fn over(f: &Factory, mut steps: Steps, mut left: Vec<String>, goal: Goal) -> R<W
         None => on_nothing(f)?,
         Some(_) => None,
     };
+    let (_, work) = only_staged(f, &blocked)?;
     let mut name = goal.now.clone();
-    if name.is_none() && (!lines.is_empty() || !blocked.is_empty() || lost.is_some()) {
+    if name.is_none() && (!lines.is_empty() || !work.is_empty() || lost.is_some()) {
         let kept = free_name(f, "HEAD", goal.aside.as_deref())?;
         steps.add("leave.command.keep", &[("name", &kept)]);
         name = Some(kept);
@@ -315,8 +323,8 @@ fn over(f: &Factory, mut steps: Steps, mut left: Vec<String>, goal: Goal) -> R<W
         let of = [("lines", lines.as_str()), ("now", &name)];
         left.push(steps.says("leave.left", &of));
     }
-    if !blocked.is_empty() {
-        let files = blocked.join(", ");
+    if !work.is_empty() {
+        let files = work.join(", ");
         let of = [("files", files.as_str()), ("now", &name)];
         left.push(steps.says("leave.blocked", &of));
     }
@@ -324,9 +332,73 @@ fn over(f: &Factory, mut steps: Steps, mut left: Vec<String>, goal: Goal) -> R<W
     Ok(steps.way(left))
 }
 
+/// A name for the branch that keeps the index, which no branch has and no step before took.
+fn staged_name(f: &Factory, taken: &[String]) -> R<String> {
+    let base = free_name(f, "HEAD", None)?;
+    let mut name = t("leave.kept_name.staged", &[("name", &base)]);
+    while taken.contains(&name) || f.commit_of(&format!("refs/heads/{name}"))?.is_some() {
+        name = t("leave.kept_name.staged", &[("name", &name)]);
+    }
+    Ok(name)
+}
+
+/// What goes in front of a command that puts a file back in the index and on the disk: a branch that keeps the whole index,
+/// when the staged text of the file is neither the one on the disk nor that of the last commit. Else nothing would hold it
+/// after that. `taken` are the names that commands printed beside this one give, and this one's is put to them. Empty when
+/// there is no such text.
+pub(super) fn staged_first(f: &Factory, path: &str, taken: &mut Vec<String>) -> R<Way> {
+    let row = f.must(&["--literal-pathspecs", "ls-files", "-s", "--", path])?;
+    let Some(id) = row.split_whitespace().nth(1) else {
+        return Ok(Way::default());
+    };
+    let at_head = f.git(&["rev-parse", "--verify", "--quiet", &format!("HEAD:{path}")])?;
+    let is_file = f
+        .top
+        .join(path)
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file());
+    if at_head.stdout == id || (is_file && f.must(&["hash-object", "--", path])? == id) {
+        return Ok(Way::default());
+    }
+    let mut steps = Steps::new(f, "");
+    let name = staged_name(f, taken)?;
+    steps.add("leave.command.keep_staged", &[("name", &name)]);
+    let says = steps.says("leave.staged.first", &[("name", &name), ("path", path)]);
+    taken.push(name);
+    Ok(steps.way(vec![says]))
+}
+
+impl Way {
+    /// This one in front of another command. The sentence begins with a space, or there is none.
+    pub(super) fn before(self, command: &str) -> Way {
+        match self.command.is_empty() {
+            true => Way {
+                command: command.to_string(),
+                left: String::new(),
+            },
+            false => Way {
+                command: [&self.command, command].join(" && "),
+                left: format!(" {}", self.left),
+            },
+        }
+    }
+}
+
+/// Those of the files of which only the staged text is new: the file is as in the last commit, or gone while no commit has it.
+/// And the others.
+fn only_staged(f: &Factory, files: &[String]) -> R<(Vec<String>, Vec<String>)> {
+    let staged = names_of(f, &["--cached", "HEAD"])?;
+    let gone = names_of(f, &["--cached", "--diff-filter=D", "HEAD"])?;
+    let here = names_of(f, &["HEAD"])?;
+    let is_alone =
+        |path: &String| staged.contains(path) && !here.contains(path) && !gone.contains(path);
+    Ok(files.iter().cloned().partition(is_alone))
+}
+
 /// The commit of files on the branch that is checked out then. `new` are those of them that git does not hold. When any file
 /// has one text staged and another on the disk, a branch of its own first keeps the whole index as it is, and the sentence
-/// that comes back names it. What is staged of other files stays staged.
+/// that comes back names it. What is staged of other files stays staged. A file that is as in the last commit is not written:
+/// its staged text is on that branch too, and goes out of the index.
 fn commit_files(
     f: &Factory,
     steps: &mut Steps,
@@ -337,33 +409,27 @@ fn commit_files(
     let staged = names(&["--cached", "HEAD"])?;
     let gone = names(&["--cached", "--diff-filter=D", "HEAD"])?;
     let (here, apart) = (names(&["HEAD"])?, names(&[])?);
-    // The file is as in the last commit, or gone while no commit has it: it takes what is staged.
-    let alone =
-        |path: &String| staged.contains(path) && !here.contains(path) && !gone.contains(path);
+    let (alone, all) = only_staged(f, all)?;
     // Taken out of the index, and the file is still there.
     let out = |path: &String| gone.contains(path) && f.top.join(path).symlink_metadata().is_ok();
     let two = |path: &String| {
-        out(path) || (staged.contains(path) && apart.contains(path) && !alone(path))
+        out(path) || (staged.contains(path) && apart.contains(path) && here.contains(path))
     };
     let mut says = None;
-    if staged.iter().any(two) {
-        let base = free_name(f, "HEAD", None)?;
-        let mut name = t("leave.kept_name.staged", &[("name", &base)]);
-        while f.commit_of(&format!("refs/heads/{name}"))?.is_some() {
-            name = t("leave.kept_name.staged", &[("name", &name)]);
-        }
+    if !alone.is_empty() || staged.iter().any(two) {
+        let name = staged_name(f, &[])?;
         steps.add("leave.command.keep_staged", &[("name", &name)]);
         says = Some(steps.says("leave.staged", &[("name", &name)]));
     }
     let of = |is: &dyn Fn(&String) -> bool| all.iter().filter(|path| is(path)).collect::<Vec<_>>();
-    steps.add_files("leave.command.unstage", &of(&alone));
+    steps.add_files("leave.command.unstage", &alone.iter().collect::<Vec<_>>());
     steps.add_files(
         "leave.command.add",
         &of(&|path| out(path) || new.contains(path)),
     );
     // One that is back in the index as the last commit has it leaves nothing to commit.
     let mut rest = Vec::new();
-    for path in all {
+    for path in &all {
         let is_same = out(path) && {
             let held = f.must(&["rev-parse", &format!("HEAD:{path}")])?;
             f.must(&["hash-object", "--", path])? == held
@@ -533,6 +599,10 @@ pub(super) fn for_the_lines(f: &Factory, branch: &str, there: &str) -> R<Option<
 /// Files that no sync carries go into a commit on a branch of their own, and the head goes back to where it was.
 pub(super) fn files_aside(f: &Factory, branch: &str, files: &[String]) -> R<Way> {
     let mut steps = Steps::new(f, branch);
+    if only_staged(f, files)?.1.is_empty() {
+        let staged = commit_files(f, &mut steps, &[], files)?;
+        return Ok(steps.way(staged.into_iter().collect()));
+    }
     let name = free_name(f, "HEAD", None)?;
     steps.add("leave.command.keep", &[("name", &name)]);
     let index: BTreeSet<String> = f.list(&["ls-files", "-z"])?.into_iter().collect();

@@ -11,6 +11,8 @@
 "cloud.fail.path" = "The folder {dest} is not on the PATH: set BF_INSTALL_DIR to a folder that is."
 "cloud.fail.no_release" = "A file of the release of bf {version} could not be downloaded: the release may not exist. The other way is to clone the public repository and build bf with cargo."
 "cloud.fail.no_release_commit" = "A file of the release of bf {version} could not be downloaded: the release may not exist. The other way is to build from source at the commit {commit}, which must be on the public repository: on a machine that has bf, run `bf cloud setup --from-source` and use the script it prints."
+"cloud.fail.no_file" = "The file {file} of the release of bf {version} could not be downloaded, though the program could: the release lacks that file, or the network failed. Run the step again. The other way is to clone the public repository and build bf with cargo."
+"cloud.fail.no_file_commit" = "The file {file} of the release of bf {version} could not be downloaded, though the program could: the release lacks that file, or the network failed. Run the step again. The other way is to build from source at the commit {commit}, which must be on the public repository: on a machine that has bf, run `bf cloud setup --from-source` and use the script it prints."
 "cloud.fail.no_curl" = "curl is not installed, and this script needs it to download bf."
 "cloud.fail.version" = "The downloaded program does not say that it is bf {version}, the version this script is for, so nothing was installed. It says: {said}"
 "cloud.fail.lines" = "The downloaded program says more than one line about its version, as a test build does, so nothing was installed. It says: {said}"
@@ -26,6 +28,7 @@
 "cloud.fail.fetch_source" = "The source of the commit {commit} could not be fetched: it must be on the public repository."
 "cloud.fail.build" = "The build of bf failed."
 "cloud.fail.no_work" = "A temporary folder for the download or the build could not be made."
+"cloud.fail.no_run" = "Programs cannot be run in the temporary folder {work}, which may be mounted noexec. Set TMPDIR to a folder that can run programs, and run the step again."
 "cloud.fail.sum_tool" = "The SHA-256 of the download could not be computed (sha256sum or shasum), so nothing was installed."
 "cloud.fail.install" = "The program could not be copied to {dest}, so what was installed there before is still in place."
 

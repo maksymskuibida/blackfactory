@@ -244,7 +244,7 @@ pub(super) fn refusals_in(
 
 /// A yes that a no beside it takes back. The engine's own words of approval are among them whatever the project's list
 /// says: a word taken out of that list may not hide a no.
-fn says_a_yes(text: &str, human: &crate::policy::HumanPol) -> Option<String> {
+pub(super) fn says_a_yes(text: &str, human: &crate::policy::HumanPol) -> Option<String> {
     let own = || crate::policy::HumanPol::default().approval_words;
     first_hit(text, &human.approval_words).or_else(|| first_hit(text, &own()))
 }

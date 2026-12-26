@@ -23,6 +23,9 @@ command -v cargo >/dev/null 2>&1 || fail @FAIL_NO_CARGO@
 
 work="$(mktemp -d)" || fail @FAIL_NO_WORK@
 trap 'rm -rf "$work"' EXIT
+# The program is run from this folder, so it has to allow that. One mounted noexec does not.
+printf '#!/bin/sh\n' >"$work/probe" && chmod 755 "$work/probe" || fail @FAIL_NO_WORK@
+"$work/probe" 2>/dev/null || fail @FAIL_NO_RUN@
 
 git init -q "$work/src" || fail @FAIL_NO_WORK@
 git -C "$work/src" fetch -q --depth 1 "$repository" "$commit" || fail @FAIL_FETCH_SOURCE@

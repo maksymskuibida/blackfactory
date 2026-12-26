@@ -194,6 +194,7 @@ fn text_of(r: &Report) -> String {
         let of = [
             ("path", l.path.as_str()),
             ("command", &l.restore),
+            ("staged", &l.staged),
             ("n", &n),
         ];
         let key = match l.own {

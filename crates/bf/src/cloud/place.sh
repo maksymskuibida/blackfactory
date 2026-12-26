@@ -1,5 +1,21 @@
 
 # From here on the program is known to be the right one. What was installed before stays until the last step.
+# Whether a file is a link that leads to the name the program is installed under, step by step. A link that only
+# ends at the same file as that name does not count: the copy below gives the name a new file.
+leads_here() (
+  at="$1"
+  steps=0
+  while [ -L "$at" ] && [ "$steps" -lt 40 ]; do
+    to="$(readlink "$at")" || exit 1
+    case "$to" in
+      /*) at="$to" ;;
+      *) at="${at%/*}/$to" ;;
+    esac
+    steps=$((steps + 1))
+    [ "${at##*/}" != bf ] || [ ! "${at%/*}/" -ef "$dest" ] || exit 0
+  done
+  exit 1
+)
 shadowed() (
   set -f
   IFS=:
@@ -8,7 +24,8 @@ shadowed() (
     if [ "$folder" = "$dest" ] || [ "$folder" -ef "$dest" ]; then
       exit 1
     fi
-    if [ -f "$folder/bf" ] && [ -x "$folder/bf" ] && [ "$("$folder/bf" --version 2>&1)" != "$said" ]; then
+    if [ -f "$folder/bf" ] && [ -x "$folder/bf" ] && ! leads_here "$folder/bf" &&
+      [ "$("$folder/bf" --version 2>&1)" != "$said" ]; then
       exit 0
     fi
   done

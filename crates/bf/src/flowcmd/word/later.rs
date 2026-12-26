@@ -7,6 +7,7 @@
 
 use super::acts::settles;
 use super::asked::{Asked, Message};
+use super::by_gate::is_named_as_gate;
 use super::names::{ids_ever, is_said, Names};
 use super::refusals::{is_bare_no, takes_back};
 use super::{record, WordIn};
@@ -48,8 +49,17 @@ pub(super) fn refuse_older_yes(
                 return Ok(());
             };
             if let Some(gate) = gate {
-                // One that settled something else is used up. It takes the yes back all the same.
-                let _ = record(cx, &as_a_no(gate, &no.text));
+                // One that settled something else is used up. It takes the yes back all the same. One that approves another
+                // gate too is left for the command on that gate, which records both.
+                let human = cx.project().policy.human.clone();
+                let reader = asked.reader(all_ids, names, &human);
+                if no.picked
+                    || asked
+                        .yes_to_another(&reader, &no.text, gate, no.seq)
+                        .is_none()
+                {
+                    let _ = record(cx, &as_a_no(gate, &no.text));
+                }
             }
             no
         }
@@ -204,15 +214,30 @@ fn newest_no(
         Act::ApproveGate { gate, .. } => Some(gate),
         _ => None,
     });
-    let is_no = |x: &&Turn| {
-        if !x.picked && only_no_to_another(&x.text, gate, asked).is_some() {
+    let reader = asked.reader(all_ids, names, human);
+    // How a message is read that is not divided by gates.
+    let undivided = |x: &Turn| {
+        if gate.is_none() && !x.picked && only_no_to_another(&x.text, asked).is_some() {
             return false;
         }
-        // The question of a picked answer was looked at by what it could approve.
         let (own, names_another) = without_others(&x.text, &is_of_other);
-        (!x.picked || could_approve(x))
-            && takes_back(&own, names_another, all_ids, names, human)
-            && crate::decisions::is_not_marked(&p, x)
+        takes_back(&own, names_another, all_ids, names, human)
+    };
+    let says_no = |x: &Turn| {
+        let said = gate
+            .filter(|_| !x.picked)
+            .map(|g| (g, reader.read(&x.text, g)));
+        match said.filter(|(_, said)| !said.others.is_empty()) {
+            None => undivided(x),
+            Some((gate, said)) => {
+                takes_back(&said.own, false, all_ids, names, human)
+                    || reader.plain_no(&said, gate).is_some()
+            }
+        }
+    };
+    let is_no = |x: &&Turn| {
+        // The question of a picked answer was looked at by what it could approve.
+        (!x.picked || could_approve(x)) && says_no(x) && crate::decisions::is_not_marked(&p, x)
     };
     let mut newer = turns.iter().rev().filter(is_newer);
     Ok(newer.find(is_no).cloned())
@@ -284,20 +309,11 @@ fn is_of_other(
 
 /// The other gate, when a message says a plain no to it and nothing else: "No. The gate look is not approved." Behind any
 /// bare "No" at its start, each part names that gate beside words of a short list alone. A word that is not on the list, such as "and", "this" or
-/// "until", can tie the no to more, so the message is then read as any other. For a yes to a gate the other one can be in
-/// any state, also before its page is linked.
-pub(super) fn only_no_to_another(
-    message: &str,
-    gate: Option<&String>,
-    asked: &Asked,
-) -> Option<String> {
-    if message.contains('?') || gate.is_some_and(|gate| holds_name(message, gate)) {
+/// "until", can tie the no to more, so the message is then read as any other. It is asked for a yes that approves no gate.
+fn only_no_to_another(message: &str, asked: &Asked) -> Option<String> {
+    if message.contains('?') {
         return None;
     }
-    let others = match gate {
-        Some(_) => asked.before.gates.iter().map(|i| i.name.clone()).collect(),
-        None => asked.waiting(),
-    };
     let is_only = |other: &String| {
         // "look: not yet." is one part.
         let text = message.trim().to_lowercase().replace('\u{2019}', "'");
@@ -310,7 +326,7 @@ pub(super) fn only_no_to_another(
         let mut noes = parts.iter().skip_while(|part| is_bare_no(part)).peekable();
         noes.peek().is_some() && noes.all(|part| is_plain_no_to(part, other))
     };
-    others.into_iter().find(is_only)
+    asked.waiting().into_iter().find(is_only)
 }
 
 /// Whether a part of a message names a gate as one and says no to it, in words of the short list alone.
@@ -330,27 +346,4 @@ fn is_plain_no_to(part: &str, gate: &str) -> bool {
         && words.iter().filter(|w| is_in(&noes, w)).count() == 1
         && words.iter().filter(|w| **w == "gate").count() == 1
         && words.iter().all(|w| is_in(&plain, w) || is_in(&noes, w))
-}
-
-/// Whether a text names a gate as one: "gate look", "the look gate", or the name alone at the start of a sentence before a
-/// colon. The name of a gate can be an everyday word, so "have a look" names none.
-fn is_named_as_gate(text: &str, gate: &str) -> bool {
-    let (text, gate) = (text.to_lowercase(), gate.to_lowercase());
-    let is_quote = |c: char| "`\"'\u{201c}\u{201d}\u{2018}\u{2019}".contains(c);
-    let in_word = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
-    let is_gate = |word: Option<&str>| matches!(word, Some("gate" | "gates"));
-    text.match_indices(&gate).any(|(at, _)| {
-        let (before, after) = (&text[..at], &text[at + gate.len()..]);
-        if before.ends_with(in_word) || after.starts_with(in_word) {
-            return false;
-        }
-        let before = before
-            .trim_end_matches(is_quote)
-            .trim_end_matches([' ', '\t']);
-        let after = after.trim_start_matches(is_quote).trim_start();
-        let starts = before.is_empty() || before.ends_with(['.', '!', '?', '\n']);
-        is_gate(before.rsplit(|c| !in_word(c)).next())
-            || is_gate(after.split(|c| !in_word(c)).next())
-            || (starts && after.starts_with(':'))
-    })
 }

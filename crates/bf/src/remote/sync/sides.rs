@@ -8,7 +8,7 @@ use crate::log::place::log_at;
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::join::lines;
 use crate::remote::own::Kind;
-use crate::remote::{behind_a_copy, join, shown_dir, shown_name, taken};
+use crate::remote::{behind_a_copy, join, leave, shown_dir, shown_name, taken};
 use crate::strings::t;
 
 /// Whether `a` is the beginning of `b`.
@@ -285,7 +285,9 @@ impl Run<'_, '_> {
             let message = shown_name(&t("sync.commit.log_back", &[]));
             let commit = self.command(&format!("commit -m {message} -- {shown}"));
             let whole = format!("{} && {commit}", self.command(&back));
-            return Err(self.log_keyless(path, base, &reset, &whole)?);
+            let first = leave::staged_first(&self.f, path, &mut Vec::new())?;
+            let whole = first.clone().before(&whole).command;
+            return Err(self.log_keyless(path, base, &first.before(&reset), &whole)?);
         }
         let at_base = self.f.blob(base, path)?;
         let at_head = self.f.blob(head, path)?;

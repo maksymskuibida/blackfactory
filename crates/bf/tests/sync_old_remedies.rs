@@ -834,3 +834,111 @@ fn timing_many_commits_do_not_hold_up_a_no() {
     assert!(no.stderr.contains("and 1480 older ones"), "{}", no.all());
     assert!(took.as_millis() < 2000, "{took:?}");
 }
+
+/// Only the index holds another text of a file of the factory. The way past it writes no file, so a session may run it for a
+/// log and a receipt too, and the text is kept.
+#[test]
+fn the_way_past_a_text_that_is_only_staged_writes_no_file() {
+    for (which, app) in [("log", false), ("log", true), ("record", false), ("new", false)] {
+        let what = format!("{which}, a product file too {app}");
+        let n = net();
+        let c = n.clone("c", true, &[]);
+        let log = n.fx.project().log_path();
+        let log = log.strip_prefix(&n.fx.root).unwrap().to_str().unwrap().to_string();
+        let file = match which {
+            "log" => log,
+            "record" => n.record("one.md"),
+            _ => n.record("new.md"),
+        };
+        let was = fs::read_to_string(c.root.join(&file)).ok();
+        put(&c.root, &file, "{\"only\":\"staged\"}\n");
+        c.git(&["add", &file]);
+        match &was {
+            Some(was) => put(&c.root, &file, was),
+            None => fs::remove_file(c.root.join(&file)).unwrap(),
+        }
+        if app {
+            put(&c.root, "app.txt", "half done\n");
+        }
+        n.first_writes("three.md");
+        let tip = n.tip();
+        let no = c.no(&["sync"]);
+        let command = printed(&no.stderr, "git -C").remove(0);
+        assert!(!command.contains("checkout-index"), "{what}: {command}");
+        assert_eq!(no.stderr.contains("the command commits them"), app, "{what}: {}", no.all());
+        runs(&c, &command);
+        assert_eq!(fs::read_to_string(c.root.join(&file)).ok(), was, "{what}");
+        assert_eq!(c.on(), "main", "{what}");
+        assert!(kept(&c).lines().any(|name| c.git(&["show", &format!("{name}:{file}")]).contains("only")), "{what}");
+        let o = c.run(&["sync"], "");
+        assert_eq!(o.code, 0, "{what}: {}", o.all());
+        only_the_factorys_went(&n.bare(), &tip, &what);
+    }
+}
+
+/// Without the key a log goes back in the index and on the disk. A text that is only in the index is kept first.
+#[test]
+fn a_staged_text_of_a_log_is_kept_before_the_log_goes_back() {
+    for how in ["staged alone", "staged and another", "left out", "committed", "new"] {
+        let n = net();
+        let c = n.clone("c", false, &[]);
+        let log = n.fx.project().log_path();
+        let log = log.strip_prefix(&n.fx.root).unwrap().to_str().unwrap().to_string();
+        let log = match how {
+            "new" => log.replace("log/events.jsonl", "spaces/default/intents/two/log/events.jsonl"),
+            _ => log,
+        };
+        let was = fs::read_to_string(c.root.join(&log)).unwrap_or_default();
+        if how == "committed" {
+            c.commit(&log, &format!("{was}{{\"by\":\"hand\"}}\n"), "By hand");
+        }
+        put(&c.root, &log, &format!("{was}{{\"only\":\"staged\"}}\n"));
+        c.git(&["add", &log]);
+        match how {
+            "staged alone" => put(&c.root, &log, &was),
+            _ => put(&c.root, &log, &format!("{was}{{\"on\":\"disk\"}}\n")),
+        }
+        if how == "staged alone" {
+            n.first_writes("three.md");
+        }
+        let o = c.run(&["sync"], "");
+        let all = o.all();
+        let command = all.split('`').skip(1).step_by(2).find(|p| p.contains("commit-tree"));
+        let command = command.unwrap_or_else(|| panic!("{how}: {all}"));
+        assert!(all.contains("first keeps everything that is staged on the branch kept-"), "{how}: {all}");
+        run_printed(&c.root, command);
+        let held = kept(&c);
+        assert!(c.git(&["show", &format!("{held}:{log}")]).contains("\"only\":\"staged\""), "{how}: {all}");
+        assert!(!c.git(&["diff", "--cached", "--", &log]).contains("only"), "{how}: {all}");
+        if how != "committed" {
+            let now = fs::read_to_string(c.root.join(&log)).unwrap_or_default();
+            assert_eq!(now, was, "{how}: {all}");
+            let again = c.run(&["sync"], "");
+            assert!(again.code == 0 && !again.all().contains("cannot write the log"), "{how}: {}", again.all());
+        }
+    }
+}
+
+/// git would read such a name as a pattern, and the command would act on other files or on none.
+#[test]
+fn a_file_name_that_reads_as_a_pattern_is_taken_as_it_is_written() {
+    for name in [":(top)own.txt", "own*.txt", "o[w]n.txt"] {
+        for staged in [false, true] {
+            let n = net();
+            put(&n.fx.root, name, "ours\n");
+            put(&n.fx.root, "own-other.txt", "other\n");
+            n.fx.commit_all("odd names");
+            n.fx.must(&["sync"]);
+            let c = n.clone("c", false, &[]);
+            put(&c.root, name, "half done\n");
+            if staged {
+                c.git(&["add", "-A"]);
+                put(&c.root, name, "ours\n");
+            }
+            n.first_writes("three.md");
+            as_printed(&c, name);
+            let held = c.git(&["log", "--branches=kept-*", "--format=%h", "-Shalf done"]);
+            assert!(!held.trim().is_empty(), "{name} {staged}");
+        }
+    }
+}

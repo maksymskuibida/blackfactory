@@ -2,7 +2,7 @@
 //! the commit no more, so the sync keeps it and names the copy.
 
 use crate::common;
-use crate::sync_no_branch::{net, put, Clone};
+use crate::sync_no_branch::{net, put, Clone, Kept};
 use common::*;
 use serde_json::Value;
 use std::fs;
@@ -21,11 +21,13 @@ fn said(o: &Out) -> Vec<String> {
 
 #[test]
 fn a_staged_text_that_the_commit_does_not_hold_is_kept_and_named() {
+    let n = net();
+    let start = Kept::of(&n);
     for key in [false, true] {
         for how in ["new", "changed", "removed", "bytes"] {
             for moved in [false, true] {
                 let what = format!("key {key}, {how}, moved {moved}");
-                let n = net();
+                start.put_back();
                 let c = n.clone("c", key, &[]);
                 let file = n.record(if how == "new" { "mine.md" } else { "one.md" });
                 let staged: &[u8] = if how == "bytes" { b"\xff\x00staged \n\n" } else { b"# Staged\n\n" };
@@ -63,11 +65,13 @@ fn a_staged_text_that_the_commit_does_not_hold_is_kept_and_named() {
 /// A file and a folder changed places after the file was staged: git takes the entry out of the index without a word.
 #[test]
 fn a_staged_text_is_kept_when_a_file_and_a_folder_change_places() {
+    let n = net();
+    let start = Kept::of(&n);
     for key in [false, true] {
         for to_folder in [true, false] {
             for how in ["record", "mockup", "link"] {
                 let what = format!("key {key}, to a folder {to_folder}, {how}");
-                let n = net();
+                start.put_back();
                 let c = n.clone("c", key, &[]);
                 let at = match how {
                     "mockup" => n.record("x").replace("records/x", "mockups/note"),

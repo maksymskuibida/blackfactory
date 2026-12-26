@@ -8,6 +8,7 @@ use bf::statecache::Cx;
 use bf::verify::record::{record, Handed};
 use bf::verify::start::start;
 use crate::rule_files::SESSION;
+use crate::sync_no_branch::Kept;
 use common::*;
 use serde_json::json;
 use std::fs;
@@ -157,13 +158,22 @@ fn at(steps: &[&str], begins: &str) -> usize {
     steps.iter().position(is_it).unwrap_or_else(|| panic!("{begins}: {steps:?}"))
 }
 
+/// A build verified in these folders, and the way back to that state: all of it lies in the folder above the workspace,
+/// so a table builds it once and puts it back before each row.
+fn verified(folders: impl Fn(&Build) -> [String; 3]) -> (Build, [String; 3], Kept) {
+    let b = Build::new();
+    let dirs = folders(&b);
+    b.verify(&dirs);
+    let start = Kept::folders(vec![b.fx.root.parent().unwrap().to_path_buf()]);
+    (b, dirs, start)
+}
+
 /// Two trunks went on, and the third repository was verified in a folder of its own.
 #[test]
 fn a_gate_on_old_commits_prints_one_command_for_all_repositories() {
+    let (b, dirs, start) = verified(|b| REPOS.map(|r| b.folder(r)));
     for is_away in [false, true] {
-        let b = Build::new();
-        let dirs = REPOS.map(|r| b.folder(r));
-        b.verify(&dirs);
+        start.put_back();
         for repo in ["api", "app"] {
             commit(&b.repo(repo), "later.txt");
             if is_away {
@@ -195,10 +205,7 @@ fn a_checkout_with_open_changes_is_not_the_one_a_step_names() {
 
 /// What was changed since the verification in the first two repositories. The third was verified in a folder of its own.
 /// `is_behind`: its trunk went on from there.
-fn changed(api: &[&str], app: &[&str], is_behind: bool) -> (Build, [String; 3]) {
-    let b = Build::new();
-    let dirs = [b.main("api"), b.main("app"), b.folder("web")];
-    b.verify(&dirs);
+fn change(b: &Build, api: &[&str], app: &[&str], is_behind: bool) {
     if is_behind {
         commit(&b.repo("web"), "beside.txt");
     }
@@ -210,7 +217,6 @@ fn changed(api: &[&str], app: &[&str], is_behind: bool) -> (Build, [String; 3]) 
             }
         }
     }
-    (b, dirs)
 }
 
 /// Every mix of open changes and other commits. The steps for the verified content open the gate, and so do the ones for
@@ -223,9 +229,11 @@ fn each_way_out_settles_all_repositories(is_behind: bool) {
         (&["commit", "open"], &["commit"]),
         (&["commit", "open"], &[]),
     ];
+    let (b, dirs, start) = verified(|b| [b.main("api"), b.main("app"), b.folder("web")]);
     for (api, app) in mixes {
         for is_verified in [true, false] {
-            let (b, dirs) = changed(api, app, is_behind);
+            start.put_back();
+            change(&b, api, app, is_behind);
             let was = [b.at("api", "main"), b.at("app", "main")];
             let o = b.refused(&dirs);
             let case = format!("{api:?} {app:?}: {}", o.all());

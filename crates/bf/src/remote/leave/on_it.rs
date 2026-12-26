@@ -3,7 +3,8 @@
 //! branch, so such a commit goes to a branch of its own first, and what the factory owns in it comes back.
 
 use super::{
-    commit_files, commits, free_name, in_short, is_private, track, way, Carried, Steps, Way,
+    commit_files, commits, free_name, in_short, is_private, only_staged, track, way, Carried,
+    Steps, Way,
 };
 use crate::refusal::R;
 use crate::remote::{shown_name, Factory, Upstream};
@@ -34,7 +35,11 @@ impl Sends<'_> {
                 left.push(steps.says("leave.goes_too", &of));
             }
         }
-        if !files.is_empty() {
+        let (_, work) = only_staged(f, files)?;
+        if work.is_empty() {
+            let staged = commit_files(f, &mut steps, &[], files)?;
+            left.splice(0..0, staged);
+        } else {
             let name = free_name(f, "HEAD", None)?;
             steps.add("leave.command.keep", &[("name", &name)]);
             let staged = commit_files(f, &mut steps, &[], files)?;
@@ -42,7 +47,7 @@ impl Sends<'_> {
             left.splice(0..0, [Some(aside), staged].into_iter().flatten());
         }
         track(f, &mut steps, Some(self.up), false)?;
-        if !files.is_empty() || steps.all.is_empty() {
+        if !work.is_empty() || steps.all.is_empty() {
             steps.add("leave.command.switch", &[]);
         }
         Ok(steps.way(left))

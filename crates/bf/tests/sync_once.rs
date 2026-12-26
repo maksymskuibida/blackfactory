@@ -656,3 +656,28 @@ impl Net {
         (self.fx, self._tmp)
     }
 }
+
+/// Another text of the file was staged. The command that puts the file back keeps it first.
+#[test]
+fn a_staged_text_of_a_receipt_is_kept_before_the_receipt_goes_back() {
+    let n = net(true);
+    let mut files = vec![n.receipt(), n.evidence()];
+    for file in &files {
+        fs::write(file, "only staged").unwrap();
+        git(&n.fx.root, &["add", "-f", file.to_str().unwrap()]);
+        fs::write(file, "on the disk").unwrap();
+    }
+    let no = n.no(&["sync"]);
+    let commands: Vec<&str> = no.split('`').skip(1).step_by(2).filter(|p| p.contains("commit-tree")).collect();
+    assert_eq!(commands.len(), 2, "{no}");
+    for command in commands {
+        shell(command);
+    }
+    n.ok(&["sync"]);
+    let first = git(&n.fx.root, &["for-each-ref", "--format=%(refname)", "refs/heads/kept-*"]);
+    let first = first.lines().next().unwrap().to_string();
+    for file in files.drain(..) {
+        let rel = file.strip_prefix(&n.fx.root).unwrap().to_str().unwrap().to_string();
+        assert_eq!(git(&n.fx.root, &["show", &format!("{first}:{rel}")]).trim(), "only staged");
+    }
+}

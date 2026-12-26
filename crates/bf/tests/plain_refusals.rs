@@ -4,8 +4,13 @@
 use crate::common::*;
 use crate::later_no::with_a_list;
 use crate::parts::{in_parts, Part};
+use bf::flowcmd::word::WordIn;
+use bf::refusal::Fail;
+use bf::statecache::Cx;
 use serde_json::Value;
 use std::fs;
+use std::io::Write;
+use std::time::Instant;
 
 const YES: &str = "Yes, that is good.";
 
@@ -222,6 +227,46 @@ const REFUSED: &[&str] = &[
     "Abgelehnt.",
     "Je n'approuve pas.",
     "No lo apruebo.",
+    "Unable to approve this.",
+    "We refuse to approve this.",
+    "We decline to approve this.",
+    "I must decline to approve this.",
+    "I have to refuse to approve this.",
+    "I am still unable to approve this.",
+    "I really hesitate to approve this.",
+    "This is far from fine.",
+    "The page is far from good.",
+    "The page is barely fine.",
+    "Nothing is fine here.",
+    "We will approve it tomorrow.",
+    "Will approve tomorrow.",
+    "Might approve it tomorrow.",
+    "Approved. Actually, I take it back.",
+    "Approved. Sorry, I take it back.",
+    "Yes. Actually I take it back.",
+    "Approved, but I take it back.",
+    "We withdraw our approval.",
+    "Sorry, I decline.",
+    "Sorry, denied.",
+    "The plan is unacceptable.",
+    "Approved. Actually, denied.",
+    "I will probably approve it tomorrow.",
+    "Yes. On second thought, I decline.",
+    "Approved. No, I do not approve.",
+    "Approved. Not yet.",
+    "Approved. Never.",
+    "Approved. Wait.",
+    "Approved. I take my approval back.",
+    "Yes. I take back my yes.",
+    "I approve. I revoke my approval.",
+    "I approve the plan. I withdraw my yes.",
+    "Approved.\nI take it back.",
+    "Yes. I take it back.",
+    "Go ahead. I take my yes back.",
+    "Approved. Sorry, I withdraw my approval.",
+    "Approved. On second thought, I withdraw my approval.",
+    "Sorry, I withdraw my approval.",
+    "Yes? I refuse to approve.",
 ];
 
 /// A message of nothing but questions approves nothing, and takes no older yes back either.
@@ -325,6 +370,76 @@ const APPROVED: &[&str] = &[
     "Approved. The page should take users back to the start.",
     "Nothing.",
     "None.",
+    "I almost approved it yesterday, now I do.",
+    "Approved \u{1f44d} I will approve the look when it is ready.",
+    "I will approve the look on Friday. The plan has my approval.",
+    "It wont get better than this, approved.",
+    "It doesnt get better. Approved.",
+    "Wouldnt change a thing. Approved.",
+    "I withdraw my objections, go ahead.",
+    "I withdraw my comment, approved.",
+    "I retract my comment. Approved.",
+    "I take back my objection. Approved.",
+    "I take it back, it is good as it is. Approved.",
+    "I accept nothing less than this. Approved.",
+    "I will approve it so you start tomorrow.",
+    "I'll approve it so go Monday.",
+    "Approved, and I decline the meeting.",
+    "Approved. It cant get better.",
+    "Yes. I take it back what I said about the title.",
+    "Approved, the case where the approval is refused is clear.",
+    "The first draft was far from good. This one is. Approved.",
+    "Nothing is good enough for some people. Approved.",
+    "I was unable to approve it yesterday. Approved.",
+    "Sorry, I failed to approve this earlier. Approved.",
+    "I hesitate to approve things quickly, but this is great. Yes.",
+    "I would approve ten more if they look like this. Approved.",
+    "I will approve it when you ask, so approved.",
+    "I will approve the next one when it is ready. This one is approved.",
+    "Disapproved comments are hidden. Good. Approved.",
+    "That is unacceptable in the old page, here it is solved. Approved.",
+    "Barely fine before, great now. Approved.",
+    "I rarely say yes this fast. Approved.",
+    "I almost approve without reading, it is that good. Approved.",
+    "Approved. I will approve the look once it is ready.",
+    "Approved. I'll approve the next page when it is there.",
+    "I withdraw what I said yesterday. I approve the plan.",
+    "OK, I take it back, you were right. I approve.",
+    "I decline to comment. Approved.",
+    "I decline any more changes. Approved.",
+    "Go ahead. I'll approve the next page when it is there.",
+    "Yes, go ahead. I will approve the look on Friday.",
+    "LGTM. I will approve the release if the tests pass.",
+    "Yes. I would approve ten more if they look like this.",
+    "Yes. I was unable to approve it yesterday.",
+    "Yes! Sorry that I failed to approve this earlier.",
+    "Yes. Nothing goes live and nothing is approved by others.",
+    "OK, go ahead. The old draft was far from good.",
+    "Agreed. The first draft was far from fine.",
+    "Good. I will approve the final gate soon.",
+    "Yes, build it. I'll approve the merge when it is done.",
+    "Yes. I hesitate to approve things quickly, this one is easy.",
+    "Looks good to me. I'll approve the look tomorrow.",
+    "Approved by me. I'll approve the look on Friday.",
+    "I approve the final version. I will approve the look when it is ready.",
+    "I hereby approve. I will approve the look tomorrow.",
+    "Approved from my side. The old draft was far from good.",
+    "I approve this design. I will approve the look when it is ready.",
+    "I approve the plan: I will approve the look when it is there.",
+    "I approve it as it is. The first draft was far from good.",
+    "Ja. Nichts davon muss anders sein.",
+    "Freigegeben. Nichts davon fehlt.",
+    "Passt, nichts davon muss weg.",
+    "Keineswegs schlecht, genehmigt.",
+    "I approve the checkout gate. I will approve the look when it is ready.",
+    "I approve the gate checkout. I will approve the final gate on Friday.",
+    "Checkout approved. The first draft was far from good.",
+    "I approve checkout. I was unable to approve it yesterday.",
+    "Start with the plan, I will approve the look when it is ready.",
+    "Build it, we will approve the texts when they are there.",
+    "Great, thanks. I might approve the look next.",
+    "Good, users who refuse to approve this see a hint.",
+    "Fine by me, legal will approve it on Monday.",
 ];
 
 /// An intent with the gate plan open and its page shown.
@@ -349,6 +464,80 @@ fn is_approved(fx: &Fx) -> bool {
     row["approved"] == true
 }
 
+/// The session of `Fx::human`.
+const SPEAKER: &str = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
+
+/// How the calls of a row are made. The first row of each part goes through the real binary, and the others run the same
+/// steps in this process, through the library: starting the binary for every call of every row is the slow part.
+#[derive(Clone, Copy, PartialEq)]
+enum By {
+    Binary,
+    Library,
+}
+
+impl By {
+    fn row(row: usize) -> By {
+        match row {
+            0 => By::Binary,
+            _ => By::Library,
+        }
+    }
+
+    /// The human types a message, as `Fx::human` does it. The fixture's session is tied to its intent already, by the
+    /// message that the fixture itself began with.
+    fn human(self, fx: &Fx, text: &str) {
+        if self == By::Binary {
+            fx.human(text);
+            return;
+        }
+        let p = fx.project();
+        let tr = fx.transcript_root().join("transcript.jsonl");
+        let payload = serde_json::json!({"session_id": SPEAKER, "transcript_path": tr, "cwd": fx.root,
+            "permission_mode": "default", "hook_event_name": "UserPromptSubmit", "prompt": text});
+        // The steps of `bf human-turn`: the record, its follow-up note, and the write to the log.
+        let (recorded, id) = bf::gates::human_turn_spooled(&Cx::new(&p), &payload, false).unwrap();
+        bf::turn_spool::put_follow(&p, &id, &payload, recorded, false).unwrap();
+        bf::upkeep::catch_up::catch_up(&mut Cx::new(&p), bf::turn_spool::Budget::hook(Instant::now()));
+        fx.writes_typed(SPEAKER, text);
+        let row = serde_json::json!({"type": "user", "message": {"role": "user", "content": text}});
+        let mut file = fs::OpenOptions::new().create(true).append(true).open(&tr).unwrap();
+        writeln!(file, "{row}").unwrap();
+    }
+
+    /// `bf word --quote <quote>` with one option of a yes. In this process a "no" has the code and the four parts that the
+    /// command gives it.
+    fn word(self, fx: &Fx, quote: &str, option: &[&str]) -> Out {
+        if self == By::Binary {
+            return fx.bf(&[&["word", "--quote", quote][..], option].concat());
+        }
+        let mut word = WordIn { quote: quote.into(), ..WordIn::default() };
+        match option {
+            ["--gate", gate] => word.gate = Some((gate.to_string(), vec![])),
+            ["--change", id] => word.changes = vec![id.to_string()],
+            ["--keep", id] => word.keep = vec![id.to_string()],
+            ["--seen"] => word.seen = true,
+            ["--loosen-judge"] => word.loosen_mode = true,
+            _ => panic!("{option:?}"),
+        }
+        let (code, stderr) = match bf::flowcmd::word::record(&mut Cx::new(&fx.project()), &word) {
+            Ok(_) => (0, String::new()),
+            Err(Fail::Refused(no)) => (2, no.text()),
+            Err(Fail::Error(e)) => (1, e),
+        };
+        Out { code, stdout: String::new(), stderr }
+    }
+
+    /// Opens the gate plan again and shows its page, as [`opens`] does.
+    fn opens(self, fx: &Fx) {
+        if self == By::Binary {
+            return opens(fx);
+        }
+        let p = fx.project();
+        bf::flowcmd::gate::open(&mut Cx::new(&p), "plan", "design", None).unwrap();
+        bf::run::page_set(&p, "gate-plan", "https://example.com/pages/plan").unwrap();
+    }
+}
+
 /// Each option of a yes, on its own gate or on one list. No try records a yes, so the same project takes them all.
 fn refused(part: Part) {
     let (gate, list) = (a_gate(), with_a_list());
@@ -360,21 +549,22 @@ fn refused(part: Part) {
         (&list, &["--loosen-judge"]),
     ];
     let mut wrong = Vec::new();
-    for text in part.cells(REFUSED) {
-        gate.human(text);
-        list.human(text);
+    for (row, text) in part.cells(REFUSED).enumerate() {
+        let by = By::row(row);
+        by.human(&gate, text);
+        by.human(&list, text);
         for (fx, option) in uses {
-            let o = fx.bf(&[&["word", "--quote", text][..], option].concat());
+            let o = by.word(fx, text, option);
             if o.code != 2 {
                 wrong.push(format!("{option:?} takes {text:?} as a yes: {}", o.all()));
             }
         }
         for fx in [&gate, &list] {
-            fx.human(YES);
-            fx.human(text);
+            by.human(fx, YES);
+            by.human(fx, text);
         }
         for (fx, option) in uses {
-            let o = fx.bf(&[&["word", "--quote", YES][..], option].concat());
+            let o = by.word(fx, YES, option);
             if o.code != 2 || !o.stderr.contains("no longer counts") {
                 wrong.push(format!("{option:?} takes an older yes behind {text:?}: {}", o.all()));
             }
@@ -387,17 +577,18 @@ fn refused(part: Part) {
 fn approved(part: Part) {
     let fx = a_gate();
     let mut wrong = Vec::new();
-    for text in part.cells(APPROVED) {
+    for (row, text) in part.cells(APPROVED).enumerate() {
+        let by = By::row(row);
         for quote in [text, YES] {
             if quote == YES {
-                fx.human(YES);
+                by.human(&fx, YES);
             }
-            fx.human(text);
-            let o = fx.bf(&["word", "--gate", "plan", "--quote", quote]);
+            by.human(&fx, text);
+            let o = by.word(&fx, quote, &["--gate", "plan"]);
             if o.code != 0 {
                 wrong.push(format!("{quote:?} with {text:?}: {}", o.all()));
             }
-            opens(&fx);
+            by.opens(&fx);
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -405,7 +596,7 @@ fn approved(part: Part) {
 
 in_parts! {
     a_plain_refusal_approves_nothing_and_takes_an_older_yes_back [p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15] => refused;
-    an_ordinary_yes_with_such_words_in_it_is_taken [p0 p1 p2 p3 p4 p5 p6 p7] => approved;
+    an_ordinary_yes_with_such_words_in_it_is_taken [p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15] => approved;
 }
 
 #[test]

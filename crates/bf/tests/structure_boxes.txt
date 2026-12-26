@@ -320,6 +320,7 @@ flowcmd/verdict.rs
 flowcmd/word.rs
 flowcmd/word/acts.rs
 flowcmd/word/asked.rs
+flowcmd/word/by_gate.rs
 flowcmd/word/effect.rs
 flowcmd/word/later.rs
 flowcmd/word/names.rs

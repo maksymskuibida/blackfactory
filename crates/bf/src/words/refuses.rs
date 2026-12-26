@@ -17,6 +17,10 @@ pub(crate) struct Refuses {
     breaks: Vec<String>,
     /// The sentences that refuse as they stand, "Denied.", with no approval behind them.
     alone: Vec<String>,
+    /// Words that can lead into such a sentence: "Sorry, denied."
+    leads: Vec<String>,
+    /// Phrases beside the policy's words of approval that say a yes: "has my approval".
+    yes: Vec<String>,
     /// Whether a sentence, and whether a part of one, says a yes and nothing against it.
     approves: [bool; 2],
 }
@@ -24,32 +28,46 @@ pub(crate) struct Refuses {
 impl Refuses {
     pub(crate) fn new(message: &str, lists: &Words) -> Refuses {
         let of = |name: &str| phrases(&format!("flowcmd.word.refuses{name}"));
+        let times = of(".times");
+        let at_times = |what: &String| -> Vec<String> {
+            let of = |when: &String| [what, " ... ", when].concat();
+            times.iter().map(of).collect()
+        };
+        let announced: Vec<String> = of(".announces").iter().flat_map(at_times).collect();
         let mut out = Refuses {
             refusing: of(""),
-            not_yet: of(".not_yet"),
+            not_yet: [of(".not_yet"), announced].concat(),
             taking_back: of(".takes_back"),
             plain: of(".plain"),
             breaks: of(".breaks"),
             alone: Vec::new(),
+            leads: of(".leads"),
+            yes: of(".yes"),
             approves: [false; 2],
         };
-        let listed = of(".alone");
+        let (listed, taken) = (of(".alone"), of(".alone_behind"));
         let mut alone: Vec<String> = Vec::new();
         let is_asked = |end: usize| message[end..].starts_with('?');
         for (at, sentence) in split_at(message, ".!?") {
-            let said = words_of(sentence).join(" ");
-            if listed.contains(&said) {
+            // "Approved, but I take it back." ends in one.
+            let last = split_at(sentence, ",;").pop().map(|(_, part)| part);
+            let last = last.map(|part| out.bare(part));
+            let last = last.filter(|said| taken.contains(said));
+            let said = Some(out.bare(sentence)).filter(|said| listed.contains(said));
+            if let Some(said) = said.or(last) {
                 alone.push(said);
             } else if !is_asked(at + sentence.len()) && out.is_yes(sentence, lists) {
                 out.approves = [true; 2];
                 alone.clear();
             }
         }
+        // A picture parts two statements as a sign does.
+        let is_picture = |c: char| !c.is_alphanumeric() && c > '\u{2190}';
         let mut parts = split_at(message, ".!?,;:").into_iter();
         out.approves[1] |= parts.any(|(at, part)| {
+            let mut parts = part.split(is_picture);
             !is_asked(at + part.len())
-                && !listed.contains(&words_of(part).join(" "))
-                && out.is_yes(part, lists)
+                && parts.any(|part| !listed.contains(&out.bare(part)) && out.is_yes(part, lists))
         });
         out.alone = alone;
         out
@@ -63,7 +81,7 @@ impl Refuses {
             .iter()
             .chain(&self.not_yet)
             .chain(&self.taking_back);
-        first_hit(text, &lists.approve).is_some()
+        (first_hit(text, &lists.approve).is_some() || first_hit(text, &self.yes).is_some())
             && lists.refusal_in(text).is_none()
             && !all.any(|phrase| self.holds(&words, phrase))
     }
@@ -72,11 +90,29 @@ impl Refuses {
         words_of(&without(text, &self.plain))
     }
 
+    /// The words of a text without what leads into it.
+    fn bare(&self, text: &str) -> String {
+        let said = words_of(text).join(" ");
+        let mut rest = said.as_str();
+        let without = |rest: &str| {
+            let mut all = self.leads.iter();
+            all.find_map(|lead| {
+                rest.strip_prefix(lead.as_str())?
+                    .strip_prefix(' ')
+                    .map(str::len)
+            })
+        };
+        while let Some(left) = without(rest) {
+            rest = &rest[rest.len() - left..];
+        }
+        rest.to_string()
+    }
+
     /// The phrase in a part of the message that refuses the approval.
     pub(crate) fn hit(&self, part: &str) -> Option<String> {
         let words = self.words(part);
         let of = |list: &[String]| list.iter().find(|p| self.holds(&words, p)).cloned();
-        let said = words.join(" ");
+        let said = self.bare(part);
         let alone = || self.alone.iter().find(|p| **p == said).cloned();
         let [sentence, part] = self.approves;
         of(&self.taking_back)

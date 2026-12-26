@@ -72,14 +72,20 @@ pub fn script(b: &Build, from_source: bool) -> R<String> {
 fn release_script(b: &Build) -> String {
     let release = format!("{}/releases/download/v{}", b.repository, b.version);
     let dest = [("dest", "dest")];
-    let missing = if b.commit.is_empty() {
-        t("cloud.fail.no_release", &[("version", b.version)])
-    } else {
-        t(
-            "cloud.fail.no_release_commit",
-            &[("version", b.version), ("commit", b.commit)],
-        ) + " "
-            + &way_on(b)
+    // What to say when the program, or a file fetched after it, cannot be downloaded.
+    let missing = |key: &str| {
+        let file = mark("file");
+        let values = [
+            ("version", b.version),
+            ("commit", b.commit),
+            ("file", file.as_str()),
+        ];
+        let sentence = if b.commit.is_empty() {
+            t(key, &values)
+        } else {
+            t(&format!("{key}_commit"), &values) + " " + &way_on(b)
+        };
+        said(&sentence, &[("file", "file")])
     };
     let mut head = t("cloud.release.head", &[("version", b.version)]);
     if !b.commit.is_empty() {
@@ -123,7 +129,9 @@ fn release_script(b: &Build) -> String {
                 said(&t("cloud.fail.path", &[("dest", &mark("dest"))]), &dest),
             ),
             ("FAIL_NO_CURL", said(&t("cloud.fail.no_curl", &[]), &[])),
-            ("FAIL_NO_RELEASE", said(&missing, &[])),
+            ("FAIL_NO_RELEASE", missing("cloud.fail.no_release")),
+            ("FAIL_NO_FILE", missing("cloud.fail.no_file")),
+            ("FAIL_NO_RUN", no_run()),
             ("FAIL_NO_SUM", said(&t("cloud.fail.no_sum", &[]), &[])),
             (
                 "FAIL_HASH",
@@ -207,6 +215,7 @@ fn source_script(b: &Build) -> String {
                     &[],
                 ),
             ),
+            ("FAIL_NO_RUN", no_run()),
             ("FAIL_BUILD", said(&t("cloud.fail.build", &[]), &[])),
             (
                 "FAIL_DEST",
@@ -237,6 +246,14 @@ fn source_script(b: &Build) -> String {
             ),
             ("FAIL_SHADOW", said(&t("cloud.fail.shadow", &[]), &[])),
         ],
+    )
+}
+
+/// The refusal of a temporary folder that runs no program.
+fn no_run() -> String {
+    said(
+        &t("cloud.fail.no_run", &[("work", &mark("work"))]),
+        &[("work", "work")],
     )
 }
 
@@ -606,6 +623,10 @@ mod tests {
             commit_served: &'a str,
             /// The program that was installed before.
             before: &'a str,
+            /// A tool and what a stand-in for it does.
+            stand_in: (&'a str, &'a str),
+            /// Links to make before the script runs, each a name and where it leads, below the temporary folder.
+            links: &'a [(&'a str, &'a str)],
         }
 
         /// A release whose program says `line`, over an old program.
@@ -669,11 +690,21 @@ mod tests {
             if !c.broken.is_empty() {
                 program(&front.join(c.broken), "exit 1");
             }
+            if !c.stand_in.0.is_empty() {
+                program(&front.join(c.stand_in.0), c.stand_in.1);
+            }
+            for (name, to) in c.links {
+                let name = tmp.path().join(name);
+                fs::create_dir_all(name.parent().unwrap()).unwrap();
+                std::os::unix::fs::symlink(to, name).unwrap();
+            }
             let file = tmp.path().join("setup.sh");
             fs::write(&file, super::script(&build("0123abcd"), false).unwrap()).unwrap();
+            // `links` is the folder of the links a case makes, earlier on the PATH than the installed program.
             let path = format!(
-                "{}:{}:/usr/bin:/bin:/usr/sbin:/sbin",
+                "{}:{}:{}:/usr/bin:/bin:/usr/sbin:/sbin",
                 front.display(),
+                tmp.path().join("links").display(),
                 dest.display()
             );
             let out = Command::new("sh")
@@ -701,6 +732,8 @@ mod tests {
                     ("dest", "|"),
                     ("want", "|"),
                     ("said", "|"),
+                    ("file", "|"),
+                    ("work", "|"),
                 ],
             );
             assert!(
@@ -757,7 +790,10 @@ mod tests {
         fn a_file_with_the_commit_that_is_missing_or_changed_is_refused() {
             let mut c = over_old(CLEAN, FULL);
             c.commit_served = "-";
-            refused_over_old(&c, "cloud.fail.no_release_commit");
+            refused_over_old(&c, "cloud.fail.no_file_commit");
+            let (out, _) = run_case(&c);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(err.contains(&format!("The file {ORIGIN} of")), "{err}");
             c.commit_served = "another";
             refused_over_old(&c, "cloud.fail.hash");
         }
@@ -827,6 +863,48 @@ mod tests {
             let err = String::from_utf8_lossy(&out.stderr);
             assert!(!out.status.success(), "{err}");
             assert!(err.contains(&t("cloud.fail.shadow", &[])), "{err}");
+        }
+
+        #[test]
+        fn a_link_that_leads_to_the_installed_program_is_no_other_bf() {
+            for links in [
+                &[("links/bf", "../dest/bf")][..],
+                &[("links/bf", "../more/step"), ("more/step", "../dest/bf")][..],
+            ] {
+                let mut c = over_old(CLEAN, FULL);
+                c.links = links;
+                let (out, installed) = run_case(&c);
+                let err = String::from_utf8_lossy(&out.stderr);
+                assert!(out.status.success(), "{links:?}: {err}");
+                assert_ne!(installed, old(), "{links:?}");
+            }
+        }
+
+        /// The installed name is a link too: a link to where it leads would run the old program after the install.
+        #[test]
+        fn a_link_past_the_installed_name_is_refused_and_nothing_changes() {
+            let mut c = over_old(CLEAN, FULL);
+            c.before = "";
+            c.links = &[
+                ("dest/bf", "../front/uname"),
+                ("links/bf", "../front/uname"),
+            ];
+            let (out, installed) = run_case(&c);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{err}");
+            assert!(err.contains(&t("cloud.fail.shadow", &[])), "{err}");
+            assert!(installed.starts_with(b"#!/bin/sh\n[ "), "it was replaced");
+        }
+
+        #[test]
+        fn a_temporary_folder_that_runs_nothing_is_named_with_what_to_do() {
+            // A `chmod` that gives no right to run stands for a folder mounted noexec.
+            let mut c = over_old(CLEAN, FULL);
+            c.stand_in = ("chmod", "exit 0");
+            refused_over_old(&c, "cloud.fail.no_run");
+            let (out, _) = run_case(&c);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(err.contains("TMPDIR") && !err.contains("Permission denied"));
         }
 
         #[test]

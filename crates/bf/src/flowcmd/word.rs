@@ -12,6 +12,7 @@
 
 mod acts;
 mod asked;
+mod by_gate;
 mod effect;
 pub(super) mod later;
 mod names;
@@ -135,6 +136,13 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let all_ids = ids_ever(&asked.g, &asked.before, &asked.others);
     let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
     asked.judge(cx, w, &m, &all_ids, &names)?;
+
+    if !m.picked {
+        let human = cx.project().policy.human.clone();
+        let reader = asked.reader(&all_ids, &names, &human);
+        let noes = asked.noes_beside(&reader, &m.text, m.turn);
+        asked.acts.extend(noes);
+    }
 
     // The question is Claude's, so an id in it alone is not named by the human. An entry that was never shown is kept by
     // its id alone, not by the file that it is about.

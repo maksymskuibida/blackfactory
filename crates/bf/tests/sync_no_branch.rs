@@ -839,21 +839,24 @@ fn a_product_file_is_set_aside_with_what_is_staged_and_what_is_on_the_disk() {
 }
 
 /// The folders of a remote and its clones as they are now, to put back at the same paths, which they name in full.
-struct Kept {
+pub(crate) struct Kept {
     copy: tempfile::TempDir,
-    of: [PathBuf; 2],
+    of: Vec<PathBuf>,
 }
 
 impl Kept {
-    fn of(n: &Net) -> Kept {
-        let of = [n.fx.root.parent().unwrap().to_path_buf(), n.tmp.path().to_path_buf()];
+    pub(crate) fn of(n: &Net) -> Kept {
+        Kept::folders(vec![n.fx.root.parent().unwrap().to_path_buf(), n.tmp.path().to_path_buf()])
+    }
+    /// The same of any folders.
+    pub(crate) fn folders(of: Vec<PathBuf>) -> Kept {
         let copy = tempfile::tempdir().unwrap();
         for (i, dir) in of.iter().enumerate() {
             copy_tree(dir, &copy.path().join(i.to_string()));
         }
         Kept { copy, of }
     }
-    fn put_back(&self) {
+    pub(crate) fn put_back(&self) {
         for (i, dir) in self.of.iter().enumerate() {
             fs::remove_dir_all(dir).unwrap();
             copy_tree(&self.copy.path().join(i.to_string()), dir);

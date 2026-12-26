@@ -24,9 +24,16 @@ command -v curl >/dev/null 2>&1 || fail @FAIL_NO_CURL@
 
 work="$(mktemp -d)" || fail @FAIL_NO_WORK@
 trap 'rm -rf "$work"' EXIT
+# The program is run from this folder, so it has to allow that. One mounted noexec does not.
+printf '#!/bin/sh\n' >"$work/probe" && chmod 755 "$work/probe" || fail @FAIL_NO_WORK@
+"$work/probe" 2>/dev/null || fail @FAIL_NO_RUN@
 
+# The program is fetched first. When a later file is missing, the refusal names it.
 fetch() {
-  curl -fsSL --retry 3 -o "$work/$1" "$release/$1" || fail @FAIL_NO_RELEASE@
+  curl -fsSL --retry 3 -o "$work/$1" "$release/$1" && return
+  [ "$1" != "$program" ] || fail @FAIL_NO_RELEASE@
+  file="$1"
+  fail @FAIL_NO_FILE@
 }
 # Sets `want` to what the checksum file says of a file, or to nothing.
 wanted() {

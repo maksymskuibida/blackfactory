@@ -305,7 +305,7 @@ fn a_no_to_another_gate_takes_nothing_back() {
 const YES: &str = "Yes, I approve the gate plan.";
 
 /// The gate plan waits for the word, and the gate look is in this state.
-fn beside_look(state: &str) -> Fx {
+pub fn beside_look(state: &str) -> Fx {
     let fx = opened();
     show(&fx, Way::Word);
     fx.must(&["gate", "open", "look", "--kind", "look"]);
@@ -417,7 +417,7 @@ fn the_refusal_of_a_no_to_another_gate_names_that_gate() {
     fx.human(no);
     let o = fx.bf(&["word", "--gate", "plan", "--quote", no]);
     assert_four_parts(&o.stderr);
-    assert!(o.stderr.contains("only about the gate `look`") && o.stderr.contains("Nothing is recorded"), "{}", o.stderr);
+    assert!(o.stderr.contains("about the gate `look`") && o.stderr.contains("Nothing is recorded"), "{}", o.stderr);
     fx.must(&["page", "set", "gate-look", "https://example.com/pages/look"]);
     fx.human(no);
     assert_eq!(fx.bf(&["word", "--gate", "look", "--quote", no]).code, 2);

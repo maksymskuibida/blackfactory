@@ -229,10 +229,10 @@ fn a_sync_that_makes_a_short_log_verify_says_what_is_gone() {
         let o = m.run(&["sync"], "");
         assert_eq!(o.code, if how == "refused" { 2 } else { 0 }, "{how}: {}", o.all());
         assert!(fs::read_to_string(&log).unwrap().contains("/tmp/there"), "{how}: {}", o.all());
-        assert_eq!(o.all().matches("Lines of factory/log/events.jsonl are gone").count(), 1, "{how}: {}", o.all());
+        assert_eq!(o.all().matches("Lines of factory/log/events.jsonl were missing").count(), 1, "{how}: {}", o.all());
         assert!(o.all().contains(&copy) && !o.all().contains("does not verify"), "{how}: {}", o.all());
         assert_eq!(m.run(&["log", "--verify"], "").code, 0, "{how}");
-        assert!(!m.run(&["sync"], "").all().contains("are gone"), "{how}");
+        assert!(!m.run(&["sync"], "").all().contains("were missing"), "{how}");
     }
 }
 
@@ -260,4 +260,24 @@ fn a_sync_that_brings_the_missing_lines_back_says_nothing_of_them() {
         let v: Value = serde_json::from_str(&o.stdout).unwrap();
         assert_eq!(v["short"], json!([]), "{beside}: {}", o.all());
     }
+}
+
+/// One of two missing lines comes back, so the text does not say that none did.
+#[test]
+fn a_sync_that_brings_some_of_the_missing_lines_back_does_not_say_that_none_came() {
+    let n = net();
+    let m = n.first();
+    let log = three_lines(&m);
+    let old = fs::read_to_string(&log).unwrap();
+    n.sync();
+    m.bf(&["cleanup", "add", "copy", "/tmp/sent", "--why", "x"]);
+    n.sync();
+    m.bf(&["cleanup", "add", "copy", "/tmp/not-sent", "--why", "x"]);
+    git(&m.root, &["reset", "-q", "--soft", "HEAD~1"]);
+    git(&m.root, &["restore", "--staged", "."]);
+    fs::write(&log, &old).unwrap();
+    let o = m.bf(&["sync"]);
+    assert!(fs::read_to_string(&log).unwrap().contains("/tmp/sent"), "{}", o.all());
+    let said = "Not all of them came back as this machine had them";
+    assert!(o.stdout.contains(said) && !o.stdout.contains("did not come back"), "{}", o.all());
 }
