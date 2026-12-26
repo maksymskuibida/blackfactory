@@ -2,6 +2,7 @@
 //! [`workspace::WorkspaceState`], and the lines of the one flow are read by [`flow`].
 
 pub mod absent;
+pub mod checks;
 pub(crate) mod decode;
 pub mod duties;
 pub mod flow;

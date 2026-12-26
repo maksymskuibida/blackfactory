@@ -125,6 +125,11 @@ impl<'a> Factory<'a> {
         Ok((o.ok && !o.stdout.is_empty()).then_some(o.stdout))
     }
 
+    /// Whether the commit `old` is `new` or an ancestor of it.
+    pub fn holds(&self, new: &str, old: &str) -> R<bool> {
+        Ok(self.git(&["merge-base", "--is-ancestor", old, new])?.ok)
+    }
+
     /// The branch checked out, or `None` on a detached head.
     pub fn current_branch(&self) -> R<Option<String>> {
         let o = self.git(&["symbolic-ref", "--short", "--quiet", "HEAD"])?;
@@ -174,20 +179,30 @@ impl<'a> Factory<'a> {
     }
 }
 
-/// The remote a repository would be pushed to when its branch tracks none yet.
-pub fn any_remote(f: &Factory) -> R<Option<String>> {
+/// The remotes of a repository by their names.
+pub fn remotes(f: &Factory) -> R<Vec<String>> {
     let list = f.must(&["remote"])?;
-    let names: Vec<&str> = list
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    Ok(if names.contains(&"origin") {
-        Some("origin".to_string())
-    } else if names.len() == 1 {
-        Some(names[0].to_string())
-    } else {
-        None
+    let names = list.lines().map(str::trim).filter(|l| !l.is_empty());
+    Ok(names.map(str::to_string).collect())
+}
+
+/// The remote that what is printed may push a branch to: the one it tracks, or the only one there is. With several a fork may
+/// be among them, and the name is left open.
+pub fn pushed_to(f: &Factory, branch: &str) -> R<Option<String>> {
+    if let Some(up) = f.upstream(branch)? {
+        return Ok(Some(up.remote));
+    }
+    let mut names = remotes(f)?;
+    Ok(names.pop().filter(|_| names.is_empty()))
+}
+
+/// The remote that is looked at when a branch tracks none yet. What sends to a remote asks when there are several.
+pub fn any_remote(f: &Factory) -> R<Option<String>> {
+    let mut names = remotes(f)?;
+    Ok(match names.iter().any(|n| n == "origin") {
+        true => Some("origin".to_string()),
+        false if names.len() == 1 => names.pop(),
+        false => None,
     })
 }
 

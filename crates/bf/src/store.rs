@@ -199,6 +199,19 @@ impl Project {
         Ok(())
     }
 
+    /// The policy of the space that this project was turned to after it was opened, held as at the opening.
+    pub fn take_policy_of_space(&mut self) {
+        self.policy = crate::policy::space::load_space(self);
+        if machine::holds_key(self) {
+            self.take_programs_that_are_here();
+            return;
+        }
+        if self.read_key().is_some() {
+            self.hold_the_policy();
+        }
+        self.take_own_programs();
+    }
+
     /// A machine without the key has no accepted copy and can accept none: it reads the policy file as it
     /// stands, and finds git and the programs on its own path, not on the key machine's.
     fn take_policy_as_it_stands(&mut self) -> R<()> {

@@ -230,6 +230,7 @@ fn three_clones_and_a_bare_remote() {
     // 1. The lasting machine starts a verification and syncs.
     let start = a.seen(None, &["verify", "start", "--json"], "").json();
     let token = start["token"].as_str().unwrap().to_string();
+    registered(&a.project(), "works", &["true"]);
     a.must(&["sync"]);
 
     // 2. A cloud machine with an empty state folder rebuilds it, and records the verification with the token.
@@ -241,7 +242,7 @@ fn three_clones_and_a_bare_remote() {
     b.hook("prompt");
     b.seen(
         VERIFIER,
-        &["verify", "run", "--token", &token, "works", "--", "true"],
+        &["verify", "run", "--token", &token, "works"],
         "",
     );
     let results = n.tmp.path().join("results.md");

@@ -11,6 +11,10 @@
 "around.check.verify.failing" = "The last verification does not pass every promise."
 "around.check.list" = "{n} entries on the open list are not covered by the human yet."
 "around.check.gate.waits" = "The gate {gate} waits for the human's approval."
+"around.check.gate.turned_down.change" = "The human asked for a change at the gate {gate}, so it is not approved. Make the change, open the gate again and ask for a new yes."
+"around.check.gate.turned_down.held_back" = "The human held the yes to the gate {gate} back, so it is not approved. Settle what holds it back, open the gate again if the page changes, and ask for a new yes."
+"around.check.gate.turned_down.question" = "The human asked a question at the gate {gate}, so it is not approved. Answer it and ask for a new yes."
+"around.check.gate.turned_down.taken_back" = "A later message of the human took their yes to the gate {gate} back, so it is not approved. Settle what the message says, open the gate again if the page changes, and ask for a new yes."
 "around.check.gate.outdated" = "The human's word for the final gate {gate} came, and the gate does not count as approved: {why}. {next}"
 "around.check.gate.nolink" = "The page of the gate {gate} has no recorded link."
 "around.check.cleanup" = "On the cleanup list, not yet gone and not marked as staying: {keys}."
@@ -21,6 +25,9 @@
 "around.check.policy" = "The policy file changed since it was last noted."
 "around.check.policy_broken" = "factory/policy.toml does not read as a settings file, so the defaults stand in for it. Fix it."
 "around.check.jobs" = "Jobs with a hand-back that are still open: {names}. Read the hand-back, then close the job with `state: closed` in its head."
+"around.check.jobs.first" = "Jobs with a hand-back that are still open: {names}. Read the hand-back, and leave the job open: first comes the human's word on {first}."
+"around.check.jobs.gate" = "the gate {gate}"
+"around.check.jobs.change" = "the change {id}"
 "around.check.not_sent" = "The remote lacks something of {n} of the factory's files on this machine. `bf sync` carries them."
 
 "around.check.clear" = "Nothing is open."
@@ -40,6 +47,9 @@
 "around.ledger.unreadable" = "ledger.md cannot be read as text: {why}."
 "around.ledger.shows_last" = "What is shown of it comes from the last version that did."
 "around.ledger.shows_none" = "No version of it has read yet, so nothing of it is shown."
+
+"around.job_work.lacks" = "The verified commit of {repo} does not hold the branch {branch} of the job {job}. A squash or rebase merge reads the same, and so does work that was dropped."
+"around.job_work.unknown" = "Whether the branch {branch} of the job {job} is in the verified commit is not known: no branch of that name is here."
 
 "around.progress.design.done" = "design ✓"
 "around.progress.design.open" = "design open"

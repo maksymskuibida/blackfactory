@@ -51,7 +51,9 @@ run space list
 step "jobs, duties and numbers"
 mkdir -p "$INTENT_DIR/jobs"
 printf 'for: a builder\nbranch: tables\n\nBuild the tables.\n' >"$INTENT_DIR/jobs/tables"
-run duty add tests --for everyone --proof check --why "The tests pass" --command "true"
+run check add tests --why "The tests pass" -- true
+run check list
+run duty add tests --for everyone --proof check --why "The tests pass" --check tests
 run duty list
 run duty run tests
 run duty prove tests
@@ -92,6 +94,7 @@ git -C "$WORK/app-origin" add -A
 git -C "$WORK/app-origin" commit -q -m one
 git clone -q "$WORK/app-origin" "$PROJECT/app"
 plain init --workspace --name ws
+own_transcripts
 plain repo add app ./app
 plain repo add app ./app
 plain repo add gone ./nowhere
@@ -102,6 +105,7 @@ git -C "$WORK/app-origin" commit -q -m two
 human_in_plain() {
   "${UTIL[@]}" prompt "$MAIN_SESSION" "$PROJECT" "$1" >"$WORK/payload.json"
   BF_IN=$WORK/payload.json exec_bf "(the human)" "$PROJECT" human-turn
+  typed_row "$MAIN_SESSION" "$1"
 }
 human_in_plain "I want a table of units."
 plain intent new table --quote "I want a table of units."

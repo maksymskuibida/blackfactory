@@ -1091,9 +1091,12 @@ fn the_commands_that_only_read_still_answer_for_a_session_tied_to_nothing() {
         assert!(o.code != 2, "{cmd:?}: {}", o.all());
         assert!(!o.stderr.contains("bf intent use"), "{cmd:?}: {}", o.stderr);
     }
+    // The check is one of the workspace log, and names it.
+    let o = run(&fx, &home, &["log", "--verify"], &vars);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("workspace"), "{}", o.all());
     // What reads an intent's own log, or decides, needs an intent: refused with the steps.
     for cmd in [
-        vec!["log", "--verify"],
         vec!["log", "--whole", "1"],
         vec!["head", "accept"],
     ] {

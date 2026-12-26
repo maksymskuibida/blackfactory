@@ -4,8 +4,8 @@
 
 use super::{has_no_intent, out, project_unchecked, refuse_no_intent, start_dir, Args};
 use crate::around::checklist::{sentence, Line};
-use crate::around::wake;
 use crate::around::{duties, policy, space_rules, way};
+use crate::around::{jobs_read, wake};
 use crate::hook::MakeCx;
 use crate::jobs::{self, is_open};
 use crate::refusal::{err, R};
@@ -202,6 +202,26 @@ fn duties_shown(d: &duties::ForJob) -> Vec<String> {
     lines
 }
 
+fn who_session(args: &Args) -> Option<&str> {
+    args.ctx.as_ref()?.session_id.as_deref()
+}
+
+/// What is said after a command: which jobs have another text than the one this session read.
+pub(super) fn changed_since_read(args: &Args) -> Vec<String> {
+    let Some(session) = who_session(args) else {
+        return Vec::new();
+    };
+    let Ok(p) = Project::discover_workspace(&start_dir(args)) else {
+        return Vec::new();
+    };
+    let words: Vec<&str> = args.pos.iter().map(String::as_str).collect();
+    let handed_back = match words.as_slice() {
+        ["job", "handback", name, ..] => Some(*name),
+        _ => None,
+    };
+    jobs_read::changed(&p, session, handed_back)
+}
+
 fn show(args: &Args, make_cx: &MakeCx) -> R<()> {
     let name = args
         .pos
@@ -212,6 +232,7 @@ fn show(args: &Args, make_cx: &MakeCx) -> R<()> {
     let text = jobs::read(&p, &name)?;
     wake::list_what_is_left(&mut make_cx(&p));
     let who = super::views_cmd::who_runs(args);
+    let changed = who_session(args).and_then(|s| jobs_read::note(&p, s, &name, &text));
     let head = jobs::head(&text);
     let records = p.records_dir();
     let named = jobs::records_named(&records, &head);
@@ -227,6 +248,7 @@ fn show(args: &Args, make_cx: &MakeCx) -> R<()> {
         "name": name,
         "intent": intent_name(&p),
         "job": text,
+        "changed": changed,
         "open": is_open(&head),
         "records_folder": shown(&records),
         "records": named
@@ -240,6 +262,7 @@ fn show(args: &Args, make_cx: &MakeCx) -> R<()> {
             "edited": duties.edited,
             "gone": duties.gone,
             "not_sealed": duties.unsealed,
+            "failed_not_named": duties.failed,
         },
         "policy": advice,
         "policy_more_lines": hidden,
@@ -250,6 +273,7 @@ fn show(args: &Args, make_cx: &MakeCx) -> R<()> {
     });
     out(args, &value, || {
         let mut lines = vec![text.trim_end().to_string(), String::new()];
+        lines.extend(changed.clone());
         lines.push(t("jobs.intent", &[("intent", &intent_name(&p))]));
         lines.push(t("jobs.show.records_folder", &[("dir", &shown(&records))]));
         for (n, file) in &named {
@@ -270,6 +294,8 @@ fn show(args: &Args, make_cx: &MakeCx) -> R<()> {
                 ],
             ));
         }
+        // Beside the hand-back, before what it says of itself.
+        lines.extend(duties.failed.clone());
         lines.extend(duties_shown(&duties));
         if !advice.trim().is_empty() {
             lines.push(String::new());

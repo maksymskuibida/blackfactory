@@ -81,6 +81,17 @@ test('a final gate whose word does not count waits for nobody but Claude', COMMA
   await ui.unmount()
 })
 
+test('a gate whose last message was no yes is not approved and does not wait for them', COMMAND_ONLY, async ($, on) => {
+  const s = waitsOnGate()
+  s.status = { ...s.status, waiting: [], gates: [{ name: 'design', page_linked: true, approved: false, turned_down: 'change' }] }
+  await started($, on, s)
+  const ui = await mount($)
+  const all = await texts(ui)
+  expect(all).toContain('not approved, your last message was no yes')
+  expect(all).not.toContain('waits for you')
+  await ui.unmount()
+})
+
 test('a final gate that a sync moved has to be opened again', COMMAND_ONLY, async ($, on) => {
   const s = waitsOnGate()
   s.status = { ...s.status, waiting: [], gates: [{ name: 'final', page_linked: true, approved: false, moved: true }] }

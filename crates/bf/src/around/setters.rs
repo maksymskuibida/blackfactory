@@ -225,6 +225,18 @@ impl Asker {
         })
     }
 
+    /// Leave to register a check, to take one off or to decline one, and who asks as the line keeps it: the main session
+    /// alone, so the engine has to know who it is. No words of the human stand in for it.
+    pub fn may_register(&self, cx: &mut Cx) -> R<String> {
+        if self.told.is_none() {
+            return Err(from_key("checks.no.untold", &[]));
+        }
+        if is_setter(cx, &self.who)? || under_another(cx, &self.who) {
+            return Err(from_key("checks.no.below", &[]));
+        }
+        Ok(self.by())
+    }
+
     /// Leave to name a session that sets rules, or to take the name off: the lead's alone, so the engine has to
     /// know who asks.
     pub fn may_name(&self, cx: &mut Cx) -> R<Setting> {
@@ -499,8 +511,8 @@ fn decides(p: &Project, line: &Value, quote: &str, act: &Act) -> R<()> {
             &[("why", &why), ("message", &start_of(&message))],
         ));
     }
-    match Transcripts::of(p).not_typed(Recorded::of_line(line)) {
-        Some(mark) => Err(from_key("decisions.turn.not_typed", &[("mark", &mark)])),
+    match Transcripts::of(p).why_untyped(Recorded::of_line(line)) {
+        Some(why) => Err(why.refusal()),
         None => Ok(()),
     }
 }

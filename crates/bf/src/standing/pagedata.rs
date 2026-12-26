@@ -110,6 +110,8 @@ pub struct GateData<'a> {
     /// The records as given: (file name, text).
     pub records: &'a [(String, String)],
     pub open: &'a [Entry],
+    /// What stands under the name of the open list while something is on it: what a yes closes of it.
+    pub open_note: &'a str,
     pub notes: &'a [Entry],
     /// The ids of the promises in the snapshot of the gate: what an approval covers.
     pub promises: &'a BTreeSet<String>,
@@ -349,7 +351,7 @@ pub fn render(g: &GateData) -> String {
     let note = if g.open.is_empty() {
         t("flowcmd.page.open.none", &[])
     } else {
-        t("flowcmd.page.open.note", &[])
+        g.open_note.to_string()
     };
     out.push_str(&format!("note: {note}\n\n"));
     for e in g.open {
@@ -678,7 +680,7 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
     let open_note = if g.open.is_empty() {
         t("flowcmd.page.open.none", &[])
     } else {
-        t("flowcmd.page.open.note", &[])
+        g.open_note.to_string()
     };
     let groups = if g.open.is_empty() {
         json!([])
@@ -782,6 +784,7 @@ mod tests {
             round: 2,
             records: &recs,
             open: &open,
+            open_note: "",
             notes: &[],
             extra: &[],
             first: &[],
@@ -898,6 +901,7 @@ mod tests {
             round: 2,
             records: &recs,
             open: &[change()],
+            open_note: "",
             notes: &[],
             extra: &[],
             first: &[],
@@ -932,6 +936,7 @@ mod tests {
             round: 1,
             records: &recs,
             open: &[change()],
+            open_note: "",
             notes: &[],
             extra: &[],
             first: &[],
@@ -966,6 +971,7 @@ mod tests {
             round: 1,
             records: &recs,
             open: &[],
+            open_note: "",
             notes: &[note],
             extra: &[],
             first: &[],
@@ -999,6 +1005,7 @@ mod tests {
             round: 1,
             records: &recs,
             open: &[change()],
+            open_note: "",
             notes: &[],
             extra: &[],
             first: &[],
@@ -1036,6 +1043,7 @@ mod tests {
             round: 2,
             records: &recs,
             open: &[change()],
+            open_note: "",
             notes: &[],
             extra: &[],
             first: &[],
@@ -1084,6 +1092,7 @@ mod tests {
             round: 1,
             records: &recs,
             open: &[],
+            open_note: "",
             notes: &[],
             extra: &[],
             first: &[],
@@ -1136,6 +1145,7 @@ mod tests {
             round: 1,
             records: &recs,
             open: &[],
+            open_note: "",
             notes: &[],
             extra: &[],
             first: &[],

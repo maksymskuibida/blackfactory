@@ -270,7 +270,7 @@ fn the_token_binds_the_verdict_to_the_judge_that_used_it_and_ends_with_it() {
     assert_eq!(o.code, 2, "{}", o.all());
     assert_eq!(verdicts(&fx).len(), 1);
     // A judge's token is no verifier's token.
-    let run = ["verify", "run", "--token", &token, "x", "--", "true"];
+    let run = ["verify", "run", "--token", &token, "x"];
     assert_eq!(fx.bf(&run).code, 2);
 }
 

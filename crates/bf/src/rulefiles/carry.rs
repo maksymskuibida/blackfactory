@@ -181,16 +181,16 @@ fn uncommitted_text(f: &Factory, path: &str) -> R<bool> {
     Ok(!held.ok || held.stdout != here)
 }
 
-/// Before the push: the commits must not bring the remote to a text of a rule file that is not accepted. `tip` is the
+/// Before the push: the commits up to `head` must not bring the remote to a text of a rule file that is not accepted. `tip` is the
 /// remote's commit, or `None` for an empty branch.
-pub fn check_push(f: &Factory, tip: Option<&str>) -> R<()> {
+pub fn check_push(f: &Factory, tip: Option<&str>, head: &str) -> R<()> {
     let q = quick::fresh(f.p)?;
     let Some(w) = watch_of(f.p, &q).filter(|_| q.begun()) else {
         return Ok(());
     };
     let paths = match tip {
-        Some(tip) => f.list(&["diff", "--name-only", "-z", "--no-renames", tip, "HEAD"])?,
-        None => f.list(&["ls-tree", "-r", "--name-only", "-z", "HEAD"])?,
+        Some(tip) => f.list(&["diff", "--name-only", "-z", "--no-renames", tip, head])?,
+        None => f.list(&["ls-tree", "-r", "--name-only", "-z", head])?,
     };
     let mut bad: Vec<String> = Vec::new();
     for path in paths {
@@ -198,7 +198,7 @@ pub fn check_push(f: &Factory, tip: Option<&str>) -> R<()> {
             // A link in the place of a folder above a rule file or a rules folder hides what is behind it.
             let below = format!("{path}/");
             if let Some(root) = w.roots.iter().find(|r| r.starts_with(&below)) {
-                if is_link(f, "HEAD", &path)? && state(&w, &q, root) != q.accepted(root) {
+                if is_link(f, head, &path)? && state(&w, &q, root) != q.accepted(root) {
                     bad.push(path);
                 }
             }
@@ -207,24 +207,17 @@ pub fn check_push(f: &Factory, tip: Option<&str>) -> R<()> {
         let link = |path: &str| q.files.get(path).and_then(|h| h.link.clone());
         // An accepted link out of the repository is the same when it leads to the same place: git holds nothing else.
         if let Some(to) = link(&path).filter(|to| below_top(&path, to).is_none()) {
-            if is_link(f, "HEAD", &path)? && f.blob("HEAD", &path)?.as_deref() == Some(&*to) {
+            if is_link(f, head, &path)? && f.blob(head, &path)?.as_deref() == Some(&*to) {
                 continue;
             }
         }
-        let there = text_at(f, &w.prefix, "HEAD", &path, link(&path).as_deref())?;
+        let there = text_at(f, &w.prefix, head, &path, link(&path).as_deref())?;
         let accepted = q.accepted(&path);
         // The file here holds the accepted bytes, and git says whether the commit holds the same.
         let same_bytes = is_raw(accepted.as_deref())
             && state(&w, &q, &path) == accepted
-            && f.git(&[
-                "--literal-pathspecs",
-                "diff",
-                "--quiet",
-                "HEAD",
-                "--",
-                &path,
-            ])?
-            .ok;
+            && f.git(&["--literal-pathspecs", "diff", "--quiet", head, "--", &path])?
+                .ok;
         if there != accepted && !same_bytes {
             bad.push(path);
         }
@@ -232,7 +225,7 @@ pub fn check_push(f: &Factory, tip: Option<&str>) -> R<()> {
     if bad.is_empty() {
         return Ok(());
     }
-    let range = tip.map_or("HEAD".to_string(), |tip| format!("{tip}..HEAD"));
+    let range = tip.map_or(head.to_string(), |tip| format!("{tip}..HEAD"));
     let mut args = vec!["--literal-pathspecs", "log", "--format=%h %s", &range, "--"];
     args.extend(bad.iter().map(String::as_str));
     let commits: Vec<String> = f.must(&args)?.lines().map(str::to_string).collect();

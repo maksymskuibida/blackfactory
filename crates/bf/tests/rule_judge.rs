@@ -589,3 +589,108 @@ fn a_text_accepted_again_in_the_same_turn_is_the_one_that_goes_back() {
     r.ends();
     assert_eq!(r.read("CLAUDE.md"), first);
 }
+
+const RULES_OF: &str = "factory/spaces/default/rules.md";
+const MIXED: &str = "Keep RP-1 and RP-3. I do not want RP-2.";
+
+/// Three proposed rules of one space, and what each writes into its file.
+fn three_proposed() -> Rules {
+    let r = judged();
+    for rule in ["Run the tests before each push.", "Names are lower case.", "Use tabs."] {
+        r.fx.must(&["rule", "propose", "--level", "space", "--space", "default", "--text", rule, "--why", "It helps."]);
+    }
+    r.shows_the_list();
+    r
+}
+
+/// "Keep RP-1 and RP-3. I do not want RP-2.": the file with the two wanted rules and nothing else is asked about at once.
+#[test]
+fn a_message_that_keeps_some_rules_and_declines_one_asks_for_the_kept_ones() {
+    for declined_first in [true, false] {
+        let r = three_proposed();
+        r.fx.human(MIXED);
+        if declined_first {
+            assert_eq!(r.fx.bf(&["word", "--quote", MIXED, "--decline", "RP-2"]).code, 0);
+        }
+        let two = "- Run the tests before each push.\n- Use tabs.\n";
+        r.write(RULES_OF, two);
+        the_judge_says_asked(&r, RULES_OF, MIXED);
+        let text = r.accepted(RULES_OF).unwrap();
+        assert!(text.contains("Use tabs.") && !text.contains("lower case"), "{text}");
+        assert!(r.ends().is_null(), "nothing goes back");
+        assert!(r.row("RP-4").is_none());
+    }
+}
+
+/// The rule that was turned down is in the file too, as proposed or in other words. The refusal names the way that works, and what
+/// becomes of the text that was written.
+#[test]
+fn a_file_that_holds_more_than_the_kept_rules_is_refused_and_the_way_out_is_named() {
+    for more in ["- Names are lower case.\n", "- Write names in small letters.\n"] {
+        let r = three_proposed();
+        r.fx.human(MIXED);
+        r.write(RULES_OF, &format!("- Run the tests before each push.\n- Use tabs.\n{more}"));
+        let said = no(ask(&r, &["--rule", RULES_OF], MIXED));
+        for part in ["--decline RP-2", "--proposal ID", "What this turn wrote still stands in", "waits as a new proposal"] {
+            assert!(said.contains(part), "{more} {part}: {said}");
+        }
+        assert!(!r.lines("rulefile.accepted").iter().any(|l| l["path"] == RULES_OF && l["from"] == "verdict"));
+    }
+    // The named way: the no first, the text out of the file, and one ask for each.
+    let r = three_proposed();
+    r.fx.human(MIXED);
+    assert_eq!(r.fx.bf(&["word", "--quote", MIXED, "--decline", "RP-2"]).code, 0);
+    for id in ["RP-1", "RP-3"] {
+        let t = token(&ask(&r, &["--proposal", id], MIXED));
+        assert_eq!(give(&r, JUDGE, &t, &asked(RULES_OF)).code, 0);
+    }
+    let text = r.accepted(RULES_OF).unwrap();
+    assert!(text.contains("before each push") && text.contains("Use tabs.") && !text.contains("lower case"), "{text}");
+}
+
+/// Ids behind one option can stand with spaces. Behind two nobody knows whose they are.
+#[test]
+fn ids_behind_an_option_can_stand_with_spaces() {
+    let r = three_proposed();
+    let words = "I do not want RP-1, RP-2 and RP-3.";
+    r.fx.human(words);
+    let two = ["word", "--quote", words, "--keep", "D-1", "--decline", "RP-1", "RP-2", "RP-3"];
+    assert!(no(r.fx.bf(&two)).contains("RP-2 RP-3"));
+    r.fx.must(&["word", "--quote", words, "--decline", "RP-1", "RP-2", "RP-3"]);
+    for id in ["RP-1", "RP-2", "RP-3"] {
+        assert!(r.row(id).is_none(), "{id}");
+    }
+}
+
+/// The human changed the file by hand between two turns. The refusal calls that no text of the session, and the file keeps it.
+#[test]
+fn a_refused_ask_says_of_a_change_by_hand_that_it_stays() {
+    let r = three_proposed();
+    let by_hand = "- Run the tests before each push.\n- My own rule.\n";
+    r.by_hand(RULES_OF, by_hand);
+    r.fx.human("I do not want RP-2.");
+    let said = no(ask(&r, &["--rule", RULES_OF], "I do not want RP-2."));
+    let id = r.row("RC-").unwrap()["id"].as_str().unwrap().to_string();
+    for part in ["was there before this turn", "do not take it out", id.as_str()] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    assert!(!said.contains("What this turn wrote still stands"), "{said}");
+    r.ends();
+    assert_eq!(r.read(RULES_OF), by_hand);
+    // More written in the turn goes, and the edit by hand is there again.
+    r.starts();
+    r.write(RULES_OF, &format!("{by_hand}- Names are lower case.\n"));
+    let said = no(ask(&r, &["--rule", RULES_OF], "I do not want RP-2."));
+    assert!(said.contains("Leave an edit that was there before the turn"), "{said}");
+    r.ends();
+    assert_eq!(r.read(RULES_OF), by_hand);
+}
+
+/// Words behind an option that takes none were passed over without a word.
+#[test]
+fn words_behind_no_option_are_refused() {
+    let r = judged();
+    r.fx.human("I am away now.");
+    let said = no(r.fx.bf(&["word", "--quote", "I am away now.", "--absent", "now"]));
+    assert!(said.contains("`now` stands behind no option"), "{said}");
+}

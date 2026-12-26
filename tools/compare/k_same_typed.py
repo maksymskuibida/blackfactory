@@ -17,6 +17,7 @@ What happens while one command runs is tested in the engine, in `context/caller/
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 import time
@@ -83,12 +84,6 @@ def main():
         world = World(at, c.old)
         world.now = int(time.time()) + 24 * 3600
         world.begin()
-        policy = world.root / "factory/policy.toml"
-        text = policy.read_text()
-        root = 'transcript_root = "~/.claude/projects"'
-        if root not in text:
-            sys.exit("the policy names no folder of transcripts to put another one in for")
-        policy.write_text(text.replace(root, 'transcript_root = "%s"' % (at / "transcripts")))
         world.human("I also want a second tool that counts.")
         world.must("intent", "new", "other", "--quote", "I also want a second tool that counts.")
         for session, intent in ((World.MAIN, "main"), (OTHER, "other")):
@@ -96,6 +91,8 @@ def main():
             world.must("intent", "use", intent, "--quote", "Use intent %s." % intent, session=session)
         world.must("gate", "open", "design-1", "--kind", "design")
         world.must("page", "set", "gate-design-1", "https://pages.example.invalid/1")
+        # The stories write the rows themselves.
+        shutil.rmtree(world.transcripts)
         start = c.work / ("start-%d" % k)
         copy_tree(at, start)
         return at, start, world.now

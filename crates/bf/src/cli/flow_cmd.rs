@@ -43,6 +43,34 @@ fn ids(args: &Args, flag: &str) -> Vec<String> {
         .collect()
 }
 
+/// The flags of `bf word` that take ids.
+const OF_IDS: [&str; 5] = ["change", "keep", "decline", "redo", "except"];
+
+/// The ids behind the one flag that takes some, with those that follow it after a space: "--decline RP-1 RP-2" names both. With two
+/// such flags nobody can tell whose they are.
+fn with_spaced_ids(args: &Args) -> R<Args> {
+    let mut args = args.clone();
+    let spaced: Vec<String> = args.pos.drain(1..).collect();
+    let used: Vec<&str> = OF_IDS
+        .into_iter()
+        .filter(|f| args.multi.contains_key(*f))
+        .collect();
+    match (spaced.is_empty(), &used[..]) {
+        (true, _) => {}
+        (false, [flag]) => args
+            .multi
+            .entry(flag.to_string())
+            .or_default()
+            .extend(spaced),
+        (false, _) => {
+            let of = [("words", spaced.join(" "))];
+            let of = of.each_ref().map(|(k, v)| (*k, v.as_str()));
+            return Err(from_key("flowcmd.word.loose", &of));
+        }
+    }
+    Ok(args)
+}
+
 fn quote_of(args: &Args) -> R<String> {
     Ok(args.need("quote", "word")?.to_string())
 }
@@ -72,16 +100,33 @@ fn record_word(args: &Args, cx: &mut Cx, w: &WordIn) -> R<()> {
     let acts: Vec<Value> = done.acts.iter().map(act_json).collect();
     let mut value = json!({"turn": done.turn, "acts": acts, "reminder": done.reminder, "records": folder(cx.project())});
     said::put(&mut value, &done.said);
+    if !done.closed.is_empty() {
+        let row = |(id, line): &(String, String)| json!({"id": id, "what": line});
+        value["closed"] = done.closed.iter().map(row).collect();
+    }
     if let Some(d) = &done.outdated {
         value["outdated"] = json!(said::outdated_words(d));
     }
+    let gate = w.gate.as_ref().filter(|_| done.outdated.is_none());
+    let moved = match gate {
+        Some((gate, _)) => {
+            let log = cx.log_lines()?;
+            crate::flowcmd::on_commit::moved_since(cx.project(), &log, gate)
+        }
+        None => Vec::new(),
+    };
+    if !moved.is_empty() {
+        value["trunk_moved"] = json!(moved);
+    }
     out(args, &value, || {
-        with_folder(cx.project(), word::done_text(&done))
+        let text = [vec![word::done_text(&done)], moved].concat();
+        with_folder(cx.project(), text.join("\n"))
     });
     Ok(())
 }
 
 pub(crate) fn cmd_word(args: &Args, make_cx: &MakeCx) -> R<()> {
+    let args = &with_spaced_ids(args)?;
     let mut cx = checked(args, make_cx)?;
     record_word(args, &mut cx, &word_in(args)?)
 }
@@ -93,6 +138,7 @@ fn word_in(args: &Args) -> R<WordIn> {
         .flag("gate")
         .map(|g| (g.to_string(), ids(args, "except")));
     Ok(WordIn {
+        turn_down: None,
         quote: quote_of(args)?,
         gate,
         changes: ids(args, "change"),
@@ -126,7 +172,8 @@ pub(crate) fn cmd_gate(args: &Args, make_cx: &MakeCx) -> R<()> {
                 .is_some()
                 .then_some(&order as crate::flowcmd::moved::Arrange);
             let dirs = super::verify::dirs(args);
-            let o = gate::open_with(&mut cx, name, kind, files, &dirs, order)?;
+            let jobs = |on: &[&_]| crate::around::job_work::for_a_gate(&p, on);
+            let o = gate::open_with(&mut cx, name, kind, files, &dirs, order, Some(&jobs))?;
             out(
                 args,
                 &json!({
@@ -137,6 +184,7 @@ pub(crate) fn cmd_gate(args: &Args, make_cx: &MakeCx) -> R<()> {
                     "data_md": o.data_md.display().to_string(),
                     "data_json": o.data_json.display().to_string(),
                     "records": o.records.display().to_string(),
+                    "about": o.about,
                 }),
                 || {
                     let mut text = gate::opened_text(&o);

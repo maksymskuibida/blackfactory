@@ -70,11 +70,49 @@ impl Content {
 /// before is gone from the list. That line puts no text in front of the human.
 pub type Shown = (Id, Option<Fp>, Option<Fp>);
 
+/// What made a message a no to the page of a gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoWhy {
+    /// It asks for a change to the page.
+    Change,
+    /// It holds its yes back with a word of refusal or of putting off.
+    HeldBack,
+    /// It is a question.
+    Question,
+    /// It came after a yes that was not recorded yet, and takes that yes back.
+    TakenBack,
+}
+
+impl NoWhy {
+    /// The word in the log and at the end of the keys of the strings.
+    pub fn word(self) -> &'static str {
+        match self {
+            NoWhy::Change => "change",
+            NoWhy::HeldBack => "held_back",
+            NoWhy::Question => "question",
+            NoWhy::TakenBack => "taken_back",
+        }
+    }
+
+    pub fn of_word(word: &str) -> Option<NoWhy> {
+        let all = [
+            NoWhy::Change,
+            NoWhy::HeldBack,
+            NoWhy::Question,
+            NoWhy::TakenBack,
+        ];
+        all.into_iter().find(|w| w.word() == word)
+    }
+}
+
 /// What one turn of the human carried.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
     /// Approve the gate's snapshot, except the named promises.
     ApproveGate { gate: String, except: Vec<Id> },
+    /// Say no to a gate, because the message asks for a change to its page. No yes from before it covers the gate or a change
+    /// of one of its promises.
+    TurnDown { gate: String, why: NoWhy },
     /// Approve changes by id: the fingerprint the human covered, or `None` for a removal.
     ApproveChanges { items: Vec<(Id, Option<Fp>)> },
     /// The open list was seen. It means Keep for every entry that a list or a page had shown before the message

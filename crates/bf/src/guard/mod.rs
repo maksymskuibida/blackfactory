@@ -78,6 +78,23 @@ pub fn decide(input: &Value, table: &Value) -> Decision {
     told(judge(input, table))
 }
 
+/// Why the engine may not run a command that it was given to run itself: the "no" that the guard has for the same
+/// command in a call of the shell, in the folder it would run in. The guard sees no such command, because it stands in a
+/// log. None when nothing forbids it.
+pub fn no_to(p: &crate::store::Project, argv: &[String], dir: &std::path::Path) -> Option<String> {
+    let line: Vec<String> = argv
+        .iter()
+        .map(|w| crate::evidence::shell_quote(w))
+        .collect();
+    let call = serde_json::json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": line.join(" ")},
+        "cwd": dir.to_string_lossy(),
+    });
+    let table = table::of_project(p);
+    judge(&call, &table).err().map(|no| no.refusal().because)
+}
+
 fn judge(input: &Value, table: &Value) -> Result<(), No> {
     crate::loadstats::bump(crate::loadstats::Kind::GuardParses, 1);
     let tool = input["tool_name"].as_str().unwrap_or("");

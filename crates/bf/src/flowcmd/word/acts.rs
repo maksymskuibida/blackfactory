@@ -170,6 +170,12 @@ pub(super) fn acts_of(w: &WordIn, st: &Standing, g: &Gathered, unsealed: &[Strin
         let said = |id: &String| approve.iter().chain(&redo_changes).any(|c| &c.id == id);
         acts.extend(gate_acts(gate, except, st, g, &entries, said)?);
     }
+    if let Some((gate, why)) = &w.turn_down {
+        acts.push(Act::TurnDown {
+            gate: gate.clone(),
+            why: *why,
+        });
+    }
     if !approve.is_empty() {
         let never: Vec<String> = approve
             .iter()
@@ -258,7 +264,9 @@ pub(super) fn settles(acts: &[Act]) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     for a in acts {
         match a {
-            Act::ApproveGate { gate, .. } => out.push(vec![gate.clone()]),
+            Act::ApproveGate { gate, .. } | Act::TurnDown { gate, .. } => {
+                out.push(vec![gate.clone()])
+            }
             Act::ApproveChanges { items } | Act::RedoChanges { items } => {
                 out.extend(items.iter().map(|(id, _)| id_forms(id)));
             }

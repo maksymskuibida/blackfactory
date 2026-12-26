@@ -13,10 +13,12 @@
 //! - [`once`] stops a sync that would send a receipt or a piece of evidence that was changed since it was written.
 //! - `taken` tells whether the human took a log that no longer begins with what it held.
 //! - [`witness`] tells from the history of the remote's state branch whether a log was cut.
+//! - [`back`] is the way to the state branch for a text that is not about a sync.
 //! - [`leave`] is the way off a branch: what stays behind on it, and the commands that work in this clone.
 //! - [`notice`] is what is said before a tool call that starts a session on another machine, and before the
 //!   first push of the factory's state to a remote.
 
+pub mod back;
 pub mod compare;
 pub mod join;
 pub mod leave;
@@ -32,5 +34,6 @@ pub mod waiting;
 
 pub use crate::history::witness;
 pub use crate::project::factory::{
-    any_remote, behind_a_copy, copy_first, is_branch_name, shown_dir, shown_name, Factory, Upstream,
+    any_remote, behind_a_copy, copy_first, is_branch_name, remotes, shown_dir, shown_name, Factory,
+    Upstream,
 };

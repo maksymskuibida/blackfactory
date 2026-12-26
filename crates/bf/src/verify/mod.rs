@@ -5,6 +5,7 @@
 pub mod abandon;
 pub mod brief;
 pub mod checkout;
+pub mod checks;
 pub use crate::facts::content;
 pub mod kept;
 pub mod proof;

@@ -316,12 +316,7 @@ fn seal_the_refused(
         return Err(from_key("rebuild.refuse.nothing", &[]));
     }
     on_the_state_branch(p)?;
-    if let witness::Standing::NotFetched(command, push) = witness::standing(p)? {
-        return Err(from_key(
-            "rebuild.refuse.fetch",
-            &[("command", &command), ("push", &push)],
-        ));
-    }
+    the_state_is_fetched(p)?;
     let all = std::iter::once((p.clone(), Place::Workspace));
     let all = all.chain(intents(p).into_iter().map(|q| (q, Place::Intent)));
     let (mut here, mut refused, mut problems) = (Vec::new(), Vec::new(), Vec::new());
@@ -385,6 +380,7 @@ fn seal_the_refused(
     }
     stop_here("note")?;
     let (mut logs, mut events, mut damaged) = (Vec::new(), 0, 0);
+    let mut checks: Vec<String> = Vec::new();
     // Those that an earlier try with the same words sealed before it was cut off.
     for (q, place) in &sealed {
         logs.push(layout_name(p, &place.log_path(q)));
@@ -401,13 +397,16 @@ fn seal_the_refused(
         logs.push(layout_name(p, &path));
         events += taken.events;
         damaged += taken.damaged.len();
+        checks.extend(taken.checks);
         if place == Place::Workspace {
             out["hooks_ended"] = json!(taken.ended);
             out["rules_taken"] = json!(taken.rules);
+            out["rules_later"] = json!(taken.rules_later);
         }
     }
     out["logs"] = json!(logs);
     out["events"] = json!(events);
+    out["checks_ended"] = json!(checks);
     out["problems"] = json!(problems);
     out[events::DAMAGED] = json!(damaged);
     Ok(())
@@ -534,12 +533,7 @@ fn held(p: &Project, no: &mut WhyNot) -> R<Option<Done>> {
     }
     // Everything is read and checked before the first file is written.
     on_the_state_branch(p)?;
-    if let witness::Standing::NotFetched(command, push) = witness::standing(p)? {
-        return Err(from_key(
-            "rebuild.refuse.fetch",
-            &[("command", &command), ("push", &push)],
-        ));
-    }
+    the_state_is_fetched(p)?;
     let mut asked = Asked::default();
     let workspace = checked(p, Place::Workspace, &mut asked, no)?;
     let mut lines = Lines::default();
@@ -577,6 +571,24 @@ fn held(p: &Project, no: &mut WhyNot) -> R<Option<Done>> {
     written.map(Some)
 }
 
+/// The "no" when this clone holds no copy of the remote's state branch. With several remotes, of which the branch tracks
+/// none, it asks which one: a fork may be among them.
+fn the_state_is_fetched(p: &Project) -> R<()> {
+    let witness::Standing::NotFetched(command, push) = witness::standing(p)? else {
+        return Ok(());
+    };
+    let branch = p.config.state_branch.trim();
+    let ways = crate::remote::leave::each_remote(p, branch)?;
+    if ways.is_empty() {
+        return Err(from_key(
+            "rebuild.refuse.fetch",
+            &[("command", &command), ("push", &push)],
+        ));
+    }
+    let of = [("branch", branch), ("ways", &*ways.join(" "))];
+    Err(from_key("rebuild.refuse.which_remote", &of))
+}
+
 /// The "no" when the configuration names another state branch than the newest sealed line about it. The history of the
 /// branch is the witness of the logs, so who can name another one can name one where they were always short.
 fn on_the_state_branch(p: &Project) -> R<()> {
@@ -589,14 +601,14 @@ fn on_the_state_branch(p: &Project) -> R<()> {
                 _ => "rebuild.refuse.branch",
             };
             use crate::remote::shown_name;
-            let remote = shown_name(&witness::remote_name(p));
+            let remote = shown_name(&witness::remote_to_push(p, sealed)?);
             // A name that git does not take as one is in no command.
             if !now.is_empty() && !witness::is_branch_name(p, now) {
                 let of = [("name", now), ("sealed", sealed)];
                 return Err(from_key("rebuild.refuse.branch_name", &of));
             }
             // The way back leaves this branch, and what was committed on it stays there.
-            let way = crate::remote::leave::to(p, sealed, false)?;
+            let way = crate::remote::back::to(p, sealed)?;
             let left = way.at_the_end();
             let of = [
                 ("left", left.as_str()),

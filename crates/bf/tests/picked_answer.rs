@@ -197,9 +197,9 @@ fn the_question_adds_no_name_and_no_yes_to_the_answer() {
     let (o, _) = pick("Do you approve the plan with the changes to N-1 and N-2?", "Yes", &gate);
     assert_eq!(o.code, 0, "{}", o.all());
     let leaves_out = ["--gate", "plan", "--except", "N-1"];
-    let (o, _) = pick("Do you approve the plan?", "Yes, but not N-1", &leaves_out);
-    assert_eq!(o.code, 0, "{}", o.all());
-    no("Do you approve the plan?", "Yes, but not N-1", &gate, "word of refusal");
+    for args in [&leaves_out[..], &gate] {
+        no("Do you approve the plan?", "Yes, but not N-1", args, "recorded as a no");
+    }
     let (o, _) = pick("Is the plan not ready yet?", "Yes", &gate);
     assert!(o.all().contains("Caution"), "{}", o.all());
 }

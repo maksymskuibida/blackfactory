@@ -390,7 +390,7 @@ fn a_verification_under_way_keeps_the_final_gate_shut_until_it_is_recorded_or_gi
     fx.must(&["verify", "abandon", "V-2", "--why", "The machine of the verifier is gone."]);
     fx.refused(&["verify", "abandon", "V-2", "--why", "Again."]);
     assert_eq!(bf::verify::tokens::n_of(&p, &second.token), None);
-    fx.refused(&["verify", "run", "--token", &second.token, "x", "--", "true"]);
+    fx.refused(&["verify", "run", "--token", &second.token, "x"]);
 
     // The one before it is the newest again, and the human sees what was given up.
     let o = gate::open(&mut Cx::new(&p), "done", "final", None).unwrap();

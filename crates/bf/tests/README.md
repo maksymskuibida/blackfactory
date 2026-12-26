@@ -36,6 +36,8 @@ cargo test --package=bf            # everything, including documentation tests
 cargo nextest run --package=bf     # everything except documentation tests, faster
 ```
 
+The default suite takes about 7 minutes on 4 cores, not counting the build.
+
 Install nextest once with `cargo install cargo-nextest --locked` (or a prebuilt binary from
 https://nexte.st). Settings are in `.config/nextest.toml`; CI builds the test program once, packs it
 with `cargo nextest archive` and runs the packed program in separate jobs: the default suite (`--profile ci`), the timing tests (`--profile timing`, on a release archive)

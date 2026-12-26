@@ -20,7 +20,7 @@
 "events.take.no_phrase.because" = "the human's whole message is none of the sentences that take a log, for example \"{phrase}\": {message}"
 "events.take.no_phrase.do_this.1" = "Leave the log as it is. Tell the human what is wrong with it. When they want it taken, they write this and nothing else: {phrase}"
 "events.take.no_phrase.do_this.2" = "Then run `bf head accept` and quote their message as they typed it."
-"events.take.no_phrase.do_this.3" = "The sentences stand in `taking_words` in the policy file, where the human can add those of another language. On a machine that is not made from the log yet only the English ones count."
+"events.take.no_phrase.do_this.3" = "The sentences stand in `taking_words` in the policy file, where the human can add those of another language. An added one counts once that change is accepted on the human's words, and `bf doctor` names the list until then. On a machine that is not made from the log yet only the English ones count."
 "events.take.no_phrase.worked_when" = "The command says that the log was taken."
 "events.take.all_wrong" = "Everything that is wrong with the logs here, and what goes when they are taken as they stand: {all}. Tell the human all of it before they decide."
 "events.take.lines.show" = "`sed -n '{lines}' {log}` in the project's folder prints the lines that cannot be read, and anybody who may push can have written them"
@@ -75,6 +75,7 @@
 "lock.order.worked_when" = "The command takes its locks in the order and runs."
 
 # One line of `bf log --verify --all`: a log's place and its result.
+"cli.log.verify.no_workspace" = "There is no workspace log yet."
 "cli.log.verify.place" = "{place}: {result}"
 
 # The steps a refusal after a lock wait names.

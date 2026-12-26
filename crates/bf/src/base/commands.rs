@@ -333,6 +333,17 @@ pub static ROWS: &[Row] = &[
         .pass(PassKind::ToolOfItsLine),
     row("duty", &["run", "prove"]).pass(PassKind::ToolOfItsLine),
     row("duty", &[]),
+    // The checks a verification may run. The main session alone registers one, and a verifier asks for one with its token.
+    row("check", &["add", "drop", "decline"])
+        .work()
+        .sealed()
+        .pass(PassKind::Tool),
+    row("check", &["ask"])
+        .work()
+        .sealed()
+        .takes_a_token()
+        .pass(PassKind::Tool),
+    row("check", &[]),
     row("job", &["handback"]).pass(PassKind::Tool),
     row("job", &[]),
     row("watch", &[]).pass(PassKind::Tool),
@@ -528,9 +539,10 @@ pub fn needs_no_intent(args: &Args) -> bool {
     !row_for(args).needs_an_intent
 }
 
-/// `bf log` of no intent is the workspace's log; the forms that read an intent's own log need one.
+/// `bf log` of no intent is the workspace's log, and `--verify` checks that one there. One event in full is read from an
+/// intent's own log, so that form needs one.
 pub fn reads_an_intents_log(args: &Args) -> bool {
-    row_for(args).word == "log" && (args.has("whole") || (args.has("verify") && !args.has("all")))
+    row_for(args).word == "log" && args.has("whole")
 }
 
 /// Whether the command has an answer of its own for a session that works on no intent.

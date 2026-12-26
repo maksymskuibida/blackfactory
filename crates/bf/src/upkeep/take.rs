@@ -7,9 +7,9 @@ use crate::events::hooklog;
 use crate::log::append::{Event, Scope};
 use crate::log::damage::is_short;
 use crate::log::load::{load_log, load_log_at, load_log_unlocked, load_whole, Log};
-use crate::log::seals::chain_again;
+use crate::log::seals::{chain_again, Seals};
 use crate::log::taking::{
-    damaged_lines, settled, settled_log, DAMAGED, REPLACED, REPLACED_AT, TAKING, UNSEALED,
+    damaged_lines, settled, settled_log, Settled, DAMAGED, REPLACED, REPLACED_AT, TAKING, UNSEALED,
 };
 use crate::project::head::{lock_repos, write_head, write_head_at, write_note_accepted};
 use crate::refusal::R;
@@ -166,8 +166,11 @@ pub fn accept_head(cx: &Cx, quote: &str) -> R<Value> {
             .filter(|l| !damaged.contains(l))
             .collect::<Vec<_>>(),
     );
-    let (settled_events, unsealed) = settled(p, Place::Intent, &key, &log.events)?;
-    log.events = settled_events;
+    let taken = settled(p, Place::Intent, &key, &log.events)?;
+    let (checks, ends) = checks_unproven(&taken);
+    let unsealed = taken.taken_out;
+    log.events = taken.events;
+    add_lines(p, Place::Intent, &mut log, ends);
     if !(damaged.is_empty() && unsealed.is_empty()) {
         crate::project::kept::keep_whole(p, &Place::Intent.log_path(p))?;
     }
@@ -209,7 +212,9 @@ pub fn accept_head(cx: &Cx, quote: &str) -> R<Value> {
         "events": log.events.len() + 1, "event": ev["seq"],
         "workspace_events": workspace.as_ref().map(|w| w.events),
         DAMAGED: damaged.len(),
+        "checks_ended": checks,
         "rules_taken": workspace.as_ref().map(|w| w.rules.clone()).unwrap_or_default(),
+        "rules_later": workspace.as_ref().map(|w| w.rules_later.clone()).unwrap_or_default(),
         "hooks_ended": workspace.map(|w| w.ended).unwrap_or_default()}),
     )
 }
@@ -236,7 +241,9 @@ pub fn accept_workspace_log(cx: &Cx, quote: &str) -> R<Value> {
         problem,
         ended,
         rules,
+        rules_later,
         damaged,
+        ..
     } = {
         // The words lie in the log before it is sealed anew.
         write_waiting(p, Place::Workspace)?;
@@ -253,7 +260,7 @@ pub fn accept_workspace_log(cx: &Cx, quote: &str) -> R<Value> {
     Ok(
         json!({"accepted": true, "problems": faults.iter().map(told::Fault::text).collect::<Vec<_>>(),
         "workspace_events": events, "hooks_ended": ended,
-        DAMAGED: damaged.len(), "rules_taken": rules}),
+        DAMAGED: damaged.len(), "rules_taken": rules, "rules_later": rules_later}),
     )
 }
 
@@ -265,8 +272,12 @@ pub(crate) struct TakenLog {
     problem: String,
     /// The entries of the hook table that were ended, each with what it ran.
     pub(crate) ended: Vec<String>,
+    /// The checks and the commands of duties that were ended, each with what it ran.
+    pub(crate) checks: Vec<String>,
     /// The rule files whose accepted text this machine's key had not sealed.
     pub(crate) rules: Vec<String>,
+    /// Those that only a turn on the state branch brings on the human's list.
+    pub(crate) rules_later: Vec<String>,
     /// The text of each line that could not be read.
     pub(crate) damaged: Vec<String>,
 }
@@ -333,6 +344,45 @@ fn accept_workspace(p: &Project, key: &str, told: Option<String>) -> R<Option<Ta
     Ok(Some(taken))
 }
 
+/// The checks and the commands of duties that this machine's key did not seal, in words, and the lines that end them. The
+/// taking gives every line a seal, and that alone lets nothing run. They are read from the log as the taking leaves it: a
+/// line that it takes out ends nothing, and one that had no number has one.
+fn checks_unproven(taken: &Settled) -> (Vec<String>, Vec<(String, Value)>) {
+    let why = strings::t("checks.why.unproven", &[]);
+    crate::state::checks::unproven(&taken.events, &taken.held, &why)
+}
+
+/// Take over what one look at the hook table found: what it says, and its lines but for those about an entry that `more`
+/// ends already.
+fn add_new(
+    said: &mut Vec<String>,
+    more: &mut Vec<(String, Value)>,
+    (names, lines): (Vec<String>, Vec<(String, Value)>),
+) {
+    for name in names {
+        if !said.contains(&name) {
+            said.push(name);
+        }
+    }
+    for (kind, line) in lines {
+        if !more.iter().any(|(_, l)| l["id"] == line["id"]) {
+            more.push((kind, line));
+        }
+    }
+}
+
+/// Put lines behind a log that is sealed anew.
+fn add_lines(p: &Project, place: Place, log: &mut Log, more: Vec<(String, Value)>) {
+    for (kind, mut line) in more {
+        line["kind"] = json!(kind);
+        line["at"] = json!(util::now());
+        if let Some(name) = place.seal_name(p) {
+            line[head::PLACE_KEY] = json!(name);
+        }
+        log.events.push(line);
+    }
+}
+
 /// Seal every line of a log anew under this machine's key, and end it with the lines that say what that did. Gives the
 /// last seal. The lock of the log is held.
 fn seal_log_anew(
@@ -346,12 +396,6 @@ fn seal_log_anew(
 ) -> R<(String, TakenLog)> {
     // An entry that would run something here on the strength of that seal alone is ended in the same write.
     let (mut taken, mut more) = (TakenLog::default(), Vec::new());
-    if place == Place::Workspace {
-        let (ended, ends) = hooklog::unproven(&log.events, key, copy);
-        let (rules, texts) = rulefile::unproven(p, &log.events, key);
-        more.extend(ends.into_iter().chain(texts));
-        (taken.ended, taken.rules) = (ended, rules);
-    }
     // The line that rests on the human's words may lie in another log, so this one says it here.
     let mut line = json!({"events": log.events.len(), "problem": problem});
     join_fields(&mut line, replaced_by(p, place, log, was_told));
@@ -362,20 +406,35 @@ fn seal_log_anew(
     if !taken.damaged.is_empty() {
         line[DAMAGED] = json!(taken.damaged);
     }
-    let (events, unsealed) = settled(p, place, key, &log.events)?;
-    log.events = events;
+    let settled = settled(p, place, key, &log.events)?;
+    if place == Place::Workspace {
+        // The log as it lay names what the human saw in it, also where the taking takes the line out.
+        let mut seals = Seals::new(key);
+        let held = log.events.iter().filter(|e| seals.hold(e));
+        let held: Vec<u64> = held.filter_map(|e| e["seq"].as_u64()).collect();
+        // The log as the taking leaves it: a line that it takes out has ended nothing there.
+        let lay = (log.events.as_slice(), held.as_slice());
+        let left = (settled.events.as_slice(), settled.held.as_slice());
+        for (events, held) in [lay, left] {
+            let hooks = hooklog::unproven(events, held, copy);
+            add_new(&mut taken.ended, &mut more, hooks);
+        }
+        let rules = rulefile::unproven(p, lay, left);
+        (taken.rules, taken.rules_later) = (rules.named, rules.later);
+        more.extend(rules.lines);
+    }
+    if place == Place::Intent {
+        let (ended, ends) = checks_unproven(&settled);
+        more.extend(ends);
+        taken.checks = ended;
+    }
+    let unsealed = settled.taken_out;
+    log.events = settled.events;
     if !unsealed.is_empty() {
         line[UNSEALED] = json!(unsealed);
     }
     more.push(("head.accept".to_string(), line));
-    for (kind, mut line) in more {
-        line["kind"] = json!(kind);
-        line["at"] = json!(util::now());
-        if let Some(name) = place.seal_name(p) {
-            line[head::PLACE_KEY] = json!(name);
-        }
-        log.events.push(line);
-    }
+    add_lines(p, place, log, more);
     if !(taken.damaged.is_empty() && unsealed.is_empty()) {
         crate::project::kept::keep_whole(p, &place.log_path(p))?;
     }

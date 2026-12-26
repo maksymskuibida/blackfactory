@@ -69,6 +69,23 @@ fn load_table(loc: &Loc) -> Result<Value, String> {
     Ok(table)
 }
 
+/// The table for a command that the engine runs itself. One that does not verify is not read: its place takes what the
+/// project says of itself.
+pub(super) fn of_project(p: &crate::store::Project) -> Value {
+    let loc = Loc {
+        dir: p.root.clone(),
+        table_text: fs::read_to_string(p.guard_path()).ok(),
+        has_factory: true,
+    };
+    load_table(&loc).unwrap_or_else(|_| {
+        let repos = p.repos.iter();
+        let repos: Vec<Value> = repos
+            .map(|r| json!({"name": r.name, "path": r.path.to_string_lossy()}))
+            .collect();
+        json!({"root": p.root.to_string_lossy(), "state_dir": p.state_dir_resolved(), "repos": repos})
+    })
+}
+
 /// The table as the rules of the one flow read it: what it closes is the fixed list above for the runs
 /// that lie on the disk now, whichever engine wrote the table, and it knows no working copy and no
 /// repository of its own to fence.

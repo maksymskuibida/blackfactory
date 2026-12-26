@@ -34,7 +34,7 @@ use crate::events;
 use crate::refusal::R;
 pub(crate) use crate::state::rulefiles::accepted_line;
 pub use crate::state::rulefiles::{copy as quick, layer, sha_of, watch};
-pub use crate::store::accepted::{asked_settings, settings_text};
+pub use crate::store::accepted::{asked_settings, asked_words, settings_text};
 use crate::store::{layout, Project};
 use std::fs;
 

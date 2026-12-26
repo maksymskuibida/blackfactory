@@ -1,15 +1,24 @@
 //! What a sync did, in words: for the command and for the end of a turn.
 
 use super::shown_dir;
-use super::sync::Report;
+use super::sync::{Kept, Report};
 use crate::strings::t;
 
 /// What a join changed, and what became of the waiting branches: the lines a sync at the end of a turn says too.
 pub(crate) fn news_of(r: &Report) -> Vec<String> {
     let mut lines = Vec::new();
+    if let Some(commit) = &r.used {
+        let of = [("branch", r.branch.as_str()), ("commit", commit)];
+        lines.push(t("sync.used", &of));
+    }
     if let Some(now) = &r.beside {
         let of = [("now", now.as_str()), ("branch", &r.branch)];
         lines.push(t("sync.beside", &of));
+        if !r.blocked.is_empty() {
+            let files = r.blocked.join(", ");
+            let of = [("branch", r.branch.as_str()), ("files", &files)];
+            lines.push(t("sync.blocked", &of));
+        }
         if !r.stays.is_empty() {
             let files = r.stays.join(", ");
             let of = [of[0], of[1], ("files", &files)];
@@ -49,8 +58,12 @@ pub(crate) fn news_of(r: &Report) -> Vec<String> {
     for (branch, kept) in &r.taken {
         lines.push(match kept {
             None => t("join.taken", &[("branch", branch)]),
-            Some(why) => t("join.taken_kept", &[("branch", branch), ("why", why)]),
+            Some(Kept::Refused) => t("join.taken.refused", &[("branch", branch)]),
+            Some(Kept::Moved) => t("join.taken.moved", &[("branch", branch)]),
         });
+    }
+    for branch in &r.cleared {
+        lines.push(t("join.cleared", &[("branch", branch)]));
     }
     for (branch, why) in &r.skipped {
         lines.push(t("join.skipped", &[("branch", branch), ("why", why)]));

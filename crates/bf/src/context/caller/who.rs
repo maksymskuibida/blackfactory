@@ -52,19 +52,20 @@ enum First {
 /// anybody. `marked` says of a recorded message whether the transcript names another session as its sender: the hook
 /// runs before that row is written.
 fn first_sender(lines: &[Value], session: &str, marked: &dyn Fn(&Value) -> bool) -> First {
-    let sent: Vec<(&str, &Value, bool)> = lines
-        .iter()
-        .filter_map(|l| Some((at(l), l, sent_by_another(l, session)?)))
-        .filter(|(_, l, by_session)| *by_session || l["kind"] == "human.turn")
-        .collect();
-    let Some(first) = sent.iter().map(|(at, ..)| *at).min() else {
-        return First::Unknown;
-    };
-    let mut firsts = sent.iter().filter(|(at, ..)| *at == first);
-    match firsts.any(|(_, l, by_session)| *by_session || marked(l)) {
-        true => First::Session,
-        false => First::Human,
+    let of_session = |l| Some((at(l), l, sent_by_another(l, session)?));
+    let mut sent: Vec<(&str, &Value, bool)> = lines.iter().filter_map(of_session).collect();
+    sent.sort_by_key(|(at, ..)| *at);
+    for same_time in sent.chunk_by(|a, b| a.0 == b.0) {
+        // The words that start a session can read as a notification of the harness, so the transcript is asked of those too.
+        let by_session = |(_, l, by): &(&str, &Value, bool)| *by || marked(l);
+        if same_time.iter().any(by_session) {
+            return First::Session;
+        }
+        if same_time.iter().any(|(_, l, _)| l["kind"] == "human.turn") {
+            return First::Human;
+        }
     }
+    First::Unknown
 }
 
 fn at(line: &Value) -> &str {
@@ -208,6 +209,24 @@ mod tests {
 
     fn started_by_another(lines: &[Value], session: &str, marked: &dyn Fn(&Value) -> bool) -> bool {
         first_sender(lines, session, marked) == First::Session
+    }
+
+    #[test]
+    fn a_first_text_that_reads_as_a_notification_is_asked_of_the_transcript_too() {
+        let line = |kind: &str, at: &str| serde_json::json!({"kind": kind, "at": at, "session": "w", "text": "<task-notification>\nBuild it.\n</task-notification>"});
+        let (first, later) = (line("human.turn.rejected", "1"), line("human.turn", "2"));
+        let seed = |l: &Value| l["at"] == "1";
+        assert!(started_by_another(
+            &[later.clone(), first.clone()],
+            "w",
+            &seed
+        ));
+        assert!(!started_by_another(&[first, later.clone()], "w", &|_| {
+            false
+        }));
+        // Once the human wrote, no later text changes who started the session.
+        let sent = line("human.turn.rejected", "3");
+        assert!(!started_by_another(&[later, sent], "w", &|l| l["at"] == "3"));
     }
 
     /// An entry that `by` wrote, as the guard named it, or nobody for a slash alone.

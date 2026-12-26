@@ -282,7 +282,10 @@ pub fn take_off(said: &Said, rule: &Rule) -> Result<(), No> {
     if !touched.iter().any(|s| beside(s, &removal).0) {
         return Err(No::NoOff);
     }
-    if all.iter().any(|s| beside(s, &removal).1) {
+    // A word that the project took out of its list may not hide that the message takes another rule off.
+    let every = [said.removal, &crate::policy::default_removal()].concat();
+    let every = Removal::of(&every);
+    if all.iter().any(|s| beside(s, &every).1) {
         return Err(No::Other);
     }
     Ok(())

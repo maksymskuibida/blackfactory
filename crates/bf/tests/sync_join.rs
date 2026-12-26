@@ -279,6 +279,11 @@ impl Machine<'_> {
         self.must(&["gate", "open", name, "--kind", kind]);
         self.must(&["page", "set", &format!("gate-{name}"), "https://example.com/x"]);
     }
+    /// The data of the page of a gate, as it was opened last.
+    fn page_of(&self, gate: &str) -> String {
+        let data = self.project().layout.intent_git().join(format!("data/gate-{gate}.json"));
+        fs::read_to_string(data).unwrap()
+    }
     fn approve(&self, gate: &str) {
         self.human(&format!("Yes, I approve the {gate}."));
         let quote = format!("I approve the {gate}");
@@ -541,6 +546,29 @@ fn a_moved_final_approval_does_not_finish() {
     assert!(why.elsewhere);
     // The rest of the word counts: it covers the entry the page showed, and not the one from elsewhere.
     assert_eq!(st.open_list, [bf::flow::decide::Open::Entry("D-2".into())]);
+    c.gate("done", "final");
+    assert!(c.page_of("done").contains(YES_FROM_ELSEWHERE), "{}", c.page_of("done"));
+}
+
+const YES_FROM_ELSEWHERE: &str = "your last yes on this gate does not count. The reason at that time: a sync brought lines of another machine";
+
+#[test]
+fn the_page_after_a_moved_yes_to_an_older_opening_says_why_it_does_not_count() {
+    let n = net();
+    let a = n.first();
+    a.gate("plan", "design");
+    a.sync();
+    let b = n.machine("b");
+    a.gate("plan", "design");
+    a.sync();
+    b.approve("plan");
+    b.sync();
+    assert!(!b.standing().design_approved);
+    b.gate("plan", "design");
+    assert!(b.page_of("plan").contains(YES_FROM_ELSEWHERE), "{}", b.page_of("plan"));
+    b.approve("plan");
+    b.gate("plan", "design");
+    assert!(!b.page_of("plan").contains("Not approved yet"));
 }
 
 #[test]
@@ -740,7 +768,8 @@ fn a_cloud_key_machine_puts_its_id_into_the_name_of_a_receipt() {
         let started = m.seen(None, &["verify", "start", "--json"]).json();
         let token = started["token"].as_str().unwrap().to_string();
         let agent = Some(("verifier-1", "verifier"));
-        m.seen(agent, &["verify", "run", "--token", &token, "works", "--", "true"]);
+        m.seen(None, &["check", "add", "works", "--why", "x", "--", "true"]);
+        m.seen(agent, &["verify", "run", "--token", &token, "works"]);
         let mut names: Vec<String> = fs::read_dir(m.project().receipts_dir())
             .unwrap()
             .flatten()
@@ -872,7 +901,7 @@ fn a_waiting_branch_that_moved_is_not_deleted() {
         fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
         let said = a.sync();
         assert_eq!(said["taken"][0]["branch"], branch.as_str());
-        assert!(said["taken"][0]["kept"].is_string(), "{said}");
+        assert_eq!(said["taken"][0]["kept"], "moved", "{said}");
         assert!(n.branches().contains(&branch));
         // The next sync takes the rest.
         fs::remove_file(&hook).unwrap();
@@ -881,6 +910,216 @@ fn a_waiting_branch_that_moved_is_not_deleted() {
         assert!(!n.branches().contains(&branch));
         assert!(a.project().records_dir().join("c.md").is_file());
     }
+}
+
+#[cfg(unix)]
+impl Net {
+    /// The host takes pushes and lets nobody delete a branch, as some do.
+    fn keeps_branches(&self) {
+        self.on_update("case \"$3\" in *[!0]*) ;; *) echo HTTP 403 >&2; exit 1;; esac");
+    }
+    fn on_update(&self, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let path = self.bare().join("hooks/update");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_waiting_branch_that_may_not_be_deleted_is_taken_in_once() {
+    let n = net();
+    let (a, b, c) = (n.first(), n.machine("b"), n.machine("c"));
+    b.write("b.md", "# B\n");
+    b.decided("One table.");
+    b.must(&["sync", "--waiting"]);
+    let branch = n.branches().remove(0);
+    n.keeps_branches();
+    let said = a.must(&["sync"]).all();
+    let line = said.lines().find(|l| l.contains(&branch)).unwrap();
+    assert!(line.contains("Took in") && line.contains("does no harm"), "{said}");
+    assert_eq!(said.matches(&branch).count(), 1, "{said}");
+    for raw in ["403", "remote:", "error:", "rejected", "hook"] {
+        assert!(!said.contains(raw), "{raw}: {said}");
+    }
+    assert_eq!(n.branches(), std::slice::from_ref(&branch));
+
+    // Nothing new came, so no later sync says or sends anything about it, on any machine. The first
+    // sync after the clone may still send the lines on the rule files that it saw.
+    let said = a.must(&["sync"]).all();
+    assert!(!said.contains(&branch), "{said}");
+    let tip = n.tip();
+    for m in [&a, &c, &a] {
+        let said = m.must(&["sync"]).all();
+        assert!(!said.contains(&branch), "{said}");
+        assert_eq!(n.tip(), tip);
+        let look = m.must(&["sync", "--check"]).all();
+        assert!(!look.contains(&branch), "{look}");
+    }
+    a.write("a.md", "# A\n");
+    let said = a.sync();
+    assert_eq!((&said["taken"], &said["cleared"]), (&json!([]), &json!([])), "{said}");
+    let taken = || a.workspace_lines().iter().filter(|l| l["kind"] == "waiting.taken").count();
+    assert_eq!(taken(), 1);
+
+    // What its machine sends there after that is new, and is taken in once too.
+    b.write("more.md", "# More\n");
+    b.must(&["sync", "--waiting"]);
+    let said = a.sync();
+    assert_eq!(said["taken"], json!([{"branch": branch, "kept": "refused"}]));
+    assert!(a.project().records_dir().join("more.md").is_file());
+    assert_eq!(a.sync()["taken"], json!([]));
+    assert_eq!(taken(), 2);
+    a.verifies();
+
+    // A machine that may delete it does.
+    n.open();
+    let said = c.sync();
+    assert_eq!((&said["taken"], &said["cleared"]), (&json!([]), &json!([branch])), "{said}");
+    assert!(n.branches().is_empty());
+    assert_eq!(a.text().matches("One table.").count(), 1);
+}
+
+/// A machine sends its commits to its own waiting branch, and to the state branch later, after a rebase. The host lets it
+/// delete nothing, so the branch goes to the commits that are in, and nobody takes the old ones for new.
+#[cfg(unix)]
+#[test]
+fn an_own_waiting_branch_that_may_not_be_deleted_looks_new_to_nobody() {
+    let n = net();
+    let (a, b, r) = (n.first(), n.machine("b"), n.machine("r"));
+    fs::remove_file(r.project().key_path()).unwrap();
+    n.keeps_branches();
+    b.write("b.md", "# B\n");
+    b.decided("One table.");
+    b.must(&["sync", "--waiting"]);
+    let branch = n.branches().remove(0);
+    a.decided("Two tables.");
+    a.write("a.md", "# A\n");
+    git(&a.root, &["add", "-A"]);
+    git(&a.root, &["commit", "-q", "-m", "a"]);
+    git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+    let said = b.must(&["sync"]).all();
+    assert!(!said.contains(&branch) && !said.contains("403"), "{said}");
+    assert_eq!(b.head(), n.tip());
+    assert_eq!(git(&n.bare(), &["rev-parse", &branch]).trim(), n.tip());
+    // The file goes on, so that the old commits would be in conflict with it now.
+    b.write("b.md", "# B, and more\n");
+    b.sync();
+    let tip = n.tip();
+    for m in [&a, &b, &r] {
+        let said = m.must(&["sync"]).all();
+        assert!(!said.contains(&branch), "{said}");
+        assert_eq!(n.tip(), tip);
+    }
+    a.verifies();
+}
+
+/// A commit that is made while a sync talks to the remote was neither checked nor named, so it stays here: not on the
+/// state branch, and not on the own waiting branch that is moved after a refused delete.
+#[cfg(unix)]
+#[test]
+fn a_commit_made_during_a_sync_goes_nowhere() {
+    let n = net();
+    let (a, b) = (n.first(), n.machine("b"));
+    b.write("b.md", "# B\n");
+    b.must(&["sync", "--waiting"]);
+    let branch = n.branches().remove(0);
+    a.write("a.md", "# A\n");
+    git(&a.root, &["add", "-A"]);
+    git(&a.root, &["commit", "-q", "-m", "a"]);
+    git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+    let commit = "echo secret > private.txt && git add private.txt && git commit -q -m private";
+    n.on_update(&format!(
+        "case \"$3\" in *[!0]*) exit 0;; esac\n[ -e {root}/private.txt ] || env -i PATH=\"$PATH\" HOME=/nowhere \\\n\
+         GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@localhost GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x@localhost \\\n\
+         sh -c 'cd {root} && {commit}' >&2\nexit 1",
+        root = b.root.display()
+    ));
+    b.must(&["sync"]);
+    assert!(git(&b.root, &["log", "-1", "--format=%s"]).contains("private"));
+    assert_eq!(git(&n.bare(), &["rev-parse", &branch]).trim(), n.tip());
+    assert!(!git(&n.bare(), &["log", "--all", "--name-only"]).contains("private.txt"));
+
+    // The other window: after the commits were named, and before the push.
+    let c = n.machine("c");
+    git(&c.root, &["config", "user.name", "x"]);
+    git(&c.root, &["config", "user.email", "x@localhost"]);
+    fs::write(c.root.join("app.txt"), "more\n").unwrap();
+    git(&c.root, &["commit", "-q", "-am", "named"]);
+    let mut named = Vec::new();
+    bf::remote::sync::run(&mut Cx::new(&c.project()), &mut |others| {
+        named.extend(others.to_vec());
+        fs::write(c.root.join("private.txt"), "secret\n").unwrap();
+        git(&c.root, &["add", "private.txt"]);
+        git(&c.root, &["commit", "-q", "-m", "private"]);
+    })
+    .unwrap();
+    assert!(named.len() == 1 && named[0].ends_with("named"), "{named:?}");
+    assert!(git(&n.bare(), &["log", "-3", "--format=%s", "main"]).contains("named"));
+    assert!(!git(&n.bare(), &["log", "--all", "--name-only"]).contains("private.txt"));
+    assert!(c.root.join("private.txt").is_file());
+}
+
+/// Many branches that the host keeps cost a sync with nothing to do one push, not one each.
+#[cfg(unix)]
+#[test]
+fn the_branches_that_a_host_keeps_are_tried_with_one_push() {
+    let n = net();
+    let (a, b) = (n.first(), n.machine("b"));
+    b.write("b.md", "# B\n");
+    b.must(&["sync", "--waiting"]);
+    let first = n.branches().remove(0);
+    for i in 0..4 {
+        git(&n.bare(), &["branch", &format!("bf-waiting/main/m{i}"), &first]);
+    }
+    let count = n.bare().join("pushes");
+    n.keeps_branches();
+    let hook = n.bare().join("hooks/pre-receive");
+    fs::write(&hook, "#!/bin/sh\necho one >> pushes\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    a.sync();
+    a.sync();
+    fs::write(&count, "").unwrap();
+    let said = a.sync();
+    assert_eq!((&said["taken"], &said["cleared"]), (&json!([]), &json!([])), "{said}");
+    assert_eq!(fs::read_to_string(&count).unwrap().lines().count(), 1);
+    assert_eq!(n.branches().len(), 5);
+    n.open();
+    assert_eq!(a.sync()["cleared"].as_array().unwrap().len(), 5);
+    assert!(n.branches().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_own_waiting_branch_that_can_only_grow_is_no_failure() {
+    let n = net();
+    let (a, b) = (n.first(), n.machine("b"));
+    b.write("b.md", "# B\n");
+    b.must(&["sync", "--waiting"]);
+    let branch = n.branches().remove(0);
+    a.write("a.md", "# A\n");
+    git(&a.root, &["add", "-A"]);
+    git(&a.root, &["commit", "-q", "-m", "a"]);
+    git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+    n.shut("refs/heads/bf-waiting/*");
+    let said = b.must(&["sync"]).all();
+    assert!(!said.contains("the door is shut"), "{said}");
+    assert_eq!(b.head(), n.tip());
+    assert_eq!(n.branches(), std::slice::from_ref(&branch));
+    // The next one with the key takes it in, and no later one does.
+    assert_eq!(a.sync()["taken"], json!([{"branch": branch, "kept": "refused"}]));
+    // The lines on the rule files that a machine saw first go too.
+    for m in [&a, &b] {
+        assert_eq!(m.sync()["taken"], json!([]));
+    }
+    let tip = n.tip();
+    for m in [&a, &b, &a] {
+        assert_eq!(m.sync()["taken"], json!([]));
+    }
+    assert_eq!(n.tip(), tip);
 }
 
 #[test]
@@ -1343,8 +1582,9 @@ fn a_duty_and_its_proof_stay_together() {
     let n = net();
     let (a, b) = (n.first(), n.machine("b"));
     let add = |m: &Machine, name: &str, firm: bool| {
+        registered(&m.project(), "true", &["true"]);
         let mut args = vec!["duty", "add", name, "--for", "everyone", "--proof", "check", "--why", "to know",
-            "--command", "true"];
+            "--check", "true"];
         if firm {
             args.push("--firm");
         }
@@ -1365,6 +1605,52 @@ fn a_duty_and_its_proof_stay_together() {
     assert_eq!(after.ran[0].set, duty("tests").set);
     assert!(duty("lint").firm, "the firm one stays");
     b.verifies();
+}
+
+/// The receipts of a check follow the line that registered it, a drop takes off only the lines it knew, and a name that two
+/// machines gave to two commands counts for nothing until it was taken off and registered again.
+#[test]
+fn a_check_and_its_receipts_stay_together_and_two_commands_under_one_name_count_for_nothing() {
+    let n = net();
+    let (a, b) = (n.first(), n.machine("b"));
+    let add = |m: &Machine, name: &str, command: &str| {
+        m.seen(None, &["check", "add", name, "--why", "x", "--", command]);
+    };
+    for name in ["same", "two", "kept"] {
+        add(&a, name, "true");
+    }
+    a.sync();
+    for (name, command) in [("same", "true"), ("two", "false"), ("kept", "true"), ("own", "true")] {
+        add(&b, name, command);
+    }
+    b.seen(None, &["check", "drop", "kept", "--why", "x"]);
+    let worker = Some(("w-1", "builder"));
+    for name in ["same", "two", "own"] {
+        b.seen(None, &["duty", "add", name, "--for", "everyone", "--proof", "check", "--why", "x", "--check", name]);
+        b.seen(worker, &["duty", "run", name]);
+    }
+    let book = |m: &Machine| bf::around::duties::book(&mut Cx::new(&m.project())).unwrap();
+    b.sync();
+    b.verifies();
+    let after = book(&b);
+    assert_eq!(after.checks.contested(), ["two"]);
+    let of = |name: &str| after.ran.iter().find(|r| r.duty == name).unwrap().check.clone();
+    assert_eq!(of("same").as_deref(), Ok("same"));
+    assert_eq!(of("own").as_deref(), Ok("own"));
+    assert_eq!(of("two"), Err(bf::state::checks::Lack::Contested));
+    assert_eq!(after.checks.lines_of("kept").count(), 1, "the line of the other machine stays");
+    let next = b.seen(None, &["next"]).stdout;
+    assert!(next.contains("different commands as the check two"), "{next}");
+    assert_eq!(b.bf(&["duty", "run", "two"]).code, 2);
+    // The way on takes both lines off, although a duty names the check.
+    b.seen(None, &["check", "drop", "two", "--why", "x"]);
+    add(&b, "two", "true");
+    b.sync();
+    a.sync();
+    let there = book(&a);
+    assert!(there.checks.contested().is_empty());
+    assert_eq!(there.checks.lines_of("two").count(), 1);
+    assert!(there.ran.iter().find(|r| r.duty == "two").unwrap().check.is_err(), "it starts from nothing");
 }
 
 #[test]
@@ -1643,13 +1929,14 @@ fn a_log_with_a_bad_seal_can_be_mended_before_and_after_the_commit() {
     fs::write(a.log_file(), &good).unwrap();
     let said = a.no();
     assert!(said.contains("by hand; ") && said.contains("the app grows"), "{said}");
-    // The steps in their order: the commits go back, the own one is made again, the sync runs.
+    // The steps in their order: the commits go back, with a branch that keeps them, and the sync runs. The change of the
+    // product stays in the file here, and nothing sends it.
     take_back(&said);
-    git(&a.root, &["add", "app.txt"]);
-    git(&a.root, &["commit", "-q", "-m", "the app grows"]);
     a.sync();
     assert_eq!(a.head(), n.tip());
-    assert_eq!(git(&a.root, &["show", "HEAD:app.txt"]).trim(), "more");
+    assert_eq!(git(&n.bare(), &["show", "main:app.txt"]).trim(), "app");
+    assert_eq!(fs::read_to_string(a.root.join("app.txt")).unwrap(), "more\n");
+    assert!(git(&a.root, &["log", "--format=%s", "--branches=kept-*"]).contains("the app grows"));
     a.verifies();
 }
 
@@ -1709,11 +1996,10 @@ fn the_way_back_over_a_merge_names_only_the_commits_made_here() {
     fs::write(a.log_file(), &good).unwrap();
     take_back(&said);
     assert_eq!(fs::read_to_string(a.root.join("app.txt")).unwrap(), "more\n");
-    // The steps in their order: the own file and the one that the merge left over are committed, then the sync runs.
-    assert!(said.contains("left over"), "{said}");
-    git(&a.root, &["add", "app.txt", "there.txt"]);
-    git(&a.root, &["commit", "-q", "-m", "the app grows"]);
+    // Nothing is committed again: the sync runs, what the merge brought is here, and the own file stays here alone.
     a.sync();
+    assert_eq!(git(&n.bare(), &["show", "main:app.txt"]).trim(), "app");
+    assert_eq!(fs::read_to_string(a.root.join("app.txt")).unwrap(), "more\n");
     assert_eq!(fs::read_to_string(a.root.join("there.txt")).unwrap(), "there\n");
     assert_eq!(a.head(), n.tip());
     a.verifies();
@@ -1738,9 +2024,11 @@ fn a_bad_seal_in_the_very_first_commit_has_a_way_back() {
     let said = a.no();
     assert!(said.contains("update-ref -d HEAD") && said.contains("all at once"), "{said}");
     take_back(&said);
-    git(&a.root, &["add", "app.txt"]);
-    git(&a.root, &["commit", "-q", "-m", "the app"]);
     a.sync();
+    assert!(!git(&empty, &["ls-tree", "-r", "--name-only", "main"]).contains("app.txt"));
+    assert_eq!(fs::read_to_string(a.root.join("app.txt")).unwrap(), "app\n");
+    let kept = git(&a.root, &["for-each-ref", "--format=%(refname:short)", "refs/heads/kept-*"]);
+    assert_eq!(git(&a.root, &["show", &format!("{}:app.txt", kept.trim())]).trim(), "app");
     assert_eq!(git(&empty, &["rev-parse", "main"]).trim(), a.head());
     a.verifies();
 }
@@ -2100,6 +2388,38 @@ fn taken_with_another_word(m: &Machine, was: &str, now: &str) {
     assert!(text.contains(was));
     fs::write(m.log_file(), text.replace(was, now)).unwrap();
     take_the_log(m);
+}
+
+/// A commit that was never pushed holds lines of a log that the human then took in another form. The printed command takes
+/// the commits back, and a product file among them is kept here and not sent.
+#[test]
+fn commits_with_lines_of_the_older_log_go_back_and_send_no_product_file() {
+    for product in [false, true] {
+        let n = net();
+        let a = n.first();
+        a.human("an early word");
+        a.sync();
+        a.human("a word of before");
+        if product {
+            fs::write(a.root.join("app.txt"), "more\n").unwrap();
+        }
+        git(&a.root, &["commit", "-q", "-am", "by hand"]);
+        a.human("one more word");
+        taken_with_another_word(&a, "a word of before", "another word");
+        let said = a.no();
+        assert!(said.contains("holds lines of the older log") && said.contains("by hand"), "{said}");
+        assert_eq!(said.contains("kept-"), product, "{said}");
+        take_back(&said);
+        a.sync();
+        assert_eq!(a.head(), n.tip());
+        a.verifies();
+        assert!(!git(&n.bare(), &["log", "--format=%s", "main"]).contains("by hand"));
+        assert_eq!(git(&n.bare(), &["show", "main:app.txt"]).trim(), "app");
+        if product {
+            assert_eq!(fs::read_to_string(a.root.join("app.txt")).unwrap(), "more\n");
+            assert!(git(&a.root, &["log", "--format=%s", "--branches=kept-*"]).contains("by hand"));
+        }
+    }
 }
 
 #[test]
@@ -3041,7 +3361,7 @@ fn a_hook_id_that_a_sync_gave_anew_takes_no_entry_of_the_other_machine_off() {
 
 /// The page that the human read shows the entry of this machine under the id that the other machine's entry has now.
 #[test]
-fn an_approval_leaves_out_the_entry_that_the_human_read_and_not_the_other_machines() {
+fn words_that_leave_an_entry_out_wait_until_the_human_knows_which_one_a_sync_made_it() {
     let n = net();
     let (a, b) = (n.first(), n.machine("b"));
     a.decided("Delete the old data.");
@@ -3054,15 +3374,20 @@ fn an_approval_leaves_out_the_entry_that_the_human_read_and_not_the_other_machin
         let args = ["word", "--quote", words, "--gate", "design", "--except", "D-1"];
         let o = b.bf(&[&args[..], seen].concat());
         assert_eq!(o.code, 2, "{}", o.all());
-        assert!(o.all().contains("a sync gave another entry"), "{}", o.all());
+        // The page gets its no, and the entries stay as they are: what stands under D-1 now is not what the human read.
+        assert!(o.all().contains("recorded as a no"), "{}", o.all());
     }
     assert_eq!(b.open_ids(), ["D-1", "D-2"]);
     assert!(!b.standing().design_approved);
+    b.human("Keep D-1.");
+    let o = b.bf(&["word", "--quote", "Keep D-1.", "--keep", "D-1"]);
+    assert!(o.code == 2 && o.all().contains("a sync gave another entry"), "{}", o.all());
     // The step that is printed works.
     b.shows(&["next"]);
     b.human("Approved, except D-2.");
-    b.must(&["word", "--quote", "Approved, except D-2.", "--gate", "design", "--except", "D-2"]);
-    assert!(b.open_ids().contains(&"D-2".to_string()));
+    let o = b.bf(&["word", "--quote", "Approved, except D-2.", "--gate", "design", "--except", "D-2"]);
+    assert!(o.code == 2 && o.all().contains("recorded as a no"), "{}", o.all());
+    assert!(b.open_ids().contains(&"D-2".to_string()) && !b.standing().design_approved);
 }
 
 /// A closed entry is on no list, but whoever read the list since the sync knows that the id is not theirs.

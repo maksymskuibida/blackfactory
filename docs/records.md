@@ -83,18 +83,21 @@ How strict the judge is (`normal` or `strict`) is held by the engine, not by a f
 
 ## Receipts
 
-Written only by the engine's check runner, sealed with the key in the state folder. A receipt for the final verification carries a free name, the intent, the verification and the repository it ran for, and is tied to no other record. A receipt of `bf duty run` names no verification and counts for none.
+Written only by the engine's check runner, sealed with the key in the state folder. A receipt for the final verification carries the name of its check, the intent, the verification and the repository it ran for, and names the line of the log that registered the check. A receipt of `bf duty run` names no verification and counts for none.
 
 | Field | Meaning |
 |---|---|
 | `id` | `rc-00001` |
 | `type` | `run`, `attach`, `fail`, `unreachable` or `support` |
-| `check` | The free name given with the command |
+| `check` | The name of the check, or of the duty |
+| `check_line` | The seal that the line of the check had first. Sealed. The receipt counts only while that line stands with the same command in the same repository |
 | `intent`, `verification`, `repo` | What the receipt belongs to. Sealed, so a receipt cannot be moved to another verification |
 | `commit` | For a receipt of a verification: the commit of the checkout that the engine made for it. Sealed, and a receipt without it proves nothing for a verification |
 | `gaps` | What that checkout lacked because it was not on the machine. Sealed |
 | `duty`, `duty_set`, `checkout`, `duty_branch` | For a receipt of a duty: its name, the line of the log that set it, the checkout it ran in, as a hash of its path, and its branch. Sealed |
-| `command`, `exit` | The command and its exit code |
+| `duty_commit`, `duty_commit_files` | For a receipt of a duty: the commit that checkout stood on, and the hash of the files of that commit. Sealed |
+| `ran_by`, `ran_in` | Who ran it for a duty as the guard named the caller, or else the session that the environment named. Sealed |
+| `command`, `argv`, `exit` | The command as one text and word by word, and its exit code |
 | `content_hash` | The hash of the files the command ran on (the folders of the factory and OS junk left out) |
 | `output_hash`, `bytes`, `output_tail` | SHA-256 of the full output, its length, and the last bytes |
 | `at`, `seconds`, `folder` | When, how long, and where |
@@ -114,11 +117,15 @@ The head of the log (its length and last hash) is kept in the state folder, outs
 | Kind | Holds |
 |---|---|
 | `intent.begun` | `format` |
-| `gate.opened` | the gate, its kind, the snapshot (id, fingerprint and text of each promise), the id, section and fingerprint of every other item of the records on its page (`also`), the entries and the open changes its page shows, the hash of the page data, and for a final gate the content it is about |
+| `gate.opened` | the gate, its kind, the snapshot (id, fingerprint and text of each promise), the id, section and fingerprint of every other item of the records on its page (`also`), the entries and the open changes its page shows, the hash of the page data, the checks it shows, by the seal each line had first, and for a final gate the content it is about |
 | `list.shown` | the open changes, the entries and the lines without a seal that a list printed by the main session showed for the first time (an entry that was redone counts as new, and one that has an id which stood for another entry before a sync is written down once for each session), the session, and the promises whose shown change went off the list (their text now, twice). The data form (`--json`) shows nothing, and neither does a list that an agent, a session under another or a caller the engine cannot tell printed. Only the promises whose shown change went off the list are noted by any of these lists, because that shows nothing and ends older words. An edit of the policy's text counts as shown by `bf next` alone, which prints the text |
 | `check.remote` | a check that ran on a remote machine: its name, `passed` or `failed`, the repository, the minutes and who recorded it. It proves nothing |
+| `check.added` | a check of the main session: its name, the repository, the command word by word (`argv`), why, who registered it, and the hash of each file of the repository that a word of the command names |
+| `check.dropped` | the name of a check that was taken off, why and who. It is about every line of that name before it, but for one of another machine that it did not know |
+| `check.asked` | a check that a verifier asked for: the number of its verification, the name, the repository, the command, why and who |
+| `check.declined` | the name of a check that was asked for and refused, why and who |
 | `page.published` | the name of the page (`gate-NAME` for a gate) and its link |
-| `word.recorded` | the human turn and every act it carried: gate approval (with the ids left out), changes approved by id (with their text), changes to take back, entries to keep or to redo, seen, judge mode, absent flag. `not_counted` says why the final gate of the word did not count |
+| `word.recorded` | the human turn and every act it carried: gate approval (with the ids left out), changes approved by id (with their text), a no to the page of a gate with why it is one, changes to take back, entries to keep or to redo, seen, judge mode, absent flag. `not_counted` says why the final gate of the word did not count |
 | `verdict.asked` | who asked, and for each edited promise the id and both fingerprints |
 | `verdict.given` | the id, both fingerprints, `fix` or `change`, who gave it, one sentence of why |
 | `verdict.refused` | the ask it belongs to and why the judge's answer was refused. It uses the token up |
@@ -129,16 +136,16 @@ The head of the log (its length and last hash) is kept in the state folder, outs
 | `policy.noticed` | the hash of the accepted text of the policy, and the text up to 256 KB, when a read saw it differ from the one before |
 | `cleanup.added`, `cleanup.removed`, `cleanup.stays` | the key. An added entry has its kind, target, who made it and why, the machine that added it and `remote` as its place when the thing lives on the remote. A removed one has who closed it, and why when it had no seal or was of another machine. One that stays has the reason |
 | `verify.started` | the number, the asker, the token's hash, the content, the promise set, the judge mode |
-| `verify.recorded` | the number, the holder, the content, the promise set, and for each promise `pass`, the receipts' state and the sentence |
+| `verify.recorded` | the number, the holder, the content, the promise set, for each promise `pass`, the receipts' state and the sentence, and the lines of the checks whose receipts it counted (`checks`) |
 | `numbers.start` | the old run that moves into this intent, and in `above`, for each of the letters `D`, `P` and `C`, the highest number that an old id has: the engine counts its own ids from above it |
 | `oldrun.reading.asked`, `oldrun.reading.recorded` | the old run that moved into this intent, who asked for a reading of its new files, how many items there were and which, and the hash of the token, or who read, and for each item the verdict, one sentence, the words that keep each unit, and the fingerprints of the texts that were read |
 | `verify.abandoned` | the number, why the verification was given up, and who did it |
 | `mode.set` | the judge mode |
-| `duty.added` | the name, whom it is for, what proves it, whether it is firm, the command of a check, why, and who set it |
+| `duty.added` | the name, whom it is for, what proves it, whether it is firm, the check it names (an older engine kept the command itself), why, and who set it |
 | `duty.dropped` | the name, the whole duty as it was, why, and who took it off |
 | `duty.proved` | the name, the copy of the file with its SHA-256, who attached it, the session it was attached in or the job it is for, and the content of the checkouts at that moment |
 | `once.let_go` | a receipt or a piece of evidence that was changed or removed after it was written, and that the human let go: its name, its path, the hash of what it is now or `gone`, in `lost` git's id of the text that goes, in `last` the id of the text that the branch held of it last, what it held, who asked, and in `word` the human's message |
-| `job.handback` | the job, the lines on its duties as they were written, the firm duties with a reason in place of a proof, and who handed it back |
+| `job.handback` | the job, the lines on its duties as they were written, the firm duties with a reason in place of a proof, the version of the job it answers, and who handed it back |
 | `absent.set`, `absent.stay`, `absent.release` | the session, and the human turn that set the absent flag through the hook, kept it on or ended it |
 | `absent.refused` | the session, the human turn and why the command of the flag set nothing |
 | `human.turn`, `message.used` | the human's message as the hook recorded it, and its use |

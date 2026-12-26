@@ -14,7 +14,7 @@ pub(crate) const FILE: &str = "rulefiles.json";
 /// Beside the copy, one small number: how often an accepted text changed on this machine.
 pub(crate) const VERSION_FILE: &str = "rulefiles.version";
 /// The format of the copy. A copy of another format is made again.
-pub(crate) const FORMAT: u64 = 11;
+pub(crate) const FORMAT: u64 = 13;
 
 /// What stands for the text of a file that is none, or is too large: this, and the hash of its bytes. No text holds a
 /// NUL byte, so nothing else reads like it.
@@ -56,6 +56,9 @@ pub struct Held {
     pub by: String,
     /// The version of this copy at which the text last changed.
     pub version: u64,
+    /// The words of its lists that an asked change itself brought or took away.
+    #[serde(default)]
+    pub asked_words: crate::policy::lists::Asked,
     /// The settings of a settings file whose own lines an asked change touched, as `section.name`.
     #[serde(default)]
     pub asked: std::collections::BTreeSet<String>,
@@ -135,6 +138,9 @@ pub struct Told {
     /// The human took a log in which this machine's key had not sealed these texts.
     #[serde(default)]
     pub taken: bool,
+    /// Those of them that such a log says are deleted.
+    #[serde(default)]
+    pub gone: Vec<String>,
     /// What an accepted change of the settings replaced, and with what.
     #[serde(default)]
     pub texts: Option<(String, String)>,
@@ -266,11 +272,17 @@ pub fn settings_text(p: &Project, file: &std::path::Path) -> Option<Option<Strin
 /// The settings of the settings file at `file`, as `section.name`, whose own lines a change on the human's words
 /// touched. A first sight takes a file as it stands, and an asked change of one line says nothing of the others.
 pub fn asked_settings(p: &Project, file: &std::path::Path) -> std::collections::BTreeSet<String> {
-    let asked = || {
-        let q = read(&p.state_dir())?;
-        let below = file.strip_prefix(&p.root).ok()?.to_string_lossy();
-        let held = q.files.get(&format!("{}{below}", q.prefix))?;
-        Some(held.asked.clone())
-    };
-    asked().unwrap_or_default()
+    held_of(p, file).map(|held| held.asked).unwrap_or_default()
+}
+
+/// The words of the policy's lists at `file` that a change on the human's words itself brought or took away.
+pub fn asked_words(p: &Project, file: &std::path::Path) -> crate::policy::lists::Asked {
+    let held = held_of(p, file);
+    held.map(|held| held.asked_words).unwrap_or_default()
+}
+
+fn held_of(p: &Project, file: &std::path::Path) -> Option<Held> {
+    let mut q = read(&p.state_dir())?;
+    let below = file.strip_prefix(&p.root).ok()?.to_string_lossy();
+    q.files.remove(&format!("{}{below}", q.prefix))
 }

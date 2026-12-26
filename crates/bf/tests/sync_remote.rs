@@ -328,14 +328,16 @@ fn a_changed_product_file_stops_the_sync_when_the_remote_moved() {
     n.write(&mine, "# A\n");
     let said = n.no();
     assert!(said.contains("app.txt"), "{said}");
-    assert!(said.contains("Commit them, or bring the remote in"), "{said}");
     assert_eq!(n.in_head(), [mine], "the commit made here stays");
     assert_eq!(n.read("app.txt"), "changed\n");
     assert_eq!(n.git(&["stash", "list"]).trim(), "");
-    // The first way out: commit it.
-    n.git(&["commit", "-q", "-am", "the app"]);
+    // The way out as printed keeps the file on a branch of its own, and nothing sends it.
+    run_printed(n.root(), &printed(&said, "git -C")[0]);
     let text = n.sync().stdout;
-    assert!(text.contains("the app"), "{text}");
+    assert!(!text.contains("Keep what was written here"), "{text}");
+    assert_eq!(n.at_remote("app.txt").trim(), "app");
+    let kept = n.git(&["for-each-ref", "--format=%(refname:short)", "refs/heads/kept-*"]);
+    assert_eq!(n.git(&["show", &format!("{}:app.txt", kept.trim())]).trim(), "changed");
     assert_eq!(n.read("other.txt"), "moved\n");
     assert_eq!(n.head(), n.tip());
 }
@@ -364,20 +366,21 @@ fn a_branch_with_no_upstream_is_a_no_with_the_command_that_sets_it() {
 }
 
 #[test]
-fn from_another_branch_or_a_detached_head_a_record_is_named_and_not_carried() {
+fn from_another_branch_a_record_is_named_and_not_carried_and_from_a_detached_head_it_goes() {
     let n = net();
     let mine = format!("{}/a.md", n.records());
     n.write(&mine, "# A\n");
     let (head, tip) = (n.head(), n.tip());
-    for args in [&["switch", "-q", "-c", "side"][..], &["switch", "-q", "--detach"]] {
-        n.git(args);
-        let said = n.sync().stdout;
-        assert!(said.contains("is checked out, so only the lines of the logs went to main"), "{said}");
-        assert!(said.contains(&format!("They were not carried: {mine}.")), "{said}");
-        assert_eq!((n.head(), n.tip()), (head.clone(), tip.clone()));
-    }
-    n.git(&["switch", "-q", "main"]);
-    n.sync();
+    n.git(&["switch", "-q", "-c", "side"]);
+    let said = n.sync().stdout;
+    assert!(said.contains("is checked out, so only the lines of the logs went to main"), "{said}");
+    assert!(said.contains(&format!("They were not carried: {mine}.")), "{said}");
+    assert_eq!((n.head(), n.tip()), (head, tip));
+    // On no branch the state branch is checked out at the same commit, and the record goes.
+    n.git(&["switch", "-q", "--detach"]);
+    let said = n.sync().stdout;
+    assert!(said.contains("The state branch main was moved forward"), "{said}");
+    assert_eq!((n.git(&["branch", "--show-current"]).trim(), n.head()), ("main", n.tip()));
     assert_eq!(n.at_remote(&mine).trim(), "# A");
 }
 
@@ -995,15 +998,20 @@ fn what_stands_only_in_a_merge_commit_is_never_dropped() {
     assert_eq!(n.read("only.txt"), "only in the merge\n");
     assert_eq!(n.git(&["worktree", "list"]).lines().count(), 1);
 
-    // The way out that the text gives.
-    let from = said.find("reset --soft ").unwrap() + "reset --soft ".len();
-    let base = &said[from..from + 40];
-    n.git(&["reset", "--soft", base]);
-    n.git(&["commit", "-q", "-m", "the feature"]);
+    // The way out that the text gives keeps the merge on a branch of its own. What it held stays in the files here, and the
+    // remote moved, so the next text says how those are set aside. Nothing sends them.
+    run_printed(n.root(), &printed(&said, "git -C")[0]);
+    let kept = n.git(&["for-each-ref", "--format=%(refname:short)", "refs/heads/kept-*"]);
+    assert_eq!(n.read("only.txt"), "only in the merge\n");
+    run_printed(n.root(), &printed(&n.no(), "git -C")[0]);
     n.sync();
-    assert_eq!(n.at_remote("only.txt").trim(), "only in the merge");
-    assert_eq!(n.at_remote("app.txt").trim(), "changed in the merge");
-    assert_eq!(n.at_remote("feature.txt").trim(), "feature");
+    for file in ["only.txt", "feature.txt"] {
+        assert!(!hermetic_git(&n.bare(), &["cat-file", "-e", &format!("main:{file}")]).0, "{file}");
+    }
+    assert_eq!(n.at_remote("app.txt").trim(), "app");
+    for (file, text) in [("only.txt", "only in the merge"), ("app.txt", "changed in the merge"), ("feature.txt", "feature")] {
+        assert_eq!(n.git(&["show", &format!("{}:{file}", kept.trim())]).trim(), text, "{file}");
+    }
     assert_eq!(n.at_remote("other.txt").trim(), "moved");
 }
 
@@ -1166,10 +1174,11 @@ fn the_check_says_that_no_branch_is_checked_out() {
     let n = bare_net();
     n.git(&["push", "-q", "-u", "origin", "main"]);
     n.git(&["checkout", "-q", "--detach"]);
+    // It says what the sync says, with the same exit code.
     let o = n.fx.bf(&["sync", "--check"]);
-    assert_eq!(o.code, 0, "{}", o.all());
-    assert!(o.stdout.contains("No branch is checked out"), "{}", o.all());
-    assert_eq!(n.check()["detached"], true);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("No branch is checked out"), "{}", o.all());
+    assert_eq!(o.stderr, n.fx.bf(&["sync"]).stderr);
 }
 
 #[test]
@@ -1243,8 +1252,14 @@ fn a_named_state_branch_with_no_upstream_names_the_commits_too() {
     n.git(&["commit", "-q", "-m", "Private work"]);
     n.git(&["branch", "--unset-upstream"]);
     let said = n.no();
-    assert!(said.contains("Private work") && said.contains("push -u origin main"), "{said}");
+    assert!(said.contains("Private work") && !said.contains("push -u"), "{said}");
     assert!(!said.contains("Factory state"), "the remote holds the others: {said}");
+    // The remote has the branch: as printed, it is tracked again and the commit stays here.
+    run_printed(n.root(), &printed(&said, "git -C")[0]);
+    n.sync();
+    assert!(!git(&n.bare(), &["log", "--format=%s", "main"]).contains("Private work"));
+    assert!(n.git(&["log", "--format=%s", "--branches=kept-*"]).contains("Private work"));
+    assert_eq!(n.git(&["config", "branch.main.remote"]).trim(), "origin");
 }
 
 #[test]
@@ -1311,4 +1326,18 @@ fn a_machine_that_lost_its_key_is_told_of_the_lines_that_only_it_has() {
     assert_eq!(fs::read_to_string(k.root.join(&log)).unwrap(), was);
     k.ok(&["sync"]);
     assert_eq!(n.at_remote(&log).trim(), was.trim());
+}
+
+/// Nothing is left to commit then, which is no failure.
+#[test]
+fn a_file_that_was_only_taken_out_of_the_index_stops_no_sync() {
+    let n = net();
+    let rel = format!("{}/door.md", n.records());
+    n.write(&rel, "# Door\n");
+    n.sync();
+    let before = n.head();
+    n.git(&["rm", "-q", "--cached", &rel]);
+    n.sync();
+    assert_eq!(n.head(), before);
+    assert_eq!(n.git(&["status", "--porcelain", "-uall", "factory"]), "");
 }

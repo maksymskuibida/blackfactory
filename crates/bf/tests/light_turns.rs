@@ -172,6 +172,7 @@ fn say(p: &Project, text: &str) {
     });
     let (ok, _) = bf::gates::human_turn(p, &payload).unwrap();
     assert!(ok, "the message was not recorded: {text}");
+    typed_row(p.policy.human.transcript_root.as_ref(), SESSION, text);
 }
 
 fn approve(p: &Project, gate: &str, quote: &str) -> Result<WordDone, Fail> {

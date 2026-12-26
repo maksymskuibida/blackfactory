@@ -22,7 +22,8 @@ fn fixture() -> Fx {
     records(&p, DESIGN);
     fx.commit_all("the design");
     approve(&fx, &p, "design", "design");
-    fx.must(&["duty", "add", "tests", "--for", "everyone", "--proof", "check", "--why", "They pass", "--command", "false"]);
+    registered(&p, "false", &["false"]);
+    fx.must(&["duty", "add", "tests", "--for", "everyone", "--proof", "check", "--why", "They pass", "--check", "false"]);
     for _ in 0..3 {
         fx.must(&["duty", "run", "tests"]);
     }
@@ -155,7 +156,8 @@ fn linked(file: &Path) {
 fn another_intents(fx: &Fx) {
     fx.human("I want beta.");
     fx.must(&["intent", "new", "beta", "--quote", "I want beta."]);
-    fx.must(&["duty", "add", "lint", "--for", "everyone", "--proof", "check", "--why", "Clean", "--command", "true", "--intent", "beta"]);
+    registered(&fx.project().with_intent("default", "beta").unwrap(), "true", &["true"]);
+    fx.must(&["duty", "add", "lint", "--for", "everyone", "--proof", "check", "--why", "Clean", "--check", "true", "--intent", "beta"]);
     fx.must(&["duty", "run", "lint", "--intent", "beta"]);
     let theirs = fx.root.join("factory/spaces/default/intents/beta/receipts/rc-00001.toml");
     fs::copy(theirs, receipt(fx, 1)).unwrap();
@@ -176,7 +178,8 @@ fn a_receipt_that_a_verification_rests_on_is_missed() {
     let fx = fixture();
     let p = fx.project();
     let s = start(&mut Cx::new(&p), &who("asker"), &[]).unwrap();
-    fx.must(&["verify", "run", "--token", &s.token, "loads", "--", "true"]);
+    registered(&p, "loads", &["true"]);
+    fx.must(&["verify", "run", "--token", &s.token, "loads"]);
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("results.md");
     fs::write(&file, RESULTS.replace("steps: I opened it.", "receipts: rc-00004")).unwrap();

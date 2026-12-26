@@ -97,6 +97,7 @@ function leftCard(ctx: Ctx, m: FactoryPanelModel) {
 function gateTag(gate: FactoryPanelGate): { word: string; tone: ToneName } {
   if (gate.approved) return { word: t('gateApproved'), tone: 'ok' }
   if (gate.notCounted) return { word: t('gateNotCounted'), tone: 'info' }
+  if (gate.turnedDown) return { word: t('gateTurnedDown'), tone: 'info' }
   if (gate.pageLinked) return { word: t('gateWaits'), tone: 'warn' }
   return { word: t('gateNoLink'), tone: 'info' }
 }

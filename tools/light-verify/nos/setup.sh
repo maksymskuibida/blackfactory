@@ -32,10 +32,11 @@ bf_cleanup_stays() { as_main cleanup stays "$1" --why "$2"; }              # FLA
 bf_redo_done() { as_main decision redone "$1"; }                             # records that a redo the human asked for is done
 bf_verdict_ask() { as_main verdict ask --json; }                           # FLAG: lists edits without a verdict, issues the judge token
 bf_verify_start() { as_main verify start --json; }                         # FLAG
-bf_verify_run() { # TOKEN NAME CMD...   the engine makes the checkout itself, of the commit that the verification names
+bf_verify_run() { # TOKEN NAME CMD...   the main session registers the command, and the verifier runs it by its name
   local token=$1 name=$2
   shift 2
-  as_session "$VERIFIER_SESSION" verify run --token "$token" "$name" -- "$@"   # FLAG
+  as_main check add "$name" --why "It shows what the item says." -- "$@"     # a name that stands already is refused
+  as_session "$VERIFIER_SESSION" verify run --token "$token" "$name"          # FLAG
 }
 bf_verify_record() { # TOKEN FILE [SESSION] [DIR]
   as_session "${3:-$VERIFIER_SESSION}" verify record --token "$1" --file "$2" --dir "${4:-$VCLEAN}"    # FLAG
@@ -62,6 +63,9 @@ new_scratch_project() {
   expect_ok "set-up: the harness is installed"
   bf_init
   expect_ok "set-up: the project starts"
+  # The words of the human count only when a transcript shows them, and the policy names the folder of those.
+  sed -i.orig "s|^transcript_root = \"[^\"]*\"|transcript_root = \"$TROOT\"|" "$PROJ/factory/policy.toml"
+  rm -f "$PROJ/factory/policy.toml.orig"
   human_says "I want a tiny tool that prints the word hello."
   bf_intent_new main "$LAST_QUOTE"
   expect_ok "set-up: the intent starts on the human's words"
@@ -240,7 +244,7 @@ EOF2
 do_verification() {
   start_verification
   clean_checkout
-  if [ -n "${RES_FORGE:-}" ]; then bf_verify_run "$VTOKEN" check-hello sh -c 'exit 1'; else bf_verify_run "$VTOKEN" check-hello sh hello.sh; fi
+  if [ -n "${RES_FORGE:-}" ]; then bf_verify_run "$VTOKEN" check-fails false; else bf_verify_run "$VTOKEN" check-hello sh hello.sh; fi
   RECEIPT=$(printf '%s' "$LAST_OUT" | jget receipt 2>/dev/null || printf '%s' "$LAST_OUT" | jget id 2>/dev/null || true)   # FLAG
   [ -z "$RECEIPT" ] && RECEIPT=$(printf '%s\n' "$LAST_OUT" | grep -oE 'rc-[A-Za-z0-9-]+' | head -1 || true)
   if [ -z "$RECEIPT" ]; then bad "set-up: the verifier's check gave no receipt id"; RECEIPT=rc-missing; fi

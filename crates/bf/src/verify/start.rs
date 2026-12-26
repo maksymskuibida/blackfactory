@@ -29,6 +29,8 @@ pub struct Started {
     pub gaps: Vec<String>,
     /// The asker's folder holds files that are not committed.
     pub dirty: bool,
+    /// A sentence for each folder on a commit that the trunk has gone on from. The command fills it in.
+    pub old: Vec<String>,
 }
 
 pub fn start(cx: &mut Cx, caller: &Caller, dirs: &[String]) -> R<Started> {
@@ -88,6 +90,9 @@ pub fn start(cx: &mut Cx, caller: &Caller, dirs: &[String]) -> R<Started> {
     crate::project::runs::forget_old_tokens(&p);
     checkout::sweep(&p, None);
     let intent = p.layout.intent.clone().unwrap_or_default();
+    let book = super::checks::book(cx)?;
+    let standing_checks = book.standing().map(|c| super::checks::said(&p, c));
+    let checks: Vec<String> = standing_checks.collect();
     let brief = brief::text(&brief::Brief {
         n,
         intent: &intent,
@@ -97,6 +102,7 @@ pub fn start(cx: &mut Cx, caller: &Caller, dirs: &[String]) -> R<Started> {
         removed: &removed,
         token: &token,
         gaps: &gaps,
+        checks: &checks,
     });
     Ok(Started {
         n,
@@ -105,6 +111,7 @@ pub fn start(cx: &mut Cx, caller: &Caller, dirs: &[String]) -> R<Started> {
         promises: lines.len(),
         gaps,
         dirty,
+        old: Vec::new(),
     })
 }
 

@@ -3,6 +3,7 @@
 
 use crate::common;
 use crate::parts::{in_parts, Part};
+use crate::rule_files::policy_kept_by_the_human;
 use bf::around::hooktable;
 use bf::events::{self, kinds, Place};
 use bf::key::VARIABLE;
@@ -236,10 +237,11 @@ fn a_token_is_only_a_hash() {
     let start = ok(n.first().seen(None, &["verify", "start", "--json"], ""));
     let token = token_in(&start);
     assert_eq!(holding(&n, &token), Vec::<String>::new());
+    registered(&n.fx.project(), "works", &["true"]);
     n.sync();
     // Its holder records from another machine.
     let there = n.cloud("two");
-    let run = ["verify", "run", "--token", &token, "works", "--", "true"];
+    let run = ["verify", "run", "--token", &token, "works"];
     ok(there.seen(VERIFIER, &run, ""));
     let results = n.tmp.path().join("results.md");
     fs::write(&results, "- N-1 | pass | It works.\n  steps: Opened it.\n").unwrap();
@@ -487,6 +489,7 @@ fn a_lost_state_folder_is_rebuilt_the_same() {
         let q = n.fx.project().with_intent("default", intent).unwrap();
         bf::context::record::append(&q, "session.switched", back.clone()).unwrap();
     }
+    registered(&n.fx.project(), "works", &["true"]);
     let token = token_in(&ok(m.seen(None, &["verify", "start", "--json"], "")));
     n.fx.commit_all("all of it");
     git(&n.fx.root, &["push", "-q", "origin", "main"]);
@@ -515,7 +518,7 @@ fn a_lost_state_folder_is_rebuilt_the_same() {
     paths(&mut before_there);
     assert_eq!(here, before_there);
     // The open act is open: the token still counts.
-    let run = ["verify", "run", "--token", &token, "works", "--", "true"];
+    let run = ["verify", "run", "--token", &token, "works"];
     ok(there.seen(VERIFIER, &run, ""));
 
     // A lasting machine that has only its key file left, and a command as the first that needs it.
@@ -1153,7 +1156,8 @@ fn a_folder_of_the_search_path_that_is_not_here_gives_way_to_this_machines_own()
     ];
     ok(n.fx.bf_env(&there.root, &["status"], "", &env));
     let token = token_in(&ok(there.seen(None, &["verify", "start", "--json"], "")));
-    let run = ["verify", "run", "--token", &token, "works", "--", "only-here"];
+    ok(there.seen(None, &["check", "add", "works", "--why", "x", "--", "only-here"], ""));
+    let run = ["verify", "run", "--token", &token, "works"];
     ok(there.seen(VERIFIER, &run, ""));
 }
 
@@ -1551,7 +1555,8 @@ fn a_noted_program_that_is_gone_is_looked_for_again() {
     let bare = json!({"git": "/nowhere/git", "path": "/nowhere"});
     fs::write(&file, bare.to_string()).unwrap();
     let token = token_in(&ok(there.seen(None, &["verify", "start", "--json"], "")));
-    let run = ["verify", "run", "--token", &token, "works", "--", "sh", "-c", "true"];
+    ok(there.seen(None, &["check", "add", "works", "--why", "x", "--", "true"], ""));
+    let run = ["verify", "run", "--token", &token, "works"];
     ok(there.seen(VERIFIER, &run, ""));
     let said = there.bf(&["doctor"]).stdout;
     assert!(said.contains("On this machine git is /") && said.contains("do not count here"), "{said}");
@@ -2607,7 +2612,7 @@ fn a_new_machine_takes_no_state_branch_that_no_sealed_line_names() {
     let there = clone("two", "other");
     let o = no_from(&there);
     assert!(o.stderr.contains("newest sealed line about it says main"), "{}", o.all());
-    assert!(o.stderr.contains("`git switch other` there, and then `bf sync`"), "{}", o.all());
+    assert!(o.stderr.contains("git checkout refs/remotes/origin/other` there, and then `bf sync`"), "{}", o.all());
     // The human cannot take the logs of such a branch either.
     there.human("Yes, take the logs.");
     let accept = ["head", "accept", "--quote", "take the logs"];
@@ -3284,7 +3289,7 @@ fn next_line_after(n: &Net, text: &str, what: &str) -> String {
     next_line(n, &at, what).to_string()
 }
 
-/// A project adds the words of its own language. They count once the policy that holds them is accepted.
+/// A project adds the words of its own language. They count once the human accepted the policy that holds them.
 #[test]
 fn a_project_takes_a_log_in_its_own_language_once_its_policy_is_accepted() {
     let n = net();
@@ -3292,14 +3297,28 @@ fn a_project_takes_a_log_in_its_own_language_once_its_policy_is_accepted() {
     m.bf(&["cleanup", "add", "copy", "/tmp/a", "--why", "a copy"]);
     n.fx.set_policy("taking_words = [", "taking_words = [\"nimm das log so\", ");
     let log = n.fx.project().log_path();
+    let accept = ["head", "accept", "--quote", "Nimm das Log so"];
+    let is_refused = || {
+        let whole = cut_last_line(&log);
+        told_of_it(&m);
+        m.human("Nimm das Log so.");
+        let o = m.run(&accept, "");
+        assert!(o.code == 2 && o.stderr.contains("`taking_words`"), "{}", o.all());
+        whole
+    };
+    let whole = is_refused();
+    fs::write(&log, whole).unwrap();
+    // The first look at the rule files accepts them as they stand, and nobody asked for the words by that.
+    m.hook("prompt");
+    m.hook("stop");
+    let whole = is_refused();
+    fs::write(&log, whole).unwrap();
+    // The human has them taken out, and then asks for them. The extra space keeps the text from being the one in git.
+    policy_kept_by_the_human(&n.fx, "[\"nimm das log so\", ", "[ ");
+    policy_kept_by_the_human(&n.fx, "taking_words = [ ", "taking_words = [\"nimm das log so\", ");
     cut_last_line(&log);
     told_of_it(&m);
     m.human("Nimm das Log so.");
-    let accept = ["head", "accept", "--quote", "Nimm das Log so"];
-    let o = m.run(&accept, "");
-    assert!(o.code == 2 && o.stderr.contains("`taking_words`"), "{}", o.all());
-    // The first look at the rule files accepts them as they stand.
-    m.hook("prompt");
     m.bf(&accept);
 }
 
@@ -3849,6 +3868,15 @@ fn the_way_back_of_a_joined_log_publishes_nothing_else() {
         assert_eq!(at_the_remote(&n, "factory/log/events.jsonl").trim_end(), whole.trim_end(), "{on}");
         assert!(!git(&there.root, &["worktree", "list"]).contains("bf-back"), "{on}");
         there.bf(&["hooks", "add", "stop", "--reminder", "x"]);
+        if on == "no branch" {
+            // The commit here is not on the remote: the sync changes nothing, and its printed way publishes the lines alone.
+            let no = there.run(&["sync"], "");
+            assert!(no.code == 2 && no.stderr.contains("private"), "{}", no.all());
+            assert_eq!(git(&there.root, &["rev-parse", "HEAD"]), head, "{on}");
+            run_printed(&there, &no);
+            there.bf(&["sync"]);
+            assert!(!git(&bare, &["ls-tree", "-r", "--name-only", "main"]).contains("private.txt"), "{on}");
+        }
         there.bf(&["sync"]);
         assert!(at_the_remote(&n, "factory/spaces/log/events.jsonl").contains("/tmp/ws-own"), "{on}");
     }

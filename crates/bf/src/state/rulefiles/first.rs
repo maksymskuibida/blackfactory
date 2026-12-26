@@ -106,6 +106,19 @@ pub fn first_items(w: &Watch, q: &Quick) -> Vec<(String, Value)> {
         .collect()
 }
 
+/// The accepted line for the file at `path` as it stands on the disk, one without a text when it is not there.
+pub(super) fn as_it_stands(w: &Watch, path: &str) -> Value {
+    let link = w.link(path);
+    let text = w.seen(path, link.as_deref());
+    let mut line = accepted_line(path, text.as_deref(), "first");
+    if let Some(to) = link.filter(|_| !stands_for_other(text.as_deref())) {
+        line["link"] = json!(to);
+    }
+    // As in a first sight, the bytes of a file that is no text are kept here.
+    let _ = w.keep_bytes(path, text.as_deref());
+    line
+}
+
 /// The first sight for the lines of a log that the caller holds, for the append that carries an old state folder over.
 pub fn first_texts(p: &Project, events: &[Value]) -> Vec<(String, Value)> {
     let q = copy::fold(events, &prefix_of(p));

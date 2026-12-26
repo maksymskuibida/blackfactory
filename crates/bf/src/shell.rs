@@ -17,6 +17,7 @@ pub mod path_patterns;
 pub(crate) mod patterns;
 mod quotes;
 mod scan;
+mod texts;
 pub(crate) mod words;
 mod wrappers;
 
@@ -25,6 +26,7 @@ pub use calls::{
 };
 pub use find::{exec_commands, find_filters, find_starts, FindFilter};
 pub(crate) use limits::{keep_readings, limit_substitutions, over_the_limit};
+pub use texts::runs_a_text;
 pub use words::program_index;
 pub use wrappers::{cargo_alias_args, cargo_run_args};
 

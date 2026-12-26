@@ -121,6 +121,7 @@ pub enum Name {
     Spaces(Spaces),
     Hooks(Hooks),
     Duties(Duties),
+    Checks(Checks),
     Sync(Sync),
     RuleFiles(RuleFiles),
     OldRun(OldRun),
@@ -213,6 +214,15 @@ pub enum Duties {
     HandedBack,
     RemoteCheck,
     LetGo,
+}
+
+/// The checks that the main session registered by name, and those a verifier asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Checks {
+    Added,
+    Dropped,
+    Asked,
+    Declined,
 }
 
 /// The state folder, a taken log and a joined one.
@@ -359,6 +369,10 @@ kinds! {
     Duties::HandedBack = HANDED_BACK => line(row(NONE)).passed_over().by_scope().rests(Lies::Intent, Copy::None),
     Duties::RemoteCheck = REMOTE_CHECK => line(row(NONE)).passed_over().by_scope().rests(Lies::Intent, Copy::None),
     Duties::LetGo = LET_GO => line(row(WORD)).passed_over().by_scope().rests(Lies::Intent, Copy::None),
+    Checks::Added = CHECK_ADDED => line(row(NONE)).passed_over().by_scope().rests(Lies::Intent, Copy::Duties),
+    Checks::Dropped = CHECK_DROPPED => line(row(NONE)).passed_over().by_scope().rests(Lies::Intent, Copy::Duties),
+    Checks::Asked = CHECK_ASKED => line(naming(&["n"])).passed_over().by_scope().rests(Lies::Intent, Copy::None),
+    Checks::Declined = CHECK_DECLINED => line(row(NONE)).passed_over().by_scope().rests(Lies::Intent, Copy::None),
     Sync::StateCarried = STATE_CARRIED => line(row(NONE)).passed_over().by_scope().rests(Lies::Workspace, Copy::None),
     Sync::WaitingTaken = WAITING_TAKEN => line(row(NONE)).passed_over().by_scope().rests(Lies::Workspace, Copy::None),
     Sync::StateBranch = STATE_BRANCH => line(row(NONE)).passed_over().by_scope().rests(Lies::Workspace, Copy::None),

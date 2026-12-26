@@ -239,6 +239,7 @@ impl<'a> Facts<'a> {
             linked: Vec::new(),
             moved: is_final && self.parts.any_in(self.parts.hides),
             approved: false,
+            turned_down: Vec::new(),
         };
         self.gates.open(gate, state);
     }

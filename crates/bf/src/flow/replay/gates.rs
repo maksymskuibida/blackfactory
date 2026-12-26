@@ -1,6 +1,6 @@
 //! The gates: what the page of each showed, and whether a yes to a final gate counts.
 
-use super::super::event::{Content, EntryId, Fp, GateKind, Id};
+use super::super::event::{Content, EntryId, Fp, GateKind, Id, NoWhy};
 use super::super::fingerprint::hash_pairs;
 use super::super::standing::Outdated;
 use super::verifications::Recorded;
@@ -21,6 +21,8 @@ pub(in crate::flow) struct GateState {
     /// See [`super::super::standing::GateInfo::moved`].
     pub(in crate::flow) moved: bool,
     pub(in crate::flow) approved: bool,
+    /// Where the messages stand that said no to its page, and why. A yes counts only behind all of them.
+    pub(in crate::flow) turned_down: Vec<(usize, NoWhy)>,
 }
 
 /// What was read when a word for a final gate was recorded.

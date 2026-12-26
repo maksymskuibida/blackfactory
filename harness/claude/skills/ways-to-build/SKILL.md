@@ -14,6 +14,7 @@ Before a build starts, think about how the work will be delivered. Weigh the way
 ## Questions and usual options
 
 - **How does work land?** A pull request for each task. A pull request for each stage. One trunk branch that workers move forward themselves, with one pull request at the end. No pull request at all. The price: every pull request pays for its checks and its waiting again. A trunk pays once, and finds a broken join later. Another way: authors write and run only the cheap check, and one keeper compiles and tests the sum of what landed. The keeper fixes what is small and sends the rest back with the failing test's name and output. A verifier and a review stay apart from the authors and the keeper. You gain one compile for many pieces. The price: an author learns of a mistake later, and one session stays free for the keeping. Do not ask when one author builds or a compile is cheap.
+  - In each round the keeper also runs a type check for every target the product is built for, because code behind a switch for another target is not compiled by an ordinary build.
   - Give each piece its lane when you order it: the hard core or a small change. A landing that holds both is split, and somebody reads a hard-core part while it is still on its branch.
   - Where several workers share a trunk, build the joined result first and move the trunk only when that compiles. Git can merge two changes without a conflict and still leave code that does not build.
   - One full check on the exact commit that becomes the trunk can replace a check on every branch and another one after landing. The reading of a hard-core part on its branch stays.
@@ -48,6 +49,7 @@ Before a build starts, think about how the work will be delivered. Weigh the way
 
 - **Where does heavy work run?** This machine, sessions on cloud machines, or both. This machine needs room for the builds and leaves the person's other work slower. Cloud sessions need a remote that the records and the code are pushed to, an environment with the engine and the tools, and the person's say on what it costs. Do not ask when the job is small, nothing heavy runs, or the request already says.
   - Every working copy builds into its own folder. When two share one, a test may start the program of the other copy and report on the wrong code.
+  - Try a cache or another build setting in one folder and measure it before every copy gets it. A cache that grows needs a size limit, which is better than switching it off.
 
 Every list above is open. Offer the person a way that is not on it when it fits better.
 
@@ -58,7 +60,6 @@ Every list above is open. Offer the person a way that is not on it when it fits 
 - A page with hundreds of items needs groups, each folded under a line or two that sums it up. Someone who did not write that summary compares it with what it covers.
 - Wait with a new version of a page until they have finished reading: the page may load again and lose what they were writing in a note.
 - In a document made without the page tool, mark each line that changed since they read it, and keep the earlier wording.
-- When you tell them how the work stands, keep apart what you saw yourself and what a worker reported, name that worker, and say which parts have no check at all.
 - A later addition or ruling reaches builders too, so have it compared with the approved design like the first job file, the lines behind a fold included. The gaps go into the file, because a message is soon out of sight.
 
 ## While the build runs

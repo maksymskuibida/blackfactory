@@ -274,6 +274,7 @@ pub(crate) fn apply(st: &mut WorkspaceState, ev: &Value) {
             | Name::Verify(_)
             | Name::Hooks(_)
             | Name::Duties(_)
+            | Name::Checks(_)
             | Name::Sync(_)
             | Name::RuleFiles(_)
             | Name::OldRun(_),

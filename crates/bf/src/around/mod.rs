@@ -4,6 +4,7 @@
 //! Nothing here adds a rule: a "no" of the engine comes from the deciding function, or from a rule that the lead set.
 
 pub mod actions;
+pub mod back_text;
 pub mod checklist;
 pub(crate) mod chosen;
 pub use crate::standing::cleanup;
@@ -11,6 +12,9 @@ pub mod duties;
 pub mod harness;
 pub mod hooktable;
 pub mod intent_rules;
+pub(crate) mod job_branch;
+pub(crate) mod job_work;
+pub mod jobs_read;
 pub use crate::standing::ledger_view as ledger;
 pub(crate) mod ledger_data;
 pub mod limits;

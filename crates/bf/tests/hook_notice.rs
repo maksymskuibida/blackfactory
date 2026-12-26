@@ -767,11 +767,15 @@ fn the_reads_a_session_tied_to_nothing_is_spared_open_no_intent_and_write_nothin
             );
         }
     }
+    // The check is one of the workspace log and says so. It is never answered from the first intent.
+    let o = untied_bf(&fx, &fx.root, &["log", "--verify"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("workspace"), "{}", o.all());
+    let v = untied_bf(&fx, &fx.root, &["log", "--verify", "--json"]).json();
+    assert!(v["events"].is_null(), "{v}");
     // A form that reads the intent's own log is refused, not answered from the first intent.
-    for args in [&["log", "--verify"][..], &["log", "--whole", "1"][..]] {
-        let o = untied_bf(&fx, &fx.root, args);
-        assert_eq!(o.code, 2, "{args:?}: {}", o.all());
-    }
+    let o = untied_bf(&fx, &fx.root, &["log", "--whole", "1"]);
+    assert_eq!(o.code, 2, "{}", o.all());
     assert_eq!(
         fs::read(&log_path).unwrap(),
         log_before,

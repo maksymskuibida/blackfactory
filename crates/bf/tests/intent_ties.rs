@@ -645,6 +645,7 @@ fn marked_turn(fx: &Fx, text: &str) {
             "space": "default", "intent": "first", "count": 0, "mark": true, "conductor": false}),
     )
     .unwrap();
+    fx.writes_typed(A, text);
 }
 
 #[test]

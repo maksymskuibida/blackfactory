@@ -368,10 +368,11 @@ fn what_reads_the_records_names_their_folder() {
     // Those that write a line of the log, too.
     fx.must(&["page", "set", "gate-plan", "https://example.com/pages/plan"]);
     fx.must(&["decision", "add", "--important", "--what", "A.", "--why", "B.", "--undo", "C.", "--redo-cost", "D."]);
-    fx.human("Approve the plan, and redo D-1.");
-    let quote = "Approve the plan, and redo D-1";
+    fx.human("Approve the plan.");
+    fx.must(&["word", "--quote", "Approve the plan", "--gate", "plan"]);
+    fx.human("Redo D-1.");
     for args in [
-        &["word", "--quote", quote, "--gate", "plan", "--redo", "D-1"][..],
+        &["word", "--quote", "Redo D-1", "--redo", "D-1"][..],
         &["decision", "redone", "D-1"],
     ] {
         assert!(ok(&fx, args).contains(&line), "{args:?}");

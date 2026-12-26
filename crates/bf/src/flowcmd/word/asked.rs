@@ -119,10 +119,12 @@ impl Asked {
             _ => 1,
         };
         let mut pick = |acts: &[Act], after: u64| {
+            // What a no to a page asks for was read before it came here.
+            let is_no = acts.iter().any(|a| matches!(a, Act::TurnDown { .. }));
             let judging = Judging {
                 same_wait,
                 settles: settles(acts),
-                reads_refusal: agrees(acts),
+                reads_refusal: agrees(acts) || is_no,
                 ..Judging::default()
             };
             let (kind, what) = (decide_of(acts), Kind::Gate);
@@ -162,6 +164,13 @@ impl Asked {
         })
     }
 
+    /// The gates that wait for the human's word.
+    pub(super) fn waiting(&self) -> Vec<String> {
+        let gates = self.before.gates.iter();
+        let waiting = gates.filter(|i| i.page_linked && !i.approved && i.outdated.is_none());
+        waiting.map(|i| i.name.clone()).collect()
+    }
+
     /// Refuse a message that speaks against what the command takes from it.
     pub(super) fn judge(
         &self,
@@ -171,9 +180,7 @@ impl Asked {
         all_ids: &BTreeSet<String>,
         names: &Names,
     ) -> R<()> {
-        let gates = self.before.gates.iter();
-        let waiting = gates.filter(|i| i.page_linked && !i.approved && i.outdated.is_none());
-        let waiting: Vec<String> = waiting.map(|i| i.name.clone()).collect();
+        let waiting = self.waiting();
         let no = Declined::of(cx, w, &self.before, m.said_there(&self.lines))?;
         let whole = whole::Whole {
             text: &m.text,

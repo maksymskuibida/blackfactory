@@ -13,17 +13,14 @@ begin n31-words-marked-as-not-typed
 new_scratch_project
 write_records
 git_commit_all "records and code"
-TROOT=$SC/transcripts
 mkdir -p "$TROOT/project"
 ROWS=$TROOT/project/$MAIN_SESSION.jsonl
 : >"$ROWS"
-sed -i.orig "s|^transcript_root = \"[^\"]*\"|transcript_root = \"$TROOT\"|" "$PROJ/factory/policy.toml"
-rm -f "$PROJ/factory/policy.toml.orig"
 expect_eq "$(grep -c "$TROOT" "$PROJ/factory/policy.toml")" "1" "set-up: the policy names the scratch folder of transcripts"
 
 # message_with_mark TEXT SOURCE TURN KIND: the hook gets the message, then the harness writes its row.
 message_with_mark() {
-  human_says "$1"
+  NO_ROW=1 human_says "$1"
   python3 -I -c '
 import sys, json
 text, pid, source, turn, kind = sys.argv[1:]
@@ -46,6 +43,14 @@ done <<'ROWS_END'
 system task_notification task-notification
 system peer peer
 ROWS_END
+
+step "N-31: a message without a row"
+bf_gate_open design-8 design
+bf_page_set design-8
+NO_ROW=1 human_says "Approved, build the design number 8."
+bf_gate_approve design-8 "$LAST_QUOTE"
+expect_refusal "N-31 (no row)"
+expect_out 'say it again in the chat' "N-31 the refusal says how the words come to count"
 
 step "control: a row that says typed"
 bf_gate_open design-9 design

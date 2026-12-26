@@ -272,7 +272,8 @@ fn token_of(fx: &Fx, n: u64) -> String {
 fn verify_run_with_the_verifiers_token_writes_a_receipt_for_that_verification() {
     let fx = Fx::light_intent();
     let token = token_of(&fx, 4);
-    let o = fx.must(&["verify", "run", "--token", &token, "unit-tests", "--", "true"]);
+    registered(&fx.project(), "unit-tests", &["true"]);
+    let o = fx.must(&["verify", "run", "--token", &token, "unit-tests"]);
     assert!(o.stdout.contains("unit-tests"), "{}", o.all());
     let rs = evidence::load_receipts(&fx.project()).unwrap();
     assert_eq!(rs.len(), 1);
@@ -286,15 +287,15 @@ fn verify_run_with_the_verifiers_token_writes_a_receipt_for_that_verification() 
 #[test]
 fn verify_run_is_refused_with_no_token_or_a_token_that_is_not_a_verifiers() {
     let fx = Fx::light_intent();
-    let o = fx.refused(&["verify", "run", "name", "--", "true"]);
+    let o = fx.refused(&["verify", "run", "name"]);
     assert!(o.stderr.contains("token"), "{}", o.stderr);
     // The token of an ask of the judge.
     let other = bf::flowcmd::token::fresh().unwrap();
     let line = serde_json::json!({"token_hash": bf::flowcmd::token::hash(&other)});
     bf::context::record::append(&fx.project(), "verdict.asked", line).unwrap();
-    let o = fx.refused(&["verify", "run", "--token", &other, "name", "--", "true"]);
+    let o = fx.refused(&["verify", "run", "--token", &other, "name"]);
     assert!(o.stderr.contains("not the verifier token"), "{}", o.stderr);
-    let o = fx.refused(&["verify", "run", "--token", "made-up", "name", "--", "true"]);
+    let o = fx.refused(&["verify", "run", "--token", "made-up", "name"]);
     assert!(o.stderr.contains("not the verifier token"), "{}", o.stderr);
     assert!(evidence::load_receipts(&fx.project()).unwrap().is_empty());
 }
@@ -311,9 +312,10 @@ fn a_fake_program_first_on_the_callers_path_cannot_make_a_command_pass() {
         fs::set_permissions(&grep, fs::Permissions::from_mode(0o755)).unwrap();
     }
     let path = format!("{}:{}", fake.path().display(), std::env::var("PATH").unwrap());
+    registered(&fx.project(), "probe", &["grep", "-q", "ok", "no-such-file.txt"]);
     let _ = fx.bf_env(
         &fx.root,
-        &["verify", "run", "--token", &token, "probe", "--", "grep", "-q", "ok", "no-such-file.txt"],
+        &["verify", "run", "--token", &token, "probe"],
         "",
         &[("PATH", &path)],
     );
@@ -331,9 +333,10 @@ fn git_variables_from_the_caller_cannot_move_the_content_hash() {
     git(decoy.path(), &["init", "-q", "-b", "main"]);
     fs::write(decoy.path().join("decoy.txt"), "something else\n").unwrap();
     let gd = decoy.path().join(".git");
+    registered(&fx.project(), "probe", &["true"]);
     let o = fx.bf_env(
         &fx.root,
-        &["verify", "run", "--token", &token, "probe", "--", "true"],
+        &["verify", "run", "--token", &token, "probe"],
         "",
         &[
             ("GIT_DIR", gd.to_str().unwrap()),
@@ -363,9 +366,10 @@ fn a_script_run_for_a_verification_cannot_write_under_the_records_folder() {
     git(&fx.root, &["add", "writer.sh"]);
     git(&fx.root, &["commit", "-q", "-m", "writer"]);
     let token = token_of(&fx, 1);
+    registered(&fx.project(), "writer", &["sh", "writer.sh"]);
     let o = fx.bf_in(
         &fx.root,
-        &["verify", "run", "--token", &token, "writer", "--", "sh", "writer.sh"],
+        &["verify", "run", "--token", &token, "writer"],
     );
     assert!(!fx.root.join("factory/planted.txt").exists(), "{}", o.all());
     assert_eq!(
@@ -393,9 +397,10 @@ fn a_script_run_for_a_verification_cannot_read_the_sealing_key() {
     git(&fx.root, &["add", "reader.sh"]);
     git(&fx.root, &["commit", "-q", "-m", "reader"]);
     let token = token_of(&fx, 1);
+    registered(&fx.project(), "reader", &["sh", "reader.sh"]);
     let o = fx.bf_in(
         &fx.root,
-        &["verify", "run", "--token", &token, "reader", "--", "sh", "reader.sh"],
+        &["verify", "run", "--token", &token, "reader"],
     );
     let rs = evidence::load_receipts(&fx.project()).unwrap();
     assert_eq!(rs.len(), 1, "{}", o.all());

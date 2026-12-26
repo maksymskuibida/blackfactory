@@ -1,6 +1,7 @@
 //! The duties of an intent as data: what the log and the receipts hold of them, and the quick copy that the end of a turn
 //! reads.
 
+use super::checks::{self, Lack, ARGV};
 use super::flow::put_before;
 use super::hooks::Scope;
 use super::receipts::Receipt;
@@ -55,7 +56,10 @@ pub struct Duty {
     #[serde(default)]
     pub firm: bool,
     pub why: String,
-    /// The command the setter named; empty when the worker brings its own.
+    /// The registered check that proves it; empty when the worker brings a command of its own.
+    #[serde(default)]
+    pub check: String,
+    /// The command that an older engine kept in the duty itself. It holds until the duty is dropped.
     #[serde(default)]
     pub command: String,
     /// The number of the line that set it. A duty that was dropped and set again is another one, and what the
@@ -68,6 +72,19 @@ pub struct Duty {
 }
 
 impl Duty {
+    /// Whether a run is of the command that proves this duty. Which one that is stands in the check it names. The command
+    /// that an older engine kept is a line for the shell: the engine hands it to one, and a worker who writes it out may
+    /// leave the shell away where the words are the same without it.
+    pub fn takes(&self, r: &Ran) -> bool {
+        match (self.check.as_str(), self.command.as_str()) {
+            ("", "") => true,
+            // A receipt of an older engine keeps no words, only the line.
+            ("", command) if r.argv.is_empty() => argv_of(command).join(" ") == r.command,
+            ("", command) => r.argv == argv_of(command) || checks::shown(&r.argv) == command,
+            (check, _) => r.check.as_deref() == Ok(check),
+        }
+    }
+
     /// The seal its line had first. A sync may give the line another number and another seal, and this stays.
     pub fn seal(&self) -> String {
         match text(&self.line, FIRST_SEAL) {
@@ -159,6 +176,8 @@ pub struct Ran {
     pub set: u64,
     pub id: String,
     pub command: String,
+    /// The same word by word. Empty in a receipt of an older engine.
+    pub argv: Vec<String>,
     pub exit: i64,
     pub by: Option<Who>,
     pub repo: String,
@@ -166,7 +185,31 @@ pub struct Ran {
     pub content: String,
     /// The branch it ran on, or the commit when it was on none.
     pub branch: String,
+    /// The commit its checkout stood on. Empty in a receipt of an older engine.
+    pub commit: String,
+    /// The hash of that commit's files: the run was on other ones when it is not `content`.
+    pub commit_files: String,
+    /// The session that the environment named to a run whose caller nobody told. It may have been an agent of it.
+    pub session: String,
     pub seal: Seal,
+    /// When it was made, by the clock of the machine that made it. None when the receipt holds no time.
+    pub at: Option<u64>,
+    /// The name of the registered check it is of, or why it is of none that stands.
+    pub check: Result<String, Lack>,
+}
+
+impl Ran {
+    /// Whether two runs were on the same files of one repository, and so on the same commit when both were on one.
+    pub fn is_on_files_of(&self, other: &Ran) -> bool {
+        self.repo == other.repo && !self.content.is_empty() && self.content == other.content
+    }
+}
+
+/// Puts the runs in the order of their times, the newest last. The name of a sealed receipt counts up and says which of
+/// two of one second came later. The name of one without a seal is random and says nothing: there the one that failed
+/// goes last, so that it is never the one left out.
+pub fn by_time(runs: &mut [Ran]) {
+    runs.sort_by_key(|r| (r.at, r.seal == Seal::None && r.exit != 0));
 }
 
 /// Everything the intent holds on duties.
@@ -174,9 +217,12 @@ pub struct Ran {
 pub struct Book {
     pub duties: Vec<Duty>,
     pub attached: Vec<Attached>,
+    /// The runs in the order of their times, the newest last. The clocks of two machines may disagree.
     pub ran: Vec<Ran>,
     /// The sealed line of the last hand-back of each job.
     pub handbacks: BTreeMap<String, Value>,
+    /// The checks that the duties name.
+    pub checks: checks::Book,
 }
 
 /// Who owes a duty: a caller, and for a hand-back the job with the role or session that it is for.
@@ -242,7 +288,20 @@ pub(crate) fn attached_of(v: &Value, sealed: bool) -> Attached {
     }
 }
 
-pub(crate) fn ran_of(r: &Receipt, reader: bool) -> Option<Ran> {
+/// The check that a receipt is of. A machine without the key runs what is written out on the line and seals nothing, so
+/// for its receipts the words themselves say it, on every machine that reads them. What one counts for is said by its seal.
+fn check_of(r: &Receipt, checks: &checks::Book) -> Result<String, Lack> {
+    let of = checks.of_receipt(r).map(|c| c.name.clone());
+    if of != Err(Lack::NoCheck) || r.v["sealed"] != json!(false) {
+        return of;
+    }
+    let argv = super::flow::strings_of(&r.v, ARGV);
+    let same = |c: &&checks::Check| c.argv == argv && c.repo == text(&r.v, "repo");
+    let found = checks.standing().find(same);
+    found.map(|c| c.name.clone()).ok_or(Lack::Other)
+}
+
+pub(crate) fn ran_of(r: &Receipt, reader: bool, checks: &checks::Book) -> Option<Ran> {
     let duty = text(&r.v, "duty");
     if duty.is_empty() || !r.is_run() {
         return None;
@@ -254,6 +313,7 @@ pub(crate) fn ran_of(r: &Receipt, reader: bool) -> Option<Ran> {
         set: r.v["duty_set"].as_u64().unwrap_or(0),
         id: r.id().to_string(),
         command: text(&r.v, "command"),
+        argv: super::flow::strings_of(&r.v, ARGV),
         exit: r.v["exit"].as_i64().unwrap_or(-1),
         by: (!session.is_empty()).then(|| Who {
             session: session.to_string(),
@@ -264,6 +324,9 @@ pub(crate) fn ran_of(r: &Receipt, reader: bool) -> Option<Ran> {
         checkout: text(&r.v, "checkout"),
         content: r.content().to_string(),
         branch: text(&r.v, "duty_branch"),
+        commit: text(&r.v, "duty_commit"),
+        commit_files: text(&r.v, "duty_commit_files"),
+        session: text(&r.v, "ran_in"),
         seal: if r.seal_ok {
             Seal::Good
         } else if r.v["sealed"] == json!(false) {
@@ -273,12 +336,17 @@ pub(crate) fn ran_of(r: &Receipt, reader: bool) -> Option<Ran> {
         } else {
             Seal::Broken
         },
+        at: r.v["at"].as_str().and_then(util::secs_of),
+        check: check_of(r, checks),
     })
 }
 
 /// The duties, the attached files and the hand-backs of the log.
 pub fn fold(log: &[Value]) -> Book {
-    let mut book = Book::default();
+    let mut book = Book {
+        checks: checks::fold(log),
+        ..Book::default()
+    };
     for ev in log {
         let Some(Name::Duties(kind)) = Name::of(ev["kind"].as_str().unwrap_or("")) else {
             continue;
@@ -373,8 +441,7 @@ fn quick_of(book: &Book) -> Quick {
         }
     }
     for r in &book.ran {
-        let fits = of_duty(&r.duty, r.set)
-            .is_some_and(|d| d.command.is_empty() || argv_of(&d.command).join(" ") == r.command);
+        let fits = of_duty(&r.duty, r.set).is_some_and(|d| d.takes(r));
         if fits && r.seal == Seal::Good && r.exit == 0 {
             add(&r.duty, r.set, r.by.as_ref(), About::default());
         }

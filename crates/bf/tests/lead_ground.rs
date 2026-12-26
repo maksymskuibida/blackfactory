@@ -229,6 +229,43 @@ fn a_session_whose_first_message_another_session_sent_is_under_another() {
     assert!(is_under_untied(&fx, "plain"));
 }
 
+/// Claude Code marks the first message of a session that another one started as a task notification, and names the tool that
+/// started it. A notification without that name places nobody.
+#[test]
+fn a_session_that_was_started_with_a_seed_is_under_another() {
+    let fx = Fx::light_intent();
+    let folder = fx.transcript_root().join("a-project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let notified = "<task-notification>\nBuild the parser.\n</task-notification>";
+    let env = [("BF_TEST_UNTIED", "1")];
+    let mut n = 0;
+    for text in ["Build the parser.", notified] {
+        for platform in ["claude_code_mcp_seed", "desktop_app", ""] {
+            for is_late in [false, true] {
+                n += 1;
+                let session = format!("seed-{n}");
+                let file = folder.join(format!("{session}.jsonl"));
+                let mut row = json!({"type": "user", "promptId": "p-1", "origin": {"kind": "task-notification"},
+                    "promptSource": "system", "turnOrigin": "task_notification", "textNotTyped": true,
+                    "message": {"role": "user", "content": text}});
+                if !platform.is_empty() {
+                    row["clientPlatform"] = json!(platform);
+                }
+                let write = || std::fs::write(&file, format!("{row}\n")).unwrap();
+                let payload = json!({"session_id": session, "cwd": fx.root, "transcript_path": file,
+                    "hook_event_name": "UserPromptSubmit", "prompt": text, "prompt_id": "p-1"});
+                if !is_late {
+                    write();
+                }
+                fx.bf_env(&fx.root, &["human-turn"], &payload.to_string(), &env);
+                write();
+                let is_seed = platform == "claude_code_mcp_seed";
+                assert_eq!(is_under_untied(&fx, &session), is_seed, "{text}, {platform}, late: {is_late}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_session_on_the_cleanup_list_is_under_its_maker_also_when_it_is_done() {
     let fx = Fx::light_intent();

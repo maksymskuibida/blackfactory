@@ -12,6 +12,7 @@ use crate::state::flow::EntryText;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
+use crate::verify::checks::wishes_not_met;
 use crate::verify::kept;
 use crate::verify::summary::{
     caution, first_seen_line, name, of, proof_line, result_word, short, Summary,
@@ -74,6 +75,20 @@ pub fn verification_entries(s: &Summary) -> Vec<Entry> {
             kind: result_word(r),
             sentence: t("verify.final.row", &[("id", &r.id), ("said", &what)]),
             parts,
+        });
+    }
+    if !s.failed_runs.is_empty() {
+        let runs = s.failed_runs.iter().map(|(id, name, command)| {
+            let values = [("id", id.as_str()), ("name", name), ("command", command)];
+            t("verify.final.failed_run", &values)
+        });
+        let runs: Vec<String> = runs.collect();
+        let n = runs.len().to_string();
+        out.push(Entry {
+            id: row_id(&name(s), "failed"),
+            kind: t("verify.final.failed_kind", &[]),
+            sentence: t("verify.final.failed_all", &[("n", &n)]),
+            parts: vec![("more".into(), runs.join("\n"))],
         });
     }
     out
@@ -235,10 +250,12 @@ pub fn final_parts(cx: &mut Cx, g: &Gathered, standing: &Standing) -> R<(String,
     caution.extend(kept::look(cx.project(), &raw, &receipts).sentences());
     caution.retain(|said| !said.is_empty());
     let caution = caution.join(" ");
-    let verification = summary
+    let mut verification = summary
         .as_ref()
         .map(verification_entries)
         .unwrap_or_default();
+    let checks = crate::state::checks::fold(&raw);
+    verification.extend(wishes_not_met(cx.project(), &checks));
     let sections = vec![
         section(
             "verify.final.list_title",

@@ -1,6 +1,6 @@
 //! The human's word: one turn of the human, and what each of its acts covers.
 
-use super::super::event::{Act, EntryId, Fp, GateKind, Id};
+use super::super::event::{Act, EntryId, Fp, GateKind, Id, NoWhy};
 use super::super::standing::Outdated;
 use super::gates::outdated;
 use super::{Facts, Parts};
@@ -71,6 +71,7 @@ impl<'a> Facts<'a> {
     fn act(&mut self, word: &Word, act: &'a Act) {
         match act {
             Act::ApproveGate { gate, except } => self.approve_gate(word, gate, except),
+            Act::TurnDown { gate, why } => self.turn_down(word, gate, *why),
             Act::ApproveChanges { items } => self.texts.approve(word, &self.parts, items),
             Act::RedoChanges { items } => self.texts.take_back(items),
             Act::Seen => self.list.cover_seen(word, &self.parts),
@@ -94,6 +95,19 @@ impl<'a> Facts<'a> {
         }
     }
 
+    /// A no to the page of a gate. It takes no approval back that was recorded before it.
+    fn turn_down(&mut self, word: &Word, gate: &str, why: NoWhy) {
+        let Some(g) = self.gates.named(gate) else {
+            return;
+        };
+        let is_linked = g.linked.iter().any(|l| word.stood(&self.parts, *l));
+        if !is_linked || g.approved {
+            return;
+        }
+        g.turned_down.push((word.spoken, why));
+        self.texts.turn_down(word.spoken, &g.snapshot);
+    }
+
     fn approve_gate(&mut self, word: &Word, gate: &'a str, except: &[Id]) {
         let parts = &self.parts;
         let read = self.gates.reread.get(&(word.turn, gate));
@@ -101,7 +115,8 @@ impl<'a> Facts<'a> {
             return;
         };
         let is_linked = g.linked.iter().any(|l| word.stood(parts, *l));
-        if !is_linked || word.hides(parts, g.opened) || g.approved {
+        let is_older = g.turned_down.iter().any(|(no, _)| !word.stood(parts, *no));
+        if !is_linked || is_older || word.hides(parts, g.opened) || g.approved {
             return;
         }
         // A final gate is approved only when a design gate was approved before it and a verification that counts exists

@@ -12,7 +12,7 @@ use crate::context::caller::Caller;
 use crate::evidence::Receipt;
 use crate::flow::decide::{answer, decide, Answer, Content, Ev, Input, Reason, Try};
 use crate::flow::fingerprint::{promise_set_hash, Promise};
-use crate::flowcmd::events::{verify_recorded, VERIFY_ABANDONED, VERIFY_RECORDED};
+use crate::flowcmd::events::{verify_recorded, CHECKS, VERIFY_ABANDONED, VERIFY_RECORDED};
 use crate::flowcmd::gather::{gather, Want};
 use crate::flowcmd::reasons::refusal;
 use crate::flowcmd::token;
@@ -46,6 +46,8 @@ pub struct Recorded {
     pub passing: bool,
     /// The recorded content is the one now and the promises are the ones now.
     pub current: bool,
+    /// Each repository with the commit it ran on.
+    pub commits: Vec<(String, String)>,
 }
 
 /// The folders the verifier named, as repositories. A project with one repository may leave the folder out;
@@ -114,6 +116,13 @@ pub fn record(cx: &mut Cx, caller: &Caller, handed: &Handed) -> R<Recorded> {
     let places = places(&p, handed.dirs)?;
     let folder = content::folder_content(&places)?;
     let g = gather(cx, None, Want { content: false })?;
+    let asker_of = |n: u64| {
+        let asked = g.log.events.iter().find_map(|e| match e {
+            Ev::VerifyStarted { n: m, asker, .. } if *m == n => Some(asker.clone()),
+            _ => None,
+        });
+        asked.unwrap_or_default()
+    };
     let started: Vec<(u64, &Content)> = g
         .log
         .events
@@ -159,20 +168,25 @@ pub fn record(cx: &mut Cx, caller: &Caller, handed: &Handed) -> R<Recorded> {
         .map_or_else(|| folder.clone(), |(_, c)| (*c).clone());
     let verification = format!("V-{n}");
     let intent = p.layout.intent.clone().unwrap_or_default();
-    let wanted = Wanted {
-        intent: &intent,
-        verification: &verification,
-        content: &start_content,
-    };
+    let asker = asker_of(n);
     // The receipts are read, the token is looked at again, and the line that ends it is written, all under the lock of the log: two
     // records at once are one.
-    let (receipts, items) = {
+    let (receipts, items, checks) = {
         let mut log = crate::lock::guards::intent_log(cx, &t("verify.record.lock", &[]))?;
         let lines = log.log_lines()?;
         if tokens::open_in(&lines, &ended, handed.token) != Some(n) {
             return Err(token_gone(&lines, n));
         }
         let receipts = log.receipts()?;
+        let checks = crate::state::checks::fold(&lines);
+        let wanted = Wanted {
+            intent: &intent,
+            verification: &verification,
+            content: &start_content,
+            checks: &checks,
+            holder: &who,
+            asker: &asker,
+        };
         let items = proof::items(&said, &wanted, &receipts);
         let set_hash = promise_set_hash(&g.promises);
         let mut payload = verify_recorded(n, &who, true, &folder, &set_hash, &items);
@@ -184,13 +198,22 @@ pub fn record(cx: &mut Cx, caller: &Caller, handed: &Handed) -> R<Recorded> {
                 "said": s.sentence, "receipts": s.receipts, "steps": s.steps,
             }))
             .collect::<Vec<_>>());
+        payload[CHECKS] = json!(proof::lines_counted(&said, &wanted, &receipts));
         payload["first_seen"] = match crate::session::files::read(&p, &caller.session) {
             Ok(Some(f)) if f.first_seen > 0 => json!(f.first_seen),
             _ => json!("unknown"),
         };
         payload["agent_type"] = json!(caller.agent_type);
         log.append(vec![crate::events::Item::new(VERIFY_RECORDED, payload)])?;
-        (receipts, items)
+        (receipts, items, checks)
+    };
+    let wanted = Wanted {
+        intent: &intent,
+        verification: &verification,
+        content: &start_content,
+        checks: &checks,
+        holder: &who,
+        asker: &asker,
     };
     checkout::over(&p, n);
     let after = gather(cx, None, Want { content: false })?;
@@ -202,8 +225,11 @@ pub fn record(cx: &mut Cx, caller: &Caller, handed: &Handed) -> R<Recorded> {
     });
     let state = standing.verification;
     let kept = kept::look(&p, &cx.log_lines()?, &receipts).sentences();
+    let commits = start_content.repos.iter();
+    let commits = commits.map(|r| (r.repo.clone(), r.commit.clone()));
     Ok(Recorded {
         n,
+        commits: commits.collect(),
         why: reasons(&said, &g.promises, &wanted, &receipts),
         kept,
         items: items.len(),

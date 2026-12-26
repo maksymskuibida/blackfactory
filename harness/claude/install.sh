@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the Black Factory Claude Code harness into a project folder or into a workspace.
-# Usage: harness/claude/install.sh [--workspace] <dir>
+# Usage: harness/claude/install.sh [--workspace] [--engine <bf>] <dir>
 #   <dir> is either a project (a git repository that holds the code) or a workspace
 #   (a folder made with `bf init --workspace`, which holds only the factory).
 #   Everything goes into <dir>/.claude. A code repository that a workspace points at is never touched:
@@ -11,6 +11,8 @@
 # field `test_seam` is the boolean false. Two variables name the build for a test with a stand-in
 # binary: BF_INSTALL_BUILD_COMMAND (default `cargo build --release --locked -p bf`, as CI builds the release, run in the repository's root) and
 # BF_INSTALL_BIN (default `target/release/bf` of the repository). The script asks nothing.
+# With --engine <bf> it builds nothing and takes that program, which is read the same way. At the end that program
+# compares what was installed with what it ships, and the script warns when a file or setting it ships is missing or differs.
 #
 # What it writes names no path of this machine, so that it can be committed and used on any other. Last it writes
 # .claude/.bf-harness: the harness version and each file it wrote with its SHA-256, paths below .claude/.
@@ -68,13 +70,31 @@ say() { S "$@"; }
 sayerr() { S "$@" >&2; }
 
 workspace_flag=0
-if [ "${1:-}" = "--workspace" ]; then
-  workspace_flag=1
-  shift
-fi
+engine=""
+while :; do
+  case "${1:-}" in
+    --workspace)
+      workspace_flag=1
+      shift
+      ;;
+    --engine)
+      engine="${2:-}"
+      if [ ! -f "$engine" ] || [ ! -x "$engine" ]; then
+        sayerr install.refuse.engine path="$engine"
+        sayerr install.refuse.engine.step1
+        sayerr install.refuse.again
+        exit 2
+      fi
+      engine="$(cd "$(dirname "$engine")" && pwd)/$(basename "$engine")"
+      shift 2
+      ;;
+    *) break ;;
+  esac
+done
 if [ $# -ne 1 ] || [ ! -d "$1" ]; then
   sayerr install.usage
   sayerr install.usage.detail
+  sayerr install.usage.engine
   exit 1
 fi
 
@@ -229,6 +249,10 @@ fi
 release_cmd="$(say install.release_build_command)"
 build_cmd="${BF_INSTALL_BUILD_COMMAND:-$release_cmd}"
 bin="${BF_INSTALL_BIN:-$repo_root/target/release/bf}"
+if [ -n "$engine" ]; then
+  build_cmd="true"
+  bin="$engine"
+fi
 build_rc=0
 (cd "$repo_root" && eval "$build_cmd") >/dev/null 2>&1 </dev/null || build_rc=$?
 if [ "$build_rc" -ne 0 ]; then
@@ -639,6 +663,10 @@ for h in "$here"/hooks/*.sh; do
   [ -f "$h" ] || break
   install_file "$h" "$project/.claude/hooks/$(basename "$h")"
 done
+# no-engine.sh speaks when `bf` is missing, with the texts of this file.
+if [ -f "$here/strings/no-engine.toml" ]; then
+  install_file "$here/strings/no-engine.toml" "$project/.claude/hooks/no-engine.toml"
+fi
 
 # The UI/UX contracts, checklist and driver guides the UI/UX roles read: every file of ux/, kept at .claude/ux/.
 ux_src="$here/ux"
@@ -957,6 +985,22 @@ if [ -n "$path_bf" ] && [ -x "$path_bf" ]; then
   fi
 else
   sayerr install.warning.no_bf path="$bin"
+fi
+# A program that was not built here can be of another version than this harness. It knows the hash of every file it
+# ships, so it is asked. A folder that is no factory yet has no answer.
+if [ -n "$engine" ]; then
+  fits="$( (cd "$project" && "$bin" harness check --json 2>/dev/null </dev/null || true) | python3 -c '
+import json, sys
+try:
+    print(json.load(sys.stdin).get("current"))
+except (ValueError, AttributeError):
+    print("None")
+')"
+  if [ "$fits" = "False" ]; then
+    sayerr install.warning.engine_differs path="$bin"
+  elif [ "$fits" != "True" ]; then
+    say install.engine_not_compared
+  fi
 fi
 if [ -d "$project/factory" ]; then
   say install.records_untouched

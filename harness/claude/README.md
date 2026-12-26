@@ -14,6 +14,7 @@ This folder holds everything Black Factory needs inside Claude Code. The engine 
 | `page/` | The page tool: `build.py` makes a page from a data file with the files in `template/`, and `marks.py` reads the marks a reader left. Installed as `.claude/skills/factory/page/`. |
 | `settings.fragment.json` | The hooks and permission rules a project needs. |
 | `hooks/map-stale.sh` | A stub that does nothing. A session started before the engine was rebuilt still calls it. |
+| `hooks/no-engine.sh`, `strings/no-engine.toml` | The hook that says when `bf` is missing or does not start, and its texts. Installed together in `.claude/hooks/`. |
 | `commands/` | The command that tells the engine you are away, in both forms the harness names it. |
 | `panel/` | The panel for the Claude desktop app, installed as `.claude/skills/factory-panel/`. |
 | `strings/install.toml`, `strings/chat.toml` | The installer's lines, and the copy of the question the main session asks when the hook's notice says that it works on no intent. |
@@ -23,6 +24,8 @@ Every instruction file stays at most 200 lines. The two session skills state the
 
 Before it copies anything, the installer runs the built binary's `bf --version --json` and installs only when it exits 0 and `test_seam` is `false`. `BF_INSTALL_BUILD_COMMAND` and `BF_INSTALL_BIN` name another build command and binary, for tests with a stand-in.
 
+To install the harness of a `bf` that is already built, for example in the setup step of a cloud machine, name the program: `install.sh --engine "$(command -v bf)" <dir>`. Nothing is built, so `cargo` is not needed, and the program is read the same way. At the end it compares the installed files with the ones it ships, and the installer warns when a file or setting the engine ships is missing or differs. A file that only the harness has is not noticed. Use this option and not the two variables, which make no such comparison.
+
 ## Install
 
 ```bash
@@ -30,7 +33,7 @@ harness/claude/install.sh /path/to/your/project
 harness/claude/install.sh --workspace /path/to/your/workspace
 ```
 
-The first form installs into a project, a git repository that holds the code. The second installs into a workspace, a folder made with `bf init --workspace` that holds only the factory and points at code repositories. In both forms everything goes into that folder's `.claude/`: nothing is written into a code repository. The script touches nothing outside the folder, makes a `.bak` copy of anything it changes or takes out and warns when git would take such copies into a commit, merges into `.claude/settings.json` without removing anything, sets the status line (`bf progress`) only when the project has none, and does nothing the second time you run it. It takes out each file of the earlier flow that `retired.txt` lists and the factory wrote; a file of your own with such a name stays and is named. `bf` must be on your `PATH` for the hooks to work. `bf harness check` tells you when a folder's `.claude` differs from what the engine ships.
+The first form installs into a project, a git repository that holds the code. The second installs into a workspace, a folder made with `bf init --workspace` that holds only the factory and points at code repositories. In both forms everything goes into that folder's `.claude/`: nothing is written into a code repository. The script touches nothing outside the folder, makes a `.bak` copy of anything it changes or takes out and warns when git would take such copies into a commit, merges into `.claude/settings.json` without removing anything, sets the status line (`bf progress`) only when the project has none, and does nothing the second time you run it. It takes out each file of the earlier flow that `retired.txt` lists and the factory wrote; a file of your own with such a name stays and is named. `bf` must be on your `PATH` for the hooks to work, and a session where it is missing or does not start says so. `bf harness check` tells you when a folder's `.claude` differs from what the engine ships.
 
 ## The panel
 
@@ -51,6 +54,8 @@ The first form installs into a project, a git repository that holds the code. Th
 
 **`bf hook <event>`.** One entry for each event the harness can call: permission, elicitation, stop, ask-answer (the answer in a question box), idle, start, prompt, post-tool, subagent-stop, pre-compact and session-end. The dispatcher reads the hook table (`bf hooks list`) and does what it lists. The entries are sealed lines of the workspace log, and the dispatcher reads a quick copy in the state folder. A machine without the key shows the reminders and runs nothing. At the end of a turn it also takes back a rule change that nobody asked for, and on a machine that has the key from its environment it runs `bf sync`. An event with no entry costs one small file read. The hook after a tool, also after one that failed, takes away what the guard filed for that call and nobody used. It never exits with an error. Its answer forms are in `adapter.toml`. The engine's own notices (a leak audit before a push to a public repository, a cleanup reminder before a command that makes something in a new place, and two for `bf sync`) never block.
 
+**`no-engine.sh` on SessionStart and UserPromptSubmit.** The one hook that is no command of the engine. Every other hook calls `bf` by name, and when `bf` is missing or does not start the harness lets the work go on and tells Claude nothing. So this script runs `bf --version`, which costs about 2 ms and runs beside the other hooks. When `bf` answers, the script ends at once and says nothing. When it does not, because it is not there, not executable or built for another kind of machine, Claude gets one line at the session start and with each prompt (what is wrong, what follows, how to install it), and the human gets a notice with the first prompt of the session. The notice goes with a prompt because the harness keeps a notice of the session start out of the message stream that the apps read. An empty folder `bf-no-engine.<session id>` in the temporary folder marks that the notice was given. The script blocks no prompt and no tool.
+
 **The hook stub.** `hooks/map-stale.sh` is wired only in settings that an earlier install wrote. It does nothing.
 
 ## The permission rules
@@ -64,7 +69,7 @@ Edit(~/.local/state/blackfactory/**)
 
 The settings file travels with the repository, so `install.sh` writes no path of one machine into it. When `$BF_STATE_HOME` or `$XDG_STATE_HOME` names another folder, it prints the two rules to add to your own settings file. See the permissions documentation of Claude Code (`https://code.claude.com/docs/en/permissions`, "Read and Edit").
 
-It also adds allow rules to `permissions.allow`, so routine factory commands run without a permission prompt: the engine's read commands and the commands of the six fixed things that are not the human's (`bf gate open`, `bf verdict`, `bf verify`, `bf cleanup`, `bf decision` and the like), the worker's commands on duties and the pulse and watch (`bf job handback`, `bf duty list`, `bf duty prove`, `bf pulse`, `bf watch`), the proposal of a rule (`bf rule propose`), which changes no rule file and, with `--level intent`, writes an item into the records of the intent, read-only git, and the Rust build, test and lint commands. The human's acts (`bf word`, `bf gate approve`, `bf judge mode`) are not on the list, nor is `bf oldrun aside`, which needs no word of the human in the engine but is their choice, nor is `bf hooks add`, `bf duty add` or `bf duty run`, nor is `bf sync`, which pushes (`bf sync --check` only reads), nor is any shell, interpreter, network tool, delete, push or commit.
+It also adds allow rules to `permissions.allow`, so routine factory commands run without a permission prompt: the engine's read commands and the commands of the six fixed things that are not the human's (`bf gate open`, `bf verdict`, `bf check` but for `bf check add`, `bf verify`, `bf cleanup`, `bf decision` and the like), the worker's commands on duties and the pulse and watch (`bf job handback`, `bf duty list`, `bf duty prove`, `bf pulse`, `bf watch`), the proposal of a rule (`bf rule propose`), which changes no rule file and, with `--level intent`, writes an item into the records of the intent, read-only git, and the Rust build, test and lint commands. The human's acts (`bf word`, `bf gate approve`, `bf judge mode`) are not on the list, nor is `bf oldrun aside`, which needs no word of the human in the engine but is their choice, nor is `bf hooks add`, `bf duty add` or `bf duty run`, nor is `bf sync`, which pushes (`bf sync --check` only reads), nor is any shell, interpreter, network tool, delete, push or commit.
 
 ## What this does and does not do
 

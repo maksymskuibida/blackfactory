@@ -8,17 +8,17 @@
 "key.wrong.banner" = "This machine does not hold the project's key, so it is a reader: what the log says is not checked here. The variable BF_PROJECT_KEY is set, but its value is not the key of this project."
 "key.wrong.sealed.refused" = "run `bf {act}` on this machine"
 "key.wrong.sealed.because" = "the act is sealed and this machine does not hold the project's key: the value of BF_PROJECT_KEY is not the key of this project"
-"key.wrong.sealed.do_this.1" = "Ask the human to put the right key into the environment's secret BF_PROJECT_KEY, and start a new session."
+"key.wrong.sealed.do_this.1" = "Ask the human to put the right key into the environment variable BF_PROJECT_KEY of the cloud environment, and start a new session."
 "key.wrong.sealed.do_this.2" = "Until then do it in the main session, on the machine that holds the key, and from here write what should be done into the hand-back."
 "key.wrong.sealed.worked_when" = "`bf doctor` says this machine holds the project's key."
 "key.wrong.no_write.refused" = "write the project's log on this machine"
 "key.wrong.no_write.because" = "every line of the log is sealed and this machine does not hold the project's key: the value of BF_PROJECT_KEY is not the key of this project"
-"key.wrong.no_write.do_this.1" = "Ask the human to put the right key into the environment's secret BF_PROJECT_KEY, and start a new session."
+"key.wrong.no_write.do_this.1" = "Ask the human to put the right key into the environment variable BF_PROJECT_KEY of the cloud environment, and start a new session."
 "key.wrong.no_write.do_this.2" = "Until then do it in the main session, on the machine that holds the key, and from here write what should be done into the hand-back."
 "key.wrong.no_write.worked_when" = "`bf doctor` says this machine holds the project's key."
 "key.wrong.init" = """
 The project is already here, and this machine does not hold its key: it is a reader. No key was made.
-The variable BF_PROJECT_KEY is set, but its value is not the key of this project. Put the right key into the environment's secret, start a new session, and check with `bf doctor`.
+The variable BF_PROJECT_KEY is set, but its value is not the key of this project. Put the right key into that variable of the cloud environment, start a new session, and check with `bf doctor`.
 Until then you can read here (status, gate list, gate show, decision list, cleanup, doctor), add a decision, add or close a cleanup entry, run a check with `bf verify run`, and write a hand-back."""
 
 "key.unconfirmed.banner" = "This machine does not hold the project's key, so it is a reader: what the log says is not checked here. No line of a log in this copy of the project can confirm the value of BF_PROJECT_KEY, so it is not used."
@@ -66,4 +66,4 @@ There is a key file in the state folder and it cannot be read. Run `bf doctor`: 
 "key.init.variable.do_this.2" = "If it is lost for good, run this on the human's lasting machine, where the variable is not set."
 "key.init.variable.worked_when" = "`bf doctor` says where the key of this machine comes from."
 
-"key.cloud.comment" = "The main session and the verifier need the project's key: put it into this environment's secret {variable}. This script does not read it."
+"key.cloud.comment" = "The main session and the verifier need the project's key: {variable}, an environment variable of the cloud environment, which every session of that environment can read. See \"A cloud machine with the key\" in docs/using.md of Black Factory. This script does not read it."

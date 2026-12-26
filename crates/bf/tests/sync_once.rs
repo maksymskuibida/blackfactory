@@ -8,13 +8,13 @@ use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
 
-struct Net {
-    fx: Fx,
+pub struct Net {
+    pub fx: Fx,
     _tmp: tempfile::TempDir,
 }
 
 /// A project with a remote, a failed run as a receipt, and a kept file. `sent` tells whether a sync carried them.
-fn net(sent: bool) -> Net {
+pub fn net(sent: bool) -> Net {
     let fx = Fx::light_intent();
     let tmp = tempfile::tempdir().unwrap();
     git(tmp.path(), &["init", "--bare", "-q", "bare.git"]);
@@ -27,7 +27,8 @@ fn net(sent: bool) -> Net {
     git(&fx.root, &["push", "-q", "-u", "origin", "main"]);
     let n = Net { fx, _tmp: tmp };
     n.ok(&["sync"]);
-    n.ok(&["duty", "add", "tests", "--for", "everyone", "--proof", "check", "--why", "They pass", "--command", "false"]);
+    registered(&n.fx.project(), "false", &["false"]);
+    n.ok(&["duty", "add", "tests", "--for", "everyone", "--proof", "check", "--why", "They pass", "--check", "false"]);
     n.ok(&["duty", "run", "tests"]);
     n.ok(&["duty", "add", "shot", "--for", "everyone", "--proof", "evidence", "--why", "It is seen"]);
     fs::write(n.fx.root.join("shot.txt"), "seen\n").unwrap();
@@ -243,7 +244,9 @@ fn two_receipts_of_one_number_have_two_names() {
     let n = net(true);
     n.fx.human("I want beta.");
     n.ok(&["intent", "new", "beta", "--quote", "I want beta."]);
-    n.ok(&["duty", "add", "lint", "--for", "everyone", "--proof", "check", "--why", "Clean", "--command", "true", "--intent", "beta"]);
+    let beta = n.fx.project().with_intent("default", "beta").unwrap();
+    registered(&beta, "true", &["true"]);
+    n.ok(&["duty", "add", "lint", "--for", "everyone", "--proof", "check", "--why", "Clean", "--check", "true", "--intent", "beta"]);
     n.ok(&["duty", "run", "lint", "--intent", "beta"]);
     n.ok(&["sync"]);
     let beta = n.fx.root.join("factory/spaces/default/intents/beta/receipts/rc-00001.toml");
@@ -388,6 +391,18 @@ fn a_new_receipt_and_the_output_of_a_run_stop_nothing() {
     let output = n.one("receipts", ".txt");
     fs::remove_file(output).unwrap();
     n.ok(&["sync"]);
+}
+
+/// The engine writes the ignore file of the receipts, so a sync carries it and leaves nothing untracked behind.
+#[test]
+fn the_ignore_file_of_the_receipts_goes_with_a_sync() {
+    let n = net(true);
+    let file = n.fx.project().receipts_dir().join(".gitignore");
+    let rel = file.strip_prefix(&n.fx.root).unwrap().to_str().unwrap().to_string();
+    let sent = git(&n.fx.root, &["show", &format!("origin/main:{rel}")]);
+    assert_eq!(sent.trim(), fs::read_to_string(&file).unwrap().trim());
+    n.one("receipts", ".txt");
+    assert_eq!(git(&n.fx.root, &["status", "--porcelain", "-uall", "factory"]), "");
 }
 
 /// The next run takes the number of a receipt that is gone. The word for the old one says nothing of the new one.
@@ -632,5 +647,12 @@ fn a_receipt_that_git_looks_away_from_is_named_whatever_lies_here() {
             let at = file.strip_prefix(&n.fx.root).unwrap().to_string_lossy().to_string();
             assert_eq!(git(&n.fx.root, &["show", &format!("origin/main:{at}")]).trim(), was.trim(), "{how} {text:?}");
         }
+    }
+}
+
+impl Net {
+    /// The project and the folder of its remote.
+    pub fn parts(self) -> (Fx, tempfile::TempDir) {
+        (self.fx, self._tmp)
     }
 }

@@ -29,6 +29,10 @@ Engine code:
 - A new rule is tried against its own bypass: the other forms of what it forbids, in the same pass.
 - A new check scans neither its own pattern nor the file that holds it.
 
+Code that reads or writes the human's own text:
+- Ask for a table of every command that can write that text times every damaged shape of it, such as empty, cut off halfway, doubled, holding conflict marks or edited by hand, and read the change against each cell.
+- The table stays in the project as a test. A missing table, command or shape is a finding.
+
 Tests:
 - Each test name is a claim: the test would fail without the change and asserts what its name says. A test that only shows a call returns, or that asserts nothing, is a finding.
 - No test acts on the real data, windows, running copies or profiles of the user, none opens a window, a browser or a simulator, and none holds a time limit unless it is a timing test of the project.

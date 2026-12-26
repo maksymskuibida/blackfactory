@@ -675,6 +675,55 @@ fn rule_6(input: &Input, st: &Standing, met: &Met) -> Result<(), String> {
     Ok(())
 }
 
+/// 7. A yes that the human wrote before they turned a page down covers nothing of it, neither the gate nor a change of a promise on
+///    it: the log without that word leaves exactly the same standing. A yes that they wrote later counts.
+fn rule_7(input: &Input, st: &Standing, met: &Met) -> Result<(), String> {
+    let events = input.events;
+    let all = words(events);
+    for no in &all {
+        let turned = no.acts.iter().find_map(|a| match a {
+            Act::TurnDown { gate, .. } => Some(gate),
+            _ => None,
+        });
+        let Some(gate) = turned else { continue };
+        let then = decide(&Input {
+            events: &events[..no.at],
+            ..*input
+        });
+        let approved = then.gates.iter().any(|g| &g.name == gate && g.approved);
+        if approved || page_before(events, gate, no).is_none() {
+            continue;
+        }
+        for yes in all.iter().filter(|w| w.at > no.at) {
+            let of_page = |a: &Act| match a {
+                Act::ApproveGate { gate: g, .. } => g == gate,
+                Act::ApproveChanges { .. } => true,
+                _ => false,
+            };
+            if !yes.has(of_page) {
+                continue;
+            }
+            if yes.said > no.said {
+                if st.gates.iter().any(|g| &g.name == gate && g.approved) {
+                    add(&met.opens);
+                }
+                continue;
+            }
+            add(&met.not_human);
+            let mut rest = events.to_vec();
+            rest.retain(|e| !matches!(e, Ev::Word { turn, .. } if *turn == yes.turn));
+            let without = decide(&Input {
+                events: &rest,
+                ..*input
+            });
+            if without != *st {
+                return Err("a yes from before the no covers something".into());
+            }
+        }
+    }
+    Ok(())
+}
+
 // ---- every log ----
 
 /// A start of the log and the lines that may follow it.
@@ -1077,6 +1126,32 @@ fn keep(entries: &[&str], named: &[&str]) -> Act {
     }
 }
 
+/// After an approved design gate: a page with another text, noes to it, and yeses that were written before and after them.
+fn turned_down() -> World {
+    let no = |turn| {
+        let gate = "look".to_string();
+        let why = NoWhy::Change;
+        word(turn, Act::TurnDown { gate, why })
+    };
+    World {
+        start: design(),
+        lines: vec![
+            opened("look", GateKind::Look, "b", &[]),
+            linked("look"),
+            listed("a", Some("b")),
+            Ev::Said { turn: 2 },
+            Ev::Said { turn: 3 },
+            no(3),
+            no(4),
+            word(2, approve("look")),
+            word(2, change(Some("b"))),
+            word(5, approve("look")),
+        ],
+        now: vec![(now_is("b"), content("c0", true))],
+        depth: 6,
+    }
+}
+
 /// From an empty log: a verification that is started, recorded and given up, and every word about its entry.
 fn the_given_up() -> World {
     let give_up = Ev::VerifyAbandoned {
@@ -1161,4 +1236,11 @@ fn rule_6_holds_for_every_short_log() {
     promises(now_is("b")).check(rule_6);
     let met = the_given_up().check(rule_6);
     assert!(count(&met.kept_open) > 0 && count(&met.closed) > 0);
+}
+
+#[test]
+fn rule_7_holds_for_every_short_log() {
+    let met = turned_down().check(rule_7);
+    assert!(count(&met.not_human) > 0, "no yes from before a no was met");
+    assert!(count(&met.opens) > 0, "no yes after a no ever counted");
 }

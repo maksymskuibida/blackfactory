@@ -1,7 +1,8 @@
 name: release
 
-# A version tag publishes the engine: the Linux x86-64 and the macOS program and one checksum file, attached to
-# the release of the tag. `bf cloud setup` downloads them by these names.
+# A version tag publishes the engine: the Linux x86-64 and the macOS program, beside each a file with the commit it
+# was built from, and one checksum file, attached to the release of the tag. The script of `bf cloud setup`
+# downloads them by these names.
 on:
   push:
     tags: ["v*"]
@@ -31,8 +32,14 @@ jobs:
         run: rustup toolchain install
       - name: Build the program
         run: cargo build --release --locked -p bf --target "$TARGET"
-      - name: The tag names this version, and the program is no test build
+      - name: The tag names this version, and the program is a clean build of this commit and no test build
         run: |
+          commit="$(git rev-parse HEAD)"
+          said="$("target/$TARGET/release/bf" --version 2>&1)"
+          if [ "$said" != "bf ${GITHUB_REF_NAME#v}, commit $(printf '%.12s' "$commit")" ]; then
+            echo "the program does not say that it is a clean build of $GITHUB_REF_NAME at $commit: $said" >&2
+            exit 1
+          fi
           "target/$TARGET/release/bf" --version --json | python3 -c '
           import json, os, sys
           v = json.load(sys.stdin)
@@ -43,10 +50,13 @@ jobs:
               raise SystemExit("the tag " + tag + " does not name the version " + v["version"])
           '
           cp "target/$TARGET/release/bf" "bf-$TARGET"
+          printf '%s\n' "$commit" > "bf-$TARGET.commit"
       - uses: actions/upload-artifact@v4
         with:
           name: bf-${{ matrix.target }}
-          path: bf-${{ matrix.target }}
+          path: |
+            bf-${{ matrix.target }}
+            bf-${{ matrix.target }}.commit
           if-no-files-found: error
 
   publish:
@@ -60,13 +70,14 @@ jobs:
           pattern: bf-*
           merge-multiple: true
           path: out
-      - name: Attach the programs and their checksum file to the release of the tag
+      - name: Attach the programs, their commits and the checksum file to the release of the tag
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           cd out
-          sha256sum bf-x86_64-unknown-linux-gnu bf-aarch64-apple-darwin > SHA256SUMS
+          sha256sum bf-x86_64-unknown-linux-gnu bf-x86_64-unknown-linux-gnu.commit \
+            bf-aarch64-apple-darwin bf-aarch64-apple-darwin.commit > SHA256SUMS
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes ""
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber bf-* SHA256SUMS

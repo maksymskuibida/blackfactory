@@ -242,6 +242,11 @@ impl Run<'_, '_> {
             args.extend([from.as_str(), "--pathspec-file-nul"]);
             self.f.must(&args)?;
         }
+        // A file that was only taken out of the index is now as the last commit has it, and git makes no empty commit.
+        let left = uncommitted(&self.f, &self.own)?;
+        if !paths.iter().any(|p| left.contains_key(p)) {
+            return Ok(());
+        }
         let all: Vec<&String> = paths.iter().collect();
         write(&all)?;
         let message = t("sync.commit.message", &[]);

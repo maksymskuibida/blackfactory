@@ -10,6 +10,7 @@ use crate::facts::gather::Gathered;
 use crate::flow::decide::{ChangeKind, Note, Open, OpenChange, Standing};
 use crate::state::flow::{Decoded, EntryText};
 use crate::state::snapshot::{take, Snap};
+use crate::state::way::split;
 use crate::strings::t;
 
 /// The id of an open change as the lists show it.
@@ -164,12 +165,22 @@ pub fn both_texts(e: &Entry) -> Vec<String> {
     .collect()
 }
 
+/// What an edit of the policy file changed: only the section on the way of building, or anything else.
+fn policy_sentence(e: &EntryText) -> String {
+    let rest = |text: &str| split(text).0.trim().to_string();
+    let only_way = !e.was.is_empty() && !e.now.is_empty() && rest(&e.was) == rest(&e.now);
+    match only_way {
+        true => t("flowcmd.entry.policy_way", &[]),
+        false => t("flowcmd.entry.policy", &[]),
+    }
+}
+
 /// An entry filed without the human as a line of a page.
 pub fn filed_entry(id: &str, text: Option<&EntryText>, redo: bool) -> Entry {
     let default = EntryText::default();
     let e = text.unwrap_or(&default);
     let sentence = if e.kind == "policy" {
-        t("flowcmd.entry.policy", &[])
+        policy_sentence(e)
     } else {
         e.what.clone()
     };

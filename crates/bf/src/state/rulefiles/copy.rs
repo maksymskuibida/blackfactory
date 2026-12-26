@@ -363,11 +363,14 @@ fn accept(q: &mut Quick, e: &Value, answered: &BTreeMap<u64, usize>, rests_on: O
     let was = q.files.remove(&path);
     let link = opt(e, "link").or(was.as_ref().and_then(|w| w.link.clone()));
     let mut asked = std::collections::BTreeSet::new();
+    let mut asked_words = crate::policy::lists::Asked::new();
     if matches!(from.as_str(), "verdict" | "human") && path.ends_with("policy.toml") {
         let old = was.as_ref().and_then(|w| w.text.as_deref()).unwrap_or("");
         let new = e["text"].as_str().unwrap_or("");
         asked.extend(settings_changed_between(old, new));
         asked.extend(was.as_ref().map(|w| w.asked.clone()).unwrap_or_default());
+        let before = was.as_ref().map(|w| w.asked_words.clone());
+        asked_words = crate::policy::lists::asked_after(&before.unwrap_or_default(), old, new);
     }
     let by = match (from.as_str(), &ask) {
         ("verdict", Some(a)) => session_of(&a.who),
@@ -383,8 +386,10 @@ fn accept(q: &mut Quick, e: &Value, answered: &BTreeMap<u64, usize>, rests_on: O
             // One look writes its lines in one append and gives them one name.
             if let Some(sight) = opt(e, "sight") {
                 let id = format!("RF-{sight}");
-                // A line for a folder or a file that is not there names no file.
-                let named = (!e["text"].is_null()).then(|| path.clone());
+                // A line for a folder or a file that is not there names no file, but for one that a taken log deletes.
+                let gone = (e[super::in_force::GONE] == true).then(|| path.clone());
+                let is_named = !e["text"].is_null() || gone.is_some();
+                let named = is_named.then(|| path.clone());
                 let unread = watch::stands_for_other(e["text"].as_str()).then(|| path.clone());
                 let changed = (e["changed"] == true).then(|| path.clone());
                 match q.first_sights.iter_mut().find(|s| s.id == id) {
@@ -392,6 +397,7 @@ fn accept(q: &mut Quick, e: &Value, answered: &BTreeMap<u64, usize>, rests_on: O
                         s.paths.extend(named);
                         s.changed.extend(changed);
                         s.unread.extend(unread);
+                        s.gone.extend(gone);
                     }
                     None => q.first_sights.push(Told {
                         id,
@@ -399,6 +405,7 @@ fn accept(q: &mut Quick, e: &Value, answered: &BTreeMap<u64, usize>, rests_on: O
                         changed: changed.into_iter().collect(),
                         unread: unread.into_iter().collect(),
                         taken: e[crate::events::TAKEN] == true,
+                        gone: gone.into_iter().collect(),
                         texts: None,
                     }),
                 }
@@ -426,6 +433,7 @@ fn accept(q: &mut Quick, e: &Value, answered: &BTreeMap<u64, usize>, rests_on: O
             by,
             version: 0,
             asked,
+            asked_words,
             rests_on,
         },
     );

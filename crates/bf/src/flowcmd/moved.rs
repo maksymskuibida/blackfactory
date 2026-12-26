@@ -27,8 +27,8 @@ pub struct Moved {
 /// Puts the records of a gate in the order of a moved run.
 pub type Arrange<'a> = &'a dyn Fn(&[Page]) -> Moved;
 
-/// The proposed rules, taken out of the open list into a section of their own. A yes to the gate closes them without
-/// effect, so they are answered first.
+/// The proposed rules, taken out of the open list into a section of their own. A yes to the gate leaves
+/// them on the list, so they are answered first.
 pub fn proposed_rules(open: &mut Vec<Entry>) -> Option<Section> {
     let is_one = |e: &Entry| crate::rulefiles::list::is_proposal(&e.id);
     let (rules, rest): (Vec<Entry>, Vec<Entry>) = open.drain(..).partition(is_one);

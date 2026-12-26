@@ -29,13 +29,7 @@ git -C "$work/src" fetch -q --depth 1 "$repository" "$commit" || fail @FAIL_FETC
 git -C "$work/src" checkout -q --detach FETCH_HEAD || fail @FAIL_FETCH_SOURCE@
 (cd "$work/src" && CARGO_TARGET_DIR="$work/target" env -u @KEY_VARIABLE@ cargo build --release --locked -p bf) || fail @FAIL_BUILD@
 
-if mkdir -p "$dest" 2>/dev/null && [ -w "$dest" ]; then
-  install -m 755 "$work/target/release/bf" "$dest/bf" || fail @FAIL_INSTALL@
-elif command -v sudo >/dev/null 2>&1; then
-  sudo install -m 755 "$work/target/release/bf" "$dest/bf" || fail @FAIL_INSTALL@
-else
-  fail @FAIL_DEST@
-fi
-[ "$("$dest/bf" --version)" = @VERSION_LINE@ ] || fail @FAIL_VERSION@
-[ "$(bf --version)" = @VERSION_LINE@ ] || fail @FAIL_SHADOW@
-bf --version
+# The program is asked in the temporary folder. It has to answer with one line, the one of a clean build.
+new="$work/target/release/bf"
+said="$("$new" --version 2>&1)" || fail @FAIL_VERSION@
+[ "$said" = @VERSION_LINE@ ] || fail @FAIL_VERSION@

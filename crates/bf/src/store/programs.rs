@@ -8,10 +8,14 @@
 //!   change touched its own line, and what this machine lacks of those is looked for behind them.
 //! - What else such a policy sets to ask less of the human or to let a check do more does not count there either, and
 //!   the doctor names it (`loosened`). What it sets to refuse more counts.
+//! - The five word lists of the policy are held on every machine, also on the one the project was started on: a
+//!   change that makes a yes easier counts only once it was asked for, and one that makes it harder counts at once
+//!   (`policy::lists`).
 //! - Behind the noted path stands the path of the call itself. A program put first on it decides no check.
 //! - Of this machine's own path, a folder that is reached through the project does not count.
 
 use super::{layout, Policy, Project};
+use crate::policy::lists::{self, Asked, WORD_LISTS};
 use crate::refusal::R;
 use crate::util;
 use serde::{Deserialize, Serialize};
@@ -62,9 +66,6 @@ pub const HARMLESS: &[&str] = &[
     "repo.sync",
 ];
 
-/// The words of refusal of any policy count beside the default ones, and take none of those away.
-const REFUSALS: &str = "human.refusal_words";
-
 fn is_harmless(name: &str) -> bool {
     HARMLESS.contains(&name)
 }
@@ -97,8 +98,9 @@ fn policy_of(settings: BTreeMap<String, toml::Value>) -> Policy {
     table.try_into().unwrap_or_default()
 }
 
-/// A policy with every setting at its default but for the harmless ones and those that `counts` names.
-fn held(policy: &Policy, counts: impl Fn(&str) -> bool) -> Policy {
+/// A policy with every setting at its default but for the harmless ones and those that `counts` names. The word
+/// lists keep what makes a yes harder, and what was asked for.
+fn held(policy: &Policy, counts: impl Fn(&str) -> bool, asked: &Asked) -> Policy {
     let mut settings = settings_of(&Policy::default());
     for (name, value) in settings_of(policy) {
         if is_harmless(&name) || counts(&name) {
@@ -106,35 +108,40 @@ fn held(policy: &Policy, counts: impl Fn(&str) -> bool) -> Policy {
         }
     }
     let mut out = policy_of(settings);
-    for word in &policy.human.refusal_words {
-        if !out.human.refusal_words.contains(word) {
-            out.human.refusal_words.push(word.clone());
-        }
+    let mut given = policy.human.clone();
+    for name in WORD_LISTS {
+        *lists::list_of(&mut out.human, name) = std::mem::take(lists::list_of(&mut given, name));
     }
+    lists::hold(&mut out.human, asked);
     out
 }
 
 /// The policy of a project on a machine that cannot check yet whether anybody asked for its settings.
 pub fn unchecked(policy: &Policy) -> Policy {
-    held(policy, |_| false)
+    held(policy, |_| false, &Asked::new())
 }
 
 /// The settings of a policy that differ from the defaults and are not harmless.
 fn loosened(policy: &Policy) -> Vec<String> {
     let plain = settings_of(&Policy::default());
-    let refuses_less = {
-        let words = &policy.human.refusal_words;
-        let plain = Policy::default().human.refusal_words;
-        plain.iter().any(|word| !words.contains(word))
-    };
+    let easier = lists::not_asked_for(&policy.human, &Asked::new());
     let set = settings_of(policy).into_iter().filter(|(name, value)| {
         let is_program = name == "exec.git" || name == "exec.path";
         match name.as_str() {
-            REFUSALS => refuses_less,
+            list if WORD_LISTS.contains(&list) => easier.contains_key(list),
             _ => !is_program && !is_harmless(name) && plain.get(name) != Some(value),
         }
     });
     set.map(|(name, _)| name).collect()
+}
+
+/// The word lists of the policy that do not count as written.
+fn lists_line(p: &Project) -> Option<String> {
+    let human = crate::policy::space::load_space(p).human;
+    let held = lists::not_asked_for(&human, &p.asked_words());
+    let names: Vec<&str> = held.keys().map(String::as_str).collect();
+    let of = [("names", &*names.join(", "))];
+    (!names.is_empty()).then(|| crate::strings::t("rebuild.doctor.programs.lists", &of))
 }
 
 /// What the doctor says: which git and path count, and what of the policy or of this machine's path does not.
@@ -143,8 +150,11 @@ pub fn doctor_line(p: &Project) -> Option<String> {
         // The machine that the project was started on, or a clone that an older engine gave a key: nothing tells.
         let names = loosened(&p.policy).join(", ");
         let of = [("names", names.as_str())];
-        return (!names.is_empty())
-            .then(|| crate::strings::t("rebuild.doctor.programs.loosened", &of));
+        let loose =
+            (!names.is_empty()).then(|| crate::strings::t("rebuild.doctor.programs.loosened", &of));
+        let held = super::machine::holds_key(p).then(|| lists_line(p));
+        let lines: Vec<String> = held.flatten().into_iter().chain(loose).collect();
+        return (!lines.is_empty()).then(|| lines.join(" "));
     }
     let exec = &p.policy.exec;
     let git = [("git", exec.git.as_str()), ("path", exec.path.as_str())];
@@ -152,10 +162,13 @@ pub fn doctor_line(p: &Project) -> Option<String> {
     let asked = p.asked_settings();
     let mut names = vec!["exec.git".to_string(), "exec.path".to_string()];
     names.extend(loosened(&crate::policy::space::load_space(p)));
-    names.retain(|name| !asked.contains(name));
+    names.retain(|name| !asked.contains(name) && !WORD_LISTS.contains(&name.as_str()));
     if !names.is_empty() {
         let names = names.join(", ");
         let more = crate::strings::t("rebuild.doctor.programs.policy", &[("names", &names)]);
+        line = format!("{line} {more}");
+    }
+    if let Some(more) = lists_line(p) {
         line = format!("{line} {more}");
     }
     let path = own_path();
@@ -256,11 +269,15 @@ impl Project {
     /// Hold the policy to the defaults on a machine that has the key and no state folder yet: nothing says what of it the
     /// human asked for.
     pub(super) fn hold_the_policy(&mut self) {
-        self.policy = held(&self.policy, |_| false);
+        self.policy = held(&self.policy, |_| false, &Asked::new());
     }
 
     fn asked_settings(&self) -> BTreeSet<String> {
         crate::rulefiles::asked_settings(self, &layout::policy_file(&self.root))
+    }
+
+    fn asked_words(&self) -> Asked {
+        crate::rulefiles::asked_words(self, &layout::policy_file(&self.root))
     }
 
     /// The noted programs, with this process's own path behind the noted one.
@@ -292,7 +309,14 @@ impl Project {
                 true => counts(name),
                 false => asked.contains(name),
             };
-            self.policy = held(&self.policy, let_in);
+            self.policy = held(&self.policy, let_in, &self.asked_words());
+        } else {
+            // The engine's own lists, the usual case, need no look at what was asked for.
+            let is_easier = !lists::not_asked_for(&self.policy.human, &Asked::new()).is_empty();
+            if is_easier {
+                let asked = self.asked_words();
+                lists::hold(&mut self.policy.human, &asked);
+            }
         }
         let may = |path: &Path| path.is_absolute() && (is_ours || self.may_be_used(path));
         let exec = &self.policy.exec;
@@ -392,7 +416,7 @@ mod tests {
         other.human.taking_words = vec!["the".into()];
         other.guard.allow = "allow".into();
         other.guard.input_tools = vec!["Say".into()];
-        let (now, plain) = (held(&other, |_| false), Policy::default());
+        let (now, plain) = (unchecked(&other), Policy::default());
         assert_eq!(now.human.approval_words, plain.human.approval_words);
         assert_eq!(now.human.harmless_phrases, plain.human.harmless_phrases);
         assert_eq!(now.human.removal_words, plain.human.removal_words);
@@ -401,7 +425,9 @@ mod tests {
         assert_eq!(now.guard.input_tools, ["Say"]);
         let words = &now.human.refusal_words;
         assert!(words.contains(&"nay".into()) && words.contains(&"no".into()));
-        let one = held(&other, |name| name == "human.harmless_phrases");
+        let name = "human.harmless_phrases";
+        let words = ["no", "do not"].map(String::from).into();
+        let one = held(&other, |_| false, &Asked::from([(name.to_string(), words)]));
         assert_eq!(one.human.harmless_phrases, other.human.harmless_phrases);
         let named = [
             "guard.allow",

@@ -25,6 +25,9 @@ pub const CLEANUP_REMOVED: &str = "cleanup.removed";
 pub const CLEANUP_STAYS: &str = "cleanup.stays";
 pub const VERIFY_STARTED: &str = "verify.started";
 pub const VERIFY_RECORDED: &str = "verify.recorded";
+/// The field of `verify.recorded` that names the lines of the checks it counted, by the seal each had first. An engine from
+/// before the checks had names writes none. No number.
+pub const CHECKS: &str = "checks";
 pub const VERIFY_ABANDONED: &str = "verify.abandoned";
 pub const VERDICT_ASKED: &str = "verdict.asked";
 pub const VERDICT_REFUSED: &str = "verdict.refused";

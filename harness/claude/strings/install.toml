@@ -2,8 +2,9 @@
 # Flat quoted keys, `"install.some.key" = "text"`; a `{name}` is filled by the installer. The installer
 # reads this file at run time and prints nothing that is not a key here.
 
-"install.usage" = "usage: install.sh [--workspace] <dir>"
+"install.usage" = "usage: install.sh [--workspace] [--engine <bf>] <dir>"
 "install.usage.detail" = "  <dir> must be an existing git repository (a project) or a workspace made with 'bf init --workspace'."
+"install.usage.engine" = "  --engine <bf> takes the path of a built engine and builds nothing."
 "install.folder" = "Installing into {folder} ({mode})"
 "install.roles.heading" = "Agent files"
 "install.roles.count" = "  {count} agent files installed"
@@ -49,7 +50,7 @@
 "install.warning.no_template" = "  warning    no page tool found in harness/claude/page/; pages cannot be built until it is installed"
 "install.warning.no_panel" = "  warning    no panel found in harness/claude/panel/; the panel is not installed"
 "install.warning.not_installed" = "warning: {count} file(s) could not be installed; each is named above as 'not installed'."
-"install.warning.ignored" = "warning: git ignores {count} of the installed files, so a commit and `bf sync` leave them out, and a session on another machine does not get them. Remove the ignore rule for .claude/ and commit them, or else they arrive only through the setup step of the cloud environment: `bf cloud setup` prints a script that installs the program, so add a run of this installer to that step. The installer runs from a clone of Black Factory's source and builds it with cargo, so the step needs both."
+"install.warning.ignored" = "warning: git ignores {count} of the installed files, so a commit and `bf sync` leave them out, and a session on another machine does not get them. Remove the ignore rule for .claude/ and commit them, or else they arrive only through the setup step of the cloud environment: `bf cloud setup` prints a script that installs the program, so add a run of this installer to that step. The installer runs from a clone of Black Factory's source, with --engine and the path of the installed program, so that it builds nothing."
 "install.warning.copies" = "warning: git does not ignore the old copies in .claude/ ({count} with a name in .bak), so `git add .claude` takes them into your commit. Delete them when you no longer need them, or add this line to .gitignore: .claude/**/*.bak*"
 "install.warning.open_gate" = "warning: the final gate {name} is open (intent {intent}), and this install can change .claude/, which is part of what was verified. To keep the gate, if it still counts, put .claude/ back as it was committed (and remove the files the installer lists as created and its .bak copies), say the yes, then install again. Or go on: commit, verify again and open the gate again (docs/using.md, section 16)."
 "install.warning.open_verification" = "warning: the verification {name} is under way (intent {intent}), and this install can change .claude/, which is part of what it checks. To keep the verification, if it still counts, put .claude/ back as it was committed (and remove the files the installer lists as created and its .bak copies), record it, open the final gate, say the yes, then install again. Or go on: commit, verify again and open the gate (docs/using.md, section 16)."
@@ -71,6 +72,11 @@
 "install.added.timeout" = "{event}: time limit of {command} now {limit} s"
 "install.added.hook" = "{event}: {hooks}"
 "install.error.not_writable" = "the folder {path} cannot be written"
+
+"install.refuse.engine" = "refused: --engine names no program that can run: '{path}'."
+"install.refuse.engine.step1" = "  1. Give the path of a built bf, for example --engine \"$(command -v bf)\", or leave --engine out to build it."
+"install.warning.engine_differs" = "warning: the engine {path} and this harness are not of the same version. Run 'bf harness check' in the project to see what differs, then run the installer from the commit the engine was built from, or install the engine of this commit."
+"install.engine_not_compared" = "The engine could not say whether this harness is of its version. Run 'bf harness check' once the project is set up."
 
 "install.refuse.not_workspace" = "refused: {path} is not a workspace (no factory/workspace.toml in it)."
 "install.refuse.not_workspace.step1" = "  1. Make the workspace first: mkdir <name> && cd <name> && bf init --workspace --name <name>"

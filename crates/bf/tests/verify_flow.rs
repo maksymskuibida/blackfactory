@@ -265,7 +265,8 @@ fn show_says_the_newest_verification_with_each_result_and_when_it_is_stale() {
 
 /// A receipt of a run for the verification of the token, and its file.
 fn receipt(fx: &Fx, p: &bf::store::Project, token: &str) -> (String, PathBuf) {
-    let made = fx.must(&["verify", "run", "--json", "--token", token, "load", "--", "true"]).json();
+    registered(p, "load", &["true"]);
+    let made = fx.must(&["verify", "run", "--json", "--token", token, "load"]).json();
     let id = made["id"].as_str().unwrap().to_string();
     let path = p.receipts_dir().join(format!("{id}.toml"));
     (id, path)
@@ -369,7 +370,8 @@ fn anybody_with_the_token_may_run_a_check_and_the_receipt_names_nobody() {
     let (fx, p) = setup();
     let s = bf::verify::start::start(&mut Cx::new(&p), &who("lead", ""), &[]).unwrap();
     let env = [("CLAUDE_CODE_SESSION_ID", "lead")];
-    let args = ["verify", "run", "--token", &s.token, "x", "--", "true"];
+    registered(&p, "x", &["true"]);
+    let args = ["verify", "run", "--token", &s.token, "x"];
     let said = serde_json::json!({"session_id": "lead", "cwd": fx.root, "hook_event_name": "PreToolUse",
         "tool_name": "Bash", "tool_input": {"command": format!("bf {}", args.join(" "))}});
     fx.bf_stdin(&fx.root, &["guard"], &said.to_string());
@@ -399,7 +401,8 @@ fn giving_up_a_newer_verification_gives_the_one_before_it_back_to_its_verifier()
     let (fx, p) = setup();
     let first = started(&p);
     let second = started(&p);
-    let run = ["verify", "run", "--token", &first.token, "x", "--", "true"];
+    registered(&p, "x", &["true"]);
+    let run = ["verify", "run", "--token", &first.token, "x"];
     fx.refused(&run);
     fx.must(&["verify", "abandon", "V-2", "--why", "Started by mistake."]);
     fx.must(&run);

@@ -7,26 +7,27 @@
 
 use super::compare::{config_ignored, ignored};
 use super::own::{Kind, Own};
-use super::{
-    any_remote, join, notice, sessions, shown_dir, shown_name, waiting, Factory, Upstream,
-};
+use super::{join, leave, notice, remotes, sessions, shown_dir, waiting, Factory, Upstream};
 use crate::gitx::{How, Out};
 use crate::lock::guards;
 use crate::lock::guards::{Held, SyncHold};
 use crate::refusal::{from_key, refuse_owned, Fail, R};
 use crate::rulefiles::carry;
 use crate::statecache::Cx;
-use crate::store::layout;
+use crate::store::{layout, Project};
 use crate::strings::t;
 use crate::{events, gitx};
-use state_branch::{branch_to_carry, name_state_branch, not_on_a_remote, record_branch};
+use beside::Beside;
+use state_branch::{branch_to_carry, name_state_branch, record_branch};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+pub(super) mod attach;
 pub(super) mod beside;
 mod commit;
 mod guard;
 mod moved;
+mod no_upstream;
 mod rebase;
 mod report;
 mod sides;
@@ -34,7 +35,7 @@ mod solved;
 mod state_branch;
 mod waiting_branches;
 
-pub use report::{Ask, Joined, LeftOut, Report, Waits};
+pub use report::{Ask, Joined, Kept, LeftOut, Report, Waits};
 
 /// How often a push refused because the remote moved is tried again.
 const RETRIES: u32 = 1;
@@ -179,7 +180,7 @@ impl Run<'_, '_> {
     fn take_in(&mut self, tip: &str) -> R<Vec<waiting::Branch>> {
         let mut taken = Vec::new();
         if !self.key {
-            let known = waiting::known(&self.f, &self.up)?;
+            let known = waiting::still(&self.f, &self.up, tip)?;
             self.report.known = known.into_iter().map(|b| b.name).collect();
         }
         let before = match self.key {
@@ -190,7 +191,7 @@ impl Run<'_, '_> {
         if self.key && !self.ask.waiting {
             let head = self.f.must(&["rev-parse", "HEAD"])?;
             let joined = self.report.joined.clone();
-            let (aim, branches) = self.take_waiting(&head)?;
+            let (aim, branches) = self.take_waiting(tip, &head)?;
             match self.bring_in(&aim) {
                 Ok(()) => taken = branches,
                 // What waits does not hold up the commits of this machine.
@@ -207,14 +208,14 @@ impl Run<'_, '_> {
         Ok(taken)
     }
 
-    /// Hold every log that is about to go to the remote against what is there.
-    fn guard_pushed(&self, from: &str) -> R<()> {
+    /// Hold every log that is about to go to the remote with the commits up to `head` against what is there.
+    fn guard_pushed(&self, from: &str, head: &str) -> R<()> {
         if !self.key {
             return Ok(());
         }
-        for path in self.between(from, "HEAD")? {
+        for path in self.between(from, head)? {
             if self.own.kind(&path) == Some(Kind::Log) {
-                self.guard_between(from, &path)?;
+                self.guard_between(from, head, &path)?;
             }
         }
         Ok(())
@@ -239,19 +240,20 @@ impl Run<'_, '_> {
                 Some(tip) => self.take_in(tip)?,
                 None => Vec::new(),
             };
-            if self.f.commit_of("HEAD")?.is_none() {
+            // What is checked and named below is what goes. A commit that is made meanwhile waits for the next sync.
+            let Some(head) = self.f.commit_of("HEAD")? else {
                 return Ok(());
-            }
+            };
             let range = match &tip {
-                Some(tip) => format!("{tip}..HEAD"),
-                None => "HEAD".to_string(),
+                Some(tip) => format!("{tip}..{head}"),
+                None => head.clone(),
             };
             let ahead = self.f.must(&["log", "--format=%h %s", &range])?;
             if ahead.is_empty() {
-                return self.delete_waiting(taken);
+                return self.delete_waiting(taken, tip.as_deref(), &head);
             }
-            carry::check_push(&self.f, tip.as_deref())?;
-            self.guard_pushed(tip.as_deref().unwrap_or(&empty))?;
+            carry::check_push(&self.f, tip.as_deref(), &head)?;
+            self.guard_pushed(tip.as_deref().unwrap_or(&empty), &head)?;
             let others: Vec<String> = ahead
                 .lines()
                 .filter(|l| l.split_once(' ').map_or("", |x| x.1) != ours)
@@ -260,17 +262,16 @@ impl Run<'_, '_> {
             if !others.is_empty() {
                 say(&others);
             }
-            let went = self.count(tip.as_deref().unwrap_or(&empty), "HEAD")?;
+            let went = self.count(tip.as_deref().unwrap_or(&empty), &head)?;
             self.report.first_push = !notice::told_before(&self.f, &self.up, &url)?;
             if self.ask.waiting {
-                let head = self.f.must(&["rev-parse", "HEAD"])?;
                 if !waiting::holds(&self.f, &self.up, &head)? {
                     self.push_waiting(&head, None)?;
                     self.pushed(went, &url)?;
                 }
                 return Ok(());
             }
-            let spec = format!("HEAD:{}", self.up.merge);
+            let spec = format!("{head}:{}", self.up.merge);
             let pushed = self.f.git_remote(&[
                 "push",
                 "--porcelain",
@@ -281,7 +282,7 @@ impl Run<'_, '_> {
             ])?;
             if pushed.ok {
                 self.pushed(went, &url)?;
-                return self.delete_waiting(taken);
+                return self.delete_waiting(taken, tip.as_deref(), &head);
             }
             let refused: Vec<&str> = pushed
                 .stdout
@@ -296,7 +297,6 @@ impl Run<'_, '_> {
                 let why = format!("{}\n{}", refused.join("\n"), pushed.stderr);
                 // The remote answers and still stands where it stood: it is this push that it does not take.
                 if seen.ok && !moved {
-                    let head = self.f.must(&["rev-parse", "HEAD"])?;
                     self.push_waiting(&head, Some(why.trim().to_string()))?;
                     return self.pushed(went, &url);
                 }
@@ -395,12 +395,36 @@ fn told_with(e: Fail, unfinished: &[String]) -> Fail {
     }
 }
 
-/// The same, as it is asked for.
-pub fn run_to(cx: &mut Cx, ask: Ask, say: &mut dyn FnMut(&[String])) -> R<Report> {
-    let p = cx.project().clone();
-    let what = t("sync.lock.what", &[]);
-    let one = guards::sync(cx, &what)?;
-    let Some(f) = Factory::open(&p)? else {
+/// The "no" with the steps that carry on as the sync was asked for: one that goes to the waiting branch says so again.
+fn asked_again(e: Fail, ask: &Ask) -> Fail {
+    let Fail::Refused(mut no) = e else {
+        return e;
+    };
+    if ask.waiting {
+        let steps = no.do_this.iter_mut().chain([&mut no.worked_when]);
+        for step in steps {
+            for which in ["alone", "solved"] {
+                let plain = t(&format!("sync.command.{which}"), &[]);
+                let waiting = t(&format!("sync.command.{which}.waiting"), &[]);
+                *step = step.replace(&plain, &waiting);
+            }
+        }
+    }
+    Fail::Refused(no)
+}
+
+/// What a sync needs before it begins, found out without a change and without the network.
+struct Ready<'a> {
+    f: Factory<'a>,
+    key: bool,
+    branch: String,
+    /// This sync names the state branch.
+    naming: bool,
+    beside: Option<Beside>,
+}
+
+fn ready(p: &Project) -> R<Ready<'_>> {
+    let Some(f) = Factory::open(p)? else {
         let dir = p.root.display().to_string();
         return Err(from_key("sync.refuse.no_repo", &[("dir", &dir)]));
     };
@@ -408,50 +432,109 @@ pub fn run_to(cx: &mut Cx, ask: Ask, say: &mut dyn FnMut(&[String])) -> R<Report
         let dir = shown_dir(&f.top);
         return Err(from_key("sync.refuse.unfinished", &[("dir", &dir)]));
     }
-    let key = crate::reader::holds_key(&p) || crate::upkeep::rebuild::waits_for_a_sync();
+    let key = crate::reader::holds_key(p) || crate::upkeep::rebuild::waits_for_a_sync();
     let (branch, naming, beside) = branch_to_carry(&f, key)?;
-    if config_ignored(&f)? {
-        let (top, file) = (shown_dir(&f.top), shown_dir(&layout::config_file(&p.root)));
+    Ok(Ready {
+        f,
+        key,
+        branch,
+        naming,
+        beside,
+    })
+}
+
+impl Ready<'_> {
+    /// What the state branch tracks, or the "no" with the commands that set it. Only a sync that `may_ask` reaches a
+    /// remote to find that out.
+    fn upstream(&self, may_ask: bool) -> R<Upstream> {
+        let (f, branch) = (&self.f, &self.branch);
+        let up = match self.beside {
+            Some(_) => beside::upstream(f, branch)?,
+            None => f.upstream(branch)?,
+        };
+        if let Some(up) = up {
+            return Ok(up);
+        }
+        if self.beside.is_some() && remotes(f)?.len() > 1 {
+            return Err(leave::which_remote(f, branch)?);
+        }
+        Err(self.no_upstream(may_ask)?)
+    }
+}
+
+/// What a sync would do where no branch is checked out.
+#[derive(Clone, Debug, Default)]
+pub struct Would {
+    /// It checks this state branch out.
+    pub uses: Option<String>,
+    /// These files stand in the way, so only the lines of the logs would go.
+    pub blocked: Vec<String>,
+}
+
+/// What a sync would do or say before it reaches the remote, its "no" included. It changes nothing, and what the remote has
+/// is as of the last fetch. A factory that git ignores is private to this machine, and there is no "no" for that here.
+pub fn would(p: &Project, ask: &Ask) -> R<Would> {
+    let look = || {
+        let ready = ready(p)?;
+        let up = ready.upstream(false)?;
+        let mut out = Would::default();
+        if !ready.beside.as_ref().is_some_and(|b| b.on_none) {
+            return Ok(out);
+        }
+        let (f, own) = (&ready.f, Own::read(&ready.f)?);
+        if let Some(no) = attach::in_the_way(f, &own, &up, &ready.branch, ready.key)? {
+            return Err(no);
+        }
+        if ready.key {
+            out.blocked = attach::not_carried(f, &own, &up.tracking)?;
+        }
+        if out.blocked.is_empty() {
+            out.uses = Some(ready.branch);
+        }
+        Ok(out)
+    };
+    look().map_err(|e| asked_again(e, ask))
+}
+
+/// The same, as it is asked for.
+pub fn run_to(cx: &mut Cx, ask: Ask, say: &mut dyn FnMut(&[String])) -> R<Report> {
+    run_as(cx, &ask, say).map_err(|e| asked_again(e, &ask))
+}
+
+fn run_as(cx: &mut Cx, ask: &Ask, say: &mut dyn FnMut(&[String])) -> R<Report> {
+    let p = cx.project().clone();
+    let what = t("sync.lock.what", &[]);
+    let one = guards::sync(cx, &what)?;
+    let ready = ready(&p)?;
+    if config_ignored(&ready.f)? {
+        let (top, file) = (
+            shown_dir(&ready.f.top),
+            shown_dir(&layout::config_file(&p.root)),
+        );
         let command = format!("git -C {top} check-ignore -v {file}");
         return Err(from_key("sync.refuse.ignored", &[("command", &command)]));
     }
     // The name of the state branch counts for the rule files from now on: at once when the configuration names this
     // branch, also where no remote is, and else when the sync went through.
-    if !naming {
-        crate::rulefiles::watch::keep_branch(&p, Some(&branch));
+    if !ready.naming {
+        crate::rulefiles::watch::keep_branch(&p, Some(&ready.branch));
     }
-    let up = match beside {
-        Some(_) => beside::upstream(&f, &branch)?,
-        None => f.upstream(&branch)?,
-    };
-    let Some(up) = up else {
-        let dir = shown_dir(&f.top);
-        let remote = any_remote(&f)?.unwrap_or_else(|| "<remote>".to_string());
-        let (to, name) = (shown_name(&remote), shown_name(&branch));
-        let command = format!("git -C {dir} push -u {to} {name}");
-        let commits = not_on_a_remote(&f, &branch)?;
-        // Without a state branch the next sync takes the branch that is checked out for it.
-        let key = match naming {
-            true => "sync.refuse.no_upstream_unnamed",
-            false => "sync.refuse.no_upstream",
-        };
-        let of = [
-            ("branch", branch.as_str()),
-            ("command", &command),
-            ("commits", &commits),
-        ];
-        return Err(from_key(key, &of));
-    };
+    let up = ready.upstream(true)?;
+    let Ready {
+        f,
+        key,
+        branch,
+        naming,
+        beside,
+    } = ready;
     if naming {
         name_state_branch(&p, &branch)?;
     }
-    record_branch(&p, &branch)?;
     let own = Own::read(&f)?;
     let report = Report {
         remote: up.remote.clone(),
-        branch,
+        branch: branch.clone(),
         named: naming,
-        beside: beside.as_ref().map(|b| b.now.clone()),
         ..Report::default()
     };
     let mut run = Run {
@@ -461,11 +544,18 @@ pub fn run_to(cx: &mut Cx, ask: Ask, say: &mut dyn FnMut(&[String])) -> R<Report
         report,
         f,
         one: Some(one),
-        ask,
+        ask: ask.clone(),
         heads: Vec::new(),
     };
     // What a killed sync left behind stands in the way of the fetch too.
     run.drop_copy(&run.copy_place()?);
+    let on_none = beside.as_ref().is_some_and(|b| b.on_none);
+    let beside = match on_none && run.attach()? {
+        true => None,
+        false => beside,
+    };
+    record_branch(&p, &branch)?;
+    run.report.beside = beside.as_ref().map(|b| b.now.clone());
     run.report.ignored = ignored(&run.f, &run.own)?;
     let before = sessions::standing(run.f.p);
     if beside.is_none() {

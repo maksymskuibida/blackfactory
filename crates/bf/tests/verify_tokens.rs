@@ -33,6 +33,9 @@ fn setup() -> (Fx, bf::store::Project) {
     let dir = p.records_dir();
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("design.md"), DESIGN).unwrap();
+    for name in ["load", "x"] {
+        registered(&p, name, &["true"]);
+    }
     (fx, p)
 }
 
@@ -94,7 +97,7 @@ fn approve_design(fx: &Fx, p: &bf::store::Project) {
 fn a_session_tied_to_nothing_runs_the_verifiers_commands_with_its_token() {
     let (fx, p) = setup();
     let s = started(&p);
-    let o = untied(&fx, &["verify", "run", "--token", &s.token, "load", "--", "true"]);
+    let o = untied(&fx, &["verify", "run", "--token", &s.token, "load"]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(!o.all().contains(&no_intent_text()), "{}", o.all());
     let (_d, file) = results(&fx);
@@ -133,7 +136,7 @@ fn no_other_token_exempts_the_verifiers_commands() {
     let _new = started(&p);
     let judge = judge_token(&p);
     for token in ["made-up", old.token.as_str(), judge.as_str()] {
-        let o = untied(&fx, &["verify", "run", "--token", token, "load", "--", "true"]);
+        let o = untied(&fx, &["verify", "run", "--token", token, "load"]);
         assert_eq!(o.code, 2, "{token}: {}", o.all());
         assert!(o.stderr.contains(&no_intent_text()), "{token}: {}", o.all());
     }
@@ -218,9 +221,9 @@ fn a_lost_token_is_replaced_by_starting_the_verification_again() {
     let lost = started(&p);
     let again = started(&p);
     assert_ne!(lost.token, again.token);
-    let o = fx.bf_in(&fx.root, &["verify", "run", "--token", &lost.token, "x", "--", "true"]);
+    let o = fx.bf_in(&fx.root, &["verify", "run", "--token", &lost.token, "x"]);
     assert_eq!(o.code, 2, "{}", o.all());
-    let o = fx.bf_in(&fx.root, &["verify", "run", "--token", &again.token, "x", "--", "true"]);
+    let o = fx.bf_in(&fx.root, &["verify", "run", "--token", &again.token, "x"]);
     assert_eq!(o.code, 0, "{}", o.all());
 }
 
@@ -333,7 +336,7 @@ fn a_verifier_of_a_session_tied_to_another_intent_runs_and_records_as_the_brief_
     tied_elsewhere(&fx);
     let s = start(&mut Cx::new(&p), &who("main"), &[]).unwrap();
     let verifier = ("verifier", "v-1");
-    let run = ["verify", "run", "--token", &s.token, "load", "--", "true"];
+    let run = ["verify", "run", "--token", &s.token, "load"];
     let o = from_elsewhere(&fx, verifier, &run, "");
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(bf::evidence::load_receipts(&p).unwrap()[0].v["intent"], p.intent());
@@ -351,7 +354,7 @@ fn a_verifier_that_names_the_intent_has_a_time_it_was_first_met() {
     let s = started(&p);
     let t = s.token.as_str();
     let t0 = bf::util::now_secs();
-    let o = untied(&fx, &["verify", "run", "--intent", "first", "--token", t, "load", "--", "true"]);
+    let o = untied(&fx, &["verify", "run", "--intent", "first", "--token", t, "load"]);
     assert_eq!(o.code, 0, "{}", o.all());
     let met = bf::session::files::read(&p, UNTIED).unwrap().map(|f| f.first_seen);
     assert!(met.is_some_and(|at| at >= t0), "{met:?}");

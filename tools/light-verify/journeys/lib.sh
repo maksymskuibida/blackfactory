@@ -311,6 +311,21 @@ human_says() {
   LAST_HUMAN=$1
   "${UTIL[@]}" prompt "$MAIN_SESSION" "$PROJECT" "$1" >"$WORK/payload.json"
   send_hook "the human" UserPromptSubmit "human-turn" "$WORK/payload.json"
+  typed_row "$MAIN_SESSION" "$1"
+}
+# own_transcripts: the policy names a scratch folder of transcripts. The words of the human count only when one shows them.
+own_transcripts() {
+  sed -i.orig "s|^transcript_root = \"[^\"]*\"|transcript_root = \"$WORK/transcripts\"|" "$PROJECT/factory/policy.toml"
+  rm -f "$PROJECT/factory/policy.toml.orig"
+}
+# typed_row SESSION TEXT: the row that Claude Code writes in its transcript after the hook ran.
+typed_row() {
+  mkdir -p "$WORK/transcripts/typed"
+  python3 -I -c '
+import sys, json
+print(json.dumps({"type": "user", "origin": {"kind": "human"}, "promptSource": "typed", "turnOrigin": "human",
+                  "message": {"role": "user", "content": sys.argv[1]}}))
+' "$2" >>"$WORK/transcripts/typed/$1.jsonl"
 }
 # human_picks QUESTION ANSWER: the human picked ANSWER in a question box of the main session.
 human_picks() {
@@ -322,6 +337,7 @@ human_picks() {
 other_says() {
   "${UTIL[@]}" prompt "$1" "$PROJECT" "$2" >"$WORK/payload.json"
   send_hook "session $1" UserPromptSubmit "human-turn" "$WORK/payload.json"
+  typed_row "$1" "$2"
 }
 # agent_says AGENT_ID AGENT_TYPE TEXT: an agent of the main session reports the same words.
 agent_says() {
@@ -452,6 +468,7 @@ make_project() {
   # FLAG: `init --name` is the documented way to make the factory; the one flow may change its flags.
   exec_bf "(setup)" "$PROJECT" init --name unitconv
   expect_exit 0
+  own_transcripts
   git -C "$PROJECT" add -A
   exec_plain "(setup)" "$PROJECT" git commit -q -m "Add the factory"
   expect_exit 0
@@ -623,10 +640,27 @@ verifier_checkout() {
   fi
 }
 
+check_name() { printf 'check-%s' "$1" | tr 'A-Z' 'a-z'; }
+
+# register_checks "IDS": the main session commits a script for each check that has none yet and registers it.
+register_checks() {
+  local id name
+  mkdir -p "$PROJECT/checks"
+  for id in $1; do
+    name=$(check_name "$id")
+    [ -f "$PROJECT/checks/$name.sh" ] && continue
+    check_cmd "$id" >"$PROJECT/checks/$name.sh"
+    claude_bash "git add 'checks/$name.sh' && git commit -q -m 'check $id' -- 'checks/$name.sh'"
+    bfx check add "$name" --why "It shows $id." -- sh "checks/$name.sh"
+    expect_exit 0
+  done
+}
+
 # flow_verify "IDS" [FAILING_ID]: a verification by a separate session, in a clean checkout of what is committed.
 # FAILING_ID gets a `fail` item, because its check fails on the content.
 flow_verify() {
   local ids=$1 failing=${2:-} id token receipt status said
+  register_checks "$ids"
   step "verification: the asker starts it, a separate session checks a clean checkout and records"
   bfx verify start
   expect_exit 0
@@ -639,8 +673,8 @@ flow_verify() {
   RESULTS=$WORK/results-$(date +%s)-$$.md
   printf '# Verification results\n\n' >"$RESULTS"
   for id in $ids; do
-    # FLAG: `verify run --token T NAME -- COMMAND...` writes a sealed receipt for a free name.
-    as_verifier "$VERIFIER_DIR" verify run --token "$token" "check-$id" -- sh -c "$(check_cmd "$id")"
+    # FLAG: `verify run --token T NAME` runs the check of that name and writes a sealed receipt.
+    as_verifier "$VERIFIER_DIR" verify run --token "$token" "$(check_name "$id")"
     # FLAG: how the engine prints the receipt id.
     receipt=$("${UTIL[@]}" receipt "$LAST_OUT" "$LAST_ALL") || receipt=""
     if [ -n "$receipt" ]; then ok "verify run printed a receipt id for $id"; else bad "verify run printed a receipt id for $id"; receipt=missing-receipt; fi

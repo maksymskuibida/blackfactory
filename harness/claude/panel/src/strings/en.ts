@@ -39,6 +39,7 @@ export const en = {
   noGates: 'No gate is open yet',
   gateApproved: 'approved',
   gateWaits: 'waits for you',
+  gateTurnedDown: 'not approved, your last message was no yes',
   gateNotCounted: 'has to be opened again',
   gateNoLink: 'no page link yet',
   ledgerEmpty: 'There is no ledger file yet',

@@ -194,7 +194,7 @@ fn a_gate_that_was_never_opened_and_ids_that_do_not_exist_are_input_errors() {
 }
 
 #[test]
-fn leaving_a_promise_out_keeps_it_an_open_change() {
+fn leaving_a_promise_out_approves_nothing_of_the_page() {
     let w = W::new();
     w.open_and_link("plan");
     w.say("Yes, I approve the plan except N-2.");
@@ -203,12 +203,10 @@ fn leaving_a_promise_out_keeps_it_an_open_change() {
         gate: Some(("plan".into(), vec!["N-2".into()])),
         ..WordIn::default()
     })
-    .unwrap();
+    .unwrap_err();
     let st = w.standing();
-    assert!(st.design_approved);
-    assert!(st.approved.contains_key("N-1") && !st.approved.contains_key("N-2"));
-    assert_eq!(st.open_changes.len(), 1);
-    assert_eq!(st.open_changes[0].id, "N-2");
+    assert!(!st.design_approved && st.approved.is_empty(), "{st:?}");
+    assert!(st.gates[0].turned_down.is_some());
 }
 
 #[test]

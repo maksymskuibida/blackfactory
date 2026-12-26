@@ -10,11 +10,17 @@ use crate::around::hooktable::{self, Action, End, Entry, Line};
 use crate::around::limits;
 use crate::around::placed::{self, Placed};
 use crate::around::setters::{name, said_by};
+use crate::base::args::Args;
 use crate::context::caller::who::Who;
+use crate::events;
+use crate::evidence::shell_quote;
 use crate::hook::shape;
 use crate::refusal::{from_key, Fail};
 use crate::shell::{checked_command, commands, engine_calls};
+use crate::state::checks::Under;
+use crate::state::duties;
 use crate::statecache::Cx;
+use crate::store::Project;
 use crate::strings::t;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -69,6 +75,11 @@ fn at_place(place: &Place, payload: &Value, make_cx: &MakeCx, until: Instant) ->
         true => vec![String::new()],
         false => run.iter().flat_map(|line| lines_of(line)).collect(),
     };
+    let texts = [
+        texts,
+        run.iter().flat_map(|line| kept_lines(&p, line)).collect(),
+    ]
+    .concat();
     let lines: Vec<Line> = texts.iter().map(|x| Line::new(x)).collect();
     let intent = intent_of(&p);
     let paths = paths_of(&p, entries, payload);
@@ -163,10 +174,7 @@ fn lines_of(line: &str) -> Vec<String> {
         let Some(carried) = checked_command(&c.words) else {
             continue;
         };
-        let quoted: Vec<String> = carried
-            .iter()
-            .map(|w| crate::evidence::shell_quote(w))
-            .collect();
+        let quoted: Vec<String> = carried.iter().map(|w| shell_quote(w)).collect();
         // What is carried is shorter than what carries it, so this ends.
         for inner in lines_of(&quoted.join(" ")) {
             if !out.contains(&inner) {
@@ -175,6 +183,56 @@ fn lines_of(line: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// The commands that a line runs by a name: those of its calls of `bf verify run NAME` and `bf duty run NAME`, which stand
+/// in the log of the intent. What cannot be read there is left out.
+fn kept_lines(p: &Project, line: &str) -> Vec<String> {
+    let calls = engine_calls(line);
+    let calls = calls.iter().filter(|c| !c.cargo);
+    let kept = calls.filter_map(|c| {
+        let args = Args::parse(c.words.get(1..)?);
+        let at = |i: usize| args.pos.get(i).map_or("", String::as_str);
+        if at(1) != "run" || !matches!(at(0), "verify" | "duty") || !args.rest.is_empty() {
+            return None;
+        }
+        let log = events::load_whole(&place_of_call(p, &args)?, events::Place::Intent).ok()?;
+        let book = duties::fold(&log.events);
+        let (check, command) = match at(0) {
+            "duty" => {
+                let duty = book.duties.iter().find(|d| d.name == at(2))?;
+                (duty.check.as_str(), duty.command.as_str())
+            }
+            _ => (at(2), ""),
+        };
+        let argv = match book.checks.under(check) {
+            Under::One(c) => c.argv.clone(),
+            _ if !command.is_empty() => duties::argv_of(command),
+            _ => return None,
+        };
+        let quoted: Vec<String> = argv.iter().map(|w| shell_quote(w)).collect();
+        Some(lines_of(&quoted.join(" ")))
+    });
+    kept.flatten().collect()
+}
+
+/// The project in the intent that a call is about: the one it names, the one its token belongs to, or the one in hand.
+fn place_of_call(p: &Project, args: &Args) -> Option<Project> {
+    let all = crate::store::layout::intents_of(&p.root);
+    let within = |space: &str, intent: &str| p.clone().with_intent(space, intent).ok();
+    if let Some(name) = args.flag("intent") {
+        let space = args.flag("space");
+        let is = |(s, i): &&(String, String)| i == name && space.is_none_or(|x| x == s);
+        return all.iter().find(is).and_then(|(s, i)| within(s, i));
+    }
+    if let Some(token) = args.flag("token") {
+        let of_token = |q: &Project| crate::verify::tokens::named_in(q, token).is_some();
+        let found = all.iter().filter_map(|(s, i)| within(s, i)).find(of_token);
+        if found.is_some() {
+            return found;
+        }
+    }
+    p.layout.has_intent().then(|| p.clone())
 }
 
 fn is_one_engine_call(line: &str) -> bool {

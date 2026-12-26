@@ -14,6 +14,9 @@
 "cli.need_arg.worked_when" = "@cli.worked_when.prints_result"
 
 "cli.version.line" = "bf {version}"
+"cli.version.line_commit" = "bf {version}, commit {commit}"
+"cli.version.line_changed" = "bf {version}, commit {commit}, changed files"
+"cli.version.line_no_git" = "bf {version}, built without git, so the commit is not known"
 
 "cli.unknown_command.refused" = "run `bf {command}`"
 "cli.unknown_command.because" = "there is no such command"
@@ -57,6 +60,16 @@ The logs of the intents are not taken yet. Tie the session to an intent with `bf
 "cli.init.advice_file" = "# Policy\n"
 "cli.init.refreshed" = "already initialised; key, log head and guard table refreshed"
 "cli.init.initialised" = "initialised {project}"
+"cli.init.detached.line" = "The head is detached: `main_branch` is `{main}`, because {why}, and no `state_branch` is written, because no branch is checked out to take it from. To change them, write the names as `main_branch` and `state_branch` in `factory/config.toml`."
+"cli.init.detached.local" = "that branch points at this commit{others}"
+"cli.init.detached.remote" = "`{remote}/{main}` points at this commit{others}, but there is no local branch `{main}` yet"
+"cli.init.detached.remote_moved" = "`{remote}/{main}` points at this commit{others}, though the local branch `{main}` points at another one"
+"cli.init.detached.others" = " (like {branches})"
+"cli.init.detached.workspace" = "that is the usual name and nothing is built on a workspace's own branch"
+"cli.init.detached.none" = "no branch points at this commit and that is the usual name"
+"cli.init.detached.unclear" = "that is the usual name: only {branches} can be found at this commit, and `bf init` cannot tell which remote counts, because none is named `origin`"
+"cli.init.detached.exists" = "and a local branch `{main}` exists"
+"cli.init.detached.missing" = "but there is no local branch `{main}` here"
 
 "cli.page.set" = "{name} is at {url}"
 "cli.page.usage.refused" = "run `bf page`"

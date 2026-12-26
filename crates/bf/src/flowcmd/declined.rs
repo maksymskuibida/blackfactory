@@ -93,7 +93,15 @@ fn refuse_named(named: &[String]) -> Fail {
 pub(super) fn left_open(cx: &mut Cx, w: &WordIn, covered: &mut Vec<String>, said: Turn) -> R<Left> {
     let seen = (w.seen && !said.picked).then_some(said.text);
     let mut left = Left {
-        unanswered: plain_answer::left_open(cx.project(), covered, &w.keep, seen),
+        unanswered: match w.seen {
+            true => plain_answer::left_open(cx.project(), covered, &w.keep, seen),
+            // A yes to a gate alone answers no proposal, also none that can no longer be made.
+            false => {
+                let proposed = rules::proposed(cx.project());
+                let stays = |id: &&String| proposed.contains_key(*id) && !w.keep.contains(id);
+                covered.iter().filter(stays).cloned().collect()
+            }
+        },
         named: Vec::new(),
     };
     if w.seen {

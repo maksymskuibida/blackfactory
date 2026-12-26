@@ -1,5 +1,6 @@
 //! The receipts as they lie in their files, and the seal over what each says.
 
+use super::checks::{ARGV, CHECK_LINE};
 use crate::refusal::R;
 use crate::store::{s, Project};
 use crate::util;
@@ -147,6 +148,22 @@ fn seal_input(v: &Value) -> String {
             .collect::<String>()
         // A receipt for a duty names the duty, the line that set it and the checkout it ran in.
         + &["duty", "duty_set", "duty_line", "checkout", "duty_branch"]
+            .iter()
+            .map(|k| match f(k) {
+                h if h.is_empty() => String::new(),
+                h => format!("\x1f{k}={h}"),
+            })
+            .collect::<String>()
+        // The commit that checkout stood on, the files of that commit, and the session of the environment that ran it.
+        + &["duty_commit", "duty_commit_files", "ran_in"]
+            .iter()
+            .map(|k| match f(k) {
+                h if h.is_empty() => String::new(),
+                h => format!("\x1f{k}={h}"),
+            })
+            .collect::<String>()
+        // The command word by word, and the line that registered it as a check.
+        + &[ARGV, CHECK_LINE]
             .iter()
             .map(|k| match f(k) {
                 h if h.is_empty() => String::new(),

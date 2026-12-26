@@ -69,7 +69,9 @@ pub fn tree_files_hash(dir: &Path, commit: &str, whole: bool) -> R<String> {
                 &[("commit", commit), ("stderr", &o.stderr)],
             )));
         }
-        let mut rm: Vec<String> = ["rm", "-r", "--cached", "-q", "--ignore-unmatch", "--"]
+        // Without `-f` git keeps an entry that differs from both the file on disk and HEAD, which is so for another
+        // branch as soon as something below `factory/` changed. The index is a temporary one, so nothing is lost.
+        let mut rm: Vec<String> = ["rm", "-r", "-f", "--cached", "-q", "--ignore-unmatch", "--"]
             .iter()
             .map(|s| s.to_string())
             .collect();
@@ -559,6 +561,24 @@ mod tests {
         put(&top, "src/a.txt", "two\n");
         git(&top, &["commit", "-qam", "two"]);
         assert!(!holds(&[place("r", &top)], &wanted));
+    }
+
+    #[test]
+    fn another_commit_is_hashed_whatever_the_checkout_and_its_index_hold_below_the_factory() {
+        let (_d, top) = repo();
+        let old = head_commit(&top).unwrap();
+        let wanted = tree_files_hash(&top, &old, false).unwrap();
+        put(&top, "factory/state.toml", "x = 2\n");
+        put(&top, "src/.DS_Store", "more junk\n");
+        git(&top, &["commit", "-qam", "two"]);
+        put(&top, "factory/state.toml", "x = 3\n");
+        put(&top, "src/.DS_Store", "other junk\n");
+        assert_eq!(tree_files_hash(&top, &old, false).unwrap(), wanted);
+        // Added to the index and changed again: the index, the disk and HEAD hold three texts.
+        git(&top, &["add", "-A"]);
+        put(&top, "factory/state.toml", "x = 4\n");
+        put(&top, "src/.DS_Store", "last junk\n");
+        assert_eq!(disk_hash(&top, false).unwrap(), wanted);
     }
 
     #[test]

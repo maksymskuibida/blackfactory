@@ -211,3 +211,131 @@ fn a_hand_back_with_a_wrong_name_or_for_no_job_is_named() {
     assert_eq!(v["handbacks_not_read"], serde_json::json!(["The Door"]));
     assert_eq!(v["handbacks_without_job"], serde_json::json!(["dor"]));
 }
+
+const CHANGED: &str = "The text of the job `door` changed since this session read it";
+
+/// The two files that the line names, put through the `diff` that it prints.
+fn printed_diff(said: &str) -> String {
+    let line = said.lines().find(|l| l.contains(CHANGED)).unwrap();
+    let command = line.split('`').find(|part| part.starts_with("diff ")).unwrap();
+    let o = std::process::Command::new("sh").args(["-c", command]).output().unwrap();
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+#[test]
+fn a_session_hears_once_that_a_job_it_read_changed_and_again_at_the_hand_back() {
+    let fx = Fx::light_intent();
+    let state = tempfile::tempdir().unwrap();
+    let state = state.path().to_string_lossy().to_string();
+    // With the project's key and on a machine without it.
+    for (with_key, session) in [(true, "5c1d7f7e-aaaa-bbbb-cccc-1234567890ab"), (false, "6c1d7f7e-aaaa-bbbb-cccc-1234567890ab")] {
+        let run = |session: &str, args: &[&str]| {
+            let mut all = args.to_vec();
+            all.extend(["--intent", "first"]);
+            let mut env = vec![("CLAUDE_CODE_SESSION_ID", session)];
+            if !with_key {
+                env.push(("BF_STATE_HOME", state.as_str()));
+            }
+            fx.bf_env(&fx.root, &all, "", &env)
+        };
+        let says = |args: &[&str]| run(session, args).stderr.contains(CHANGED);
+
+        job(&fx, "door", "for: builder\n\nFix the door.\n");
+        assert!(!run(session, &["job", "show", "door"]).all().contains(CHANGED));
+        assert!(!says(&["duty", "list"]), "nothing changed yet");
+
+        job(&fx, "door", "for: builder\n\nPaint the door.\n");
+        // One that never read the job hears nothing.
+        let other = run("7c1d7f7e-aaaa-bbbb-cccc-1234567890ab", &["duty", "list"]);
+        assert!(!other.all().contains(CHANGED), "{}", other.all());
+        let o = run(session, &["duty", "list", "--json"]);
+        assert_eq!(o.code, 0, "{}", o.all());
+        o.json();
+        assert_eq!(o.stderr.matches(CHANGED).count(), 1, "{}", o.all());
+        assert!(o.stderr.contains("`bf job show door --intent first`"), "{}", o.all());
+        let diff = printed_diff(&o.stderr);
+        assert!(diff.contains("< Fix the door.") && diff.contains("> Paint the door."), "{diff}");
+
+        assert!(!says(&["duty", "list"]), "it is said once");
+        let o = run(session, &["job", "handback", "door"]);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert!(o.stderr.contains(CHANGED), "{}", o.all());
+
+        // A newer text is told of, also with a command that is refused.
+        job(&fx, "door", "for: builder\n\nOil the door.\n");
+        let o = run(session, &["duty", "run", "nobody"]);
+        assert_ne!(o.code, 0, "{}", o.all());
+        assert!(o.stderr.contains(CHANGED), "{}", o.all());
+
+        // Reading it again compares the two, and takes the new text as read.
+        let o = run(session, &["job", "show", "door"]);
+        let diff = printed_diff(&o.stdout);
+        assert!(diff.contains("< Fix the door.") && diff.contains("> Oil the door."), "{diff}");
+        assert!(!says(&["job", "handback", "door"]));
+
+        // Closed after its hand-back: nothing is left to do there.
+        job(&fx, "door", "for: builder\nstate: closed\n\nOil the door.\n");
+        assert!(!says(&["duty", "list"]));
+    }
+}
+
+#[test]
+fn the_command_that_shows_the_change_of_a_job_is_one_the_guard_lets_through() {
+    let fx = Fx::light_intent();
+    let env = [("CLAUDE_CODE_SESSION_ID", "5c1d7f7e-aaaa-bbbb-cccc-1234567890ab")];
+    let run = |args: &[&str]| fx.bf_env(&fx.root, args, "", &env);
+    job(&fx, "door", "Fix the door.\n");
+    assert_eq!(run(&["job", "show", "door", "--intent", "first"]).code, 0);
+    job(&fx, "door", "Paint the door.\n");
+    let said = run(&["duty", "list", "--intent", "first"]).stderr;
+    let command = said.split('`').find(|part| part.starts_with("diff ")).unwrap();
+    let judged = |command: &str| {
+        let call = serde_json::json!({
+            "session_id": env[0].1, "cwd": fx.root, "hook_event_name": "PreToolUse",
+            "tool_name": "Bash", "tool_input": {"command": command},
+        });
+        fx.bf_stdin(&fx.root, &["guard"], &call.to_string()).all()
+    };
+    let said = judged(command);
+    assert!(!said.contains("\"deny\""), "{said}");
+    // The same call does refuse a write there.
+    let said = judged("rm -r .bf/intents");
+    assert!(said.contains("\"deny\""), "{said}");
+}
+
+#[test]
+fn a_job_is_not_to_be_closed_while_a_gate_waits_for_the_human() {
+    let fx = Fx::light_intent();
+    let line = || {
+        let v = ok(&fx, &["next", "--json"]).json();
+        let all = v["checklist"].as_array().unwrap().clone();
+        let mut all = all.iter().map(|l| l.as_str().unwrap().to_string());
+        all.find(|l| l.contains("still open: door")).unwrap()
+    };
+    job(&fx, "door", "for: builder\n");
+    hand_back(&fx, "door", "state: done\n");
+    assert!(line().contains("close the job with `state: closed`"), "{}", line());
+    write(fx.project().layout.records_dir(), "plan.md", "# Plan\n\n- P-1 | promise | The door opens.\n");
+    ok(&fx, &["gate", "open", "design", "--kind", "design"]);
+    let said = line();
+    assert!(said.contains("first comes the human's word on the gate design"), "{said}");
+    assert!(!said.contains("state: closed"), "{said}");
+}
+
+#[test]
+fn a_hand_back_without_a_text_says_what_the_job_asks_for() {
+    let fx = Fx::light_intent();
+    const LEFT: &str = "The text of the hand-back is still to be written";
+    let back = |name: &str| ok(&fx, &["job", "handback", name, "--state", "done"]).stdout;
+    job(&fx, "door", "for: builder\n\nFix it.\n\n## The report\n\n- the commit\n- what you decided\n");
+    job(&fx, "wall", "Paint it.\n");
+    let said = back("door");
+    assert_eq!(said.matches(LEFT).count(), 1, "{said}");
+    assert!(said.contains("The job asks for: the commit; what you decided."), "{said}");
+    assert!(back("wall").contains("say what was done, with the commit"));
+
+    let file = fx.project().layout.handbacks_dir().join("door");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, format!("{text}\nCommit abc, nothing decided.\n")).unwrap();
+    assert!(!back("door").contains(LEFT));
+}

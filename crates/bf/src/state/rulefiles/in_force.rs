@@ -224,54 +224,96 @@ fn came_with_a_taken_log(events: &[Value], path: &str) -> bool {
     line.is_some_and(|e| e[crate::events::TAKEN] == true)
 }
 
-/// The rule files whose newest accepted text `key` did not seal, or which is not the one this machine knew, in a log
-/// that does not verify and is sealed anew. The texts stay in force, because the human took the log. Gives the paths,
-/// and the lines that say each text once more: they make one entry for the human that names the files.
-pub(crate) fn unproven(
-    p: &Project,
-    events: &[Value],
-    key: &str,
-) -> (Vec<String>, Vec<(String, Value)>) {
-    // The seals are looked at in the order of the lines.
-    let mut seals = crate::events::Seals::new(key);
-    let mut sealed = std::collections::BTreeSet::new();
-    for e in events.iter().filter(|e| e["kind"] == RULEFILE_ACCEPTED) {
-        if seals.hold(e) {
-            sealed.insert(e["seq"].as_u64());
-        }
-    }
+/// In a line `rulefile.accepted` of a taking: the log says that the file is deleted, and the human is told so.
+pub const GONE: &str = "gone";
+
+/// What a taking says of the rule files.
+#[derive(Default)]
+pub(crate) struct Unproven {
+    /// The files that stand on the human's list from now on, by the lines that follow.
+    pub named: Vec<String>,
+    /// Those that no line can be written for in this checkout.
+    pub later: Vec<String>,
+    pub lines: Vec<(String, Value)>,
+}
+
+/// The rule files whose newest accepted line this machine's key did not seal, or whose text is not the one this machine
+/// knew, in a log that does not verify and is sealed anew. Gives the paths, and the lines that say each text once more:
+/// they make one entry for the human that names the files. `lay` is the log as it lay and `left` as the taking leaves
+/// it, each with the numbers of the lines that the key had sealed.
+///
+/// - A file is named when either look finds a line of that kind, also when that line deletes the file. A folder, and a
+///   file that never had a text and is not there, are not.
+/// - The text is the one of the log as the taking leaves it: a line that is taken out neither replaces a text nor
+///   deletes a file. Only a path that has no accepted line left keeps the text it had, or else the one on the disk,
+///   because the human took the log.
+/// - While another branch than the state branch is checked out, the disk cannot say what such a path holds. Then no line
+///   is written for it, and it is named apart: a turn on the state branch brings it on the list.
+pub(crate) fn unproven(p: &Project, lay: (&[Value], &[u64]), left: (&[Value], &[u64])) -> Unproven {
     let known = copy::read(&p.state_dir());
     let is_known = |path: &str, e: &Value| {
         let text = known.as_ref().map(|q| q.accepted(path));
         text.is_none_or(|text| text.as_deref() == e["text"].as_str())
     };
+    let is_held = |e: &Value, held: &[u64]| e["seq"].as_u64().is_some_and(|n| held.contains(&n));
+    let is_proven = |path: &str, line: Option<&Value>, held: &[u64]| {
+        line.is_none_or(|e| is_held(e, held) && is_known(path, e))
+    };
+    let q = copy::fold(left.0, &crate::project::factory::prefix_of(p));
+    let watch = super::first::watch_of(p, &q);
+    let is_there = |path: &str| match &watch {
+        Some(w) => w.now(path).is_some(),
+        None => super::watch::is_somewhere(p, path),
+    };
     let sight = crate::util::random_hex(4).unwrap_or_default();
-    let (mut paths, mut lines) = (Vec::new(), Vec::new());
-    for (path, e) in InForce::of(events).all() {
-        let holds = sealed.contains(&e["seq"].as_u64());
-        if holds && is_known(path, e) {
+    let (in_lay, in_left) = (InForce::of(lay.0), InForce::of(left.0));
+    // The newest line of each path, whether it is in force or not, and whether any line gave the path a text.
+    let mut all: BTreeMap<&str, (&Value, bool)> = BTreeMap::new();
+    for e in lay.0.iter().filter(|e| e["kind"] == RULEFILE_ACCEPTED) {
+        let one = all
+            .entry(e["path"].as_str().unwrap_or(""))
+            .or_insert((e, false));
+        *one = (e, one.1 || e["text"].is_string());
+    }
+    let mut out = Unproven::default();
+    for (path, (newest, had_text)) in all {
+        let (old, new) = (in_lay.line(path), in_left.line(path));
+        if is_held(newest, lay.1) && is_proven(path, old, lay.1) && is_proven(path, new, left.1) {
             continue;
         }
-        // The line of a folder, or of a file that is not there, names no file.
-        if e["text"].is_string() {
-            paths.push(path.to_string());
-        }
-        let mut line = {
-            let from = if e["from"] == "engine" {
-                "engine"
-            } else {
-                "first"
-            };
-            super::accepted_line(path, e["text"].as_str(), from)
+        let is_named = had_text || is_there(path);
+        let mut line = match new.or(old.filter(|e| e["text"].is_string())) {
+            Some(e) => {
+                let from = match e["from"] == "engine" {
+                    true => "engine",
+                    false => "first",
+                };
+                let mut line = super::accepted_line(path, e["text"].as_str(), from);
+                if e["link"].is_string() {
+                    line["link"] = e["link"].clone();
+                }
+                line
+            }
+            None if !is_named => continue,
+            None => match &watch {
+                Some(w) => super::first::as_it_stands(w, path),
+                None => {
+                    out.later.push(path.to_string());
+                    continue;
+                }
+            },
         };
-        line["sight"] = serde_json::json!(sight);
-        line[crate::events::TAKEN] = serde_json::json!(true);
-        if e["link"].is_string() {
-            line["link"] = e["link"].clone();
+        line["sight"] = json!(sight);
+        line[crate::events::TAKEN] = json!(true);
+        if is_named {
+            out.named.push(path.to_string());
+            if !line["text"].is_string() {
+                line[GONE] = json!(true);
+            }
         }
-        lines.push((RULEFILE_ACCEPTED.to_string(), line));
+        out.lines.push((RULEFILE_ACCEPTED.to_string(), line));
     }
-    (paths, lines)
+    out
 }
 
 #[cfg(test)]

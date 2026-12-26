@@ -162,10 +162,10 @@ fn the_page_of_a_moved_run_shows_what_is_open_first_and_the_old_words_behind_eac
     let proposed = run(&fx, &rule);
     assert_eq!(proposed.code, 0, "{}", proposed.all());
     let p = page(&fx);
-    let expected = ["Contradictions", "Rules proposed for you", "Open list", "Rewritten lines (3)", "Not carried (2)", "Decided without you (1)", "New promises", "Promises"];
+    let expected = ["Contradictions", "Rules proposed for you", "Open list", "Rewritten lines (3)", "Not carried (2)", "Decided without you (1)", "New promises", "Checks", "Promises"];
     assert_eq!(names(&p), expected);
     let closed: Vec<bool> = p["sections"].as_array().unwrap().iter().map(|s| s["folded"] == true).collect();
-    assert_eq!(closed, [false, false, false, true, true, true, false, false]);
+    assert_eq!(closed, [false, false, false, true, true, true, false, false, false]);
     assert_eq!(p["sections"][4]["face"], "For another reason, which each entry gives: 2, by kind background (1), dropped (1).");
     // The closed fold says how many lines there are of each kind, and the intro what a yes takes with it.
     assert_eq!(p["sections"][3]["face"], "Promises with such lines: 3. Lines on words that a contradiction quotes, or right beside them: 2. Lines that say one text in other words: 1.");
@@ -219,7 +219,7 @@ fn no_gate_opens_while_the_check_finds_a_gap() {
     let aside = run(&fx, &["oldrun", "aside", "default/first", "--why", "kept"]);
     assert_eq!(aside.code, 0, "{}", aside.all());
     let p = page(&fx);
-    assert_eq!(names(&p), ["Open list", "Promises", "Not carried", "Contradictions"]);
+    assert_eq!(names(&p), ["Open list", "Checks", "Promises", "Not carried", "Contradictions"]);
     let open = items(&p, "Open list");
     assert!(open.iter().any(|i| i.to_string().contains("default/first is set aside")), "{open:?}");
 }

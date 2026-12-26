@@ -32,7 +32,8 @@ pub fn waiting(s: &Standing, ledger: Vec<Wait>) -> Vec<Wait> {
     for g in &s.gates {
         // A gate that has the human's word and does not count waits for Claude, who opens it again.
         // One whose opening counts no more is Claude's to open again.
-        if !g.is_open() {
+        // One whose page the human asked to change waits for the change.
+        if !g.is_open() || g.turned_down.is_some() {
             continue;
         }
         out.push(if g.page_linked {

@@ -4,14 +4,16 @@ use super::acts::refuse_ids;
 use super::names::{is_said, named_beside, shown_as, Names};
 use super::WordIn;
 use crate::decisions::names::holds_name;
-use crate::decisions::{first_hit, without};
-use crate::flow::decide::{Act, Open, Standing};
+use crate::decisions::{first_hit, only_questions, without};
+use crate::flow::decide::{Act, NoWhy, Open, Standing};
 use crate::flowcmd::clauses::{clauses_of, phrases, says_keep, seen_words};
 use crate::flowcmd::declined;
 use crate::flowcmd::declined::Declined;
 use crate::flowcmd::gather::Gathered;
 use crate::refusal::{from_key, R};
+use crate::rulefiles::list::joins;
 use crate::strings::t;
+use crate::words::asks::Asks;
 use std::collections::BTreeSet;
 
 /// Refuse a message that names another thing than the command settles and not all of what it settles: "N-2 is
@@ -48,7 +50,7 @@ pub(super) fn refuse_other_names(
                 ids.extend(entries.iter().cloned())
             }
             Act::LeaveOpen { entries } => left_out.extend(entries.iter().cloned()),
-            Act::Seen | Act::LoosenMode | Act::SetAbsent { .. } => {}
+            Act::TurnDown { .. } | Act::Seen | Act::LoosenMode | Act::SetAbsent { .. } => {}
         }
     }
     let named = |id: &String| is_said(names, text, id);
@@ -115,7 +117,7 @@ pub(super) fn refuse_seen_beyond(
             Act::Redo { entries } => left_out.extend(entries.iter().cloned()),
             Act::ApproveChanges { items } => agreed.extend(items.iter().map(|(id, _)| id)),
             Act::Keep { entries, .. } => agreed.extend(entries),
-            Act::Seen | Act::LoosenMode | Act::SetAbsent { .. } => {}
+            Act::TurnDown { .. } | Act::Seen | Act::LoosenMode | Act::SetAbsent { .. } => {}
         }
     }
     // Words that name the list itself speak of all of it, also beside an entry that the command keeps.
@@ -161,7 +163,17 @@ fn page_ids(acts: &[Act], g: &Gathered) -> BTreeSet<String> {
         .collect()
 }
 
-/// The words of refusal in a message, each with the text it stands in: its clause, and the clauses of nothing but ids on
+/// What in a message speaks against a yes.
+pub(super) struct Against {
+    /// The word of refusal, or the words that ask for a change.
+    pub word: String,
+    /// The text it stands in.
+    pub text: String,
+    /// It asks for a change to what the page of a gate shows.
+    pub asks_change: bool,
+}
+
+/// The words of refusal in a message, and for a gate the words that ask for a change to its page, each with the text it stands in: its clause, and the clauses of nothing but ids on
 /// either side. "N-1, N-2: no" and "redo N-1, N-2" say it of both. A clause with a word of either list of the policy
 /// is more than ids.
 pub(super) fn refusals_in(
@@ -169,12 +181,27 @@ pub(super) fn refusals_in(
     all_ids: &BTreeSet<String>,
     names: &Names,
     human: &crate::policy::HumanPol,
-) -> Vec<(String, String)> {
+    is_gate: bool,
+) -> Vec<Against> {
     let clauses = clauses_of(message);
     let lists = human.words();
-    let refusing = |c: &str| lists.refusal_in(c);
+    let asks = is_gate.then(Asks::new);
+    let refusing = |c: &str| -> Option<(String, bool)> {
+        let Some(asks) = &asks else {
+            return lists.refusal_in(c).map(|w| (w, false));
+        };
+        // An answer to a rule is about no page, and it has a reading of its own.
+        let names_id = |c: &str| {
+            let mut ids = all_ids.iter().filter(|id| !joins(id));
+            ids.any(|id| is_said(names, c, id))
+        };
+        match asks.asks(c, &names_a_rule, &names_id) {
+            true => Some((c.trim().to_string(), true)),
+            false => lists.refusal_in(&asks.without_plain(c)).map(|w| (w, false)),
+        }
+    };
     let only_ids = |c: &&str| {
-        let answers = refusing(c).is_some() || first_hit(c, &human.approval_words).is_some();
+        let answers = refusing(c).is_some() || says_a_yes(c, human).is_some();
         // What stands between ids is short: "and", "und", "&".
         let mut words = c
             .split_whitespace()
@@ -185,7 +212,7 @@ pub(super) fn refusals_in(
     };
     let mut out = Vec::new();
     for (i, clause) in clauses.iter().enumerate() {
-        let Some(word) = refusing(clause) else {
+        let Some((word, asks_change)) = refusing(clause) else {
             continue;
         };
         let mut beside: Vec<&str> = clauses[..i]
@@ -196,9 +223,116 @@ pub(super) fn refusals_in(
             .collect();
         beside.push(clause);
         beside.extend(clauses[i + 1..].iter().take_while(|c| only_ids(c)));
-        out.push((word, beside.join(" ")));
+        out.push(Against {
+            word,
+            text: beside.join(" "),
+            asks_change,
+        });
     }
     out
+}
+
+/// A yes that a no beside it takes back. The engine's own words of approval are among them whatever the project's list
+/// says: a word taken out of that list may not hide a no.
+fn says_a_yes(text: &str, human: &crate::policy::HumanPol) -> Option<String> {
+    let own = || crate::policy::HumanPol::default().approval_words;
+    first_hit(text, &human.approval_words).or_else(|| first_hit(text, &own()))
+}
+
+/// Why a message is a no to the page of a gate, with the words. They ask for a change, or they hold back
+/// or question a yes that the message has too. `half` are the ids that the command leaves out of the yes or has redone: words that
+/// name one of them ask for a change to it.
+pub(super) fn no_to_gate(
+    message: &str,
+    half: &[&String],
+    all_ids: &BTreeSet<String>,
+    names: &Names,
+    human: &crate::policy::HumanPol,
+) -> Option<(NoWhy, String)> {
+    let against = refusals_in(message, all_ids, names, human, true);
+    // "Yes, except N-1." takes a part of the page out, whatever the command says.
+    let out = phrases("flowcmd.word.asks.takes_out");
+    let ids = |c: &str| all_ids.iter().any(|id| !joins(id) && is_said(names, c, id));
+    let of_half = |c: &&str| {
+        half.iter().any(|id| is_said(names, c, id)) || (first_hit(c, &out).is_some() && ids(c))
+    };
+    let asked = against.iter().find(|a| a.asks_change);
+    let asked = asked.map(|a| a.word.clone()).or_else(|| {
+        let clause = clauses_of(message).into_iter().find(of_half);
+        clause.map(|c| c.trim().to_string())
+    });
+    if let Some(words) = asked {
+        return Some((NoWhy::Change, words));
+    }
+    // A message without a yes takes none back.
+    says_a_yes(message, human)?;
+    let held = against
+        .into_iter()
+        .find(|a| !is_of_rule(&a.text, all_ids, names));
+    if let Some(held) = held {
+        return Some((NoWhy::HeldBack, held.word));
+    }
+    let asks = only_questions(message);
+    asks.then(|| (NoWhy::Question, message.trim().to_string()))
+}
+
+/// Whether a text is about a rule, and so about no page. The file of one can stand for it.
+fn is_of_rule(text: &str, all_ids: &BTreeSet<String>, names: &Names) -> bool {
+    let mut rules = all_ids.iter().filter(|id| joins(id));
+    names_a_rule(text) || rules.any(|id| is_said(names, text, id))
+}
+
+/// Whether a message takes back a yes from before it: it asks for a change, refuses or puts off. What it says of a rule does
+/// not count, nor a "No" that stands alone beside that or beside a part on something else, which is left out here (`names_another`). A question counts only when it asks for a change or puts off.
+pub(super) fn takes_back(
+    message: &str,
+    names_another: bool,
+    all_ids: &BTreeSet<String>,
+    names: &Names,
+    human: &crate::policy::HumanPol,
+) -> bool {
+    let of_rule = |text: &str| is_of_rule(text, all_ids, names);
+    let whole = message.trim().trim_end_matches(['.', '!']).to_lowercase();
+    if phrases("flowcmd.word.puts_off_whole").contains(&whole.replace('\u{2019}', "'")) {
+        return true;
+    }
+    let asks = only_questions(message);
+    let answers_another = names_another || of_rule(message);
+    let counts = |a: &Against| {
+        let word = a.text.trim().to_lowercase();
+        let is_bare_no = ["no", "nope", "nein", "non"].contains(&word.as_str());
+        let puts_off = || {
+            let text = without(&a.text, &human.harmless_phrases);
+            first_hit(&text, &phrases("flowcmd.word.puts_off")).is_some()
+        };
+        !of_rule(&a.text)
+            && !(answers_another && is_bare_no)
+            && (a.asks_change || !asks || puts_off())
+    };
+    let against = refusals_in(message, all_ids, names, human, true);
+    against.iter().any(counts)
+}
+
+/// Whether a text names a rule by the form of its id ("RP-1", "RP 1", "RP1"). One that is answered is on no list any more.
+fn names_a_rule(text: &str) -> bool {
+    let low = text.to_uppercase();
+    let words: Vec<&str> = low
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let of = |w: &str| {
+        w.strip_prefix("RP")
+            .or(w.strip_prefix("RC"))
+            .map(str::to_string)
+    };
+    let is_number = |w: &str| w.starts_with(|c: char| c.is_ascii_digit());
+    words.iter().enumerate().any(|(i, w)| match of(w) {
+        Some(rest) if rest.is_empty() => {
+            words.get(i + 1).is_some_and(|n| is_number(n) || *w == "RC")
+        }
+        Some(rest) => is_number(&rest),
+        None => false,
+    })
 }
 
 /// Whether one of the acts approves, closes or loosens something.
@@ -207,6 +341,7 @@ pub(super) fn agrees(acts: &[Act]) -> bool {
         !matches!(
             a,
             Act::Redo { .. }
+                | Act::TurnDown { .. }
                 | Act::RedoChanges { .. }
                 | Act::LeaveOpen { .. }
                 | Act::SetAbsent { .. }
@@ -240,7 +375,7 @@ impl Parts<'_> {
                 Act::Redo { entries } | Act::LeaveOpen { entries } => left.extend(entries),
                 Act::ApproveChanges { items } => agreed.extend(items.iter().map(|(id, _)| id)),
                 Act::Keep { entries, .. } => agreed.extend(entries),
-                Act::SetAbsent { .. } => {}
+                Act::TurnDown { .. } | Act::SetAbsent { .. } => {}
             }
         }
         Parts {
@@ -294,7 +429,8 @@ pub(super) fn refuse_refusing(
     let others = w.gate.is_some() || !w.changes.is_empty() || w.loosen_mode;
     let approving = first_hit(message, &human.approval_words).is_some() || (own_words && !others);
     let mut refused = None;
-    for (word, text) in refusals_in(message, all_ids, names, human) {
+    for Against { word, text, .. } in refusals_in(message, all_ids, names, human, w.gate.is_some())
+    {
         let beside: Vec<&String> = all_ids
             .iter()
             .filter(|id| is_said(names, &text, id))
@@ -382,7 +518,7 @@ pub(super) fn refuse_part_only(
             Act::Redo { entries } | Act::LeaveOpen { entries } => {
                 carried.extend(off_page(entries.iter().collect()));
             }
-            Act::Seen | Act::LoosenMode | Act::SetAbsent { .. } => {}
+            Act::TurnDown { .. } | Act::Seen | Act::LoosenMode | Act::SetAbsent { .. } => {}
         }
     }
     let Some(gate) = gate_name else {

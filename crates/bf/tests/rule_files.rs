@@ -108,6 +108,39 @@ impl Rules {
     }
 }
 
+/// The human changes a line of the policy between two turns, sees the change on the list and keeps it.
+pub fn policy_kept_by_the_human(fx: &Fx, from: &str, to: &str) {
+    let ran = |o: Out| {
+        assert_eq!(o.code, 0, "{}", o.all());
+        o
+    };
+    let payload = json!({"session_id": SESSION, "cwd": fx.root}).to_string();
+    let turn = |event: &str| ran(fx.bf_stdin(&fx.root, &["hook", event], &payload));
+    // A reminder at the end of a turn holds the first stop back, and the second one ends the turn.
+    let ends = || {
+        if turn("stop").stdout.contains("\"block\"") {
+            assert!(!turn("stop").stdout.contains("\"block\""));
+        }
+    };
+    turn("prompt");
+    ends();
+    fx.set_policy(from, to);
+    turn("prompt");
+    ran(fx.shows(&["decision", "list"]));
+    let open = fx.must(&["decision", "list", "--json"]).json()["open"].clone();
+    let is_it = |r: &&Value| {
+        let of = |key: &str| r[key].as_str().unwrap_or("").to_string();
+        of("id").starts_with("RC-") && of("what").contains("policy.toml")
+    };
+    let row = open.as_array().unwrap().iter().find(is_it);
+    let row = row.unwrap_or_else(|| panic!("no change of the policy on the list: {open}"));
+    let id = row["id"].as_str().unwrap();
+    let words = format!("Keep {id}.");
+    ran(fx.human(&words));
+    fx.must(&["word", "--quote", &words, "--keep", id]);
+    ends();
+}
+
 #[test]
 fn the_first_sight_accepts_the_files_as_they_stand_and_one_entry_lists_them() {
     let r = rules();

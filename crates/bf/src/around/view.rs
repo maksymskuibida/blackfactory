@@ -204,6 +204,18 @@ fn rules_kept(cx: &mut Cx, who: &Who, s: &Standing) -> Option<usize> {
     (waits && !under_another(cx, who)).then(|| intent_rules::proposed_or_set(cx))
 }
 
+/// The jobs whose work the commit of the verification that counts does not hold. Nothing once the intent is finished.
+fn not_in_verified(p: &Project, g: &Gathered, s: &Standing) -> Vec<String> {
+    let Some((_, verified)) = g.verified(s).filter(|_| !s.finished) else {
+        return Vec::new();
+    };
+    // While it is current, a later commit with the same files stands for it, such as the one of a merge.
+    let is_current = s.verification.as_ref().is_some_and(|v| v.current);
+    let now = is_current.then_some(&g.content);
+    let on: Vec<_> = std::iter::once(verified).chain(now).collect();
+    super::job_work::of(p, &on).lacks
+}
+
 pub(crate) fn view(cx: &mut Cx, who: &Who) -> R<View> {
     view_for(cx, who, who)
 }
@@ -221,6 +233,11 @@ pub(crate) fn view_for(cx: &mut Cx, who: &Who, lead: &Who) -> R<View> {
     extra.nobody_watches = watch::nobody_watches(cx, lead) == Some(true);
     extra.rules_kept = rules_kept(cx, lead, &standing);
     extra.rules = duties::rules(cx, who, standing.finished);
+    if !under_another(cx, lead) {
+        let checks = crate::state::checks::fold(&log_values(cx));
+        extra.checks = crate::verify::checks::for_checklist(p, &checks, standing.under_way);
+    }
+    extra.not_in_verified = not_in_verified(p, &g, &standing);
     let off = limits::taken_off(cx, who);
     (extra.rules_off, extra.off_on_word) = (off.untold.clone(), off.on_word.clone());
     let lists = openlist::lists(&g, &standing);
@@ -353,6 +370,9 @@ pub(crate) fn gate_rows(s: &Standing) -> Vec<Value> {
         .iter()
         .map(|g| {
             let mut row = json!({"name": g.name, "page_linked": g.page_linked, "approved": g.approved, "moved": g.moved});
+            if let Some(why) = g.turned_down {
+                row["turned_down"] = json!(why.word());
+            }
             if let Some(d) = &g.outdated {
                 row["outdated"] = json!(crate::facts::said::outdated_words(d));
             }

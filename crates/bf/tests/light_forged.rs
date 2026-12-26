@@ -240,17 +240,15 @@ fn plain_approvals_are_taken_and_the_quote_with_its_message_stays_visible() {
     fx.human("Looks good, but wait for the tests tomorrow.");
     let said = fx.refused(&["gate", "approve", "plan", "--quote", "Looks good"]).stderr;
     assert!(said.contains("\"wait\"") && !approved(&fx, "plan"), "{said}");
-    // It is taken when the command leaves out what stands beside that word, and the approval and the gate show it
-    // with a caution.
-    let message = "Looks good, but wait with N-2 until the tests ran.";
+    // A yes that holds such a word where it says no to nothing is taken, and the approval and the gate show it with a caution.
+    let message = "Looks good, and the fix is right.";
     fx.human(message);
-    let except = ["gate", "approve", "plan", "--except", "N-2", "--quote", "Looks good"];
-    let said = fx.must(&except).stdout;
+    let said = fx.must(&["gate", "approve", "plan", "--quote", "Looks good"]).stdout;
     assert!(approved(&fx, "plan"));
     let told = fx.must(&["gate", "show", "plan"]).stdout;
     for text in [&said, &told] {
         assert!(text.contains("\"Looks good\"") && text.contains(message), "{text}");
-        assert!(text.contains("Caution") && text.contains("wait"), "{text}");
+        assert!(text.contains("Caution") && text.contains("fix"), "{text}");
     }
     for args in [&["gate", "show", "plan", "--json"][..], &["gate", "list", "--json"][..]] {
         let v = fx.must(args).json();
@@ -258,7 +256,7 @@ fn plain_approvals_are_taken_and_the_quote_with_its_message_stays_visible() {
         assert_eq!(g["approved"], true, "{g}");
         assert_eq!(g["quote"], "Looks good", "{g}");
         assert_eq!(g["human_message"], message, "{g}");
-        assert!(g["caution"].as_str().unwrap().contains("wait"), "{g}");
+        assert!(g["caution"].as_str().unwrap().contains("fix"), "{g}");
     }
     let audit = fx.must(&["audit"]).stdout;
     assert!(audit.contains(message) && audit.contains("caution: "), "{audit}");

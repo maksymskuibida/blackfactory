@@ -9,7 +9,7 @@ use crate::log::once as written;
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::compare::{self, Behind};
 use crate::remote::own::Kind;
-use crate::remote::sync::{self, Ask, Report};
+use crate::remote::sync::{self, Ask, Kept, Report};
 use crate::remote::told::{news_of, rules_of};
 use crate::remote::{notice, once};
 use crate::statecache::Cx;
@@ -154,12 +154,15 @@ fn value_of(r: &Report, also_pushed: &[String]) -> Value {
                 "sessions": j.sessions,
             }))
             .collect::<Vec<_>>(),
-        "taken": r.taken.iter().map(|(b, why)| json!({"branch": b, "kept": why})).collect::<Vec<_>>(),
+        "taken": r.taken.iter().map(|(b, why)| json!({"branch": b, "kept": why.map(Kept::key)})).collect::<Vec<_>>(),
+        "cleared": r.cleared,
         "skipped": r.skipped.iter().map(|(b, why)| json!({"branch": b, "why": why})).collect::<Vec<_>>(),
         "waiting_known": r.known,
         "solved": r.solved,
         "unfinished": r.unfinished,
         "kept": r.kept,
+        "used": r.used,
+        "blocked": r.blocked,
         "beside": r.beside,
         "stays": r.stays,
         "waits": r.waits.as_ref().map(|w| json!({"branch": w.branch, "why": w.why,
@@ -212,16 +215,15 @@ fn text_of(r: &Report) -> String {
 }
 
 fn check(args: &Args, p: &Project) -> R<()> {
+    let ask = Ask {
+        waiting: args.has("waiting"),
+        solved: args.flag("solved").map(str::to_string),
+    };
+    // What a sync says "no" to before it reaches the remote is a "no" here too.
+    let would = sync::would(p, &ask)?;
     let Some(b) = compare::compare(p)? else {
-        let detached = compare::on_no_branch(p)?;
-        out(args, &json!({"remote": null, "detached": detached}), || {
-            t(
-                match detached {
-                    true => "sync.check.detached",
-                    false => "sync.check.no_remote",
-                },
-                &[],
-            )
+        out(args, &json!({"remote": null}), || {
+            t("sync.check.no_remote", &[])
         });
         return Ok(());
     };
@@ -235,12 +237,26 @@ fn check(args: &Args, p: &Project) -> R<()> {
         "only_remote": b.remote_only,
         "only_remote_files": b.remote_only_files,
         "fetched": fetched,
+        "would_use": would.uses,
+        "blocked": would.blocked,
+        "waiting": b.waiting,
     });
-    out(args, &value, || check_text(&b, fetched.as_deref()));
+    out(args, &value, || {
+        let text = check_text(&b, fetched.as_deref(), crate::reader::holds_key(p));
+        let first = match &would.uses {
+            Some(branch) => t("sync.check.would_use", &[("branch", branch)]),
+            None if !would.blocked.is_empty() => {
+                let files = would.blocked.join(", ");
+                t("sync.check.blocked", &[("files", &files)])
+            }
+            None => return text,
+        };
+        [first, text].join("\n")
+    });
     Ok(())
 }
 
-fn check_text(b: &Behind, fetched: Option<&str>) -> String {
+fn check_text(b: &Behind, fetched: Option<&str>, key: bool) -> String {
     let remote = match &b.upstream {
         Some(u) => u.short().to_string(),
         None => b.remote.clone(),
@@ -276,6 +292,14 @@ fn check_text(b: &Behind, fetched: Option<&str>) -> String {
         for path in &b.remote_only_files {
             lines.push(t("sync.check.unpushed_file", &[("path", path)]));
         }
+    }
+    for branch in &b.waiting {
+        let of = [("branch", branch.as_str()), ("as_of", &as_of)];
+        let which = match key {
+            true => "sync.check.waiting",
+            false => "sync.check.waiting.no_key",
+        };
+        lines.push(t(which, &of));
     }
     lines.join("\n")
 }

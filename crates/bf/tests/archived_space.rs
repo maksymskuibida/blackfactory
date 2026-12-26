@@ -262,7 +262,7 @@ fn the_open_acts_of_an_archived_intent_are_over_after_it_is_unarchived() {
     assert_eq!(o.code, 0, "{}", o.all());
 
     assert_eq!(bf::verify::tokens::n_of(&p, &started), None);
-    let run = ["--intent", "alpha", "verify", "run", "--token", &started, "x", "--", "true"];
+    let run = ["--intent", "alpha", "verify", "run", "--token", &started, "x"];
     let o = bfs(&fx, &run);
     assert_eq!(o.code, 2, "{}", o.all());
     let given = verdict::give(&mut Cx::new(&p), &Ok(bf::context::caller::Caller { session: "main".into(), agent: "judge-1".into(), agent_type: "judge".into() }), &asked, "- N-1 | fix | Wording.");

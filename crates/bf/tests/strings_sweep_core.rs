@@ -888,12 +888,17 @@ const DATA: &[(&str, &[&str], &str)] = &[
     ),
     (
         "remote/sync.rs",
-        &["git -C {dir} push -u {to} {name}", "git -C {top} check-ignore -v {file}"],
+        &["git -C {top} check-ignore -v {file}"],
         "a git command for the human to copy, shown as a command",
     ),
     (
         "remote/sync/guard.rs",
         &["git -C {} {words}", "diff HEAD -- {}"],
+        "a git command for the human to copy, shown as a command",
+    ),
+    (
+        "remote/sync/moved.rs",
+        &["reset {to}"],
         "a git command for the human to copy, shown as a command",
     ),
     (
@@ -903,7 +908,7 @@ const DATA: &[(&str, &[&str], &str)] = &[
     ),
     (
         "remote/sync/sides.rs",
-        &["diff {base} {tip} -- {file}", "log {base}..{tip} -- {file}", "diff {tip} {head} -- {}", "diff {base} -- {}", "diff {tip} -- {file}", "reset {before}", "reset {base} -- {shown}", "reset {base}", "fetch --unshallow {}"],
+        &["diff {base} {tip} -- {file}", "log {base}..{tip} -- {file}", "diff {tip} {head} -- {}", "diff {base} -- {}", "diff {tip} -- {file}", "reset {base} -- {shown}", "fetch --unshallow {}"],
         "a git command for the human to copy, shown as a command",
     ),
     (
