@@ -334,7 +334,11 @@ fn over(f: &Factory, mut steps: Steps, mut left: Vec<String>, goal: Goal) -> R<W
 
 /// A name for the branch that keeps the index, which no branch has and no step before took.
 fn staged_name(f: &Factory, taken: &[String]) -> R<String> {
-    let base = free_name(f, "HEAD", None)?;
+    let base = match f.commit_of("HEAD")? {
+        Some(_) => free_name(f, "HEAD", None)?,
+        // The sync that prints this makes the first commit.
+        None => t("leave.kept_name", &[("commit", "first")]),
+    };
     let mut name = t("leave.kept_name.staged", &[("name", &base)]);
     while taken.contains(&name) || f.commit_of(&format!("refs/heads/{name}"))?.is_some() {
         name = t("leave.kept_name.staged", &[("name", &name)]);
@@ -342,30 +346,50 @@ fn staged_name(f: &Factory, taken: &[String]) -> R<String> {
     Ok(name)
 }
 
-/// What goes in front of a command that puts a file back in the index and on the disk: a branch that keeps the whole index,
-/// when the staged text of the file is neither the one on the disk nor that of the last commit. Else nothing would hold it
-/// after that. `taken` are the names that commands printed beside this one give, and this one's is put to them. Empty when
-/// there is no such text.
-pub(super) fn staged_first(f: &Factory, path: &str, taken: &mut Vec<String>) -> R<Way> {
-    let row = f.must(&["--literal-pathspecs", "ls-files", "-s", "--", path])?;
-    let Some(id) = row.split_whitespace().nth(1) else {
-        return Ok(Way::default());
-    };
-    let at_head = f.git(&["rev-parse", "--verify", "--quiet", &format!("HEAD:{path}")])?;
-    let is_file = f
-        .top
-        .join(path)
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file());
-    if at_head.stdout == id || (is_file && f.must(&["hash-object", "--", path])? == id) {
-        return Ok(Way::default());
-    }
+/// Whether the index has something else of a file than the last commit: another text or mode, a file that is only announced
+/// (`git add -N`), or none where the commit has one. Before the first commit all that is there is staged.
+pub(super) fn is_staged(f: &Factory, path: &str) -> R<bool> {
+    let index = f.must(&["--literal-pathspecs", "ls-files", "-s", "--", path])?;
+    let mut index = index.split_whitespace();
+    let index = (index.next(), index.next());
+    let held = f.git(&["--literal-pathspecs", "ls-tree", "HEAD", "--", path])?;
+    let held = if held.ok { held.stdout } else { String::new() };
+    let mut held = held.split_whitespace();
+    Ok(index != (held.next(), held.nth(1)))
+}
+
+/// What goes in front of a command that puts a file back in the index and on the disk, because either can change before it
+/// runs. When something is staged of the file, a branch keeps the whole index as it is then; `taken` are the names that
+/// commands printed beside this one give, and this one's is put to them. Else the command stops when something is. When no
+/// copy of the file is made before it (`is_copied`), it stops when the file is not what it is now.
+pub(super) fn in_front(
+    f: &Factory,
+    path: &str,
+    is_copied: bool,
+    taken: &mut Vec<String>,
+) -> R<Way> {
     let mut steps = Steps::new(f, "");
-    let name = staged_name(f, taken)?;
-    steps.add("leave.command.keep_staged", &[("name", &name)]);
-    let says = steps.says("leave.staged.first", &[("name", &name), ("path", path)]);
-    taken.push(name);
-    Ok(steps.way(vec![says]))
+    let mut left = Vec::new();
+    let file = f.top.join(path);
+    if file.symlink_metadata().is_err() {
+        let file = shown_dir(&file);
+        steps.add("leave.command.still_gone", &[("file", &file)]);
+    } else if !is_copied && file.is_file() {
+        let id = f.must(&["hash-object", "--", path])?;
+        let file = shown_dir(path.as_ref());
+        steps.add("leave.command.still_same", &[("file", &file), ("id", &id)]);
+    }
+    if is_staged(f, path)? {
+        let name = staged_name(f, taken)?;
+        steps.add("leave.command.keep_staged", &[("name", &name)]);
+        let of = [("name", name.as_str()), ("path", path)];
+        left.push(steps.says("leave.staged.first", &of));
+        taken.push(name);
+    } else {
+        steps.add_files("leave.command.none_staged", &[&path.to_string()]);
+    }
+    left.push(steps.says("leave.changed_since", &[]));
+    Ok(steps.way(left))
 }
 
 impl Way {

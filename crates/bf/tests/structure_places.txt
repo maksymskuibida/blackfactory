@@ -49,6 +49,7 @@ write remote/sync/commit.rs drop_unfinished
 write remote/sync/state_branch.rs name_state_branch
 write remote/sync/rebase.rs put_logs
 write remote/sync/solved.rs write
+write remote/sync/waiting_branches.rs write
 write remote/sync/beside.rs commit_beside
 write remote/sync/beside.rs guard_beside
 write remote/sync/beside.rs move_logs

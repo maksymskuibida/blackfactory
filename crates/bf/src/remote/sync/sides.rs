@@ -278,16 +278,24 @@ impl Run<'_, '_> {
         if !self.key {
             let shown = shown_dir(path.as_ref());
             let reset = self.command(&format!("reset {base} -- {shown}"));
-            let back = match self.f.blob(base, path)? {
-                Some(_) => format!("restore --source={base} --staged --worktree -- {shown}"),
-                None => format!("rm -f -q -- {shown}"),
+            let mut back = match self.f.blob(base, path)? {
+                Some(_) => vec![format!(
+                    "restore --source={base} --staged --worktree -- {shown}"
+                )],
+                // git takes nothing out of the index here that is neither in the last commit nor on the disk.
+                None => vec![
+                    format!("rm -q --cached -- {shown}"),
+                    format!("clean -f -x -q -- {shown}"),
+                ],
             };
+            if leave::is_staged(&self.f, path)? {
+                back.insert(0, format!("restore --staged -- {shown}"));
+            }
             let message = shown_name(&t("sync.commit.log_back", &[]));
-            let commit = self.command(&format!("commit -m {message} -- {shown}"));
-            let whole = format!("{} && {commit}", self.command(&back));
-            let first = leave::staged_first(&self.f, path, &mut Vec::new())?;
-            let whole = first.clone().before(&whole).command;
-            return Err(self.log_keyless(path, base, &first.before(&reset), &whole)?);
+            back.push(format!("commit -m {message} -- {shown}"));
+            let whole: Vec<String> = back.iter().map(|words| self.command(words)).collect();
+            let whole = whole.join(" && ");
+            return Err(self.log_keyless(path, base, &reset, &whole)?);
         }
         let at_base = self.f.blob(base, path)?;
         let at_head = self.f.blob(head, path)?;

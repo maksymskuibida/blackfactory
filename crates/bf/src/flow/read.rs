@@ -51,6 +51,7 @@ pub(super) fn standing(facts: Facts, input: &Input) -> Standing {
             outdated: g.outdated.clone(),
             moved: g.moved,
             turned_down: g.turned_down.last().map(|no| no.1).filter(|_| !g.approved),
+            answered_later: facts.gates.is_answered_later(name, g),
         })
         .collect();
     let final_gate = facts.gates.last_final.clone();

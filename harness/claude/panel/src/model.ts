@@ -40,6 +40,7 @@ export function parseStatus(json: unknown): FactoryPanelStanding {
       approved: o.approved === true,
       notCounted: str(o.outdated) !== '' || o.moved === true,
       turnedDown: str(o.turned_down) !== '',
+      answeredLater: o.answered_later === true,
     }
   })
   return {

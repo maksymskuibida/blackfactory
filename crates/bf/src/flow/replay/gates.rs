@@ -47,6 +47,23 @@ impl Gates<'_> {
         all.find(|(n, _)| n == name).map(|(_, g)| g)
     }
 
+    /// Whether the human approved a later design gate of the same series, as design-2 after design-1, whose page held every
+    /// promise of this one, and said no to this one last before that page was made. Nothing is left to ask here then. In any
+    /// doubt it still waits: a gate that is not named any more would never be answered.
+    pub(in crate::flow) fn is_answered_later(&self, name: &str, g: &GateState) -> bool {
+        let holds = |later: &GateState, id: &Id| later.snapshot.iter().any(|(x, _)| x == id);
+        let answers = |(later_name, later): &(String, GateState)| {
+            let is_later =
+                later.approved && later.kind == GateKind::Design && later.opened > g.opened;
+            is_later
+                && series(later_name) == series(name)
+                && g.turned_down.iter().all(|(no, _)| *no < later.opened)
+                && g.snapshot.iter().all(|(id, _)| holds(later, id))
+        };
+        let can_be = !g.approved && g.kind == GateKind::Design && !g.snapshot.is_empty();
+        can_be && self.all.iter().any(answers)
+    }
+
     pub(super) fn open(&mut self, name: &str, state: GateState) {
         if state.kind == GateKind::Final {
             self.last_final = Some(name.to_string());
@@ -55,6 +72,15 @@ impl Gates<'_> {
             Some(g) => *g = state,
             None => self.all.push((name.to_string(), state)),
         }
+    }
+}
+
+/// The name of a gate without the number at its end: design-1, design-2 and design are one series.
+fn series(name: &str) -> &str {
+    let bare = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    match bare.trim_end_matches(['-', '_']) {
+        "" => name,
+        series => series,
     }
 }
 

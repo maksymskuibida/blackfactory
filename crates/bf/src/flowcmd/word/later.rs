@@ -8,20 +8,23 @@
 use super::acts::settles;
 use super::asked::{Asked, Message};
 use super::by_gate::is_named_as_gate;
-use super::names::{ids_ever, is_said, Names};
+use super::names::{id_forms, ids_ever, is_said, Names};
 use super::refusals::{is_bare_no, takes_back};
 use super::{record, WordIn};
 use crate::decisions::left_unnamed;
 use crate::decisions::names::holds_name;
 use crate::flow::decide::{decide, Act, NoWhy, Open};
 use crate::flowcmd::clauses::{clauses_of, phrases, split_at};
+use crate::flowcmd::events::WORD_RECORDED;
 use crate::flowcmd::gather::Gathered;
 use crate::refusal::{from_key, R};
 use crate::rulefiles::list as rules;
+use crate::state::flow::acts_in;
 use crate::state::fold::Turn;
 use crate::statecache::Cx;
 use crate::strings::t;
 use crate::words::host::recorded_text_is_host;
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// Refuse a yes when the human wrote a newer message that takes it back. For a gate that message is recorded as a no to it, so
@@ -228,6 +231,9 @@ fn newest_no(
             .filter(|_| !x.picked)
             .map(|g| (g, reader.read(&x.text, g)));
         match said.filter(|(_, said)| !said.others.is_empty()) {
+            None if gate.is_none() && is_only_a_redo(&x.text, agreed, &redone_by(asked, x.seq)) => {
+                false
+            }
             None => undivided(x),
             Some((gate, said)) => {
                 takes_back(&said.own, false, all_ids, names, human)
@@ -272,6 +278,44 @@ fn without_others(message: &str, is_of_other: &dyn Fn(&str) -> bool) -> (String,
         own.push_str(sign);
     }
     (own, names_another)
+}
+
+/// What a message was recorded to have redone.
+fn redone_by(asked: &Asked, message: u64) -> Vec<String> {
+    let of_message = |l: &&Value| l["kind"] == WORD_RECORDED && l["turn"].as_u64() == Some(message);
+    let words = asked.lines.iter().filter(of_message);
+    let ids = |act: Act| match act {
+        Act::Redo { entries } => entries,
+        Act::RedoChanges { items } => items.into_iter().map(|(id, _)| id).collect(),
+        _ => Vec::new(),
+    };
+    words.flat_map(acts_in).flat_map(ids).collect()
+}
+
+/// Whether a message says nothing but the redo that was recorded from it: "Please redo D-2 and D-3." That is settled, and
+/// the list as seen leaves the redo open. Any other word can be about the rest of the list, and a wrong close hides an
+/// entry, so then the message is read as any other.
+fn is_only_a_redo(message: &str, agreed: &[Act], redone: &[String]) -> bool {
+    let is_kept = ids_of(agreed).into_iter().any(|id| redone.contains(id));
+    if redone.is_empty() || !agreed.contains(&Act::Seen) || is_kept || message.contains('?') {
+        return false;
+    }
+    let words = message.split(|c: char| c.is_whitespace() || c == ',');
+    let words = words.map(|w| {
+        w.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    });
+    let said: Vec<String> = words.filter(|w| !w.is_empty()).collect();
+    let is_id = |word: &String, id: &String| {
+        let forms = id_forms(id);
+        forms.iter().any(|form| form.to_lowercase() == *word)
+    };
+    let plain = phrases("flowcmd.word.only_redo");
+    said.contains(&"redo".to_string())
+        && redone.iter().all(|id| said.iter().any(|w| is_id(w, id)))
+        && said
+            .iter()
+            .all(|w| plain.contains(w) || redone.iter().any(|id| is_id(w, id)))
 }
 
 /// Whether a text names something that waits, and nothing that the acts are for.

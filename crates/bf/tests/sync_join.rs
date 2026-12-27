@@ -1092,6 +1092,50 @@ fn the_branches_that_a_host_keeps_are_tried_with_one_push() {
     assert!(n.branches().is_empty());
 }
 
+/// The host turns a whole push down when one of its branches may not go, as a hook over the push or a rule of the host does.
+/// The others go one by one, and later syncs do not try the refused ones alone again.
+#[cfg(unix)]
+#[test]
+fn one_branch_that_a_host_keeps_does_not_hold_the_others() {
+    use std::os::unix::fs::PermissionsExt;
+    for kept in [1, 4] {
+        let n = net();
+        let (a, b) = (n.first(), n.machine("b"));
+        b.write("b.md", "# B\n");
+        b.must(&["sync", "--waiting"]);
+        let first = git(&n.bare(), &["rev-parse", &n.branches()[0]]).trim().to_string();
+        for i in 0..6 {
+            // The kept ones are the first that are tried.
+            let name = if i < kept { "a-kept" } else { "m" };
+            git(&n.bare(), &["branch", &format!("bf-waiting/main/{name}{i}"), &first]);
+        }
+        let hook = n.bare().join("hooks/pre-receive");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        let script = "#!/bin/sh\necho one >> pushes\nwhile read old new name; do\n\
+            case \"$new $name\" in *[!0]*' '*) ;; *a-kept*) echo rule >&2; exit 1;; esac\ndone\n";
+        fs::write(&hook, script).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        let said = a.must(&["sync"]).all();
+        assert!(!said.contains("rule") && !said.contains("error"), "{kept}: {said}");
+        // More than a few refusals end it for one sync, and the next one goes on behind them.
+        a.sync();
+        let left = n.branches();
+        assert_eq!(left.len(), kept, "{left:?}");
+        assert!(left.iter().all(|b| b.contains("a-kept")), "{left:?}");
+        // With nothing new it is one push again.
+        let count = n.bare().join("pushes");
+        fs::write(&count, "").unwrap();
+        let tip = n.tip();
+        a.sync();
+        assert_eq!((fs::read_to_string(&count).unwrap().lines().count(), n.tip()), (1, tip), "{kept}");
+        // A new one beside them goes all the same.
+        git(&n.bare(), &["branch", "bf-waiting/main/z", &first]);
+        a.sync();
+        assert_eq!(n.branches(), left);
+        a.verifies();
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn an_own_waiting_branch_that_can_only_grow_is_no_failure() {

@@ -4,14 +4,50 @@ use super::report::{Kept, Waits};
 use super::sides::begins;
 use super::solved::conflicts_of;
 use super::{Onto, Run, MOVE_MS};
-use crate::gitx;
+use crate::gitx::{self, Out};
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::join::lines;
 use crate::remote::own::Kind;
 use crate::remote::waiting::Branch;
 use crate::remote::{shown_name, taken, waiting};
 use crate::rulefiles::carry;
+use crate::store::Project;
 use crate::strings::t;
+use crate::util;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+
+/// How many branches a host may refuse alone in one sync before the rest waits for the next.
+const REFUSED_ALONE: usize = 3;
+
+/// After how long a branch that was refused alone is tried alone again.
+const ALONE_AGAIN_SECS: u64 = 24 * 60 * 60;
+
+/// How much time the end of a turn needs for one more push, in milliseconds.
+const ALONE_MS: u64 = 5_000;
+
+/// The waiting branches that the remote did not let go alone, each with its commit and when that was, in the state folder.
+#[derive(Default, PartialEq, Serialize, Deserialize)]
+struct Alone(BTreeMap<String, u64>);
+
+impl Alone {
+    fn file(p: &Project) -> PathBuf {
+        p.state_dir().join("waiting-kept.json")
+    }
+
+    fn read(p: &Project) -> Alone {
+        let text = fs::read_to_string(Alone::file(p)).unwrap_or_default();
+        serde_json::from_str(&text).unwrap_or_default()
+    }
+
+    fn write(&self, p: &Project) -> R<()> {
+        fs::create_dir_all(p.state_dir())?;
+        util::atomic_write(&Alone::file(p), serde_json::to_string(self)?.as_bytes())?;
+        Ok(())
+    }
+}
 
 impl Run<'_, '_> {
     /// Put the commits of the waiting branches on top of the commits here, the oldest branch first. One that does not go
@@ -176,11 +212,44 @@ impl Run<'_, '_> {
     }
 
     /// Delete waiting branches with one push, however many a host keeps, and say why each that still stands does. Git's own
-    /// words for that differ with the host, so the remote is asked where they stand.
+    /// words for that differ with the host, so the remote is asked where they stand. A host may turn the whole push down
+    /// over one of them, and then each goes alone.
     fn deleted(&self, go: &[Branch]) -> R<Vec<Option<Kept>>> {
         if go.is_empty() {
             return Ok(Vec::new());
         }
+        let seen = match self.push_deletes(go)?.ok {
+            true => None,
+            false => Some(self.listing()?),
+        };
+        let mut out = Vec::new();
+        for branch in go {
+            out.push(match &seen {
+                None => None,
+                Some(seen) if !seen.ok => Some(Kept::Refused),
+                // One that is not there went, by this push or by another machine.
+                Some(seen) => waiting::refs(&seen.stdout)
+                    .get(&branch.on_remote())
+                    .map(|there| match *there == branch.commit {
+                        true => Kept::Refused,
+                        false => Kept::Moved,
+                    }),
+            });
+        }
+        if seen.is_some_and(|seen| seen.ok) {
+            self.delete_alone(go, &mut out);
+        }
+        for (branch, kept) in go.iter().zip(&out) {
+            if kept.is_none() {
+                let tracking = waiting::tracking(&self.up, &branch.name);
+                self.f.git(&["update-ref", "-d", &tracking])?;
+            }
+        }
+        Ok(out)
+    }
+
+    /// One push that deletes these branches, each only while it stands at its commit.
+    fn push_deletes(&self, go: &[Branch]) -> R<Out> {
         let names: Vec<String> = go.iter().map(Branch::on_remote).collect();
         let mut args = vec!["push".to_string(), "--quiet".into(), "--no-verify".into()];
         for (name, branch) in names.iter().zip(go) {
@@ -189,31 +258,44 @@ impl Run<'_, '_> {
         args.push(self.up.remote.clone());
         args.extend(names.iter().map(|name| format!(":{name}")));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let done = self.f.git_remote(&args)?;
-        let seen = match done.ok {
-            true => None,
-            false => Some(self.listing()?),
-        };
-        let mut out = Vec::new();
-        for (name, branch) in names.iter().zip(go) {
-            let kept = match &seen {
-                None => None,
-                Some(seen) if !seen.ok => Some(Kept::Refused),
-                // One that is not there went, by this push or by another machine.
-                Some(seen) => waiting::refs(&seen.stdout).get(name).map(|there| {
-                    match *there == branch.commit {
-                        true => Kept::Refused,
-                        false => Kept::Moved,
-                    }
-                }),
-            };
-            if kept.is_none() {
-                let tracking = waiting::tracking(&self.up, &branch.name);
-                self.f.git(&["update-ref", "-d", &tracking])?;
-            }
-            out.push(kept);
+        self.f.git_remote(&args)
+    }
+
+    /// Nothing went with one push, so each branch that stands is tried by itself. A host that lets none go is not asked
+    /// again and again: a few refusals end it for this sync, and a branch that was refused alone is left to the one push
+    /// for a day. No trouble here is one of the sync, whose commits are on the state branch already.
+    fn delete_alone(&self, go: &[Branch], out: &mut [Option<Kept>]) {
+        let refused = |kept: &Option<Kept>| *kept == Some(Kept::Refused);
+        // Where some went, the host looked at each by itself.
+        if go.len() < 2 || out.iter().any(Option::is_none) {
+            return;
         }
-        Ok(out)
+        let now = util::now_secs();
+        let before = Alone::read(self.f.p);
+        let mut noted = Alone::default();
+        let mut left = REFUSED_ALONE;
+        for (branch, kept) in go.iter().zip(out).filter(|(_, kept)| refused(kept)) {
+            let name = format!("{} {}", branch.name, branch.commit);
+            let last = before.0.get(&name).copied();
+            if let Some(at) = last.filter(|at| now.saturating_sub(*at) < ALONE_AGAIN_SECS) {
+                noted.0.insert(name, at);
+                continue;
+            }
+            if left == 0 || gitx::time_for(ALONE_MS).is_err() {
+                continue;
+            }
+            match self.push_deletes(std::slice::from_ref(branch)) {
+                Ok(done) if done.ok => *kept = None,
+                Ok(_) => {
+                    noted.0.insert(name, now);
+                    left -= 1;
+                }
+                Err(_) => left = 0,
+            }
+        }
+        if noted != before {
+            let _ = noted.write(self.f.p);
+        }
     }
 
     /// Move this machine's own waiting branch, which it may not delete, to `landed`, where the state branch stands. A

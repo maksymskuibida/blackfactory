@@ -188,8 +188,10 @@ fn command_back(f: &Factory, c: &Changed, names: &mut Vec<String>) -> R<leave::W
         false => back,
     };
     let held = f.blob(&c.commit, &c.path)?;
-    let mut way = leave::staged_first(f, &c.path, names)?.before(&back);
-    way.command = behind_a_copy(f, &c.path, held.as_deref(), &way.command);
+    let copied = |then: &str| behind_a_copy(f, &c.path, held.as_deref(), then);
+    let is_copied = !copied("").is_empty();
+    let mut way = leave::in_front(f, &c.path, is_copied, names)?.before(&back);
+    way.command = copied(&way.command);
     Ok(way)
 }
 

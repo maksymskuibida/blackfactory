@@ -1,6 +1,7 @@
 //! The structure of `crates/bf/src`, which may only get better. The files stand in boxes, and a box uses the boxes
-//! below it and never one above it. What breaks that rule today is kept in lists next to this file, and each
-//! list only gets shorter.
+//! below it and never one above it. What breaks that rule today is kept in lists next to this file, and a list
+//! only gets shorter, but for `structure_boxes.txt`, `structure_shims.txt` and `structure_places.txt`, which may
+//! gain a line on the conditions below.
 //!
 //! 1. `structure_boxes.txt`: the boxes, lowest first, and the box of each source file.
 //! 2. `structure_upward.txt`: for each file, how many items of higher boxes it uses. `support/rs_uses.rs` says
@@ -19,7 +20,9 @@
 //! A list entry that no longer matches the code fails too: what is gone is taken off and what shrank is lowered in
 //! the same change. A listed file or function that moves or is renamed keeps its line, under the new name, with the
 //! same figure or a lower one. `#` starts a comment in a list. No test can see what a list said before, so whoever
-//! reviews a change reads the lists: no number is higher, no line is new but in the boxes and the shims.
+//! reviews a change reads the lists: no number is higher, and no line is new but in `structure_boxes.txt` (for a
+//! new file), `structure_shims.txt` (for the old path that a move leaves) and `structure_places.txt` (with a reason
+//! that the reviewer accepts).
 //!
 //! What this test does not see, and the review looks for:
 //! - A method that a value of a higher box brings along, called where nothing names the type.

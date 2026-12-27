@@ -131,6 +131,7 @@
 "flowcmd.gate.state.turned_down.held_back" = "not approved, the human held the yes back: settle what holds it back and ask for a new yes"
 "flowcmd.gate.state.turned_down.question" = "not approved, the human asked a question: answer it and ask for a new yes"
 "flowcmd.gate.state.turned_down.taken_back" = "not approved, a later message of the human took their yes back: settle what it says and ask for a new yes"
+"flowcmd.gate.state.answered_later" = "never approved, and waits for nothing: the human approved a later gate with all it asked"
 "flowcmd.gate.state.waiting_page" = "waiting for its page link"
 "flowcmd.gate.state.waiting_word" = "waiting for the human's word"
 "flowcmd.said.quote" = "The human's words: \"{quote}\""

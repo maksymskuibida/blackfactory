@@ -942,3 +942,216 @@ fn a_file_name_that_reads_as_a_pattern_is_taken_as_it_is_written() {
         }
     }
 }
+
+/// Between the "no" and its command another text is staged. The command keeps that one too, or changes nothing.
+#[test]
+fn a_text_that_is_staged_after_the_no_is_not_lost() {
+    for (new, disk_too) in [(false, false), (false, true), (true, false), (true, true)] {
+        let what = format!("new {new}, on the disk too {disk_too}");
+        let n = net();
+        let c = n.clone("c", false, &[]);
+        let log = log_of(&n, new);
+        let was = fs::read_to_string(c.root.join(&log)).unwrap_or_default();
+        let text = |word: &str| format!("{was}{{\"text\":\"{word}\"}}\n");
+        // What is staged is what lies on the disk, so nothing would be lost now.
+        put(&c.root, &log, &text("first"));
+        c.git(&["add", &log]);
+        let all = c.run(&["sync"], "").all();
+        let command = all.split('`').skip(1).step_by(2).find(|p| p.contains("restore"));
+        let command = command.unwrap_or_else(|| panic!("{what}: {all}")).to_string();
+        put(&c.root, &log, &text("second"));
+        c.git(&["add", &log]);
+        put(&c.root, &log, &text(if disk_too { "third" } else { "first" }));
+        let _ = std::process::Command::new("sh").args(["-c", &command]).output().unwrap();
+        let everywhere = [
+            c.git(&["log", "--all", "--format=%h", "-Ssecond"]),
+            c.git(&["diff", "--cached"]).lines().filter(|l| l.contains("second")).collect(),
+        ];
+        assert!(everywhere.iter().any(|x| !x.trim().is_empty()), "{what}: {command}");
+        // A text that came on the disk meanwhile is there still, or in the copy that the command makes first.
+        if disk_too {
+            let copies = fs::read_dir(c.root.join(".git")).unwrap().flatten().map(|e| e.path());
+            let mut held: Vec<_> = copies.filter(|p| p.to_string_lossy().contains("bf-kept-")).collect();
+            held.push(c.root.join(&log));
+            let has = |p: &std::path::PathBuf| fs::read_to_string(p).unwrap_or_default().contains("third");
+            assert!(held.iter().any(has), "{what}: {command}");
+        }
+    }
+}
+
+fn log_of(n: &crate::sync_no_branch::Net, new: bool) -> String {
+    let log = n.fx.project().log_path();
+    let log = log.strip_prefix(&n.fx.root).unwrap().to_str().unwrap().to_string();
+    match new {
+        true => log.replace("log/events.jsonl", "spaces/default/intents/two/log/events.jsonl"),
+        false => log,
+    }
+}
+
+/// Two logs are left out by one sync. Each command makes a branch of its own name, so both run.
+#[test]
+fn the_commands_for_two_logs_both_run() {
+    let n = net();
+    let c = n.clone("c", false, &[]);
+    let logs = [log_of(&n, false), log_of(&n, true)];
+    for log in &logs {
+        let was = fs::read_to_string(c.root.join(log)).unwrap_or_default();
+        put(&c.root, log, &format!("{was}{{\"only\":\"staged\"}}\n"));
+        c.git(&["add", log]);
+        put(&c.root, log, &format!("{was}{{\"on\":\"disk\"}}\n"));
+    }
+    let all = c.run(&["sync"], "").all();
+    let commands = all.split('`').skip(1).step_by(2).filter(|p| p.contains("commit-tree"));
+    let commands: Vec<&str> = commands.collect();
+    assert_eq!(commands.len(), 2, "{all}");
+    for command in commands {
+        run_printed(&c.root, command);
+    }
+    assert!(!c.run(&["sync"], "").all().contains("cannot write the log"), "{all}");
+}
+
+/// A new log was committed by hand, and something is staged of it before or after the "no".
+#[test]
+fn a_new_log_that_was_committed_goes_and_its_staged_text_does_not() {
+    for (when, ignored) in
+        [("never", false), ("before", false), ("after", false), ("never", true), ("before", true)]
+    {
+        let n = net();
+        let c = n.clone("c", false, &[]);
+        let log = log_of(&n, true);
+        if ignored {
+            fs::write(c.root.join(".git/info/exclude"), "events.jsonl\n").unwrap();
+        }
+        put(&c.root, &log, "{\"by\":\"hand\"}\n");
+        c.git(&["add", "-f", &log]);
+        c.git(&["commit", "-q", "-m", "By hand"]);
+        let stage = || {
+            put(&c.root, &log, "{\"only\":\"staged\"}\n");
+            c.git(&["add", &log]);
+            put(&c.root, &log, "{\"by\":\"hand\"}\n");
+        };
+        if when == "before" {
+            stage();
+        }
+        let no = c.run(&["sync"], "");
+        assert_eq!(no.code, 2, "{when}: {}", no.all());
+        let command = no.stderr.split('`').skip(1).step_by(2).find(|p| p.contains("clean -f"));
+        let command = command.unwrap_or_else(|| panic!("{when}: {}", no.all())).to_string();
+        if when == "after" {
+            stage();
+        }
+        let mut sh = std::process::Command::new("sh");
+        for who in ["AUTHOR", "COMMITTER"] {
+            sh.env(format!("GIT_{who}_NAME"), "T").env(format!("GIT_{who}_EMAIL"), "t@t");
+        }
+        let done = sh.args(["-c", &command]).output().unwrap();
+        assert_eq!(done.status.success(), when != "after", "{when}: {command}: {done:?}");
+        assert_eq!(c.root.join(&log).exists(), when == "after", "{when}");
+        if when != "after" {
+            assert_eq!(c.run(&["sync"], "").code, 0, "{when}, ignored {ignored}");
+        }
+        match when {
+            "before" => assert!(c.git(&["show", &format!("{}:{log}", kept(&c))]).contains("only")),
+            "after" => assert!(c.git(&["show", &format!(":{log}")]).contains("only")),
+            _ => {}
+        }
+    }
+}
+
+/// What a command would write over changed after the "no", in a place that was as in the last commit, so that no copy and no
+/// branch is printed for it. The command changes nothing then, and the text says what to do.
+#[test]
+fn a_change_after_the_no_in_a_place_that_had_none_stops_the_command() {
+    for how in ["staged", "on the disk", "back on the disk", "cut on the disk"] {
+        let n = net();
+        let c = n.clone("c", false, &[]);
+        let log = log_of(&n, false);
+        let was = fs::read_to_string(c.root.join(&log)).unwrap();
+        let (cut, _) = was.trim_end().rsplit_once('\n').unwrap();
+        let more = |word: &str| format!("{was}{{\"text\":\"{word}\"}}\n");
+        match how {
+            "staged" => put(&c.root, &log, &more("first")),
+            "on the disk" => {
+                put(&c.root, &log, &more("first"));
+                c.git(&["add", &log]);
+                put(&c.root, &log, &was);
+                n.first_writes("three.md");
+            }
+            "back on the disk" => fs::remove_file(c.root.join(&log)).unwrap(),
+            _ => put(&c.root, &log, &format!("{cut}\n")),
+        }
+        let all = c.run(&["sync"], "").all();
+        assert!(all.contains("If the command changes nothing, the file"), "{how}: {all}");
+        let command = all.split('`').skip(1).step_by(2).find(|p| p.contains("restore --source"));
+        let command = command.unwrap_or_else(|| panic!("{how}: {all}")).to_string();
+        if how == "staged" {
+            put(&c.root, &log, &more("second"));
+            c.git(&["add", &log]);
+            put(&c.root, &log, &more("first"));
+        } else {
+            put(&c.root, &log, &more("second"));
+        }
+        let index = || c.git(&["show", &format!(":{log}")]);
+        let before = (fs::read_to_string(c.root.join(&log)).unwrap(), index());
+        let done = std::process::Command::new("sh").args(["-c", &command]).output().unwrap();
+        assert!(!done.status.success(), "{how}: {command}");
+        assert_eq!((fs::read_to_string(c.root.join(&log)).unwrap(), index()), before, "{how}: {command}");
+        // The next one leads on.
+        let all = c.run(&["sync"], "").all();
+        let command = all.split('`').skip(1).step_by(2).find(|p| p.contains("restore --source")).unwrap();
+        run_printed(&c.root, command);
+        assert_eq!(fs::read_to_string(c.root.join(&log)).unwrap(), was, "{how}");
+    }
+}
+
+/// The printed command for a log that a sync without the key leaves out, run as it stands, and the sync behind it.
+fn leads_on(sync: &dyn Fn() -> Out, root: &Path, what: &str) {
+    let o = sync();
+    assert!(o.code == 0 && o.all().contains("cannot write the log"), "{what}: {}", o.all());
+    let all = o.all();
+    let commands: Vec<&str> = all.split('`').skip(1).step_by(2).filter(|p| p.contains("git -C")).collect();
+    assert!(!commands.is_empty(), "{what}: {all}");
+    for command in commands {
+        run_printed(root, command);
+    }
+    let again = sync();
+    assert!(again.code == 0 && !again.all().contains("cannot write the log"), "{what}: {all}: {}", again.all());
+}
+
+/// The first sync of a repository without a commit, and no key: the logs are left out, and each command leads on.
+#[test]
+fn a_repository_without_a_commit_leaves_the_logs_out() {
+    for staged in [false, true] {
+        let fx = Fx::light_intent();
+        let tmp = tempfile::tempdir().unwrap();
+        git(tmp.path(), &["init", "--bare", "-q", "-b", "main", "bare.git"]);
+        fs::remove_dir_all(fx.root.join(".git")).unwrap();
+        git(&fx.root, &["init", "-q", "-b", "main"]);
+        git(&fx.root, &["remote", "add", "origin", tmp.path().join("bare.git").to_str().unwrap()]);
+        git(&fx.root, &["config", "branch.main.remote", "origin"]);
+        git(&fx.root, &["config", "branch.main.merge", "refs/heads/main"]);
+        if staged {
+            git(&fx.root, &["add", "factory"]);
+        }
+        fs::remove_file(fx.state_dir().join("key")).unwrap();
+        leads_on(&|| fx.bf(&["sync"]), &fx.root, &format!("staged {staged}"));
+    }
+}
+
+/// `git add -N` announces a new log and stages no text of it. Another mode alone is staged too.
+#[test]
+fn an_announced_log_and_one_with_another_mode_go_back() {
+    for announced in [true, false] {
+        let n = net();
+        let c = n.clone("c", false, &[]);
+        let log = log_of(&n, announced);
+        let was = fs::read_to_string(c.root.join(&log)).unwrap_or_default();
+        put(&c.root, &log, &format!("{was}{{\"mine\":1}}\n"));
+        match announced {
+            true => drop(c.git(&["add", "-N", &log])),
+            false => drop(c.git(&["update-index", "--chmod=+x", &log])),
+        }
+        leads_on(&|| c.run(&["sync"], ""), &c.root, &format!("announced {announced}"));
+        assert_eq!(fs::read_to_string(c.root.join(&log)).unwrap_or_default(), was, "{announced}");
+    }
+}

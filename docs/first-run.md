@@ -58,7 +58,7 @@ The exact steps for trying Black Factory on a project of your own for the first 
 2. Describe what you want in one message: the problem, who it is for, how you will know it works.
 3. The main session asks only what it cannot settle itself, works the design out in its own order and gives you a **design page**. Read it. Pages are published through the Claude app's artifact feature. Without it, the session asks and describes in chat. Read items are hidden as you mark them, and "Show" in the bar brings them back. Add notes where you like. Marks and notes are only notes for the session, never your approval.
 4. Reply in chat in your own words. "Yes, build it" approves the design. "Change the second item to ..." asks for a new version, and so does "Yes, but change the second item": a yes that comes with a change approves nothing yet. Changed items come back as unread, and the new page needs a new yes. A question approves nothing.
-5. After your word, the main session or a conductor builds. It may show you working pieces on the way. It asks you only for what it cannot decide, one question at a time.
+5. After your word, the main session or a conductor builds. It may show you working pieces on the way. It asks you only for what it cannot decide, one question at a time, or many together on one page.
 6. At the end someone who did not build it verifies the result against the promises. You get a **result page**: what was built, the proof for each promise, who verified, what was decided without you, and what the work left on your disk with its size. Say your final word there.
 
 ## Come back later

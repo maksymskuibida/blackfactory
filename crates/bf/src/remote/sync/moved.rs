@@ -167,7 +167,7 @@ impl Run<'_, '_> {
             .find(|p| !self.key && self.own.kind(p) == Some(Kind::Log))
         {
             let restore = self.restore(path)?;
-            return Err(self.log_keyless(path, "HEAD", &restore, &restore.command)?);
+            return Err(self.log_keyless(path, "HEAD", &restore, &restore)?);
         }
         if !dirty.is_empty() {
             if let Some(no) = leave::for_submodules(&self.f, &dirty)? {

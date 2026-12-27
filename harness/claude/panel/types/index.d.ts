@@ -5,7 +5,8 @@
 // A gate as `bf status --json` names it.
 // `notCounted`: the word of the human came and the final gate does not count, so it waits for Claude.
 // `turnedDown`: the human's last message on it was no yes, so it is not approved and waits for Claude.
-export type FactoryPanelGate = { name: string; pageLinked: boolean; approved: boolean; notCounted: boolean; turnedDown: boolean }
+// `answeredLater`: never approved, and they approved a later gate with all it asked, so it waits for nothing.
+export type FactoryPanelGate = { name: string; pageLinked: boolean; approved: boolean; notCounted: boolean; turnedDown: boolean; answeredLater: boolean }
 
 // What `bf status --json` says: every text is the engine's. `space` and `intent` are empty when the
 // session chose no intent.
