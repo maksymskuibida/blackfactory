@@ -19,8 +19,8 @@ use crate::flow::decide::{
 pub use crate::log::kinds::flow::{
     BEGUN, CHANGE_FILED, CHECKS, CLEANUP_ADDED, CLEANUP_REMOVED, CLEANUP_STAYS, CLEARED,
     DECISION_ADDED, ENTRY_REDONE, FAILS, GATE_OPENED, LIST_SHOWN, MODE_SET, OLD_RUN, OUTSIDE_GIT,
-    PAGE_PUBLISHED, POLICY_NOTICED, REMINDER_GIVEN, VERDICT_ASKED, VERDICT_GIVEN, VERDICT_REFUSED,
-    VERIFY_ABANDONED, VERIFY_RECORDED, VERIFY_STARTED, WORD_RECORDED,
+    PAGE_PUBLISHED, POLICY_NOTICED, REMINDER_GIVEN, SETTLES, VERDICT_ASKED, VERDICT_GIVEN,
+    VERDICT_REFUSED, VERIFY_ABANDONED, VERIFY_RECORDED, VERIFY_STARTED, WORD_RECORDED,
 };
 use crate::log::kinds::{Flow, Name};
 use serde_json::{json, Value};
@@ -32,6 +32,8 @@ use std::collections::BTreeMap;
 pub struct EntryText {
     /// `decision` or `policy`.
     pub kind: String,
+    /// What it is about in a few words, where `what` says more around it. Empty: the first line of `what` says it.
+    pub title: String,
     pub what: String,
     pub why: String,
     pub undo: String,
@@ -834,6 +836,30 @@ mod tests {
         assert_eq!(got.entries["D-1"].cost, "One hour.");
         assert_eq!(got.entries["P-1"].kind, "policy");
         assert_eq!(got.verdicts[0].why, "Typo.");
+    }
+
+    /// A note settles only an open entry about files of the same old run, and no wish of the human to redo one.
+    #[test]
+    fn a_note_settles_only_entries_about_files_of_its_run() {
+        let entry = |id: &str, about: Value| {
+            let mut data = decision_added(id, true, "w", "y", "u", "c", "s");
+            data[OUTSIDE_GIT] = about;
+            line(DECISION_ADDED, data)
+        };
+        let mut note = decision_added("D-9", false, "w", "y", "", "", "s");
+        note[OUTSIDE_GIT] = json!({"run": "a/b", SETTLES: ["D-1", "D-2", "D-3", "D-4"]});
+        let got = decode(&[
+            entry("D-1", json!({"run": "a/b", "files": []})),
+            entry("D-2", json!({"run": "a/c", "files": []})),
+            entry("D-3", Value::Null),
+            line(DECISION_ADDED, note),
+            entry("D-4", json!({"run": "a/b", "files": []})),
+        ]);
+        let settled = got.events.iter().filter_map(|e| match e {
+            Ev::Settled { entry } => Some(entry.as_str()),
+            _ => None,
+        });
+        assert_eq!(settled.collect::<Vec<_>>(), ["D-1"]);
     }
 
     #[test]

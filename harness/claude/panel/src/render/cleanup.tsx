@@ -1,5 +1,6 @@
 import type { FactoryPanelCleanupEntry, FactoryPanelModel, FactoryPanelSize } from '../../types'
 import { ink, space } from '../theme'
+import { told } from '../names'
 import { t } from '../strings'
 import type { ToneName } from '../tokens'
 import type { Ctx, Kids } from './context'
@@ -24,7 +25,7 @@ function stateTag(state: string): { word: string; tone: ToneName } {
   return { word: t('cleanupLeft'), tone: 'warn' }
 }
 
-function row(ctx: Ctx, e: FactoryPanelCleanupEntry) {
+function row(ctx: Ctx, m: FactoryPanelModel, e: FactoryPanelCleanupEntry) {
   const { Box, Text } = ctx.ui
   const state = stateTag(e.state)
   const size = ctx.data.sizes[e.key] ?? e.size
@@ -39,6 +40,7 @@ function row(ctx: Ctx, e: FactoryPanelCleanupEntry) {
       </Box>
       <Text>{e.target}</Text>
       {dim(ctx, e.state === 'stays' && e.staysWhy !== '' ? e.staysWhy : e.why)}
+      {told([e.target, e.state === 'stays' && e.staysWhy !== '' ? e.staysWhy : e.why], e.key, m.names).map((line, i) => <Text key={`id-${i}`} color={ink.muted}>{line}</Text>)}
       {dim(ctx, present)}
       {e.elsewhere === 'machine' ? dim(ctx, t('onAnotherMachine')) : null}
       {e.elsewhere === 'remote' ? dim(ctx, t('onTheRemote')) : null}
@@ -53,7 +55,7 @@ export function cleanupTab(ctx: Ctx, m: FactoryPanelModel) {
   const { entries, nobodys } = m.cleanup
   const rows: Kids = [heading(ctx, t('cleanupList'))]
   if (entries.length === 0) rows.push(dim(ctx, t('cleanupEmpty')))
-  for (const e of entries) rows.push(row(ctx, e))
+  for (const e of entries) rows.push(row(ctx, m, e))
   return (
     <Box key="cleanup" flexDirection="column" gap={space(3)}>
       {card(ctx, null, 'entries', rows)}

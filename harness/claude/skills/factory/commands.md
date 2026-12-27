@@ -46,6 +46,7 @@ A session that works on no intent, such as a conductor's or a verifier's, adds `
 | Command | What it is for |
 |---|---|
 | `bf next` | A checklist of what may have been forgotten, the policy's advice and its section `## The way of building` in full. It gives no directive |
+| `bf glossary --json` | Every id with its kind and title, for a page you write yourself |
 | `bf status`, `bf waiting`, `bf progress` | What the engine knows, what waits for the human, the status line |
 | `bf ledger [--json]` | Your ledger read back, with what waits for the human and the checklist |
 | `bf policy [--all]` | The start of the policy text `factory/policy.md`, or all of it |
@@ -72,7 +73,7 @@ A session that works on no intent, such as a conductor's or a verifier's, adds `
 | `bf oldrun units RUN [ID ..] [--json]` | The numbered sentences and list entries of each approved text of an old run, with the pin that a new record names them by |
 | `bf oldrun check RUN --records DIR` | Whether every unit of the approved texts is named by a new record or left out with a reason, whether each rule accepted there is in force, proposed or declined since, and whether every item was read and passed. It counts the lines that are the approved words and those that were rewritten. It ends without an error only when all of this holds |
 | `bf oldrun outside [RUN] [--all] [--json]` | The approved files that no main branch holds, of one old run or of all. Run it before a worktree, clone or branch of an old run is taken away. `--all` names every file of a folder |
-| `bf oldrun outside-ask RUN` | Put the approved files that no branch of the project has on the human's list as one entry. `done` refuses until they are on a branch or the human has answered. The main session only, alone on its line |
+| `bf oldrun outside-ask RUN` | Put the approved files that no branch of the project has on the human's list as one entry. `done` refuses until they are on a branch or the human has answered. An answer holds for the whole working copy, and a place of another intent is left out. The main session only, alone on its line |
 | `bf oldrun readback RUN --records DIR [ITEM ..] [--part N/M] [--blind]` | Print each new item with the units of the approved texts that it names, which of its lines are the approved words and which were rewritten, and the mark that a verdict on it names. `--part` prints one of the M parts that `bf oldrun ask` names. `--blind` prints the lines of each promise without their brackets, and all units of the texts they draw on |
 | `bf oldrun ask RUN --records DIR` | Ask for the reading of the new files: a token, the number of items and of parts, and what to tell the readers. The main session runs it, alone on its line, and an agent is refused |
 | `bf oldrun read RUN --records DIR --token T --file F` | A reader's verdicts, one entry for each item: `- N-4 \| pass \| One sentence.` or `fail`, under it `mark: MARK` from the read-back, and for a passed promise `keeps: ID NUMBER \| A sentence of the promise.` for each unit, but not for a line that is proven to be the approved words. A blind reader writes `- N-4 \| units \| One sentence.` with a `line: N \| UNITS` for each line. A promise that names units needs both in the first round. Alone on its line. Refused for whoever asked and for the migrator |

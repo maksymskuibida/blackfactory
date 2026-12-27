@@ -1,5 +1,6 @@
 import type { FactoryPanelGate, FactoryPanelModel } from '../../types'
 import { ink, space } from '../theme'
+import { told } from '../names'
 import { t } from '../strings'
 import type { ToneName } from '../tokens'
 import { VERSION } from '../version'
@@ -66,6 +67,12 @@ export function errorLine(ctx: Ctx) {
   )
 }
 
+// What the ids in these sentences stand for, where the sentences do not say it.
+function idLines(ctx: Ctx, m: FactoryPanelModel, sentences: string[]): Kids {
+  const { Text } = ctx.ui
+  return told(sentences, '', m.names).map((line, i) => <Text key={`id-${i}`} color={ink.muted}>{line}</Text>)
+}
+
 function waitingCard(ctx: Ctx, m: FactoryPanelModel) {
   const { Box, Text } = ctx.ui
   const rows: Kids = [heading(ctx, t('waitsOnYou'))]
@@ -77,6 +84,7 @@ function waitingCard(ctx: Ctx, m: FactoryPanelModel) {
       </Box>,
     ),
   )
+  rows.push(...idLines(ctx, m, m.waiting))
   return card(ctx, m.waiting.length > 0 ? 'warn' : null, 'waiting', rows)
 }
 
@@ -91,6 +99,7 @@ function leftCard(ctx: Ctx, m: FactoryPanelModel) {
       </Box>,
     ),
   )
+  rows.push(...idLines(ctx, m, m.checklist))
   return card(ctx, null, 'left', rows)
 }
 
@@ -125,7 +134,10 @@ function notesCard(ctx: Ctx, m: FactoryPanelModel) {
   if (m.notes.length === 0) return null
   const open = ctx.choices.folds['notes'] === true
   const rows: Kids = [heading(ctx, t('notes', { count: m.notes.length }))]
-  if (open) m.notes.forEach((n, i) => rows.push(<Text key={`note-${i}`}>{`${n.id}: ${n.sentence}`}</Text>))
+  if (open) {
+    m.notes.forEach((n, i) => rows.push(<Text key={`note-${i}`}>{`${n.id}: ${n.sentence}`}</Text>))
+    rows.push(...idLines(ctx, m, m.notes.map(n => `${n.id}: ${n.sentence}`)))
+  }
   rows.push(button(ctx, 'fold:notes', open ? t('hideDetails') : t('showDetails'), noop, { plain: true }))
   return card(ctx, null, 'notes', rows)
 }

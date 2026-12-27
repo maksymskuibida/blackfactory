@@ -44,6 +44,7 @@ export const en = {
   gateNotCounted: 'has to be opened again',
   gateNoLink: 'no page link yet',
   ledgerEmpty: 'There is no ledger file yet',
+  idStandsFor: '{label} {id}: {title}',
   showDetails: 'Show details',
   hideDetails: 'Hide details',
   cleanupList: 'Cleanup list',

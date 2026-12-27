@@ -1,4 +1,5 @@
 {
+  "group": "Group",
   "search": "A design page made of sections with short items. Each item has a read mark and the controls Like this, Not like this and Note. An unread filter, a list of what changed in this version and one question at the end.",
   "version": "Version {n}",
   "factDate": "Date",

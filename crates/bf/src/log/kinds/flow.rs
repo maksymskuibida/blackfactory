@@ -17,9 +17,12 @@ pub const SECURITY_ASIDE: &str = "security_aside";
 /// The field of a decision that marks such a finding as fixed: `finding`, `by_role` and `by`. No number.
 pub const SECURITY_FIXED: &str = "security_fixed";
 /// The field of a decision that names the files of an old run which git does not keep: the run and a short hash of each
-/// file, so that the answer of the human counts for these files and for no later ones. `listed` has their names, as the folds
-/// of the entry.
+/// file. `listed` has their names, as the folds of the entry, and `places` the working copies, clones and folders for which
+/// the answer of the human holds as a whole. A line of an older engine has no `places`: the names of its folds say them.
+/// Elsewhere the answer counts for these files and for no later ones.
 pub const OUTSIDE_GIT: &str = "outside_git";
+/// In that field of a note: the ids of the entries of the same run that ask nothing any more.
+pub const SETTLES: &str = "settles";
 pub const POLICY_NOTICED: &str = "policy.noticed";
 pub const MODE_SET: &str = "mode.set";
 pub const ENTRY_REDONE: &str = "entry.redone";

@@ -16,7 +16,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const T = (k, v) => { let s = STR[k]; if (typeof s !== 'string') return ''; if (v) Object.keys(v).forEach(n => { s = s.split('{' + n + '}').join(String(v[n])); }); return s; };
   const N = (k, n, v) => T(n === 1 && typeof STR[k + 'One'] === 'string' ? k + 'One' : k, Object.assign({ n }, v || {}));
-  const put = (el, text) => { if (!el) return; if (el.textContent !== (text || '')) el.textContent = text || ''; el.hidden = !text; };
+  const put = (el, text) => { if (!el) return; if (el.textContent !== (text || '')) { el.textContent = text || ''; tips(el); } el.hidden = !text; };
 
   /* ---------------------------------------------------------------- the data: items and the places a text can point to */
   const ITEMS = [], BY = {}, ANCH = {};
@@ -29,6 +29,13 @@
       (g.items || []).forEach(it => { it._sec = s; it._dom = 'i-' + slug(it.id); ITEMS.push(it); BY[it.id] = it; ANCH[it.id] = it._dom; });
     });
   });
+  /* Every id gets a tooltip with its kind and title: from the glossary of the data, and the items and groups of this page
+     from the page itself where the glossary says nothing of them. */
+  const NAMES = { contract: 'glossary/1', ids: Object.assign({}, D.glossary && D.glossary.ids) };
+  const cut = s => { const l = String(s).split('\n')[0]; return l.length > 120 ? l.slice(0, 117).replace(/\s+\S*$/, '') + '...' : l; };
+  ITEMS.forEach(it => { if (!NAMES.ids[it.id]) NAMES.ids[it.id] = { kind: it.kind, label: it.kind.charAt(0).toUpperCase() + it.kind.slice(1), title: cut(it.text) }; });
+  (D.sections || []).forEach(s => (s.groups || []).forEach(g => { if (g.id && g.name && T('group') && !NAMES.ids[g.id]) NAMES.ids[g.id] = { kind: 'group', label: T('group'), title: cut(g.name) }; }));
+  function tips(el) { if (el) bfTips(el, NAMES, { top: () => $('#bar').getBoundingClientRect().bottom }); }
   const itemsOf = s => (s.groups || []).reduce((a, g) => a.concat(g.items || []), []);
   /* a section that stands folded holds notes: nobody is asked to read them, so they are not counted */
   const COUNTED = ITEMS.filter(it => !it._sec.folded);
@@ -305,6 +312,7 @@
     d.removeAttribute('data-late');
     const f = key === 'more' ? { text: it.more } : it.folds[key];
     $('.d-morein', d).innerHTML = f.of ? linesHtml(f, it.id) : paras(f.text, it.id);
+    tips($('.d-morein', d));
   }
   function itemHtml(it) {
     const id = it.id;
@@ -400,7 +408,7 @@
         wz.dataset.k = k;
         const body = e ? wasHtml(it, e) : '';
         $('summary', wz).textContent = [T('earlier'), e ? T('earlierOf', { n: e.v }) : ''].filter(Boolean).join(' \u00B7 ');
-        $('.d-morein', wz).innerHTML = body; wz.hidden = !body || !T('earlier');
+        $('.d-morein', wz).innerHTML = body; tips(wz); wz.hidden = !body || !T('earlier');
       }
     }
   }
@@ -556,7 +564,7 @@
   tb.addEventListener('click', () => { const t = themeNow() === 'dark' ? 'light' : 'dark'; applyTheme(t); try { localStorage.setItem(KEY + '-theme', t); } catch (e) {} });
 
   /* ---------------------------------------------------------------- start */
-  head(); changes(); sections();
+  head(); changes(); sections(); tips($('#app'));
   rows = $$('[data-item]'); rows.forEach(wire);
   loadUnsent(); paint(); route();
   function local() {

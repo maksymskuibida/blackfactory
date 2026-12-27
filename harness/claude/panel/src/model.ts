@@ -5,6 +5,7 @@ import type {
   FactoryPanelItem,
   FactoryPanelLedger,
   FactoryPanelModel,
+  FactoryPanelNames,
   FactoryPanelStanding,
 } from '../types'
 
@@ -63,6 +64,16 @@ function item(json: unknown): FactoryPanelItem {
   return { id: str(o.id), kind: str(o.kind), sentence: str(o.sentence), parts: parts.filter(p => p[1] !== '') }
 }
 
+// The glossary beside the ledger; empty from an engine that prints none.
+export function parseNames(json: unknown): FactoryPanelNames {
+  const out: FactoryPanelNames = {}
+  for (const [id, of] of Object.entries(obj(obj(obj(obj(json).engine).glossary).ids))) {
+    const terms = [of, ...arr(obj(of).also)].map(x => ({ label: str(obj(x).label) || str(obj(x).kind), title: str(obj(x).title) }))
+    out[id] = terms.filter(x => x.title !== '')
+  }
+  return out
+}
+
 // The ledger file's view; null while no ledger file is there.
 export function parseLedger(json: unknown): FactoryPanelLedger | null {
   const l = obj(json)
@@ -114,10 +125,11 @@ export function buildModel(raw: RawReads): FactoryPanelModel {
     waiting: Array.isArray(obj(raw.waiting).waiting) ? strs(obj(raw.waiting).waiting) : standing.waiting,
     ledger: parseLedger(raw.ledger),
     cleanup: parseCleanup(raw.cleanup),
+    names: parseNames(raw.ledger),
   }
 }
 
 // The model of a session that chose no intent: there is no ledger and no cleanup list to read.
 export function bareModel(status: unknown): FactoryPanelModel {
-  return { ...parseStatus(status), ledger: null, cleanup: EMPTY_CLEANUP }
+  return { ...parseStatus(status), ledger: null, cleanup: EMPTY_CLEANUP, names: {} }
 }

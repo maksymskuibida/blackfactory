@@ -6,7 +6,7 @@ A pane beside the chat in the Claude desktop app that shows where a Black Factor
 
 - **Header.** The space and the intent the session speaks of, a stamp that says when the panel last read and a Refresh button. With no intent chosen it says so and shows nothing else.
 - **Overview.** The progress line as the engine prints it, what waits on the human, what is left to do (the engine's checklist) and the gates, each approved, waiting or without a page link.
-- **Ledger.** The ledger file: what waits on the human first, then every section and group. Each item is one sentence, its details behind a fold.
+- **Ledger.** The ledger file: what waits on the human first, then every section and group. Each item is one sentence, its details behind a fold, with what every other id in it stands for.
 - **Cleanup.** Every entry of the cleanup list with its state and, once measured, its size, then the worktrees no entry names.
 - **Status line.** While the pane is not shown, one row above the prompt names the intent, the progress line and how much waits. Pressing anywhere on it opens the pane. It yields to a survey, the person can collapse it, and it is gone while the pane is shown.
 - **States.** First read in progress, not a factory folder, engine not found, a read that failed (a red line under the header with the engine's message while the last good view stays) and no intent chosen. A narrow pane (under 48 columns) stacks the header.
@@ -57,6 +57,7 @@ hooks/register.tsx           the only file that touches the engine interface
 types/index.d.ts             the model, the person's choices, the strings function, the tokens
 src/reads.ts                 the list of commands
 src/reader.ts                runs a read through one port
+src/names.ts                 says what the ids in a text stand for
 src/model.ts                 turns the reads into what the screens draw
 src/refresh.ts               reads and polls
 src/panel.ts                 when the pane opens, the command, the presses

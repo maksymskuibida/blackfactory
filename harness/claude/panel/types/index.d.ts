@@ -61,10 +61,14 @@ export type FactoryPanelCleanup = {
   nobodys: string[]
 }
 
+// What each id stands for, from the glossary of the engine: what it means now first, then what it meant in an old run.
+export type FactoryPanelNames = Record<string, { label: string; title: string }[]>
+
 export type FactoryPanelModel = FactoryPanelStanding & {
   // Null while there is no ledger file.
   ledger: FactoryPanelLedger | null
   cleanup: FactoryPanelCleanup
+  names: FactoryPanelNames
 }
 
 export type FactoryPanelTab = 'overview' | 'ledger' | 'cleanup'

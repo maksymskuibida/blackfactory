@@ -1,6 +1,8 @@
 //! What of the look the human has to know of before the move of a run ends: approved files that no branch of the project
 //! has, the places that could not be read whole, and the ignored files that a record may mean. Each stands under short
-//! hashes, so that an answer of the human counts for the files as they were, and a later look can tell a new one.
+//! hashes, so that a later look can tell a new one. An answer of the human for a working copy, a clone or a folder
+//! holds for that place: a file that comes there later is no new question. In a main checkout, where work goes on, an
+//! answer counts for the files as they were.
 //!
 //! A file on a branch of the project is none of them: whoever deletes a branch does it by name.
 //!
@@ -8,7 +10,8 @@
 //! each folder with its files, one on a line.
 
 use super::made::made_folder;
-use super::{place, some_of, t, Group, Named, OutsideGit, NAMES_IN_A_LINE};
+use super::whose::copy_of;
+use super::{place, some_of, t, CopyOf, Group, Named, OutsideGit, Place, NAMES_IN_A_LINE};
 use crate::util::{sha256_file, sha256_hex};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -26,6 +29,10 @@ pub struct Matter {
     pub hashes: Vec<String>,
     /// How many files it is.
     pub count: usize,
+    /// The places it lies in. Empty where one of them is a main checkout.
+    pub places: BTreeSet<String>,
+    /// An answer for each of these places holds for it. A place that cannot be read is asked about by itself.
+    pub by_place: bool,
     /// Its file is named also in a folder of packages: nobody answers for one that a record means and that they were not
     /// shown.
     meant: bool,
@@ -86,6 +93,31 @@ impl Fold<'_> {
         lines.append(&mut self.lines);
         lines.join("\n")
     }
+}
+
+/// Whether the name of one of these folds, as an entry holds them, names this place: what the human was shown.
+pub fn names_place(folds: &[String], copy: &str) -> bool {
+    let of = [("n", ""), ("copy", copy), ("branch", "")];
+    let whole = ["oldrun.outside.fold.copy", "oldrun.outside.fold.ignored"].map(|key| t(key, &of));
+    let clone = t("oldrun.outside.place.clone", &of);
+    let alone = t("oldrun.outside.place.detached", &of);
+    let stash = t("oldrun.outside.place.stash", &of);
+    let more = t("oldrun.outside.and_more", &[("some", ""), ("n", "\0")]);
+    let more = more.split('\0').next().unwrap_or_default();
+    let ends = |rest: &str| [", ", ": ", more].iter().any(|x| rest.starts_with(x));
+    let commits = t("oldrun.outside.fold.commits", &[("n", ""), ("places", "")]);
+    let commits = commits.trim_end_matches([':', ' ']);
+    folds.iter().filter_map(|x| x.lines().next()).any(|name| {
+        let is_count = |x: &str| !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit());
+        let mut wholes = whole.iter().filter_map(|x| name.strip_prefix(x.as_str()));
+        wholes.any(is_count)
+            || name.starts_with(commits)
+                && (name.contains(&clone)
+                    || [&alone, &stash].into_iter().any(|place| {
+                        let mut at = name.match_indices(place.as_str());
+                        at.any(|(at, _)| ends(&name[at + place.len()..]))
+                    }))
+    })
 }
 
 /// The matters behind folds, in their order: one fold for each place that has any.
@@ -170,7 +202,8 @@ fn by_folder(files: &[&String]) -> Vec<String> {
     out
 }
 
-fn of_named(copy: &str, x: &Named) -> Matter {
+fn of_named(c: &CopyOf, places: &BTreeSet<String>, x: &Named) -> Matter {
+    let copy = c.path.as_str();
     let is_folder = x.path.ends_with('/');
     let one = std::slice::from_ref(&x.path);
     let files = if is_folder { &x.such_as[..] } else { one };
@@ -192,6 +225,8 @@ fn of_named(copy: &str, x: &Named) -> Matter {
         },
         hashes,
         count: x.files,
+        places: places.clone(),
+        by_place: true,
         meant: x.meant,
         under: Under::Copy(copy.to_string()),
         listed: Listed::Files(files.to_vec()),
@@ -199,7 +234,8 @@ fn of_named(copy: &str, x: &Named) -> Matter {
 }
 
 /// `within` is the folder that a record names around these files, or empty.
-fn of_group(copy: &str, within: &str, g: &Group) -> Matter {
+fn of_group(c: &CopyOf, places: &BTreeSet<String>, within: &str, g: &Group) -> Matter {
+    let copy = c.path.as_str();
     let each = |files: &[String]| -> Vec<String> {
         let files = files.iter();
         files.map(|x| hash(&["ignored", copy, x])).collect()
@@ -240,6 +276,8 @@ fn of_group(copy: &str, within: &str, g: &Group) -> Matter {
         line: t("oldrun.outside.matter.ignored", &of),
         hashes,
         count: g.files,
+        places: places.clone(),
+        by_place: true,
         meant: false,
         under: Under::Ignored(copy.to_string()),
         listed: Listed::Group(t("oldrun.outside.fold.group", &of), shown, more),
@@ -250,9 +288,11 @@ impl OutsideGit {
     /// The approved files of every copy first, then what could not be read, and the ignored files last. Has to be asked
     /// before [`OutsideGit::first_few`], which drops names.
     pub fn matters(&self) -> Vec<Matter> {
-        let copies = self.copies.iter();
-        let named = copies.flat_map(|c| c.named.iter().map(|x| of_named(&c.path, x)));
-        let mut out: Vec<Matter> = named.collect();
+        let mut out = Vec::new();
+        for c in &self.copies {
+            let places = self.place_of(c);
+            out.extend(c.named.iter().map(|x| of_named(c, &places, x)));
+        }
         out.extend(self.going.iter().map(|x| {
             let places: Vec<String> = x.places.iter().map(place).collect();
             let of = [
@@ -265,6 +305,8 @@ impl OutsideGit {
                 line: t("oldrun.outside.matter.commit", &of),
                 hashes,
                 count: 1,
+                places: self.places_of(&x.places),
+                by_place: true,
                 meant: x.meant,
                 under: Under::Commits(places),
                 listed: Listed::Files(vec![x.path.clone()]),
@@ -282,20 +324,36 @@ impl OutsideGit {
                 line: t(key, &[("what", what)]),
                 hashes: vec![hash(&[key, what])],
                 count: 1,
+                places: [what.clone()].into(),
+                by_place: false,
                 meant: false,
                 under: Under::Unread,
                 listed: Listed::Line,
             }));
         }
         for c in &self.copies {
+            let places = self.place_of(c);
             for x in &c.ignored_in_named {
                 let groups = x.groups.iter().filter(|g| !g.is_fetched());
-                out.extend(groups.map(|g| of_group(&c.path, &x.path, g)));
+                out.extend(groups.map(|g| of_group(c, &places, &x.path, g)));
             }
             let groups = c.same_name_in.iter().filter(|g| !g.is_fetched());
-            out.extend(groups.map(|g| of_group(&c.path, "", g)));
+            out.extend(groups.map(|g| of_group(c, &places, "", g)));
         }
         out
+    }
+
+    /// The place whose answer holds for all files of a working copy. A main checkout is none.
+    fn place_of(&self, c: &CopyOf) -> BTreeSet<String> {
+        let is_place = !c.single && !self.is_own(&c.path);
+        is_place.then(|| c.path.clone()).into_iter().collect()
+    }
+
+    /// The places of a committed file, or nothing when one of them is no such place.
+    fn places_of(&self, all: &BTreeSet<Place>) -> BTreeSet<String> {
+        let copy = |x: &Place| copy_of(x).filter(|c| !self.is_own(c)).cloned();
+        let all: Option<BTreeSet<String>> = all.iter().map(copy).collect();
+        all.unwrap_or_default()
     }
 
     /// The last fold: what is only counted, one line for each place. Nothing when there is none.
@@ -303,5 +361,61 @@ impl OutsideGit {
         let lines = self.lines_of_unnamed(false);
         let name = t("oldrun.outside.fold.counted", &[]);
         (!lines.is_empty()).then(|| [vec![name], lines].concat().join("\n"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An entry of an older engine has only these names, so an answer to it holds for the places that they say.
+    #[test]
+    fn the_name_of_a_fold_says_its_places_and_no_other() {
+        let clone = |copy: &str| Place::Clone {
+            copy: copy.into(),
+            branch: "HEAD".into(),
+        };
+        let matter = |under: Under| Matter {
+            line: "x".into(),
+            hashes: vec![],
+            count: 12,
+            places: BTreeSet::new(),
+            by_place: true,
+            meant: false,
+            under,
+            listed: Listed::Files(vec!["in the clone /w/listed on x".into()]),
+        };
+        let stash = Place::Stash {
+            copy: "/w/stash".into(),
+        };
+        let alone = Place::Detached {
+            copy: "/w/tree".into(),
+        };
+        let all = [
+            matter(Under::Copy("/w/copy".into())),
+            matter(Under::Ignored("/w/ignored".into())),
+            matter(Under::Commits(
+                [clone("/w/clone"), stash, alone]
+                    .iter()
+                    .map(place)
+                    .collect(),
+            )),
+            matter(Under::Unread),
+        ];
+        let folds = folds(&all.iter().collect::<Vec<_>>());
+        for named in ["/w/copy", "/w/ignored", "/w/clone", "/w/stash", "/w/tree"] {
+            assert!(names_place(&folds, named), "{named}: {folds:?}");
+        }
+        for other in [
+            "/w",
+            "/w/cop",
+            "/w/copy, not",
+            "/w/clone/in",
+            "/w/stas",
+            "/w/listed",
+            "",
+        ] {
+            assert!(!names_place(&folds, other), "{other}: {folds:?}");
+        }
     }
 }

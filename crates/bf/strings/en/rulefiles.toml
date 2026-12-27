@@ -206,3 +206,5 @@
 
 "rulefiles.doctor.name" = "rule files"
 "rulefiles.doctor.unwatched" = "not watched, because they are no text, larger than 256 KB, or a link that leads on to another link: {files}"
+
+"rulefiles.title.outside" = "{path}, changed outside a turn"

@@ -57,6 +57,7 @@ gate approve: whole-check-first, whole-check-step, work, sealed
 gate list: shows-a-run
 gate open: work, sealed
 gate show: shows-a-run
+glossary: shows-a-run
 guard: session-nothing, not-heard, state-as-it-is, no-state-needed, spool-stays
     guard --help:
     guard --version:
@@ -108,7 +109,7 @@ oldrun: as nosuch
 oldrun aside: sealed
 oldrun ask: sealed, caller(oldrun ask: needed)
 oldrun clear: sealed, caller(oldrun clear: needed)
-oldrun done: sealed
+oldrun done: sealed, caller(oldrun done: )
 oldrun outside-ask: sealed, caller(oldrun outside-ask: needed)
 oldrun read: sealed, caller(oldrun read: needed)
 oldrun start: sealed

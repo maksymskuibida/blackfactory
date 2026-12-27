@@ -8,6 +8,7 @@ code { font-size: .93em; overflow-wrap: anywhere; }
 .d-lbl { display: block; margin: 0; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 a.d-ref { color: var(--accent); text-decoration: none; font: 500 .93em var(--mono); border-bottom: 1px dotted currentColor; white-space: nowrap; }
 a.d-ref:hover { border-bottom-style: solid; }
+a.d-ref .bf-id, .rv-go .bf-id { border-bottom: 0; }
 
 /* head: what the page is, and the one question it asks */
 .crumbs .status:first-child { margin-left: 0; }

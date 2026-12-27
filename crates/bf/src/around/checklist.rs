@@ -4,6 +4,7 @@
 
 use crate::flow::decide::{ChangeKind, GateInfo, NoWhy, Open, Standing};
 use crate::flowcmd::said::{outdated_next, outdated_words};
+use crate::standing::glossary::Glossary;
 use crate::strings::t;
 
 /// Facts the standing does not hold.
@@ -13,6 +14,8 @@ pub struct Extra {
     pub nobodys: Vec<String>,
     /// What each cleanup key stands for, for the line that names what is left.
     pub cleanup_names: std::collections::BTreeMap<String, String>,
+    /// What each id stands for. An id that is not in it stands alone.
+    pub names: Glossary,
     /// The old runs neither migrated nor set aside, each with the time a migration of it started.
     pub old_runs: Vec<(String, Option<String>)>,
     /// The engine's settings file does not read.
@@ -192,17 +195,19 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
         out.push(Line::Reminder);
     }
     if !s.needs_verdict.is_empty() {
-        out.push(Line::NeedsVerdict(s.needs_verdict.clone()));
+        out.push(Line::NeedsVerdict(
+            s.needs_verdict.iter().map(|id| x.names.named(id)).collect(),
+        ));
     }
     for c in &s.open_changes {
         out.push(Line::OpenChange {
-            id: c.id.clone(),
+            id: x.names.named(&c.id),
             kind: c.kind,
             redo: c.redo,
         });
     }
     for e in &s.redo_asked {
-        out.push(Line::RedoAsked(e.clone()));
+        out.push(Line::RedoAsked(x.names.named(e)));
     }
     if s.design_approved && !s.final_approved {
         match &s.verification {
@@ -290,7 +295,7 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
     if !x.jobs_back.is_empty() {
         out.push(Line::JobsBack {
             names: x.jobs_back.clone(),
-            first: waits_for_the_human(s),
+            first: waits_for_the_human(s, &x.names),
         });
     }
     if x.not_sent > 0 {
@@ -321,7 +326,7 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
 /// What waits for the human's word: the gates, those that count first, then the open changes. A gate whose promises the human
 /// approved on a later page is none of them. The entries of the open
 /// list are left out: nearly always some stand there, and no job waits for them.
-fn waits_for_the_human(s: &Standing) -> Vec<String> {
+fn waits_for_the_human(s: &Standing, names: &Glossary) -> Vec<String> {
     let last = s.final_gate.as_ref();
     // Of the final gates that are over only the one opened last can still be approved.
     let is_open = |g: &&GateInfo| {
@@ -332,7 +337,7 @@ fn waits_for_the_human(s: &Standing) -> Vec<String> {
     let gates = s.gates.iter().filter(is_open);
     let gates = gates.map(|g| t("around.check.jobs.gate", &[("gate", &g.name)]));
     let changes = s.open_changes.iter();
-    let changes = changes.map(|c| t("around.check.jobs.change", &[("id", &c.id)]));
+    let changes = changes.map(|c| t("around.check.jobs.change", &[("id", &names.named(&c.id))]));
     gates.chain(changes).collect()
 }
 

@@ -9,6 +9,7 @@ use crate::facts::gather::{gather_any, Gathered, Want};
 use crate::facts::{content, numbered, security};
 use crate::flow::decide::Standing;
 use crate::refusal::R;
+use crate::standing::glossary::{self, Glossary};
 use crate::standing::openlist::{self, CHANGE_PREFIX};
 use crate::standing::own;
 use crate::standing::pagedata::Entry;
@@ -190,6 +191,8 @@ pub(crate) struct View {
     pub texts: Vec<String>,
     /// The rules others took off, as the checklist tells of them.
     pub off: limits::TakenOff,
+    /// What each id stands for.
+    pub names: Glossary,
 }
 
 /// Whether the entry of this id comes from a line without a seal, so that no seal was left unchecked.
@@ -263,6 +266,13 @@ pub(crate) fn view_for(cx: &mut Cx, who: &Who, lead: &Who) -> R<View> {
     let off = limits::taken_off(cx, who);
     (extra.rules_off, extra.off_on_word) = (off.untold.clone(), off.on_word.clone());
     let lists = openlist::lists(&g, &standing);
+    let mut names = glossary::of(&g, &standing, &lists, ledger.view.as_ref());
+    for (key, what) in &extra.cleanup_names {
+        names.add(key, "cleanup", what);
+    }
+    names.add_passes(&security::passes(p, &log_values(cx)));
+    names.add_of_project(p);
+    extra.names = names.clone();
     let mut lines: Vec<String> = checklist(&standing, &extra)
         .iter()
         .map(|l| match l {
@@ -309,13 +319,14 @@ pub(crate) fn view_for(cx: &mut Cx, who: &Who, lead: &Who) -> R<View> {
         waiting: waiting(&standing, ledger.waits())
             .iter()
             .map(|l| match l {
-                waiting::Wait::Entry(id) if no_seal(id) => waiting::sentence(l),
-                _ => crate::reader::mark(p, &waiting::sentence(l)),
+                waiting::Wait::Entry(id) if no_seal(id) => waiting::sentence(l, &names),
+                _ => crate::reader::mark(p, &waiting::sentence(l, &names)),
             })
             .chain(ledger.fault.clone())
             .collect(),
         standing,
         off,
+        names,
     })
 }
 

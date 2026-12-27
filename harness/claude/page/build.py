@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Design pages and question pages: one template and one data file make a page.
 
-usage: python3 build.py DATA [--name NAME] [--out DIR] [--new-history]
+usage: python3 build.py DATA [--name NAME] [--out DIR] [--glossary FILE] [--new-history]
 
   DATA   the data file: text in the format below, or the same content as JSON (a name ending in .json)
   NAME   the folder of the page under DIR (default: made from the title)
   DIR    where the page folders live (default: a folder named out in the current folder)
+  FILE   what `bf glossary --json` printed: the tooltips of the ids. The data file of a gate holds them already, and a
+         page adds its own items by itself
 
 Writes into DIR/NAME:
   index.html    the page, the file an artifact is created or updated from
@@ -662,7 +664,7 @@ def entry_of(iid, e, line=None):
 
 
 def glossary_of(g):
-    """The ids of a glossary in the shape `glossary/1`, checked. Only a question page carries one so far."""
+    """The ids of a glossary in the shape `glossary/1`, checked. Any page of the tool can carry one."""
     if not g:
         return {}
     if not isinstance(g, dict) or g.get('contract') != CONTRACT or not isinstance(g.get('ids'), dict):
@@ -677,6 +679,13 @@ def glossary_of(g):
         if also:
             out[iid]['also'] = also
     return out
+
+
+def json_file(name):
+    try:
+        return json.loads(Path(name).read_text(encoding='utf-8'))
+    except (OSError, ValueError) as e:
+        refuse(f'The glossary cannot be read: {e}', 'It says what each id on the page stands for.', 'Give the file that `bf glossary --json` wrote.')
 
 
 def glossary_section(section):
@@ -811,9 +820,9 @@ def build_questions(d, opt, afresh=False):
 
 def names(text, iid, e):
     """Whether a text names an id, by the rule of tips.js: one that is an ordinary word counts only after its label or as code."""
-    plain = re.fullmatch(r'[0-9]{1,4}|[^0-9]+', iid)
+    plain = re.fullmatch(r'(?!(?:[A-Z]{1,3}-[0-9a-f]{6,}|(?:chg|fix)-.+|[a-z]+\..+|since-promises|lines-skipped)$)(?:[0-9]{1,4}|[^0-9]+)', iid)
     before = '(?:' + '|'.join(re.escape(x['label']) + r'\s' for x in [e] + e.get('also', [])) + '|`)' if plain else ''
-    return bool(re.search(rf'(?<![A-Za-z0-9_-]){before}{re.escape(iid)}' + r'(?![A-Za-z0-9_]|[.-][0-9])', text, re.I if plain else 0))
+    return bool(re.search(rf'(?<![A-Za-z0-9_-]){before}{re.escape(iid)}' + r'(?![A-Za-z0-9_]|[.-][A-Za-z0-9])', text, re.I if plain else 0))
 
 
 def question_of(it, ids, seen):
@@ -897,10 +906,11 @@ def choices_of(val, iid, line):
 
 
 def build(argv):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage='python3 build.py DATA [--name NAME] [--out DIR] [--new-history]')
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage='python3 build.py DATA [--name NAME] [--out DIR] [--glossary FILE] [--new-history]')
     ap.add_argument('data')
     ap.add_argument('--name')
     ap.add_argument('--out')
+    ap.add_argument('--glossary')
     ap.add_argument('--new-history', action='store_true')
     got = ap.parse_args(argv)
     opt = {k: v for k, v in (('name', got.name), ('out', got.out)) if v}
@@ -909,12 +919,15 @@ def build(argv):
         refuse(f'The data file is not there: {src}', 'One template and one data file make a page.', 'Give the path of the data file.')
     raw = src.read_text(encoding='utf-8')
     d = json.loads(raw) if src.suffix == '.json' else parse_text(raw, src)
+    if got.glossary:
+        d['glossary'] = json_file(got.glossary)
     if d.get('page') == 'questions':
         return build_questions(d, opt, got.new_history)
     base_words = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
     base_words.update(d.get('strings') if isinstance(d.get('strings'), dict) else {})
     words = {k[4:].lower(): v.strip() for k, v in base_words.items() if re.match(r'^fact[A-Z]', k) and isinstance(v, str) and v.strip()}
     data = shape(d, src.parent, words)
+    ids = glossary_of(d.get('glossary'))
     name = data['key'] = name_of(d, opt, data['title'])
     out = Path(opt.get('out') or 'out').resolve() / name
     out.mkdir(parents=True, exist_ok=True)
@@ -922,7 +935,11 @@ def build(argv):
 
     strings = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
     data['strings'] = words_of(strings, data['strings'], 'strings.json')
-    page = page_of(data, 'shell.html', ('system.css', 'page.css'), ('page.js',))
+    said = json.dumps(data, ensure_ascii=False)
+    ids = {k: v for k, v in ids.items() if k in said}
+    if ids:
+        data['glossary'] = {'contract': CONTRACT, 'ids': ids}
+    page = page_of(data, 'shell.html', ('system.css', 'page.css', 'tips.css'), ('tips.js', 'page.js'))
 
     (out / 'index.html').write_text(page, encoding='utf-8')
     (out / 'data.json').write_text(json.dumps(data, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')

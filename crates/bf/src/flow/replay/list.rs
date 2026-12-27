@@ -91,6 +91,15 @@ impl List {
         self.shown.remove(entry);
     }
 
+    /// The entry asks nothing any more. A redo that the human asked for stays, and so does an entry that was filed
+    /// elsewhere meanwhile.
+    pub(super) fn settled(&mut self, parts: &Parts, entry: &str) {
+        let is_known = self.filed.get(entry).is_some_and(|f| !parts.hidden(*f));
+        if is_known && !self.redo.contains(entry) {
+            self.covered.insert(entry.to_string());
+        }
+    }
+
     /// Whether the human waited for a redo when the message was written or recorded.
     pub(super) fn waits_for_a_redo(&self, word: &Word) -> bool {
         self.waited
@@ -151,5 +160,53 @@ impl List {
             self.redo_at.insert(id.clone(), at);
             self.covered.remove(id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::flow::decide::{decide, Act, Content, Ev, Input, JudgeMode, Open};
+
+    fn open(events: &[Ev]) -> Vec<Open> {
+        let content = Content {
+            repos: Vec::new(),
+            clean: true,
+        };
+        let input = Input {
+            events,
+            promises: &[],
+            content: &content,
+            mode: JudgeMode::Normal,
+        };
+        decide(&input).open_list
+    }
+
+    #[test]
+    fn a_settled_entry_is_open_no_more_until_it_is_filed_again_and_a_redo_stays() {
+        let filed = Ev::Decision {
+            id: "D".into(),
+            important: true,
+        };
+        let settled = Ev::Settled { entry: "D".into() };
+        let redo = Ev::Word {
+            turn: 1,
+            human: true,
+            acts: vec![Act::Redo {
+                entries: vec!["D".into()],
+            }],
+        };
+        let is_open = [Open::Entry("D".into())];
+        assert!(open(&[filed.clone(), settled.clone()]).is_empty());
+        assert_eq!(open(&[settled.clone(), filed.clone()]), is_open);
+        let again = [filed.clone(), settled.clone(), filed.clone()];
+        assert_eq!(open(&again), is_open);
+        let asked = [filed.clone(), redo, settled.clone()];
+        assert_eq!(open(&asked), [Open::Redo("D".into())]);
+        // The note was written on another machine, which did not know the entry.
+        let part = Ev::Part {
+            part: 1,
+            hides: vec![(0, 0)],
+        };
+        assert_eq!(open(&[filed, part, settled]), is_open);
     }
 }

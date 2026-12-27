@@ -155,6 +155,7 @@ session/files.rs
 session/state.rs
 state/absent.rs
 state/decode.rs
+state/delivered.rs
 state/checks.rs
 state/duties.rs
 state/flow.rs
@@ -255,6 +256,7 @@ rulefiles/turn.rs
 
 [standing]  # the open list, page data, cleanup list, ledger, summary of an intent
 standing/cleanup_kept.rs
+standing/glossary.rs
 standing/ledger.rs
 standing/ledger_view.rs
 standing/old_runs.rs
@@ -453,6 +455,7 @@ oldrun/outside_git/ignored.rs
 oldrun/outside_git/made.rs
 oldrun/outside_git/names.rs
 oldrun/outside_git/settle.rs
+oldrun/outside_git/whose.rs
 oldrun/pairs.rs
 oldrun/plan_fields.rs
 oldrun/questions.rs
@@ -493,6 +496,7 @@ cli/human_turn.rs
 cli/init.rs
 cli/intent.rs
 cli/job_cmd.rs
+cli/glossary_cmd.rs
 cli/ledger_cmd.rs
 cli/log.rs
 cli/oldrun.rs
@@ -508,6 +512,7 @@ cli/oldrun/reading_cmd.rs
 cli/oldrun/state_cmd.rs
 cli/oldrun/units_cmd.rs
 cli/oldrun/waits.rs
+cli/oldrun/whose.rs
 cli/page.rs
 cli/pulse_cmd.rs
 cli/repo.rs

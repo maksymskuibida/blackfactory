@@ -1,8 +1,8 @@
 //! The join of two logs on texts alone: every number and every counted id in a moved line follows the line it names.
 
 use bf::events::event_hash;
-use bf::flow::decide::Act;
-use bf::flowcmd::events::word_recorded;
+use bf::flow::decide::{Act, Ev};
+use bf::flowcmd::events::{decision_added, decode, word_recorded};
 use bf::remote::join::{bad_seal, join, Pair, Stop, WORKSPACE};
 use bf::remote::numbers::{self, In, Row, TABLE};
 use serde_json::{json, Value};
@@ -202,6 +202,34 @@ fn a_word_that_names_an_entry_follows_its_number() {
     assert_eq!(moved["acts"][0]["named"], json!(["D-2"]));
 }
 
+/// The note that closes an entry about files closes the same one after two machines' logs are joined.
+#[test]
+fn a_note_that_settles_an_entry_follows_its_number() {
+    let entry = |what: &str, id: &str| {
+        let mut data = decision_added(id, true, what, "y", "u", "c", "s");
+        data["outside_git"] = json!({"run": "default/first", "files": [what]});
+        line("decision.added", data)
+    };
+    let mut note = decision_added("D-2", false, "w", "y", "", "", "s");
+    note["outside_git"] = json!({"run": "default/first", "settles": ["D-1"]});
+    let base = log(INTENT, "", &[line("human.turn.rejected", json!({}))]);
+    let there = log(INTENT, &base, &[entry("theirs", "D-1")]);
+    let here = log(INTENT, &base, &[entry("ours", "D-1"), line("decision.added", note)]);
+    let joined = join(KEY, &[pair(INTENT, &there, &here)]).unwrap().unwrap();
+    let lines = parsed(&joined[0].text);
+    let of = |what: &str| lines.iter().find(|l| l["what"] == what).unwrap();
+    // The entry got a new number here, and the note names it by that one.
+    let moved = of("ours")["id"].clone();
+    assert_eq!(of("theirs")["id"], "D-1");
+    assert_ne!(moved, "D-1");
+    assert_eq!(of("w")["outside_git"]["settles"], json!([moved]));
+    let settled = decode(&lines).events.into_iter().filter_map(|e| match e {
+        Ev::Settled { entry } => Some(entry),
+        _ => None,
+    });
+    assert_eq!(settled.collect::<Vec<_>>(), [moved.as_str().unwrap()]);
+}
+
 #[test]
 fn an_entry_about_a_verification_follows_its_number() {
     let base = log(INTENT, "", &[line("intent.begun", json!({}))]);
@@ -308,6 +336,8 @@ fn kinds_named(text: &str) -> BTreeSet<String> {
 
 /// The fields of real lines that hold a whole number or a text like `D-1` and name no line and no counted id.
 const NO_LINE: &[(&str, &str)] = &[
+    // The moment at which the prompt hook began.
+    ("human.turn", "told_at_ms"),
     // The highest numbers of an old run that moved here.
     ("numbers.start", "above.*"),
     // How many items there were to read.

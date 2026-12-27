@@ -17,11 +17,13 @@ mod ignored;
 mod made;
 mod names;
 mod settle;
+mod whose;
 
 pub use commits::{Committed, Going, Place, Unnamed};
 pub use ignored::{Group, InNamed};
 pub use names::Sought;
-pub use settle::{folds, Matter};
+pub use settle::{folds, names_place, Matter};
+pub use whose::OfOther;
 
 use super::facts::{Facts, Unit};
 use crate::around::worktrees::{self, resolved};
@@ -94,6 +96,9 @@ pub struct CopyOf {
     pub same_name_in: Vec<Group>,
     /// The other files that git is told to pass over, or that a build made.
     pub ignored: usize,
+    /// It is the folder around a single file on the list, and nothing else in it was looked at.
+    #[serde(skip)]
+    pub single: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -115,6 +120,12 @@ pub struct OutsideGit {
     pub records_unknown: Vec<String>,
     /// The old runs whose facts cannot be had, so that nobody knows what they approved.
     pub runs_not_read: Vec<String>,
+    /// The places that belong to another intent or run, when one run is asked about. They are in none of the lists above.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub of_others: Vec<OfOther>,
+    /// The main checkouts of the project.
+    #[serde(skip)]
+    own: BTreeSet<String>,
 }
 
 /// A folder, or a single file, that may go with a clean-up.
@@ -740,6 +751,7 @@ fn look_at(
         same_name: ignored.same_name,
         same_name_in: ignored.same_name_in,
         ignored: ignored.rest,
+        single: x.sort == Sort::File,
     }
 }
 
@@ -833,6 +845,7 @@ pub fn look(p: &Project, sought: &Sought, more: &[Folder]) -> OutsideGit {
         next.push(Look { path, sort });
     }
     let main_checkouts: BTreeSet<String> = kept.iter().map(|r| resolved(&r.repo)).collect();
+    out.own.clone_from(&main_checkouts);
     let on_branches: HashSet<String> = tips.iter().filter_map(Tip::of_branch).cloned().collect();
     // A stash names the commit that it was made on, too.
     tips.retain(|tip| {
@@ -1153,6 +1166,7 @@ impl OutsideGit {
         for run in &self.runs_not_read {
             out.push(t("oldrun.outside.run_not_read", &[("run", run)]));
         }
+        out.extend(self.lines_of_others_places());
         out
     }
 }

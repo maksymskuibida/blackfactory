@@ -14,6 +14,7 @@ Write the data file in a scratch folder, not among the records, and run the page
 
 - The head of `build.py` shows the format, and a refusal says what to mend.
 - Offer options whenever real ones exist, and put every id that the texts name into the glossary. Put the thing a question is about into its `context:` or into the option itself (`.claude/rules/factory.md`, "Show the thing").
+- Every id that the page names must have a tooltip with its kind and title: write `bf glossary --json` to a file and build with `--glossary FILE`. Write the kind and the title beside an id that the build says has none. Only you keep this, the engine does not.
 - A question page has no code block and drops indentation, so a tree or before and after goes on a design page, or in the chat before the question.
 - Publish `.bf/pages/questions/index.html` with the capabilities `{"db": {}, "comments": {}}`: the first stores every pick, and the second lets Done wake you. A page that is up without them needs them declared before you publish again.
 - A later version keeps the name, the link and the numbers. Other questions take a new name and a new link.

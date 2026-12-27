@@ -205,6 +205,7 @@ impl<'a> Facts<'a> {
                 }
             }
             Ev::Redone { entry } => self.list.redone(&self.parts, at, entry),
+            Ev::Settled { entry } => self.list.settled(&self.parts, entry),
             Ev::Decision { id, important } => self.list.file(at, id, *important),
             Ev::PolicyEdited { id } => self.list.file(at, id, true),
             Ev::CleanupAdded { key } => self.cleanup.add(at, key),

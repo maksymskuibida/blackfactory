@@ -139,6 +139,8 @@ test('the Ledger tab shows what waits first, then the sections, with details beh
   await ui.press({ key: 'fold:item:wait:0' })
   all = await texts(ui)
   expect(all).toContain('why: The page needs one.')
+  expect(all).toContain('Decision D-64: Bookings are kept for a year.')
+  expect(all).not.toContain('Decision D-6:')
   await ui.unmount()
 })
 
@@ -202,4 +204,18 @@ test('the pane is drawn on the desktop surface and nothing else is asked of othe
     expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
     await ui.unmount()
   }
+})
+
+test('an id in what waits and in the reason of a cleanup entry says what it stands for', COMMAND_ONLY, async ($, on) => {
+  const s = full()
+  s.status = { ...s.status, waiting: ['L-9: Read U-7, not wip/D-6.'] }
+  await started($, on, s)
+  const ui = await mount($)
+  let all = await texts(ui)
+  expect(all).toContain('Unit U-7: The export.')
+  expect(all).not.toContain('Decision D-6:')
+  await ui.press({ key: 'tab:cleanup' })
+  all = await texts(ui)
+  expect(all).toContain('Unit U-8: The import.')
+  await ui.unmount()
 })

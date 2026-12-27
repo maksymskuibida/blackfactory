@@ -199,6 +199,8 @@ Upgrade when no gate is open or waits for another round, and no verification is 
 
 **Two machines.** Upgrade every machine that works on the project before you go on. A yes that comes with a change is recorded as a no to the gate, and an older version does not know that record: there an older yes would still approve.
 
+**From 0.1.1 or older: words that were not recorded.** The engine up to 0.1.1 did not record what you typed while Claude was working, so a no or a wait of yours may be missing. After the upgrade a session looks once through its own talk since the last gate for a no or a wait of yours that came while it was working, and asks you if there is one. The engine does not bring such words back. Ask each session that was open before the upgrade to do this, and say again what still holds.
+
 **What goes stale.** In a project folder `.claude/` is part of the files that a verification saw, unless git ignores it. An install can change it. A run of the same version changes nothing. After an install that changes it, the last verification is no longer current, and a final gate that waits for your yes no longer counts.
 
 While a final gate is open or a verification is under way, the installer warns you before it writes and again at the end. It does not wait for an answer. To keep the gate, if it still counts, put `.claude/` back as it was committed and remove the files the installer lists as created and its `.bak` copies. Then give your yes and install again. For a verification under way, record it and open the final gate before your yes.

@@ -4,6 +4,7 @@
 pub mod absent;
 pub mod checks;
 pub(crate) mod decode;
+pub(crate) mod delivered;
 pub mod duties;
 pub mod flow;
 pub mod fold;

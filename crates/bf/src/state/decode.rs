@@ -12,7 +12,7 @@ use super::snapshot::from_json;
 use crate::flow::decide::{
     abandoned_entry, in_ranges, Act, Ev, GateKind, Shown, VerdictKind, VerifyItem,
 };
-use crate::log::kinds::flow::CHECKS;
+use crate::log::kinds::flow::{CHECKS, OUTSIDE_GIT, SETTLES};
 use crate::log::kinds::{Flow, Human, Name, Verify};
 use crate::store::accepted::RAW;
 use crate::strings::t;
@@ -110,6 +110,8 @@ struct Reader<'a> {
     old_records: Vec<(usize, Vec<bool>)>,
     /// How many events there were at the last yes of the human to a final gate.
     final_yes: usize,
+    /// The entries about files of an old run that git does not keep, each with its run.
+    outside: BTreeMap<String, String>,
 }
 
 impl<'a> Reader<'a> {
@@ -126,6 +128,7 @@ impl<'a> Reader<'a> {
             hides: Vec::new(),
             old_records: Vec::new(),
             final_yes: 0,
+            outside: BTreeMap::new(),
         }
     }
 
@@ -243,6 +246,7 @@ impl<'a> Reader<'a> {
                     id: key("id"),
                     important: is_true(ev, "important"),
                 });
+                self.about_files(ev);
             }
             Flow::EntryRedone => self.out.events.push(Ev::Redone {
                 entry: key("entry"),
@@ -280,6 +284,24 @@ impl<'a> Reader<'a> {
             Flow::CleanupAdded => self.out.events.push(Ev::CleanupAdded { key: key("key") }),
             Flow::CleanupRemoved => self.out.events.push(Ev::CleanupRemoved { key: key("key") }),
             Flow::CleanupStays => self.out.events.push(Ev::CleanupStays { key: key("key") }),
+        }
+    }
+
+    /// An entry about files that git does not keep, or a note that settles such entries of the same run. It settles no
+    /// entry about anything else.
+    fn about_files(&mut self, ev: &Value) {
+        let about = &ev[OUTSIDE_GIT];
+        let Some(run) = about["run"].as_str() else {
+            return;
+        };
+        if is_true(ev, "important") {
+            self.outside.insert(s(ev, "id").into(), run.into());
+            return;
+        }
+        for entry in strings_of(about, SETTLES) {
+            if self.outside.get(&entry).is_some_and(|of| of == run) {
+                self.out.events.push(Ev::Settled { entry });
+            }
         }
     }
 

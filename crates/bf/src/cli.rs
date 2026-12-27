@@ -28,6 +28,7 @@ mod doctor;
 mod duty_cmd;
 mod flow_cmd;
 
+mod glossary_cmd;
 mod group;
 mod guard;
 mod handback_cmd;

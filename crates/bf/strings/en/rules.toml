@@ -255,3 +255,7 @@
 "rules.answer.not_proposed.because" = "`--decline` closes a proposed change of a rule file, and none of that id waits on the list"
 "rules.answer.not_proposed.do_this.1" = "Look at the ids with `bf decision list`. Every other entry takes `--keep` or `--redo`."
 "rules.answer.not_proposed.worked_when" = "`bf word` prints what it recorded."
+
+# The title of a proposal, where its id is named.
+"rules.title.remove" = "Take out: {rule}"
+"rules.title.text" = "A new text of {path}"

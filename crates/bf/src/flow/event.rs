@@ -218,6 +218,11 @@ pub enum Ev {
         id: EntryId,
         important: bool,
     },
+    /// What an entry asked is no question any more, and a note says why. It counts only where the reader of the log
+    /// knows the entry to be one of those the engine settles.
+    Settled {
+        entry: EntryId,
+    },
     /// The policy file was seen to differ; the human is told.
     PolicyEdited {
         id: EntryId,
