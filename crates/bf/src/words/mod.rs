@@ -3,6 +3,7 @@
 pub(crate) mod asks;
 pub(crate) mod clauses;
 pub mod decide;
+pub mod done;
 pub mod host;
 pub mod names;
 pub(crate) mod refuses;

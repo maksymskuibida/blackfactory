@@ -73,6 +73,17 @@ pub(super) fn answer_of(text: &str) -> (Kind, &str) {
     }
 }
 
+/// Whether a line starts with the number of a question: "2: B", "Question 2: B". "2. Rename the button" is a point of a list,
+/// and "D2: no" can be an id.
+pub(super) fn is_question(text: &str) -> bool {
+    let labels = phrases("flowcmd.word.lines.labels");
+    let is_known = |head: &str| {
+        let mut words = head.split(|c: char| !c.is_alphabetic());
+        words.all(|w| w.is_empty() || labels.contains(&w.to_lowercase()))
+    };
+    answer_of(text).0 == Kind::Question && head(text).is_some_and(is_known)
+}
+
 /// Whether an answer starts with one of the options of a question: "B", "Other".
 pub(super) fn is_option(answer: &str) -> bool {
     let first = answer.split(|c: char| !c.is_alphanumeric()).next();

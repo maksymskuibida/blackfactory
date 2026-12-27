@@ -6,6 +6,8 @@ name: release
 # It is made in one of two ways. To release, raise the version and merge: after all of `ci` has passed on a push to
 # `main`, `ci` calls this workflow, which makes the release of `v<version>` unless that release or tag exists. A
 # version tag pushed by hand releases too. The tag that publishing sets starts no second run.
+#
+# The text of the release is the section `## <version>` of RELEASE_NOTES.md at that commit. Without one it is empty.
 on:
   push:
     tags: ["v*"]
@@ -124,6 +126,40 @@ jobs:
       # Every waiting run keeps its place: by default a third one would cancel the second.
       queue: max
     steps:
+      # Before the downloads, and into its own folder: only the one file, and no token is left behind.
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          sparse-checkout: /RELEASE_NOTES.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Pick the lines of this version from RELEASE_NOTES.md
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          rm -f notes.md all.md
+          if [ -f source/RELEASE_NOTES.md ]; then
+            # What stands after the heading of exactly this version. It ends at any line that looks like a heading,
+            # also a mistyped or underlined one, or that starts with a version. It is only copied.
+            awk -v heading="## ${TAG#v}" '
+              function flush() {if (have) print held; have = 0}
+              {sub(/\r$/, ""); h = $0; sub(/[ \t]+$/, "", h)}
+              h == heading {flush(); on = 1; next}
+              !on {next}
+              /^[ \t]*(=+|-+)[ \t]*$/ {have = 0; on = 0; next}
+              /^[ \t]*#/ || /^[ \t]*[[*_]*([Vv](ersion)?[ \t]*)?[0-9]+\.[0-9]+\.[0-9]+/ {flush(); on = 0; next}
+              {flush(); held = $0; have = 1}
+              END {flush()}
+            ' source/RELEASE_NOTES.md > all.md
+            # GitHub refuses a text of about 125000 characters, so a longer one is cut well below that.
+            head -c 100000 all.md | { iconv -f UTF-8 -t UTF-8 -c || true; } > notes.md
+            rm all.md
+          fi
+          if ! grep -q '[^[:space:]]' notes.md 2>/dev/null; then
+            rm -f notes.md
+            echo "RELEASE_NOTES.md has no lines for ${TAG#v}: the release gets no text"
+          fi
       # Each by its exact name, never by a wildcard, since the run also holds what other jobs handed on.
       - uses: actions/download-artifact@v4
         with:
@@ -279,6 +315,9 @@ jobs:
               exit 0
             fi
           fi
+          # The lines go on only now: a draft with notes is taken for one written by hand, and is left alone.
+          notes=()
+          if [ -f ../notes.md ]; then notes=(--notes-file ../notes.md); fi
           # Only the highest version is marked as the latest release.
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$latest"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$latest" ${notes[@]+"${notes[@]}"}
           must_name_built

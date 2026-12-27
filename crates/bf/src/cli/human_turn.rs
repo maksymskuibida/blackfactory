@@ -2,10 +2,14 @@
 
 use super::{pretty, project, read_stdin, start_dir, Args};
 use crate::context::open::place_of_turn;
+use crate::flowcmd::word::new_lines_text;
+use crate::flowcmd::word::press::came_text;
 use crate::gates;
 use crate::refusal::R;
 use crate::store::Project;
 use crate::strings::t;
+use crate::words::done::{sent_in, Sent};
+use crate::words::host::typed_words;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -56,8 +60,27 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
     }
     // The note of the steps after the record is best effort too: the message is safe already.
     let _ = crate::turn_spool::put_follow(&p, &id, &payload, recorded, waits);
+    // A press on the page of a gate, and lines around what Done sent that the engine does not know: the session hears of both
+    // before it goes on.
+    let new_lines = payload["prompt"]
+        .as_str()
+        .filter(|_| recorded)
+        .map(typed_words)
+        .and_then(sent_in);
+    let said = |sent: Sent| {
+        let lines = || cx.log_lines().unwrap_or_default();
+        let came = sent.is_press.then(lines);
+        let came = came.and_then(|lines| came_text(&sent, &lines));
+        let both = [came, new_lines_text(&sent.new_lines)];
+        let both: Vec<String> = both.into_iter().flatten().collect();
+        (!both.is_empty()).then(|| both.join("\n"))
+    };
+    let new_lines = new_lines.and_then(said);
     // Which intent the session works on is not known yet: the rebuild says it, and puts the message into its log.
     if waits {
+        if let Some(text) = new_lines {
+            println!("{}", pretty(&told(&text)));
+        }
         return Ok(());
     }
     // Everything after the record is best effort within the budget: the write to the log,
@@ -65,6 +88,7 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
     let (mut say, written) = crate::upkeep::catch_up::catch_up(&mut cx, budget);
     // The harness shows nobody the standard error of a hook that went well.
     say.human.extend(crate::project::kept::to_say());
+    say.conductor.extend(new_lines.clone());
     if args.has("json") {
         let ev = written
             .iter()
@@ -84,6 +108,8 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
             notice = crate::session::notice::given(&mut cx, space);
             say.human.extend(crate::project::kept::to_say());
         }
+        let notice: Vec<String> = [new_lines, Some(notice)].into_iter().flatten().collect();
+        let notice = notice.join("\n\n").trim().to_string();
         let mut out = json!({});
         if !notice.is_empty() {
             out["hookSpecificOutput"] = json!({
@@ -119,4 +145,9 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
         println!("{}", pretty(&out));
     }
     Ok(())
+}
+
+/// What the hook says to the session, in the harness's form.
+fn told(text: &str) -> Value {
+    json!({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}})
 }

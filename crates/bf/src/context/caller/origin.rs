@@ -3,10 +3,12 @@
 mod folders;
 mod held;
 pub(crate) mod spoken;
+pub(crate) mod typed;
 
 use crate::refusal::{from_key, Fail};
 use crate::state::fold::Turn;
 use crate::store::Project;
+use crate::words::done::{answers_of, SENT_WITH_DONE};
 use crate::words::host::typed_words;
 use held::{Ask, Held};
 use serde_json::Value;
@@ -79,6 +81,10 @@ pub enum Untyped {
     NoMark,
     /// A row says that the human did not type it: the mark.
     Marked(String),
+    /// The human sent it with Done from a question page, which approves no gate.
+    SentWithDone,
+    /// It is a press on a button of the page of a gate, which answers that gate alone.
+    Press,
 }
 
 impl Untyped {
@@ -88,8 +94,17 @@ impl Untyped {
             Untyped::NoRow | Untyped::Quoted(_) => from_key("decisions.turn.no_row", &[]),
             Untyped::NoMark => from_key("decisions.turn.no_mark", &[]),
             Untyped::Marked(mark) => from_key("decisions.turn.not_typed", &[("mark", mark)]),
+            Untyped::SentWithDone => from_key("decisions.turn.sent_with_done", &[]),
+            Untyped::Press => from_key("decisions.turn.press", &[]),
         }
     }
+}
+
+/// Why a line of a log cannot decide a thing that is no gate, when it is a press on the page of one.
+pub fn press_of(line: &Value) -> Option<Untyped> {
+    let (text, whole) = crate::words::done::words_of(line);
+    let picked = line["picked"].is_array();
+    crate::words::done::is_press_of(&text, &whole, picked).then_some(Untyped::Press)
 }
 
 /// A message as a log holds it.
@@ -110,7 +125,11 @@ impl<'a> Recorded<'a> {
         Recorded {
             session: text("session"),
             prompt: text("prompt_id"),
-            text: text("text"),
+            // The transcript has the whole message that Done sent, and the text only the answers in it.
+            text: match text(SENT_WITH_DONE) {
+                "" => text("text"),
+                whole => whole,
+            },
             is_picked: line["picked"].is_array(),
         }
     }
@@ -119,7 +138,10 @@ impl<'a> Recorded<'a> {
         Recorded {
             session: &turn.session,
             prompt: &turn.prompt,
-            text: &turn.text,
+            text: match turn.sent.is_empty() {
+                true => &turn.text,
+                false => &turn.sent,
+            },
             is_picked: turn.picked,
         }
     }
@@ -192,7 +214,39 @@ impl Transcripts {
     /// without one the newest version in the transcript has to be old too.
     ///
     /// What was picked in a question box has no row of its own, so it counts unless a row with its id says otherwise.
+    ///
+    /// What the human sent with Done from a question page counts as typed ([`Transcripts::sent_with_done`]).
     pub fn why_untyped(&self, message: Recorded) -> Option<Untyped> {
+        self.why_unmarked(message)
+            .filter(|_| !self.sent_with_done(message))
+    }
+
+    /// Whether the human sent this message with the Done button of a question page. It is the app's frame around the page's text ([`answers_of`]), and a row
+    /// of it has the human's kind. Such a row can have `mayNotBeTyped`, which every comment on a page has, and no other mark
+    /// against it. Whoever can edit the page can send
+    /// one, and the row does not tell them apart.
+    pub fn sent_with_done(&self, message: Recorded) -> bool {
+        if message.is_picked || answers_of(message.text).is_none() {
+            return false;
+        }
+        let files = self.files(message.session);
+        let of_human = |r: &Row| r.is(message.text) && r.says() == Some(Origin::Human);
+        let is_of_human = |ask: Ask| self.rows_of_done(&files, ask).iter().any(of_human);
+        why_untyped(message, |ask| self.rows_of_done(&files, ask)).is_none()
+            && (is_of_human(Ask::OfPrompt(message.prompt)) || is_of_human(Ask::OfAnyPrompt))
+    }
+
+    /// The rows, with the mark of a comment taken off those that Done sent.
+    fn rows_of_done(&self, files: &[PathBuf], ask: Ask) -> Vec<Row> {
+        let mut rows = self.rows(files, ask);
+        let is_done = |r: &&mut Row| answers_of(own_words(&r.texts.join("\n"))).is_some();
+        for r in rows.iter_mut().filter(is_done) {
+            r.marks.retain(|(field, _)| *field != MAY_NOT_BE_TYPED);
+        }
+        rows
+    }
+
+    fn why_unmarked(&self, message: Recorded) -> Option<Untyped> {
         let files = self.files(message.session);
         match why_untyped(message, |ask| self.rows(&files, ask))? {
             Untyped::NoRow if !files.iter().any(|f| f.is_file()) => Some(Untyped::NoFile),
@@ -205,7 +259,11 @@ impl Transcripts {
     pub fn marked_untyped(&self, message: Recorded) -> Option<String> {
         match self.why_untyped(message)? {
             Untyped::Marked(mark) | Untyped::Quoted(mark) => Some(mark),
-            Untyped::NoFile | Untyped::NoRow | Untyped::NoMark => None,
+            Untyped::NoFile
+            | Untyped::NoRow
+            | Untyped::NoMark
+            | Untyped::SentWithDone
+            | Untyped::Press => None,
         }
     }
 
@@ -346,7 +404,8 @@ const SOURCE: &str = "promptSource";
 const MODE: &str = "commandMode";
 const PLATFORM: &str = "clientPlatform";
 /// The fields that say by themselves that a message was not typed, or may not have been.
-const NOT_TYPED: &[&str] = &["mayNotBeTyped", "textNotTyped"];
+const NOT_TYPED: &[&str] = &[MAY_NOT_BE_TYPED, "textNotTyped"];
+const MAY_NOT_BE_TYPED: &str = "mayNotBeTyped";
 
 /// A row of a transcript that can hold a message.
 #[derive(Clone, Debug, PartialEq)]
@@ -363,6 +422,8 @@ struct Row {
     version: Option<Version>,
     /// When it was written, empty where the row does not say.
     at: String,
+    /// The session that the row names, empty where it names none. The transcript of a fork can begin with rows of another.
+    session: String,
 }
 
 impl Row {
@@ -414,6 +475,7 @@ impl Row {
             },
             version: v["version"].as_str().and_then(version_of),
             at: v["timestamp"].as_str().unwrap_or("").to_string(),
+            session: v["sessionId"].as_str().unwrap_or("").to_string(),
         })
     }
 
@@ -549,6 +611,16 @@ fn of_prompt(text: &str, pid: &str) -> Vec<Row> {
 /// The kind of the row of a message that waited while Claude worked.
 const WAITED: &str = "queued_command";
 
+/// The rows that hold the answer of a tool and a text beside it.
+fn with_a_tool(text: &str) -> Vec<Row> {
+    // Most answers of tools have no origin. Quotes inside a text are written with a backslash.
+    let all = lines_with(text, "\"tool_use_id\"").filter(|l| l.contains("\"origin\""));
+    let all = all.filter_map(|l| serde_json::from_str::<Value>(l).ok());
+    let all = all.filter(|v| v["type"] == "user");
+    let all = all.filter_map(|v| Row::of(&v, &v["message"]["content"]));
+    all.filter(|r| !r.texts.is_empty()).collect()
+}
+
 /// The rows of every message, whatever prompt they name. The messages that waited name none. The last one has no text and
 /// says which version wrote last.
 fn of_any_prompt(text: &str) -> Vec<Row> {
@@ -573,6 +645,7 @@ fn of_any_prompt(text: &str) -> Vec<Row> {
         kind: RowKind::StartsATurn,
         version: Some(version),
         at: String::new(),
+        session: String::new(),
     });
     // In the order in which they stand in the file.
     let mut all: Vec<(usize, Row)> = waited.chain(said).collect();
@@ -1253,7 +1326,7 @@ mod tests {
             };
             why_untyped(message, |ask| match ask {
                 Ask::OfPrompt(_) => Vec::new(),
-                Ask::OfAnyPrompt => found.clone(),
+                Ask::OfAnyPrompt | Ask::WithATool => found.clone(),
             })
         };
         let command = "<command-message>go</command-message>\n<command-name>/go</command-name>\n<command-args>on now</command-args>";

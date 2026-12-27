@@ -14,7 +14,7 @@ use super::turn::watch_of;
 use super::watch::{is_raw, shown, Watch};
 use super::{accepted_line, sha_of};
 use crate::context::caller::asked::{asker_of, judge_of, not_judge, who, Called};
-use crate::context::caller::origin::{Recorded, Transcripts};
+use crate::context::caller::origin::{self, Recorded, Transcripts};
 use crate::context::record::append_many_at;
 use crate::decisions::names::Known;
 use crate::events::{
@@ -91,7 +91,7 @@ fn messages(log: &str, events: &[Value]) -> Vec<Said> {
                 seq: e["seq"].as_u64().unwrap_or(0),
                 at: quick::said_at(e),
             },
-            text: of(e, "text"),
+            text: crate::words::done::words_of(e).0,
             question: crate::gates::question_of(e),
             session: of(e, "session"),
             line: e.clone(),
@@ -134,7 +134,8 @@ fn find_quote(
     let mut why = None;
     let mut fits: Vec<&Said> = Vec::new();
     for m in asked {
-        match transcripts.why_untyped(Recorded::of_line(&m.line)) {
+        let untyped = transcripts.why_untyped(Recorded::of_line(&m.line));
+        match untyped.or(origin::press_of(&m.line)) {
             None => fits.push(m),
             found => why = why.max(found),
         }

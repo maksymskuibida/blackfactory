@@ -69,7 +69,7 @@ DIR/NAME/index.html.
 What the reader judges stands on the page and is not only named (.claude/rules/factory.md, "Show the thing").
 On a design page a tree, code or before and after goes in `code:`, and a picture in `picture:`.
 `fold` drops indentation: it is for prose and plain lists, and works only through the engine's records or the JSON form.
-A question page has text only and drops indentation.
+On a question page it goes in a block, under the question or under an option.
 
 A question page has the head line `page: questions` (in JSON "page": "questions"). Each answer is
 stored in the page's database as it is made, one document for each question in the collection picks, and Done sends them all to Claude as a
@@ -103,7 +103,42 @@ the reader's browser under NAME too, so keep both in the next version. DIR/NAME/
 a question that got another number, and a number that stood for another question. A question that changed its text or its options opens
 again on the page, with the earlier answer beside it. Without that file a version above 1 is refused. `--new-history` starts the numbers
 afresh, for a draft that nobody has seen or when the file is lost. A question has options with one marked `[advised]`, which the page puts first, or it says
-`free-form: yes`. The page letters the options and adds Other by itself. `about:` names the records a question is about, split by commas.
+`free-form: yes`. The page letters the options and adds Other by itself. `about:` names the records a question is about, split by commas. An option that
+names one of them, such as `Keep D-12`, leads its line in the message.
+
+A question, and an option of it, can show the thing it is about in blocks. The word of a block stands as deep as the other parts, and
+its lines stand deeper, with their own indentation kept. A block of more than 12 lines stands behind a fold. An option with a block has
+a line `option:` of its own, and then every option of that question has one, in place of `options:`:
+
+  - 3 | question | Where does the export live?
+    code: src/export.rs
+      fn export() {
+          write();
+      }
+    table: What each way costs
+      Way | Files
+      One file | 1
+    before: The menu today
+      File
+    after: The menu then
+      File
+      Export
+    picture: menu.png | What the picture shows
+    advice: A folder of its own.
+    reason: It can grow.
+    option: A folder of its own [advised]
+      tree: The folders then
+        src/
+          export/  # new
+            mod.rs
+    option: The main file
+
+`tree:` takes one name on each line, deeper for what is inside, or the output of the command tree, whose last line, the count, is left out. The name after `code:` is
+needed. The first line of `table:` names the columns, and `\\|` is a | inside a cell. `after:` follows its `before:`. A picture is a file
+beside the data file and goes into the page. All of it is shown as text, without backticks or HTML, and an id in it has its tooltip. An
+answer carries the text of the option and never its blocks, and a changed block does not open a question again. In JSON a question and
+an option have "blocks", a list in the form that the head of template/blocks.js shows; "src" of a picture is a file name or a data address.
+
 Refused: options whose advice has no reason, no options without `free-form: yes`, and a question about a gate.
 
 The glossary gives each id in the texts a tooltip, "Decision D-12: The history is kept for a week." In the text form it is the section
@@ -136,6 +171,12 @@ GATE = 'gate'
 CONTRACT = 'glossary/1'
 ADVISED = re.compile(r'\s*\[(?:advised|(?:my )?pick)\]\s*', re.I)
 NUMBER = re.compile(r'^[1-9][0-9]{0,3}$')
+# The blocks a question or an option can show, by the word that starts them in the text form.
+BLOCK = re.compile(r'^(code|tree|table|before|after|picture):\s*(.*)$')
+# the lines that the command tree draws, also with plain letters, and the count under them
+DRAWN = re.compile(r'^((?:[\u2502|][ \xa0]{3}|[ \xa0]{4})*)(?:[\u251c\u2514]\u2500\u2500|[|`+\\]--)[ \xa0]')
+COUNT = re.compile(r'[0-9]+ director(?:y|ies)(?:, [0-9]+ files?)?')
+IMAGE_DATA = re.compile(r'data:image/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+')
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml'}
 SKELETON = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>'
             ':root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}'
@@ -161,7 +202,13 @@ def parse_text(src, path):
     attr = None            # (name, indent of its line) of the attribute that following deeper lines continue
     blanks = 0             # empty lines seen inside a code attribute, kept only when more code follows
     in_changes = False
+    verbatim = None        # (indent of its word, its lines) of the block that deeper lines go into as they stand
     for n, raw in enumerate(src.split('\n'), 1):
+        if verbatim:
+            if not raw.strip() or len(raw) - len(raw.lstrip(' ')) > verbatim[0]:
+                verbatim[1].append(raw.rstrip())
+                continue
+            verbatim = None
         line = raw.rstrip()
         if not line.strip():
             if attr and attr[0] == 'code':
@@ -251,7 +298,21 @@ def parse_text(src, path):
         if item is None:
             refuse(f'An indented line with no item above it: "{text[:80]}"', 'Indented lines add to the item above them.',
                    'Start the item with "- ID | kind | Sentence." or remove the indentation.', n)
-        if attr and indent > attr[1]:
+        shown = BLOCK.match(text) if d.get('page') == 'questions' else None
+        inside = attr is not None and indent > attr[1]
+        if shown and inside and attr[0] != 'option':
+            refuse(f'The block "{shown.group(1)}:" stands deeper than "{attr[0]}:" of item {item["id"]}.', 'It would be shown as a sentence of that part.',
+                   f'Indent it as far as "{attr[0]}:". For a sentence, start with another word.', n)
+        if shown:
+            lines = []
+            start_block(item['options'][-1] if inside else item, shown.group(1), shown.group(2).strip(), lines, n)
+            verbatim = (indent, lines)
+            attr = attr if inside else None
+            continue
+        if inside and attr[0] == 'option':
+            refuse(f'A line under an option of item {item["id"]} starts no block: "{text[:80]}"', 'Under an option stand only the blocks it shows.',
+                   'Write the whole text of the option on its line, or start a block with code:, tree:, table:, before:, after: or picture:.', n)
+        if inside:
             name = attr[0]
             if name == 'code':
                 block = item['code'][-1]
@@ -274,6 +335,12 @@ def parse_text(src, path):
                    'Start it with one of: ' + ', '.join(a + ':' for a in ATTRS) + ', or with a short word of your own for a fact shown on the item, such as "when: Friday". '
                    'To go on with the part above, indent the line deeper than that part.', n)
         name, val = m.group(1), m.group(2).strip()
+        if name == 'option' and d.get('page') == 'questions':
+            if isinstance(item.setdefault('options', []), str):
+                refuse(f'Item {item["id"]} has both "options:" and "option:".', 'The page would have to leave one of the two out.', 'Give every option a line "option:" of its own.', n)
+            item['options'].append({'text': val})
+            attr = (name, indent)
+            continue
         asked = QUESTION if d.get('page') == 'questions' else ()
         if name not in ATTRS and name not in asked:
             # any other word is a fact: a short label and value shown on the face of the item
@@ -306,6 +373,23 @@ def parse_text(src, path):
     return d
 
 
+class Written(dict):
+    """A block, or one side of a comparison, as the text form holds it: its lines and the number of its line are still in it."""
+
+
+def start_block(owner, word, val, lines, n):
+    """Puts a block of the text form on its question or option. Its lines are still to come."""
+    blocks = owner.setdefault('blocks', [])
+    if word == 'after':
+        if not blocks or blocks[-1]['type'] != 'compare' or 'after' in blocks[-1]:
+            refuse('An "after:" with no "before:" right above it.', 'The page shows the two beside each other.', 'Write "before:" first, as deep as "after:".', n)
+        blocks[-1]['after'] = Written(name=val, _lines=lines)
+    elif word == 'before':
+        blocks.append(Written(type='compare', before=Written(name=val, _lines=lines), _line=n))
+    else:
+        blocks.append(Written(type=word, name=val, _lines=lines, _line=n))
+
+
 def compact(nums):
     out, start, prev = [], None, None
     for x in nums:
@@ -332,17 +416,21 @@ def options_of(val, item_id, line=None):
     return opts
 
 
-def picture_of(val, base, item_id):
+def picture_of(val, base, whose):
     path, _, alt = val.partition('|')
     path, alt = path.strip(), alt.strip()
     if path.startswith('data:image/'):
         return {'src': path, 'alt': alt}
-    f = (base / path).resolve()
+    try:
+        f = (base / path).resolve()
+        there = f.is_file()
+    except (OSError, ValueError):
+        refuse(f'The picture of {whose} has a name that no file can have: {path[:60]!r}', 'The page carries its pictures inside itself.', 'Give the name of a file beside the data file.')
     kind = IMAGES.get(f.suffix.lower())
     if not kind:
-        refuse(f'The picture of item {item_id} is not a png, jpg, gif, webp or svg file: {path}', 'A page can only show these.', 'Save the picture in one of these forms.')
-    if not f.is_file():
-        refuse(f'The picture of item {item_id} is not there: {path}', 'The page carries its pictures inside itself.', f'Put the file beside the data file, or correct the path. Looked at {f}.')
+        refuse(f'The picture of {whose} is not a png, jpg, gif, webp or svg file: {path}', 'A page can only show these.', 'Save the picture in one of these forms.')
+    if not there:
+        refuse(f'The picture of {whose} is not there: {path}', 'The page carries its pictures inside itself.', f'Put the file beside the data file, or correct the path. Looked at {f}.')
     return {'src': f'data:{kind};base64,' + base64.b64encode(f.read_bytes()).decode('ascii'), 'alt': alt}
 
 
@@ -352,6 +440,104 @@ def link_of(val, item_id):
     if not href.startswith('https://'):
         refuse(f'The link of item {item_id} does not start with https://: {href[:60]}', 'A page links only to https addresses.', 'Give the full https address.')
     return {'href': href, 'label': label}
+
+
+# ---------------------------------------------------------------- blocks: code, a folder tree, a table, before beside after, a picture
+def lines_of(b, whose, line):
+    """The text of a block without the blank lines around it and the indentation that all its lines share in the text form."""
+    text = b.get('text', '')
+    if isinstance(b, Written):
+        lead = min((len(x) - len(x.lstrip(' ')) for x in b['_lines'] if x), default=0)
+        text = '\n'.join(x[lead:] for x in b['_lines'])
+    if not isinstance(text, str) or not text.strip():
+        refuse(f'A block of {whose} has no lines.', 'It would show an empty box.', 'Write its lines under it, deeper than its word. What stands after the colon is its name.', line)
+    return re.sub(r'^(?:[ \t]*\n)+', '', text.replace('\r\n', '\n')).rstrip()
+
+
+def tree_of(text, whose, line):
+    """One name on each line, two spaces deeper for each level."""
+    out, above, names = [], [], [x for x in text.split('\n') if x.strip()]
+    if any(map(DRAWN.match, names)) and COUNT.fullmatch(names[-1].strip()):
+        names.pop()
+    for x in names:
+        drawn = DRAWN.match(x)
+        deep, name = (len(drawn.group(1)) + 4, x[drawn.end():]) if drawn else (len(x) - len(x.lstrip()), x)
+        back = bool(above) and above[-1] > deep
+        while above and above[-1] > deep:
+            above.pop()
+        if back and (not above or above[-1] != deep) or '\t' in x[:len(x) - len(x.lstrip())]:
+            refuse(f'The line "{x.strip()[:60]}" in a folder tree of {whose} is indented like no line above it.', 'The indentation says which folder a name is in.',
+                   'Indent it with spaces, as far as the names beside it.', line)
+        if not above or above[-1] < deep:
+            above.append(deep)
+        out.append('  ' * (len(above) - 1) + name.strip())
+    return '\n'.join(out)
+
+
+def rows_of(text):
+    """The rows of a table in the text form. A row may stand between two |, and a line of dashes under the first is left out."""
+    rows = []
+    for x in (x.strip() for x in text.split('\n') if x.strip()):
+        x = x[1:-1] if len(x) > 1 and x[0] == '|' and x[-1] == '|' and x[-2] != '\\' else x
+        rows.append([c.strip().replace('\\|', '|') for c in re.split(r'(?<!\\)\|', x)])
+    if len(rows) > 1 and all(re.fullmatch(r':?-{2,}:?', c) for c in rows[1]):
+        del rows[1]
+    return rows
+
+
+def blocks_of(val, base, whose):
+    """The blocks of a question or an option in the form that template/blocks.js shows, checked. Nothing in them is read as markup."""
+    if not isinstance(val or [], list):
+        refuse(f'The blocks of {whose} are not a list.', 'They are shown one after another.', 'Write "blocks": [{"type": "code", ...}].')
+    keys = {'code': {'name', 'text'}, 'tree': {'name', 'text'}, 'table': {'name', 'head', 'rows'}, 'compare': {'before', 'after'}, 'picture': {'name', 'src'}}
+    out = []
+    for b in val or []:
+        kind, line = b.get('type') if isinstance(b, dict) else None, b.get('_line') if isinstance(b, Written) else None
+        if not isinstance(kind, str) or kind not in keys:
+            refuse(f'A block of {whose} is of no known type: {json.dumps(b, ensure_ascii=False)[:80]}', 'The page knows how to show only some.', 'Use one of: ' + ', '.join(keys) + '.')
+        parts = [(f'block "{kind}"', b, keys[kind] | {'type'})] + [(f'"{k}" side of a comparison', b[k], {'name', 'text'}) for k in ('before', 'after') if kind == 'compare' and isinstance(b.get(k), dict)]
+        for what, x, own in parts:
+            odd = sorted(k for k in x if k not in own and not (isinstance(x, Written) and k in ('_lines', '_line')))
+            if odd:
+                refuse(f'The {what} of {whose} has the part "{odd[0]}", which is not shown.', 'A part that is not shown would be lost without a sign.', 'Use only: ' + ', '.join(sorted(own)) + '.', line)
+            if not isinstance(x.get('name', ''), str):
+                refuse(f'The name of the {what} of {whose} is not a text.', 'It stands above the block.', 'Write "name": "the name".', line)
+        o, name = {'type': kind}, one_line(b.get('name'))
+        if name:
+            o['name'] = name
+        if kind == 'compare':
+            for k in ('before', 'after'):
+                if not isinstance(b.get(k), dict):
+                    refuse(f'A comparison of {whose} has no "{k}:".', 'The page shows the two beside each other.', 'Write "before:" and right under its lines "after:", equally deep.', line)
+                side = one_line(b[k].get('name'))
+                o[k] = {**({'name': side} if side else {}), 'text': lines_of(b[k], whose, line)}
+        elif kind == 'picture':
+            if isinstance(b, Written):
+                src, _, name = ' '.join([b['name'], *(x.strip() for x in b['_lines'] if x)]).partition('|')
+            else:
+                src, name = b.get('src', ''), name
+            src, name = str(src).strip(), one_line(name)
+            if not name:
+                refuse(f'A picture of {whose} does not say what it shows.', 'A reader who cannot see it has only these words.', 'Write "picture: menu.png | The menu with the new entry".', line)
+            if not src.startswith('data:'):
+                src = picture_of(src, base, whose)['src']
+            if not IMAGE_DATA.fullmatch(src):
+                refuse(f'A picture of {whose} is not one that the page can show.', 'It takes png, jpg, gif, webp and svg pictures in base64.', 'Give the name of the file.', line)
+            o.update(name=name, src=src)
+        elif kind == 'table':
+            rows = rows_of(lines_of(b, whose, line)) if isinstance(b, Written) else [b.get('head'), *(b['rows'] if isinstance(b.get('rows'), list) else [])]
+            if len(rows) < 2 or not all(isinstance(r, list) and r and len(r) == len(rows[0]) and all(isinstance(c, (str, int, float)) for c in r) for r in rows):
+                refuse(f'A table of {whose} has no row under its heads, or a row with another number of cells.', 'A cell would stand under the wrong head.',
+                       'Write the heads in the first line and one row on each further line, with cells split by " | " and as many in every row.', line)
+            rows = [[one_line(c) for c in r] for r in rows]
+            o.update(head=rows[0], rows=rows[1:])
+        else:
+            if kind == 'code' and not name:
+                refuse(f'A code block of {whose} has no name.', 'The reader has to know which file it is.', 'Write the file name after "code:", or what it is, such as "code: The command".', line)
+            text = lines_of(b, whose, line)
+            o['text'] = tree_of(text, whose, line) if kind == 'tree' else text
+        out.append(o)
+    return out
 
 
 # ---------------------------------------------------------------- one shape for both forms
@@ -484,7 +670,7 @@ def item_of(it, base, approve, seen, slugs, labels, words, texts):
     if folds:
         o['folds'] = folds
     pics = it.get('pictures', it.get('picture', []))
-    pics = [picture_of(p, base, iid) if isinstance(p, str) else p for p in ([pics] if isinstance(pics, str) else pics)]
+    pics = [picture_of(p, base, f'item {iid}') if isinstance(p, str) else p for p in ([pics] if isinstance(pics, str) else pics)]
     if pics:
         o['pictures'] = pics
     links = it.get('links', it.get('link', []))
@@ -594,6 +780,47 @@ def with_history(data, hist_file):
     return hist
 
 
+# ---------------------------------------------------------------- the buttons of a gate
+SENTENCE = 'I {what} the {gate}, content {content}.'
+
+
+# the form of what a page sends
+SENT = ('sendHead', 'sendPart', 'sendTyped', 'sendMore')
+
+
+def sent_words():
+    """The form of what a page sends, which the engine knows: the same on every page."""
+    asked = json.loads((TEMPLATE / 'questions.json').read_text(encoding='utf-8'))
+    return {k: asked[k] for k in SENT}
+
+
+def content_of(d):
+    """The content that the engine gives the data of a gate: the hash of all of it, but for the content and the sentences that name it."""
+    asked = {k: v for k, v in d['press'].items() if k not in ('content', 'approve', 'reject')}
+    shown = json.dumps({**d, 'press': asked}, ensure_ascii=False, separators=(',', ':'))
+    return hashlib.sha256(shown.encode('utf-8')).hexdigest()[:8]
+
+
+def press_of(d):
+    """What the buttons Approve and Reject send, which `bf gate open` writes for the page of the gate it opened. Nothing else in the data
+    can send to Claude or change what a button says: all of it is shown as text, and words of its own for them are refused."""
+    own = d.get('strings') or {}
+    words = {**json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8')), **sent_words()}
+    touched = sorted(k for k in own if re.match(r'^(press|send)', str(k)) and own[k] != words.get(k))      # data.json holds the template's own
+    if touched:
+        refuse(f'The data sets words of the buttons or of what they send: {", ".join(touched)}', 'A button that says something else than it sends would take an approval that nobody gave.',
+               'Take "string.' + touched[0] + ':" out of the records or the data file.')
+    p = d.get('press')
+    if p is None or '_text' in d:
+        return None
+    whole = isinstance(p, dict) and all(isinstance(p.get(k), str) and p[k].strip() for k in ('gate', 'content', 'approve', 'reject', 'note')) and type(p.get('promises')) is int
+    right = whole and all(p[k] == SENTENCE.format(what=k, gate=p['gate'], content=p['content']) for k in ('approve', 'reject'))
+    if not right or not p['gate'].endswith(f', round {d.get("version")}') or p['content'] != content_of(d):
+        refuse('The part "press" of the data does not belong to this page.', 'Its buttons would answer for a page that says something else, or for another gate or round.',
+               'Open the gate again and build from the file that `bf gate open` names, without an edit. The data.json of a built page is not that file.')
+    return {k: p[k] for k in ('gate', 'content', 'promises', 'note', 'approve', 'reject')}
+
+
 # ---------------------------------------------------------------- the page
 def slug_of(title):
     return re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') or 'page'
@@ -681,6 +908,14 @@ def glossary_of(g):
     return out
 
 
+def whole_letters(d):
+    """JSON can hold half of a character (\\ud800 alone), which no file and no page can."""
+    try:
+        json.dumps(d, ensure_ascii=False).encode('utf-8')
+    except UnicodeEncodeError as e:
+        refuse(f'A text holds half of a character: ...{e.object[max(0, e.start - 40):e.start]}', 'It cannot be written into the page.', 'Write the whole character, or take the half out.')
+
+
 def json_file(name):
     try:
         return json.loads(Path(name).read_text(encoding='utf-8'))
@@ -693,7 +928,7 @@ def glossary_section(section):
     ids = {}
     for it in (it for g in section['groups'] for it in g['items']):
         facts = {f['k']: f['value'] for f in it.get('facts', [])}
-        odd = sorted((set(facts) - {'label', 'run'}) | {k for k in it if k in ATTRS + QUESTION})
+        odd = sorted((set(facts) - {'label', 'run'}) | {k for k in it if k in ATTRS + QUESTION + ('blocks',)})
         if odd:
             refuse(f'The glossary entry {it["id"]} has the part "{odd[0]}:".', 'A tooltip shows a label, an id and a title.', 'Keep only "label:" and "run:" under an entry.', it['_line'])
         e = entry_of(it['id'], {'kind': it['kind'], 'title': it['text'], **facts}, it['_line'])
@@ -745,7 +980,7 @@ def numbers_kept(data, hist_file, afresh):
     return {'page': 'questions', 'version': version, 'numbers': {**was, **now}, 'now': list(now)}
 
 
-def build_questions(d, opt, afresh=False):
+def build_questions(d, opt, base, afresh=False):
     head = d.get('head') if isinstance(d.get('head'), dict) else {}
     title = str(d.get('title') or '').strip()
     if not title:
@@ -759,6 +994,10 @@ def build_questions(d, opt, afresh=False):
     facts = [{'k': k, 'label': '', 'value': str(d.get(k, head.get(k, given.get(k, '')))).strip()} for k in ('date', 'author', 'source')]
     data['facts'] = [f for f in facts if f['value']] + [{'k': '', 'label': str(f.get('label', '')), 'value': str(f['value'])} for f in d.get('facts', []) if f.get('value') and not f.get('k')]
     words = json.loads((TEMPLATE / 'questions.json').read_text(encoding='utf-8'))
+    touched = sorted(k for k, v in (d.get('strings') or {}).items() if k in SENT and v != words.get(k))
+    if touched:
+        refuse(f'The data sets the first line of what the page sends: {", ".join(touched)}', 'The engine knows the answers by that line, and with other words it could take them for a press on the page of a gate.',
+               f'Take "string.{touched[0]}:" out of the data file.')
     data['strings'] = words_of(words, dict(d.get('strings') or {}), 'questions.json')
 
     glossary, sections = d.get('glossary'), []
@@ -781,17 +1020,19 @@ def build_questions(d, opt, afresh=False):
                 refuse(f'The group "{name}" holds a group of its own, "{g.get("name") or g.get("id")}".', 'A question page has one level of groups.', 'Make it a "## Group name" of its own.')
         items = list(s.get('items') or []) + [it for g in s.get('groups') or [] for it in g.get('items') or []]
         if items:
-            groups.append({'name': name, 'note': str(s.get('note', '')).strip(), 'items': [question_of(it, ids, seen) for it in items]})
+            groups.append({'name': name, 'note': str(s.get('note', '')).strip(), 'items': [question_of(it, ids, seen, base) for it in items]})
     if not seen:
         refuse('The data has no question.', 'A question page gathers answers.', 'Add a group "## Group name" and under it "- 1 | question | The question?" with its parts.')
     data['sections'] = groups
 
     # only the entries that the page can show go into it, so a page never carries the titles of everything the project holds
-    said = json.dumps([data['title'], data['intro'], data['facts'], groups], ensure_ascii=False)
+    items = [q for g in groups for q in g['items']]
+    shows = [x['blocks'] for q in items for x in [q] + q.get('options', []) if x.get('blocks')]
+    said = re.sub(r'"src": "data:[^"]*"', '', json.dumps([data['title'], data['intro'], data['facts'], groups], ensure_ascii=False))
     used = {k: v for k, v in ids.items() if k in said}
     if used:
         data['glossary'] = {'contract': CONTRACT, 'ids': used}
-    page = page_of(data, 'questions.html', ('system.css', 'page.css', 'tips.css', 'questions.css'), ('tips.js', 'questions.js'))
+    page = page_of(data, 'questions.html', ('system.css', 'page.css', 'tips.css', 'blocks.css', 'questions.css'), ('tips.js', 'blocks.js', 'send.js', 'questions.js'))
 
     out = Path(opt.get('out') or 'out').resolve() / data['key']
     hist = numbers_kept(data, out / 'history.json', afresh)
@@ -801,8 +1042,8 @@ def build_questions(d, opt, afresh=False):
     (out / 'history.json').write_text(json.dumps(hist, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
     (out / 'preview.html').write_text(f'{SKELETON}{page}</body></html>', encoding='utf-8')
 
-    items = [q for g in groups for q in g['items']]
     print(f'{title} · version {version} · {len(groups)} groups · {len(items)} questions · {sum(1 for q in items if q.get("free-form"))} free-form · '
+          + (f'{sum(map(len, shows))} blocks · ' if shows else '') +
           f'{len(used)} ids with a tooltip · {len(page) / 1000:.0f} KB')
     for part, lack in (('context', 'context'), ('now', 'line on what holds now')):
         without = [q['id'] for q in items if not q.get(part)]
@@ -825,7 +1066,7 @@ def names(text, iid, e):
     return bool(re.search(rf'(?<![A-Za-z0-9_-]){before}{re.escape(iid)}' + r'(?![A-Za-z0-9_]|[.-][A-Za-z0-9])', text, re.I if plain else 0))
 
 
-def question_of(it, ids, seen):
+def question_of(it, ids, seen, base):
     iid, line = str(it.get('id', '')).strip(), it.get('_line')
     kind, text = str(it.get('kind') or 'question').strip().lower(), str(it.get('text', '')).strip()
     about = it.get('about') or []
@@ -840,7 +1081,7 @@ def question_of(it, ids, seen):
     if not NUMBER.match(iid):
         refuse(f'The id of a question is not a plain number: "{iid}"', 'It is sent with the answer, and an id of a record in the message could name that record.',
                'Number the questions 1, 2, 3, and name the record in "about:".', line)
-    opts = choices_of(it.get('options'), iid, line)
+    opts = choices_of(it.get('options'), iid, line, base)
     for x, e in ids.items():
         if any(y['kind'].lower() == GATE for y in [e] + e.get('also', [])) and any(names(t, x, e) for t in [text] + [o['text'] for o in opts]):
             refuse(f'Question {iid} names the gate {x}.', 'The answer to a gate is an approval, and nothing on a page or sent from it is one.', 'Take it off the page and ask it apart, in the question box.', line)
@@ -849,16 +1090,19 @@ def question_of(it, ids, seen):
     seen[iid] = line
     if not text:
         refuse(f'Question {iid} has no text.', 'The reader has to know what is asked.', 'Write "- 1 | question | The question?".', line)
-    known = {'id', 'kind', 'text', 'options', '_line'} | set(QUESTION)
+    known = {'id', 'kind', 'text', 'options', 'blocks', '_line'} | set(QUESTION)
     odd = sorted([k for k in it if k not in known and k != 'facts'] + [str(f.get('k') or f.get('label')) for f in it.get('facts') or []])
     if odd:
         refuse(f'Question {iid} has the part "{odd[0]}", which a question page does not show.', 'A part that is not shown would be lost without a sign.',
-               'Use one of: ' + ', '.join(f'{a}:' for a in QUESTION[:4] + ('options',) + QUESTION[4:]) + '.', line)
+               'Use one of: ' + ', '.join(f'{a}:' for a in QUESTION[:4] + ('options', 'option') + QUESTION[4:]) + ', or a block: code:, tree:, table:, before:, after:, picture:.', line)
     o = {'id': iid, 'text': text}
     for k in QUESTION[:4]:
         v = str(it.get(k) or '').strip()
         if v:
             o[k] = v
+    blocks = blocks_of(it.get('blocks'), base, f'question {iid}')
+    if blocks:
+        o['blocks'] = blocks
     if about:
         o['about'] = about
     free = it.get('free-form')
@@ -880,7 +1124,7 @@ def question_of(it, ids, seen):
     return o
 
 
-def choices_of(val, iid, line):
+def choices_of(val, iid, line, base):
     """The options of a question, the advised one first. A letter written before a text is left out: the page gives the letters."""
     out = []
     for x in (val.split('|') if isinstance(val, str) else val or []):
@@ -893,7 +1137,8 @@ def choices_of(val, iid, line):
             refuse(f'An option of question {iid} has no text.', 'An option is something the reader can choose.', 'Write a text for every option, split by " | ".', line)
         if text.lower().rstrip('.:') == 'other':
             refuse(f'Question {iid} lists "Other" as an option.', 'The page adds Other to every question with options.', 'Take it out of "options:".', line)
-        out.append({'text': text, **({'advised': True} if advised else {})})
+        blocks = blocks_of(x.get('blocks'), base, f'option "{text[:40]}" of question {iid}') if isinstance(x, dict) else []
+        out.append({'text': text, **({'advised': True} if advised else {}), **({'blocks': blocks} if blocks else {})})
     if not out:
         return []
     if len({x['text'].lower() for x in out}) != len(out):
@@ -917,29 +1162,39 @@ def build(argv):
     src = Path(got.data).resolve()
     if not src.is_file():
         refuse(f'The data file is not there: {src}', 'One template and one data file make a page.', 'Give the path of the data file.')
-    raw = src.read_text(encoding='utf-8')
-    d = json.loads(raw) if src.suffix == '.json' else parse_text(raw, src)
+    try:
+        raw = src.read_text(encoding='utf-8')
+        d = json.loads(raw) if src.suffix == '.json' else parse_text(raw, src)
+    except ValueError as e:
+        refuse(f'The data file cannot be read: {e}', 'A part that is read the wrong way would be missing on the page.', 'Save it as UTF-8, and when its name ends in .json, mend the JSON at that place.')
+    whole_letters(d)
+    if not isinstance(d, dict) or not isinstance(d.get('strings') or {}, dict) or d.get('strings') in ([], '', False, 0):
+        refuse('The words of the page ("strings") are not an object of names and texts.', 'Another form would get past the check of the words that the buttons use.', 'Write "strings": {"name": "text"}, or leave it out.')
+    press = press_of(d) if d.get('page') != 'questions' else None
     if got.glossary:
         d['glossary'] = json_file(got.glossary)
+        whole_letters(d['glossary'])
     if d.get('page') == 'questions':
-        return build_questions(d, opt, got.new_history)
+        return build_questions(d, opt, src.parent, got.new_history)
     base_words = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
     base_words.update(d.get('strings') if isinstance(d.get('strings'), dict) else {})
     words = {k[4:].lower(): v.strip() for k, v in base_words.items() if re.match(r'^fact[A-Z]', k) and isinstance(v, str) and v.strip()}
     data = shape(d, src.parent, words)
+    if press:
+        data['press'] = press
     ids = glossary_of(d.get('glossary'))
     name = data['key'] = name_of(d, opt, data['title'])
     out = Path(opt.get('out') or 'out').resolve() / name
     out.mkdir(parents=True, exist_ok=True)
     hist = with_history(data, out / 'history.json')
 
-    strings = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
+    strings = {**json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8')), **sent_words()}
     data['strings'] = words_of(strings, data['strings'], 'strings.json')
     said = json.dumps(data, ensure_ascii=False)
     ids = {k: v for k, v in ids.items() if k in said}
     if ids:
         data['glossary'] = {'contract': CONTRACT, 'ids': ids}
-    page = page_of(data, 'shell.html', ('system.css', 'page.css', 'tips.css'), ('tips.js', 'page.js'))
+    page = page_of(data, 'shell.html', ('system.css', 'page.css', 'tips.css'), ('tips.js', 'send.js', 'page.js'))
 
     (out / 'index.html').write_text(page, encoding='utf-8')
     (out / 'data.json').write_text(json.dumps(data, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
@@ -961,6 +1216,8 @@ def build(argv):
               f'removed {len(now["removed"])} {[r["id"] for r in now["removed"]][:12]}')
     warn_wording(data)
     print(f'page: {out / "index.html"}')
+    if press:
+        print('publish it with the capabilities {"db": {}, "comments": {}}: without them no mark is stored and Approve and Reject cannot send')
     return 0
 
 

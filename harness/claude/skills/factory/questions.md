@@ -4,7 +4,7 @@ More than about three questions open for the human at once go on one page, not i
 
 ## What stays off the page
 
-Keep off it every question whose answer a command takes with `--quote`: a gate, a change by id, a list entry, a proposed rule, the list as seen, a looser judge, away or back. Keep off contradiction entries too, such as W-1, because their answer must name the picked text. Ask all of these apart, in the question box.
+Keep the yes to a gate off it, and ask for that apart, with the buttons on the gate's own page, in the chat or in the question box. Every other question may stand there, also an entry of the list and a contradiction, because what they send with Done counts as typed. Whoever can edit the page can send such a message, so share it with nobody but the human.
 
 ## Make it
 
@@ -13,9 +13,10 @@ Write the data file in a scratch folder, not among the records, and run the page
 `python3 .claude/skills/factory/page/build.py FILE.md --name questions --out .bf/pages`
 
 - The head of `build.py` shows the format, and a refusal says what to mend.
-- Offer options whenever real ones exist, and put every id that the texts name into the glossary. Put the thing a question is about into its `context:` or into the option itself (`.claude/rules/factory.md`, "Show the thing").
+- Show the thing a question is about (`.claude/rules/factory.md`, "Show the thing"): code under its file name, a folder tree, a small table, before beside after, or a picture from a file. Each is a block under the question, or under one option in the `option:` form. Its text is shown as it stands, and more than 12 lines stand behind a fold.
+- The answer carries the option's text and never its blocks, so the text must be clear alone. A changed block does not open a question again: reword the question when the change matters.
+- Offer options whenever real ones exist, and put every id that the texts name into the glossary.
 - Every id that the page names must have a tooltip with its kind and title: write `bf glossary --json` to a file and build with `--glossary FILE`. Write the kind and the title beside an id that the build says has none. Only you keep this, the engine does not.
-- A question page has no code block and drops indentation, so a tree or before and after goes on a design page, or in the chat before the question.
 - Publish `.bf/pages/questions/index.html` with the capabilities `{"db": {}, "comments": {}}`: the first stores every pick, and the second lets Done wake you. A page that is up without them needs them declared before you publish again.
 - A later version keeps the name, the link and the numbers. Other questions take a new name and a new link.
 - A page of your own with choices declares both too. It stores each choice as it is made, but never before the store has answered, keeps a copy in the browser, lets the newer one win, never replaces a field being typed in, says what is not saved, and its Done saves first.
@@ -24,11 +25,11 @@ If you cannot publish a page, ask in the chat as one numbered list, with lettere
 
 ## Option texts
 
-The engine may take an answer from the page as typed by them, so write each option so that it takes no yes back.
+What they send counts as typed, so write each option so that it takes no yes back. Where a command needs their words, the option is those words: `Keep D-12`, `Redo D-12`, `I have seen the list`, or for a contradiction the text it picks by name, `R-2: By day`. Name the record in `about:`. For all others:
 
 - Write each option, and each part after a comma, as the name of a thing and never as an order: `The total first`, not `Show the total first`.
 - Start each option, and each part after a comma or "and", with a, an, the or a number: `The edit history`.
-- No option may read as an approval or a refusal of a gate.
+- No option may read as an approval or a refusal of a gate, not even one with the words of a command.
 - Leave out words of approval, such as approve, approved, yes, ok, good, fine and accept.
 - Leave out words of refusal or of putting off, such as no, not, `n't`, `non-`, never, stop, wait, later, hold, cancel, redo, undo, restore, revert, discard, cannot, nobody, reject, fix, wrong, instead, problem and question.
 - Leave out words that ask for a change or lead into one, such as add, remove, delete, change, should, without, unless, also, except, all but, apart from and pending.
@@ -37,14 +38,25 @@ The engine may take an answer from the page as typed by them, so write each opti
 
 ## Before you send it
 
-The engine reads the whole of each message they type as theirs, and may read what Done sent the same way. A "no", a "not" or a word that asks for a change, also in a picked option, can read as taking back a yes you have not recorded yet. So record every waiting yes of theirs first.
+The engine reads the whole of each message they type as theirs, and what Done sent the same way. A "no", a "not" or a word that asks for a change, also in a picked option, can read as taking back a yes you have not recorded yet, though a message of nothing but short answers ("2: no", "Redo D-1") leaves a yes to a gate alone. So record every waiting yes of theirs first.
+
+## A press on the page of a gate
+
+- It comes as `I approve the design gate plan of shop, round 2, content 01234567.`, or `I reject the ...` with a line `Note: ...` when they wrote one. The answers of the page that were not sent yet come just before it, in the form below.
+- Read the thread (`ArtifactComments`) and go on only when the comment is by the user. Otherwise record nothing and ask in the chat.
+- Record the answers first, then run `bf word --quote "<the sentence>" --gate NAME`, for a rejection too: the engine records the no and refuses the yes.
+- After an Approve, read every word that came with it before any work starts: the answers just before it, the thread and every other line of the message. Follow a condition or a stop in them, or ask about it first, also when the engine recorded the yes.
+- When the engine says that it was pressed on another page than the open one, tell them so and give them the link of the open page.
+- A Reject after the approval was recorded records nothing. Say so, ask what should change, make the change and open the gate again: only then is the plan open again.
+- A press answers its gate and nothing else, so quote it for no other command or act.
+- Then say in one line in the chat what was approved or rejected.
 
 ## Their answer
 
-- Done wakes you with a comment: `Questions answered. Picks:`, then lines such as `2: B, A week of history | typed: fine`, `3: typed: blue` or `4: nothing picked | typed: hm`, then the open ones. Only what follows `typed:` is in their words. Read the whole thread (`ArtifactComments`), wait for the last part, take the newest set, and check who wrote it: others who can edit the page can press Done too.
+- Done wakes you with a comment: `Questions answered. Picks:`, then lines such as `2: B, A week of history | typed: fine`, `3: typed: blue`, `4: nothing picked | typed: hm` or `Keep D-12 (5: A)`, then the unanswered ones. Only what follows `typed:` is in their words. Read the whole thread (`ArtifactComments`), wait for the last part, take the newest set, and check who wrote it: others who can edit the page can press Done too.
 - Add the answers to `request.md` as they stand, each beside its question, and say that they came from the page. Then answer in the thread in one line.
 - Where sending fails they paste a copy into the chat (`2: B, A week of history. Note: fine`). Treat it the same way.
 - You can read the picks at any time: list the collection `picks` (`ArtifactData`, action `list`, with `out_dir`), one document for each question. Read `option` and `text`, not `letter`, which can be of an earlier order. When `asked` or `options` differ from the page of today, the question is open again. A stored pick is work in progress until they press Done or say so in the chat.
-- An answer from the page is never an approval. When it holds one, ask for the yes in the chat. Plain answers hold no act, so run no `bf word` for them.
-- The engine may take Done's message as typed when it starts your turn, and does not when it comes while you work. So never quote it, a picked option or a copy for a gate, the list as seen, keeping a change, a looser judge, away or back.
+- An answer that decides something is recorded at once with the command for it, quoted from what Done sent, and never asked again in the chat. One message is one `bf word` with all its acts. Plain answers hold no act, so run no `bf word` for them.
+- Never quote it, or a copy of it, for a gate. When it holds a yes to one, ask for that in the chat. A no about the gate, about all of it or to wait takes an older yes to the gate back. When the engine shows lines around the answers that are new to it, read them before you go on: the human may have added them.
 - When a message they typed holds a copy and acts, name all the acts in one `bf word`: a "no" or a change in an answer can get an approval in it refused.

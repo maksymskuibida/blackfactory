@@ -41,6 +41,34 @@ nested_forms = [
   "Background (from the session that started this one):",
 ]
 
+# The frame that the app puts around a comment on an artifact when it hands it to a session: every line before the comment and
+# every line after it, in their order. `sha256:` is the hash of a long line of the app, whose words are not copied here. `{empty}`
+# is an empty line, `{id}` an address, an id or a time, and `{path}` the place on the page that the comment is on.
+# What Done sends is known by the structure of the frame. A line that is not here is shown to the session, because the human may
+# have written it. When the app changes its words, take the new line from a transcript: `printf %s "LINE" | sha256sum`.
+comment_before = [
+  "[Artifact comment sent to Claude]",
+  "Artifact: {id}",
+  "Comment thread: {id}",
+  "Sent to Claude at: {id}",
+  "{empty}",
+  "sha256:cd92c127c00bc53f43e21b65369e9865ee827ff4cd9f2df8de2a68bdffadf4bc",
+  "{empty}",
+  "sha256:5d96f0e8554cf0b296e00f25c2abb9b51a0c489a09ae52440cbfde2ee197cc5d",
+  "{empty}",
+]
+comment_after = [
+  "{empty}",
+  "sha256:758a05124fa31a2722617a657b8ec3313393f7298d7ae856c002d3169485ed39",
+  "sha256:5e2b6138f4f2480354ba5b8d64116369d7e8e6c2b5bb55ec92611419ec110b6a",
+  "Element path: {path}",
+  "sha256:4adf49e2437cfeb291aa60a60bead40dd6e0c5b584ac58f10fbb6cc4eb9660a3",
+  "{empty}",
+  "sha256:ead1d4d9305cf7fd8c677098b754fcd4714341d5db64655b7fa2b399668f77e8",
+]
+comment_begin = "=== BEGIN ARTIFACT COMMENT "
+comment_end = "=== END ARTIFACT COMMENT "
+
 # The permission modes of the harness in which a tool asks the human before it runs.
 ask_modes = ["default", "plan", "acceptEdits"]
 

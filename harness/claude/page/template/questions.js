@@ -12,6 +12,8 @@
   /* text between backticks is shown as code */
   const rich = s => { const p = String(s).split('`'); if (p.length % 2 === 0) { const t = p.pop(); p[p.length - 1] += '`' + t; } return p.map((x, i) => i % 2 ? el('code', '', x) : x); };
   const paras = s => String(s).split('\n').filter(x => x.trim()).map(x => el('p', '', ...rich(x.trim())));
+  /* the blocks of a question or an option are made by blocks.js */
+  const WORDS = { tree: T('blockTree'), table: T('blockTable'), compare: T('blockCompare'), before: T('blockBefore'), after: T('blockAfter'), lines: S.blockLines, rows: S.blockRows };
   const lbl = k => el('span', 'd-lbl', T(k));
   const Q = [], G = [];
 
@@ -141,16 +143,19 @@
     box.append(el('div', 'qp-qh', el('span', 'q-id', q.id), h));
     q.old = el('div', 'qp-old'); q.old.hidden = true; box.append(q.old);
     if (q.context) box.append(el('div', 'qp-part', ...paras(q.context)));
+    box.append(...bfBlocks(q.blocks, WORDS));
     if (q.about) box.append(el('p', 'q-hint', T('about') + ' ' + q.about.join(', ')));
     const now = q.now && el('div', 'qp-part', lbl('now'), ...paras(q.now));
     const adv = q.advice && el('div', 'qp-part qp-adv', lbl('advice'), ...paras(q.advice), ...(q.reason ? [lbl('reason'), ...paras(q.reason)] : []));
     if (now || adv) box.append(el('div', 'qp-pair', now, adv));
     if (q.options) {
-      const opt = (value, key, text, advised) => {
+      const opt = (value, key, text, advised, blocks) => {
         const r = el('input'); r.type = 'radio'; r.name = n; r.value = value; r.autocomplete = 'off'; q.radios.push(r);
-        return el('label', 'opt' + (key ? '' : ' oth'), r, key && el('span', 'okey', key), el('span', 'ot', el('span', '', ...rich(text))), advised && el('span', 'prop', T('advised')));
+        const l = el('label', 'opt' + (key ? '' : ' oth'), r, key && el('span', 'okey', key), el('span', 'ot', el('span', '', ...rich(text))), advised && el('span', 'prop', T('advised')));
+        /* a block stands under the label and not in it, so that opening, scrolling or copying it picks nothing */
+        return blocks ? el('div', 'qp-shown', l, ...bfBlocks(blocks, WORDS)) : l;
       };
-      box.append(el('fieldset', '', el('legend', 'd-lbl', T('options')), el('div', 'q-opts', ...q.options.map((o, i) => opt(String(i), LETTER(i), o.text, o.advised)), opt(OTHER, '', T('other')))));
+      box.append(el('fieldset', '', el('legend', 'd-lbl', T('options')), el('div', 'q-opts', ...q.options.map((o, i) => opt(String(i), LETTER(i), o.text, o.advised, o.blocks)), opt(OTHER, '', T('other')))));
       box.querySelector('fieldset').setAttribute('aria-describedby', h.id);
     }
     q.ta = el('textarea', 'tx'); q.ta.id = n + '-t'; q.ta.rows = 2; q.ta.autocomplete = 'off'; q.ta.setAttribute('aria-describedby', h.id);
@@ -203,73 +208,45 @@
     q.el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   });
   /* ---------------------------------------------------------------- Done: the answers go to Claude as a comment on this page */
-  const HOLDS = 4096, size8 = s => new TextEncoder().encode(s).length;
-  const letters = s => typeof Intl === 'object' && Intl.Segmenter ? [...new Intl.Segmenter().segment(s)].map(x => x.segment) : [...s];
-  /* a comment takes no control characters and no half of a character */
-  const clean = s => (s.toWellFormed ? s.toWellFormed() : s).replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029]/g, ' ');
+  const { clean, messages: inParts } = bfSend;
   /* One line for each question: `2: B, A week of history | typed: fine`, or `3: typed: blue`, or `4: nothing picked | typed: hm` for
      one that is still open and has a text. What the reader typed comes after
-     "typed: ", so the words of an option are never taken for theirs: an option is sent without the sign that parts the two, and no
+     "typed: ". An option that names the record its question is about leads its line, `Keep D-12 (1: A) | typed: fine`, because the
+     engine reads a line by the id it starts with. So the words of an option are never taken for theirs: an option is sent without the sign that parts the two, and no
      answer holds a line break. */
   function saying(q) {
-    const a = answer(q), pick = a.need ? '' : !a.pick ? T('sendNoPick') : LETTER(+a.pick) + ', ' + clean(plain(q.options[+a.pick].text)).replace(/\|/g, '/'), start = q.id + ': ' + pick;
+    const a = answer(q), pick = a.need ? '' : !a.pick ? T('sendNoPick') : LETTER(+a.pick) + ', ' + clean(plain(q.options[+a.pick].text)).replace(/\|/g, '/'), 
+      leads = !a.need && !!a.pick && (q.about || []).some(id => q.options[+a.pick].text.split(/[^A-Za-z0-9_.-]+/).includes(id)),
+      start = leads ? pick.slice(3) + ' (' + q.id + ': ' + pick[0] + ')' : q.id + ': ' + pick;
     return { id: q.id, text: start + (a.typed ? (pick ? ' | ' : '') + T('sendTyped') + clean(a.typed) : ''), picked: pick ? start.length : 0 };
-  }
-  /* The lines as texts of at most `room` bytes. A line that is longer goes on in the next text, under its number again. */
-  function split(lines, room) {
-    const out = []; let cur = '';
-    lines.forEach(({ id, text, picked }) => {
-      const add = cur ? cur + '\n' + text : text;
-      if (size8(add) <= room) { cur = add; return; }
-      if (cur) { out.push(cur); cur = ''; }
-      if (size8(text) <= room) { cur = text; return; }
-      let left = room, at = 0;
-      letters(text).forEach(c => {
-        const n = size8(c);
-        if (n > left) { out.push(cur); cur = id ? T('sendMore', { id }) + (at >= picked ? T('sendTyped') : '') : ''; left = room - size8(cur); }
-        cur += c; left -= n; at += c.length;
-      });
-    });
-    return cur ? out.concat(cur) : out;
   }
   /* a text without a pick leaves the question open, and is sent all the same */
   const begun = q => { const a = answer(q); return !a.done && !!a.typed; };
   function messages() {
     const lines = [...Q.filter(q => answer(q).done), ...Q.filter(begun)].map(saying), open = Q.filter(q => !answer(q).done).map(q => q.id);
     lines.push({ id: '', picked: 0, text: open.length ? T('sendOpen', { list: open.join(', ') }) : T('sendAll') });
-    const head = (i, n) => T('sendHead', { part: n > 1 ? T('sendPart', { i, n }) : '' }) + '\n', parts = split(lines, HOLDS - size8(head(9999, 9999)));
-    return parts.map((p, i) => head(i + 1, parts.length) + p);
+    return inParts(lines, T);
   }
 
   const bar = $('qp-bar'), size = () => document.documentElement.style.setProperty('--qp-bar', bar.offsetHeight + 'px');
   /* Copying is offered only where sending is not possible, or did not work. */
   const byHand = on => { $('qp-copy').hidden = $('qp-hand').hidden = !on; size(); };
-  let api = null, thread = '', busy = false, last = '';
-  /* a call that may never answer is given four seconds */
-  const soon = p => Promise.race([p, new Promise((_, no) => setTimeout(() => no({ code: 'off', early: true }), 4000))]);
-  const reach = Promise.resolve(window.claude && window.claude.use ? window.claude.use('comments') : null).catch(() => null).then(c => { api = c; return c; });
-  reach.then(c => c ? c.canSendToClaude().catch(() => 'off') : 'off').then(can => { if (can !== 'available' && !busy) byHand(true); });
-  /* codes with which it is sure that the comment was not posted; any other failure leaves that open */
-  const SURE = ['consent_required', 'forbidden', 'invalid', 'transform_error', 'not_found', 'rate_limited', 'claude_unavailable', 'thread_limit', 'reply_limit', 'not_granted', 'capability_disabled', 'capability_removed'];
-  const GONE = ['not_found', 'reply_limit'];
+  let busy = false, last = '';
+  const post = bfSend.to(() => $('qp-title'));
+  post.can().then(can => { if (can !== 'available' && !busy) byHand(true); });
   $('qp-done').addEventListener('keydown', e => { if (e.repeat) e.preventDefault(); });
   $('qp-done').addEventListener('click', async () => {
     if (busy) return;
     if (!Q.some(q => answer(q).done || begun(q))) return say(T('sentNone'));
     if (messages().join('\n') === last) return say(T('sentAlready'));
     busy = true; last = ''; $('qp-done').setAttribute('aria-disabled', 'true'); say(T('sending'), true);
-    let sent = 0, all = messages();
     /* what is not saved yet is saved first; a store that does not answer holds the message up for three seconds at most */
     await Promise.race([flush(), new Promise(res => setTimeout(res, 3000))]);
-    all = messages(); const n = Q.filter(q => answer(q).done).length;
-    try {
-      const c = api || await Promise.race([reach, new Promise(res => setTimeout(res, 4000))]);
-      const can = c ? await soon(c.canSendToClaude().catch(() => 'off')) : 'off'; if (can !== 'available') throw { code: can, early: true };
-      for (const text of all) { const got = await c.sendToClaude(thread ? { threadId: thread, text } : { anchor: await soon(c.anchorFor($('qp-title'))), text }); thread = got.threadId; sent++; }
+    const all = messages(), n = Q.filter(q => answer(q).done).length, { sent, code, sure } = await post.send(all);
+    if (sent === all.length) {
       last = all.join('\n'); byHand(false);
       say(T(n ? 'sent' : 'sentTexts', { n, all: Q.length }) + (messages().join('\n') === last ? '' : ' ' + T('sentBefore')), true);
-    } catch (e) {
-      const code = e && e.code || '', sure = !!(e && e.early) || SURE.includes(code); if (GONE.includes(code)) thread = '';
+    } else {
       const what = T(sent ? (sure ? 'sentPart' : 'sentPartUnsure') : (sure ? 'sentNothing' : 'sentUnsure'), { n: sent, all: all.length });
       byHand(true); say(what + ' ' + (T('why_' + code) || T('why')), true);
     }

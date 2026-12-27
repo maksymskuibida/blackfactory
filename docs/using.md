@@ -61,7 +61,7 @@ It copies the skills (`factory` for the main session, `conductor` for a conducto
 
 ## 5. The design gate
 
-A design reaches you as a page. Design and result pages are private artifact pages, so they need a Claude app with the artifact feature. Without it, the session shows you the whole text in the chat, and your yes counts the same. Each item is one sentence, with the detail behind a fold, and a read mark you press when you have read it. Filters show what needs you, what is unread and what changed. Read rows are hidden, and a "Show" button in the bar brings them back. Your marks and notes help the session. They are never your approval.
+A design reaches you as two pages: an article that the session writes for you to read, and the gate page that the engine's data makes. The article links the gate page. The engine does not check the article, so your yes covers the gate page. Design and result pages are private artifact pages, so they need a Claude app with the artifact feature. Without it, the session shows you the whole text in the chat, and your yes counts the same. On the gate page each item is one sentence, with the detail behind a fold, and a read mark you press when you have read it. Filters show what needs you, what is unread and what changed. Read rows are hidden, and a "Show" button in the bar brings them back. Your marks and notes help the session. They are never your approval.
 
 You approve in chat, in your own words. The engine records your message once, with the words it took as the decision, and every act the message holds:
 
@@ -73,6 +73,8 @@ You approve in chat, in your own words. The engine records your message once, wi
 | "Change N-3 to ..." | The session edits the promise and shows you the changed lines |
 
 **A yes must not hold a no.** The engine reads your whole message. When it holds a word such as "not", "redo", "wait" or "later", it approves nothing as a whole. Phrases such as "no problem" and "no changes needed" are no such words. A yes that also asks for a change is a no to the whole page, also "Yes, but redo N-1", and so is a yes with such a word or one put as a question: the session tells you which words it read as the change, makes it, shows you the page again and needs a new yes. If you meant no change, say "Approve it as it is." When the engine cannot take your message as a yes, the session asks you once more: answer with the approval alone, and send other wishes in a message of their own. The words are lists in `factory/policy.toml`, so you can add the ones you use. Words of refusal that you add count at once. A change that makes a yes easier counts once you asked for it, and `bf doctor` names a list that does not count yet.
+
+The gate page also has the buttons Approve and Reject at its end. The first press says what your answer covers, the second sends it, and the session says in the chat what it recorded. Whoever can edit the page can press them, so share it with nobody you would not let decide.
 
 A question approves nothing. A message from another session, an agent's report or the text of a hook is never your word. The gate page and `bf gate show` print the words the engine took as the decision, and the whole message.
 
@@ -199,7 +201,7 @@ Upgrade when no gate is open or waits for another round, and no verification is 
 
 **Two machines.** Upgrade every machine that works on the project before you go on. A yes that comes with a change is recorded as a no to the gate, and an older version does not know that record: there an older yes would still approve.
 
-**From 0.1.1 or older: words that were not recorded.** The engine up to 0.1.1 did not record what you typed while Claude was working, so a no or a wait of yours may be missing. After the upgrade a session looks once through its own talk since the last gate for a no or a wait of yours that came while it was working, and asks you if there is one. The engine does not bring such words back. Ask each session that was open before the upgrade to do this, and say again what still holds.
+**From 0.1.1 or older: words that were not recorded.** The engine up to 0.1.1 did not record what you typed while Claude was working, so a no or a wait of yours may be missing. After the upgrade a session looks once through its own talk since the last gate for a no or a wait of yours that came while it was working, and asks you if there is one. The engine does not bring such words back. It shows them to the session once, with the first prompt after the upgrade: the newest 20, long ones cut. It finds them only where Claude Code 2.1.181 or newer wrote the transcript, because an older one does not mark what you typed. Ask each session that was open before the upgrade to do this, and say again what still holds.
 
 **What goes stale.** In a project folder `.claude/` is part of the files that a verification saw, unless git ignores it. An install can change it. A run of the same version changes nothing. After an install that changes it, the last verification is no longer current, and a final gate that waits for your yes no longer counts.
 

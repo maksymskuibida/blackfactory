@@ -1,0 +1,6 @@
+# Strings of the group `unrecorded`: words of the human that an older engine did not record, shown once to the session.
+"unrecorded.head" = "These messages of the human were never recorded. Read them. If one of them takes something back or asks to wait, stop and ask. If one approves or answers something still open, ask them to say it again."
+"unrecorded.item" = "- {at}:"
+"unrecorded.no_time" = "time not known"
+"unrecorded.cut" = "[{n} characters of this message are left out here. Read them in the chat above.]"
+"unrecorded.others" = "Older messages that were never recorded either, not shown here: {n}. Look for them in the chat above."

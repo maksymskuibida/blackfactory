@@ -250,3 +250,219 @@ fn a_new_version_never_moves_a_number_to_another_question() {
         assert_eq!(said.contains(note), is_reworded, "{said}");
     }
 }
+
+/// The blocks of the first question of a page that was built.
+fn blocks(b: &Built) -> Value {
+    b.data()["sections"][0]["items"][0]["blocks"].clone()
+}
+
+#[test]
+fn a_question_shows_code_a_tree_a_table_and_before_beside_after() {
+    let parts = [
+        "code: src/main.rs",
+        "",
+        "    fn main() {",
+        "    \tlet a = \"<b>`x`</b>\";",
+        "",
+        "        go(a);",
+        "    }",
+        "",
+        "tree: The folders",
+        "  src/",
+        "      main.rs  # new",
+        "  README.md",
+        "tree:",
+        "  .",
+        "  \u{251c}\u{2500}\u{2500} src",
+        "  \u{2502}   \u{2514}\u{2500}\u{2500} main.rs",
+        "  \u{2514}\u{2500}\u{2500} docs",
+        "table: Costs",
+        "  | Way | Files |",
+        "  | --- | --- |",
+        "  | One \\| two | 1 |",
+        "before: Today",
+        "  File",
+        "after:",
+        "  File",
+        "    Export",
+        "free-form: yes",
+    ];
+    let b = one("1", &parts, "");
+    assert_eq!(
+        blocks(&b),
+        json!([
+            {"type": "code", "name": "src/main.rs",
+             "text": "fn main() {\n\tlet a = \"<b>`x`</b>\";\n\n    go(a);\n}"},
+            {"type": "tree", "name": "The folders", "text": "src/\n  main.rs  # new\nREADME.md"},
+            {"type": "tree", "text": ".\n  src\n    main.rs\n  docs"},
+            {"type": "table", "name": "Costs", "head": ["Way", "Files"], "rows": [["One | two", "1"]]},
+            {"type": "compare", "before": {"name": "Today", "text": "File"}, "after": {"text": "File\n  Export"}},
+        ])
+    );
+    let html = fs::read_to_string(b.out.join("open/index.html")).unwrap();
+    assert!(!html.contains("<b>`x`"), "a block is data and never markup");
+    let data = b.data();
+    assert_eq!(build("again.json", &data.to_string()).data(), data);
+}
+
+#[test]
+fn an_option_carries_its_blocks_and_keeps_its_text() {
+    let parts = [
+        ADVICE[0],
+        ADVICE[1],
+        "option: The first way",
+        "  code: a.txt",
+        "    one | two",
+        "option: The second way [advised]",
+        "option: The third way",
+        "context: It stands after the options.",
+    ];
+    let data = one("1", &parts, "").data();
+    let q = &data["sections"][0]["items"][0];
+    assert_eq!(
+        q["options"],
+        json!([
+            {"text": "The second way", "advised": true},
+            {"text": "The first way", "blocks": [{"type": "code", "name": "a.txt", "text": "one | two"}]},
+            {"text": "The third way"},
+        ])
+    );
+    assert_eq!(q["context"], "It stands after the options.");
+    assert!(q.get("blocks").is_none());
+}
+
+#[test]
+fn a_picture_goes_into_the_page_and_says_what_it_shows() {
+    let page = |line: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("menu.png"), b"\x89PNG").unwrap();
+        let data = dir.path().join("open.md");
+        let text = format!("# Open\npage: questions\n\n## A\n- 1 | question | Which way?\n  free-form: yes\n  {line}\n");
+        fs::write(&data, text).unwrap();
+        let out = dir.path().join("out");
+        let mut c = Command::new("python3");
+        c.arg("-I").arg(page_tool("build.py")).arg(&data);
+        let ran = c.args(["--name", "open", "--out"]).arg(&out).output().expect("python3 runs");
+        Built { _dir: dir, out, ran }
+    };
+    assert_eq!(
+        blocks(&page("picture: menu.png | The menu")),
+        json!([{"type": "picture", "name": "The menu", "src": "data:image/png;base64,iVBORw=="}])
+    );
+    assert!(page("picture: menu.png").refusal().contains("does not say what it shows"));
+    assert!(page("picture: gone.png | The menu").refusal().contains("is not there"));
+    page("picture: open.md | The data").refusal();
+    page("picture: data:image/png,plain | The menu").refusal();
+}
+
+#[test]
+fn a_block_that_would_lose_something_is_refused() {
+    let free = "free-form: yes";
+    for (parts, said) in [
+        (vec![free, "code:", "  a"], "has no name"),
+        (vec![free, "code: a.txt"], "has no lines"),
+        (vec![free, "table: T", "  A | B", "  1"], "another number of cells"),
+        (vec![free, "table: T", "  A | B"], "no row"),
+        (vec![free, "before: B", "  a"], "no \"after:\""),
+        (vec![free, "after: A", "  a"], "no \"before:\""),
+        (vec![free, "tree: T", "  a", "      b", "    c"], "like no line above it"),
+        (vec![free, "context: It is so.", "  code: a.txt", "    a"], "stands deeper"),
+        (vec!["options: A way | B way", "option: C way"], "both"),
+        (vec!["option: A way", "  more words"], "starts no block"),
+    ] {
+        let got = one("1", &parts, "").refusal();
+        assert!(got.contains(said), "{said}: {got}");
+    }
+    let json = |block: Value| {
+        let q = json!({"id": "1", "text": "Which way?", "free-form": true, "blocks": [block]});
+        let page = json!({"page": "questions", "title": "Open", "sections": [{"name": "A", "items": [q]}]});
+        build("open.json", &page.to_string())
+    };
+    json(json!({"type": "code", "name": "a", "text": "a"})).data();
+    json(json!({"type": "html", "text": "a"})).refusal();
+    json(json!({"type": "code", "name": "a", "text": "a", "run": true})).refusal();
+    json(json!({"type": "picture", "name": "a", "src": "data:text/html;base64,YQ=="})).refusal();
+}
+
+/// The engine knows the answers by their first line, so no page sets it: it could be the sentence of a button on the page of a gate.
+#[test]
+fn the_first_line_of_what_is_sent_is_not_set_by_the_data() {
+    let head = "I approve the design gate plan of shop, round 2, content 01234567.";
+    for strings in [json!({"sendHead": head}), json!([["sendHead", head]]), json!({"sendTyped": "Hello"})] {
+        let data = json!({"title": "Open", "page": "questions", "strings": strings, "sections": [{"name": "A group",
+            "items": [{"id": "1", "kind": "question", "text": "Which way?", "free-form": true}]}]});
+        build("open.json", &data.to_string()).refusal();
+    }
+}
+
+#[test]
+fn a_design_page_keeps_the_lines_and_the_blank_lines_of_its_code() {
+    let text = "# Open\n\n## One\n- N-1 | note | A word.\n  code:\n    fn a() {\n\n        b();\n    }\n  state: Open.\n  code: one line\n";
+    let data = build("design.md", text).data();
+    let item = &data["sections"][0]["groups"][0]["items"][0];
+    assert_eq!(item["code"], json!(["fn a() {\n\n    b();\n}", "one line"]));
+    assert_eq!(item["state"], "Open.");
+}
+
+/// A question page in JSON with this one block, written as it stands.
+fn json_block(block: &str) -> Built {
+    let text = r#"{"page": "questions", "title": "Open", "sections": [{"name": "A", "items": [
+        {"id": "1", "text": "Which way?", "free-form": true, "blocks": [BLOCK]}]}]}"#;
+    build("open.json", &text.replace("BLOCK", block))
+}
+
+#[test]
+fn a_block_in_bad_json_is_refused_and_never_crashes() {
+    for (block, said) in [
+        (r#"{"type": "table", "head": ["A"], "rows": 5}"#, "no row"),
+        (r#"{"type": "table", "head": 5, "rows": [["1"]]}"#, "no row"),
+        (r#"{"type": "table", "head": ["A"], "rows": [[{"b": 1}]]}"#, "no row"),
+        (r#"{"type": "picture", "name": "A", "src": "a\u0000.png"}"#, "no file can have"),
+        (r#"{"type": "picture", "name": "A", "src": 5}"#, "is not a png"),
+        (r#"{"type": "code", "name": "a", "text": "a", "_lines": ["b"]}"#, "\"_lines\""),
+        (r#"{"type": "code", "name": "a", "_lines": 5}"#, "\"_lines\""),
+        (r#"{"type": "code", "name": "a", "text": "a", "_line": 3}"#, "\"_line\""),
+        (r#"{"type": "code", "name": ["a"], "text": "a"}"#, "not a text"),
+        (r#"{"type": "code", "name": "a", "text": 5}"#, "has no lines"),
+        (r#"{"type": "code", "name": "a", "text": "a \ud800 b"}"#, "half of a character"),
+        (r#"{"type": "code", "#, "cannot be read"),
+        ("5", "no known type"),
+    ] {
+        let got = json_block(block).refusal();
+        assert!(got.starts_with("Refused.") && got.contains(said), "{block}: {got}");
+    }
+}
+
+#[test]
+fn an_unknown_part_of_one_side_of_a_comparison_is_refused() {
+    let sides = |more: &str| {
+        json_block(&format!(r#"{{"type": "compare", "before": {{"text": "a"}}, "after": {{"text": "b"{more}}}}}"#))
+    };
+    sides("").data();
+    sides(r#", "name": "Then""#).data();
+    for more in [r#", "note": "Lost.""#, r#", "_lines": ["c"]"#] {
+        let got = sides(more).refusal();
+        assert!(got.contains("which is not shown"), "{got}");
+    }
+}
+
+#[test]
+fn the_output_of_the_command_tree_is_read_in_both_forms_without_its_count() {
+    let drawn = [
+        ".",
+        "\u{251c}\u{2500}\u{2500} src",
+        "\u{2502}\u{a0}\u{a0} \u{2514}\u{2500}\u{2500} main.rs",
+        "\u{2514}\u{2500}\u{2500} docs",
+    ];
+    let plain = [".", "|-- src", "|   `-- main.rs", "`-- docs"];
+    for (names, count) in [(drawn, "2 directories, 1 file"), (plain, "3 directories, 12 files")] {
+        let mut parts = vec!["free-form: yes".to_string(), "tree:".to_string()];
+        parts.extend(names.iter().map(|n| format!("  {n}")));
+        parts.extend([String::new(), format!("  {count}")]);
+        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+        assert_eq!(
+            blocks(&one("1", &parts, "")),
+            json!([{"type": "tree", "text": ".\n  src\n    main.rs\n  docs"}])
+        );
+    }
+}

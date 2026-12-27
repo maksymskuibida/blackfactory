@@ -7,7 +7,8 @@
    note) stays until you press anywhere outside it.
    Marks are stored with the artifact: collection "marks", one document per item, named by the item id. A mark keeps the
    hash of the text it was made on, so an item whose text changed comes back as unread and an old judgement is shown as
-   old. Without the store the marks stay in this browser and are sent when the store answers on a later visit. */
+   old. Without the store the marks stay in this browser and are sent when the store answers on a later visit.
+   The page of a gate has Approve and Reject at its end, which send the reader's word to Claude. */
 {
   const D = JSON.parse(document.getElementById('dp-data').textContent);
   const STR = D.strings || {};
@@ -362,7 +363,7 @@
     }).join('');
     const g = $('#dp-gate');
     g.innerHTML = lbl('gateLabel') + '<p class="d-gq">' + rich(D.gate || '') + '</p><ul class="d-tally">' + ['read', 'approve', 'answers', 'not', 'notes'].map(k => '<li data-t="' + k + '" hidden></li>').join('') + '</ul>' +
-      ['gateHow', 'gateMarks'].map(k => T(k) ? '<p class="d-gh">' + esc(T(k)) + '</p>' : '').join('');
+      (D.press ? pressHtml() : '') + [D.press ? 'pressHow' : 'gateHow', 'gateMarks'].map(k => T(k) ? '<p class="d-gh">' + esc(T(k)) + '</p>' : '').join('');
     g.hidden = !D.gate;
   }
 
@@ -525,6 +526,75 @@
     ta.addEventListener('blur', () => { clearTimeout(t); if (unsaved) { unsaved = false; save(); } paintRow(r); });
   }
 
+  /* ---------------------------------------------------------------- Approve and Reject, on the page of a gate that is open
+     The engine wrote both sentences for this one page, and takes them only while it is the newest page of the gate. A first press
+     says what it does, and a second one sends. The answers on this page that were not sent yet go first, as a message of their
+     own, so that a "no" in one of them is about its own line and not about the gate. */
+  const PRESS = D.press, SENT = KEY + '-sent';
+  const sentHere = () => { try { const v = JSON.parse(localStorage.getItem(SENT) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
+  const keepSent = v => { try { localStorage.setItem(SENT, JSON.stringify(Object.assign(sentHere(), v))); } catch (e) {} };
+  function pressHtml() {
+    const b = (what, word, cls) => '<button type="button" class="btn' + cls + '" data-press="' + what + '">' + esc(T(word)) + '</button>';
+    return '<div class="d-press" role="group" aria-label="' + esc(T('pressLabel')) + '"><div class="d-press-acts" id="dp-press-1">' + b('approve', 'pressApprove', ' primary') + b('reject', 'pressReject', '') + '</div>' +
+      '<div class="d-press-ask" id="dp-press-2" hidden><p id="dp-press-says" tabindex="-1"></p>' +
+      '<div class="d-jd-note" id="dp-press-n"><label class="d-lbl" for="dp-press-note">' + esc(T('pressNoteLabel')) + '</label><textarea id="dp-press-note" rows="3"></textarea></div>' +
+      '<div class="d-press-acts"><button type="button" class="btn primary" data-press="send"></button>' + b('back', 'pressBack', '') + '</div></div>' +
+      '<p class="d-press-state" id="dp-press-state" role="status"></p>' +
+      '<div class="d-jd-note" id="dp-press-hand" hidden><label class="d-lbl" for="dp-press-copy">' + esc(T('pressCopy')) + '</label><textarea id="dp-press-copy" rows="3" readonly></textarea></div></div>';
+  }
+  /* `Q-1: B, A week of history | typed: fine`, or `N-2: Not like this (Wrong) | typed: too small`, for each item with an answer, a
+     Not like this or a note on the text as it is now */
+  function answers() {
+    return ITEMS.map(it => {
+      const { clean } = bfSend, id = it.id, m = M[id] || {}, a = answerOf(id), p = pickOf(id), o = (it.options || []).find(x => x.key === a), flat = s => clean(s).trim().replace(/\s*\n\s*/g, ' ');
+      const said = [o ? o.key.toUpperCase() + ', ' + flat(o.text.replace(/`/g, '')) : a === 'other' ? T('otherOption') : '', p.value === 'not' ? T('notLike') + (p.why.length ? ' (' + p.why.join(', ') + ')' : '') : ''].filter(Boolean).join('; ').replace(/\|/g, '/');
+      const note = !m.note_h || m.note_h === it.h ? flat(noteOf(id)) : '', start = id + ': ' + said;
+      return said || note ? { id, text: start + (note ? (said ? ' | ' : '') + T('sendTyped') + note : ''), picked: said ? start.length : 0 } : null;
+    }).filter(Boolean);
+  }
+  const unsent = () => { const was = sentHere().lines || []; return answers().filter(l => !was.includes(l.text)); };
+  function wirePress() {
+    const post = bfSend.to(() => $('#dp-title')), ask = $('#dp-press-2'), first = $('#dp-press-1'), send = $('[data-press="send"]'), note = $('#dp-press-note');
+    let what = '', busy = false;
+    const state = (text, hand) => { $('#dp-press-state').textContent = text; $('#dp-press-hand').hidden = !hand; if (hand) $('#dp-press-copy').value = hand; };
+    const last = () => { const l = sentHere(); return l.content === PRESS.content && (l.what === 'approve' || l.what === 'reject') ? T(l.what === 'approve' ? 'pressWasApproved' : 'pressWasRejected') : ''; };
+    const sentence = () => {
+      const text = what === 'reject' ? bfSend.clean(note.value).trim() : '';
+      return PRESS[what] + (text ? bfSend.cut('\n' + PRESS.note + ' ' + text, bfSend.HOLDS - bfSend.size8(PRESS[what])) : '');
+    };
+    /* one line on what the yes covers, and what stands against it on this page */
+    const covers = () => {
+      const open = ITEMS.filter(it => (it.options || []).length && !answerOf(it.id)).length, not = ITEMS.filter(it => pickOf(it.id).value === 'not').length, go = unsent().length;
+      return [what === 'approve' ? N('pressCovers', PRESS.promises, { gate: PRESS.gate }) + ' ' + N('pressOpen', open) : T('pressRejects', { gate: PRESS.gate }), what === 'approve' && not ? N('pressNot', not) : '', go ? N('pressAnswers', go) : '', what === 'approve' ? T('pressRule') : ''].filter(Boolean).join(' ');
+    };
+    const show = w => {
+      what = w; first.hidden = !!w; ask.hidden = !w; if (!w) return;
+      $('#dp-press-says').textContent = covers(); $('#dp-press-n').hidden = w !== 'reject';
+      send.textContent = T(w === 'approve' ? 'pressSendYes' : 'pressSendNo'); state('');
+      (w === 'reject' ? note : $('#dp-press-says')).focus();
+    };
+    async function go() {
+      if (busy || !what) return;
+      const w = what, says = sentence(), lines = unsent(), before = lines.length ? bfSend.messages(lines, T) : [];
+      busy = true; send.setAttribute('aria-disabled', 'true'); state(T('pressSending'));
+      const { sent, code, sure } = await post.send(before.concat(says));
+      if (sent >= before.length && lines.length) keepSent({ lines: (sentHere().lines || []).concat(lines.map(l => l.text)) });
+      if (sent > before.length) { keepSent({ content: PRESS.content, what: w }); show(''); state(T(w === 'approve' ? 'pressSentYes' : 'pressSentNo')); first.querySelector('button').focus({ preventScroll: true }); }
+      else state([T(sure ? 'pressFailed' : 'pressUnsure'), sent && before.length ? T('pressPart') : '', T('press_' + code)].filter(Boolean).join(' '), says);
+      busy = false; send.removeAttribute('aria-disabled');
+    }
+    /* a held key or a second click of a double click is no second press */
+    const box = $('.d-press'); let at = 0;
+    box.addEventListener('keydown', e => { if (e.repeat && e.target.closest('button')) e.preventDefault(); });
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-press]'); if (!b) return;
+      const k = b.dataset.press; if (k === 'send') { if (Date.now() - at > 500) go(); return; }
+      if (busy) return;
+      at = Date.now(); if (k === 'back') { show(''); state(last()); first.querySelector('button').focus(); } else show(k);
+    });
+    state(last());
+  }
+
   /* ---------------------------------------------------------------- jumps */
   function goTo(dom) {
     const el = document.getElementById(dom); if (!el) return;
@@ -565,7 +635,7 @@
 
   /* ---------------------------------------------------------------- start */
   head(); changes(); sections(); tips($('#app'));
-  rows = $$('[data-item]'); rows.forEach(wire);
+  rows = $$('[data-item]'); rows.forEach(wire); if (PRESS) wirePress();
   loadUnsent(); paint(); route();
   function local() {
     if (mode !== 'loading') return;

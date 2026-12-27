@@ -832,6 +832,11 @@ const REST_AT_LEAST: usize = 78;
 /// One that is not in its file any more fails the test.
 const DATA: &[(&str, &[&str], &str)] = &[
     (
+        "context/caller/origin/typed.rs",
+        &["[Request interrupted by user"],
+        "what Claude Code writes into its transcript, compared with and never shown",
+    ),
+    (
         "around/notices.rs",
         &[".venv"],
         "the folder a tool makes when its command names none",

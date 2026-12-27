@@ -584,6 +584,18 @@ pub(crate) fn waiting_names(p: &Project) -> Vec<String> {
         .collect()
 }
 
+/// The messages that wait in the spool, for whichever log, each as its event will read.
+pub(crate) fn waiting_messages(p: &Project) -> Vec<Value> {
+    let all = sealed_entries(p).into_iter();
+    all.map(|v| {
+        let mut e = v["data"].clone();
+        e["kind"] = v["kind"].clone();
+        e["at"] = v["at"].clone();
+        e
+    })
+    .collect()
+}
+
 /// The messages still in the spool for the log of `p` (the intent's, or the workspace log for a project
 /// with no intent in hand), each as its event will read: the kind and the fields.
 /// A message the log already holds (a drain stopped before it removed its file) is left out.

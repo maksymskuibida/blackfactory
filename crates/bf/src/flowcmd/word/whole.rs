@@ -3,6 +3,7 @@
 use super::acts::left_out_of;
 use super::asked::Asked;
 use super::names::{ids_ever, Names};
+use super::press::{self, press_in};
 use super::refusals::{refuse_other_names, refuse_part_only, refuse_refusing, refuse_unnamed};
 use super::{record, WordIn};
 use crate::flow::decide::{Act, GateInfo, NoWhy, Standing};
@@ -153,8 +154,22 @@ pub(super) fn refuse_no_to_gate(cx: &mut Cx, w: &WordIn) -> R<()> {
     let Ok(m) = asked.message(cx, &alone) else {
         return Ok(());
     };
+    // Whether it is a press on the page that is open is judged first, and with a yes again on the message that is taken.
     let all_ids = ids_ever(&asked.g, &asked.before, &asked.others);
     let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
+    let human = &cx.project().policy.human;
+    press::judge(&m, w, &asked.lines, (&all_ids, &names), human)?;
+    match press_in(&m, &asked.lines) {
+        Some(press) if press.approves => return Ok(()),
+        Some(_) => {
+            let done = record(cx, &of(NoWhy::HeldBack))?;
+            let no = from_key("flowcmd.press.rejected", &[("name", gate)]);
+            return Err(refused_beside(no, &done.closed));
+        }
+        // Done on a question page answers no gate, so a "no" in it is none to this one either.
+        None if m.by_done => return Err(from_key("decisions.turn.sent_with_done", &[])),
+        None => {}
+    }
     let half = half_of(w);
     let human = cx.project().policy.human.clone();
     let reader = asked.reader(&all_ids, &names, &human);

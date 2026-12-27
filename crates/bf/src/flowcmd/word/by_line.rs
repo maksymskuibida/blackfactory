@@ -60,6 +60,24 @@ pub(super) struct ByLine<'a> {
     human: &'a HumanPol,
 }
 
+/// Whether the no in a line that answers one question or entry is about more than that one.
+pub(super) fn speaks_for_more(line: &str, is_last: bool, has_no: &dyn Fn(&str) -> bool) -> bool {
+    match line.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+        true => about::is_beyond_point(line, false, is_last, has_no),
+        false => about::is_beyond_entry(line, is_last, has_no),
+    }
+}
+
+/// What stands behind the number of a question.
+pub(super) fn answer_in(line: &str) -> &str {
+    lines::answer_of(line).1
+}
+
+/// A line from the number of its question on: "2: B" of "Question 2: B". None when it starts with no such number.
+pub(super) fn question_in(line: &str) -> Option<&str> {
+    lines::is_question(line).then(|| line.trim_start_matches(|c: char| !c.is_ascii_digit()))
+}
+
 /// The quoted words without the question that ends them, where a line above it answers something. The message is still read as it
 /// stands, with the question in it: only the check that an approval is no question looks at the quote alone.
 pub(super) fn before_question(quote: &str) -> Option<String> {

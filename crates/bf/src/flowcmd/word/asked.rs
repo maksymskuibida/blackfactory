@@ -62,6 +62,12 @@ pub(super) struct Message {
     pub(super) about: String,
     pub(super) picked: bool,
     pub(super) session: String,
+    /// It was sent with Done from a question page. `text` is then the answers alone.
+    pub(super) by_done: bool,
+    /// The lines around the answers that the engine does not know as the app's.
+    pub(super) new_lines: Vec<String>,
+    /// It is a press on a button of the page of a gate.
+    pub(super) is_press: bool,
 }
 
 impl Message {
@@ -143,6 +149,10 @@ impl Asked {
                 same_wait,
                 settles: settles(acts),
                 reads_refusal: agrees(acts) || is_no,
+                is_gate: acts.iter().any(|a| matches!(a, Act::ApproveGate { .. })),
+                takes_press: acts
+                    .iter()
+                    .any(|a| matches!(a, Act::ApproveGate { .. } | Act::TurnDown { .. })),
                 ..Judging::default()
             };
             let (kind, what) = (decide_of(acts), Kind::Gate);
@@ -172,12 +182,17 @@ impl Asked {
             }
         };
         let answered = st.turns.iter().find(|x| x.seq == turn);
+        let picked = answered.is_some_and(|x| x.picked);
+        let by_done = answered.is_some_and(|x| x.by_done());
         Ok(Message {
             turn,
             text,
+            by_done,
+            is_press: answered.is_some_and(|x| x.is_press()),
+            new_lines: answered.map(|x| x.new_lines()).unwrap_or_default(),
             question: answered.map(|x| x.asked.clone()).unwrap_or_default(),
             about: answered.map(|x| x.about()).unwrap_or_default(),
-            picked: answered.is_some_and(|x| x.picked),
+            picked,
             session: answered.map(|x| x.session.clone()).unwrap_or_default(),
         })
     }
@@ -291,6 +306,10 @@ impl Asked {
         all_ids: &BTreeSet<String>,
         names: &Names,
     ) -> R<()> {
+        // The whole sentence of the button is known, and held against the page that is open, so no word of it is read.
+        if m.is_press {
+            return Ok(());
+        }
         let waiting = self.waiting();
         let no = Declined::of(cx, w, &self.before, m.said_there(&self.lines))?;
         // The yes to this gate beside a no to another is judged by the words on this one. What else the command takes from
