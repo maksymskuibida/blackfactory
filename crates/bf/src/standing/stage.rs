@@ -14,6 +14,8 @@ pub struct Derived {
     pub state: State,
     /// The kinds of what it waits for, from its own state.
     pub waits: Vec<String>,
+    /// The page of the approved final gate held no promise.
+    pub nothing_checked: bool,
 }
 
 /// Derive the state of the intent `space`/`name` from its log, its records and the lines without a seal.
@@ -31,6 +33,7 @@ fn derive_at_cx(cx: &mut Cx) -> R<Derived> {
         return Ok(Derived {
             state: State::Old,
             waits: Vec::new(),
+            nothing_checked: false,
         });
     }
     // One record that does not read must not take the whole list away. The log alone still says how far the intent is,
@@ -64,5 +67,6 @@ fn derive_at_cx(cx: &mut Cx) -> R<Derived> {
             State::Design
         },
         waits,
+        nothing_checked: now.final_of_nothing().is_some(),
     })
 }

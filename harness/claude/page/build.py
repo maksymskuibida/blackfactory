@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Design pages: one template and one data file make a page.
+"""Design pages and question pages: one template and one data file make a page.
 
-usage: python3 build.py DATA [--name NAME] [--out DIR]
+usage: python3 build.py DATA [--name NAME] [--out DIR] [--new-history]
 
   DATA   the data file: text in the format below, or the same content as JSON (a name ending in .json)
   NAME   the folder of the page under DIR (default: made from the title)
@@ -63,6 +63,52 @@ own: the first line of each is the name of the fold. A long text that many items
 and its lines. A fold then is {"name", "of": the name of the text, "marks": the lines it is about, "shown": the lines to show}, with
 lines as `1, 4-6`, counted from 1; without numbers it shows all. With "open": true it stands open, with its name above it. The engine writes the file and runs `python3 build.py FILE.json --name NAME --out DIR`; the page is then
 DIR/NAME/index.html.
+
+What the reader judges stands on the page and is not only named (.claude/rules/factory.md, "Show the thing").
+On a design page a tree, code or before and after goes in `code:`, and a picture in `picture:`.
+`fold` drops indentation: it is for prose and plain lists, and works only through the engine's records or the JSON form.
+A question page has text only and drops indentation.
+
+A question page has the head line `page: questions` (in JSON "page": "questions"). Each answer is
+stored in the page's database as it is made, one document for each question in the collection picks, and Done sends them all to Claude as a
+comment on the page. The published page needs the capabilities {"db": {}, "comments": {}}. Where sending is not possible, it offers a copy:
+
+  # Three open questions
+  page: questions
+  version: 1
+  intro: One or two sentences under the title.
+
+  ## The history
+  note: One line under the heading.
+
+  - 1 | question | How long is the history kept?
+    context: What the reader has to know. Each deeper line is a paragraph of its own.
+    now: What the records follow today.
+    advice: What you advise.
+    reason: Why you advise it.
+    options: A week of history [advised] | A month of history
+    about: D-12
+  - 2 | question | What is the export called?
+    context: The name stands in the menu.
+    now: It has no name.
+    free-form: yes
+
+  ## Glossary
+  - D-12 | decision | The history is kept for a week.
+
+Each `##` is a group. The id of a question is its plain number, unique on the page. Answers are kept under that number, and in
+the reader's browser under NAME too, so keep both in the next version. DIR/NAME/history.json holds the numbers of every version: with it the build refuses
+a question that got another number, and a number that stood for another question. A question that changed its text or its options opens
+again on the page, with the earlier answer beside it. Without that file a version above 1 is refused. `--new-history` starts the numbers
+afresh, for a draft that nobody has seen or when the file is lost. A question has options with one marked `[advised]`, which the page puts first, or it says
+`free-form: yes`. The page letters the options and adds Other by itself. `about:` names the records a question is about, split by commas.
+Refused: options whose advice has no reason, no options without `free-form: yes`, and a question about a gate.
+
+The glossary gives each id in the texts a tooltip, "Decision D-12: The history is kept for a week." In the text form it is the section
+`## Glossary` of a question page: `- ID | kind | title`, with `label: Word` when the kind with a capital is not the word to show, and `run: old` for an
+id of an earlier run. In the JSON of a question page it is a key at the top, and `also` holds other things of the same id:
+  "glossary": {"contract": "glossary/1", "ids": {"D-12": {"kind": "decision", "label": "Decision", "title": "...",
+                                                          "also": [{"kind": "decision", "label": "Decision", "title": "...", "run": "old"}]}}}
 """
 import argparse
 import base64
@@ -82,6 +128,12 @@ HEAD = ('version', 'date', 'author', 'source', 'intro', 'gate-question', 'approv
 # A mark is stored in a document named after the item, so an id may only hold what a document name may hold.
 ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.~:@+-]{0,79}$')
 PICK = re.compile(r'\s*\[(?:my )?pick\]\s*', re.I)
+# The parts of a question on a question page, and the kind of a glossary entry that a question page must not ask about.
+QUESTION = ('context', 'now', 'advice', 'reason', 'about', 'free-form')
+GATE = 'gate'
+CONTRACT = 'glossary/1'
+ADVISED = re.compile(r'\s*\[(?:advised|(?:my )?pick)\]\s*', re.I)
+NUMBER = re.compile(r'^[1-9][0-9]{0,3}$')
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml'}
 SKELETON = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>'
             ':root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}'
@@ -100,7 +152,7 @@ def refuse(what, why, fix, line=None):
 # ---------------------------------------------------------------- the text form
 def parse_text(src, path):
     """The text form: a title, head lines, sections, groups and items. The format is in the header of this file."""
-    d = {'title': '', 'head': {}, 'facts': [], 'changes': [], 'strings': {}, 'fact_labels': {}, 'sections': []}
+    d = {'_text': True, 'title': '', 'head': {}, 'facts': [], 'changes': [], 'strings': {}, 'fact_labels': {}, 'sections': []}
     ignored = []
     alike = {}             # a fact word that looks like a part word, and the first item that uses it
     sec = grp = item = None
@@ -159,6 +211,8 @@ def parse_text(src, path):
                 d['strings'][key[7:]] = val
             elif low.startswith('fact.'):
                 d['fact_labels'][low[5:]] = val
+            elif low == 'page' and val.lower() in ('question', 'questions'):
+                d['page'] = 'questions'
             elif low in HEAD:
                 d['head'][low] = val
             else:
@@ -218,21 +272,22 @@ def parse_text(src, path):
                    'Start it with one of: ' + ', '.join(a + ':' for a in ATTRS) + ', or with a short word of your own for a fact shown on the item, such as "when: Friday". '
                    'To go on with the part above, indent the line deeper than that part.', n)
         name, val = m.group(1), m.group(2).strip()
-        if name not in ATTRS:
+        asked = QUESTION if d.get('page') == 'questions' else ()
+        if name not in ATTRS and name not in asked:
             # any other word is a fact: a short label and value shown on the face of the item
             if not val:
                 refuse(f'The line "{name}:" under item {item["id"]} has no text.', 'A fact is a word and what it says.', f'Write the text after "{name}:", or remove the line.', n)
             if any(f['k'] == name for f in item.get('facts', [])):
                 refuse(f'Item {item["id"]} has two "{name}:" lines.', 'An item takes one of each.', 'Join them, or indent the second deeper to continue the first.', n)
             item.setdefault('facts', []).append({'k': name, 'value': val})
-            if name not in d['fact_labels'] and name not in alike:
+            if not asked and name not in d['fact_labels'] and name not in alike:
                 near = next((a for a in ATTRS + ('note',) if difflib.SequenceMatcher(None, name, a).ratio() >= 0.75), None)
                 if near:
                     alike[name] = (item['id'], near)
             attr = ('fact', indent)
             blanks = 0
             continue
-        if name in ONCE and name in item:
+        if name in ONCE + asked and name in item:
             refuse(f'Item {item["id"]} has two "{name}:" lines.', 'An item takes one of each.', 'Join them, or indent the second deeper to continue the first.', n)
         if name == 'code':
             item.setdefault('code', []).append({'text': val})
@@ -470,13 +525,28 @@ def snapshot(data):
     return {'version': data['version'], 'date': data.get('date', ''), 'changes': data.get('changes', []), 'items': items}
 
 
+def history_in(hist_file, page):
+    try:
+        hist = json.loads(hist_file.read_text(encoding='utf-8'))
+        whole = isinstance(hist, dict) and (isinstance(hist.get('numbers'), dict) and isinstance(hist.get('now'), list) and isinstance(hist.get('version'), int)
+                                            if hist.get('page') == 'questions' else isinstance(hist.get('versions'), list))
+    except ValueError:
+        whole = False
+    if not whole:
+        refuse(f'The history of this page is damaged: {hist_file}', 'It is the only memory of what earlier versions said.',
+               'Put back a good copy of it. When there is none, ' + ('build with --new-history.' if page == 'questions' else 'remove it to start the history again.'))
+    if hist.get('page', 'design') != page:
+        refuse(f'The folder of this page holds a page of the other sort: {hist_file.parent}', 'A design page and a question page keep different histories.', 'Pass another --name.')
+    return hist
+
+
 def with_history(data, hist_file):
     """Marks on every item the version that brought its present content, keeps what it said before, and lists what each
     version changed. The history file is the only memory of earlier versions: without it nothing is marked as changed,
     while the read marks still work, because they compare what the reader read with what the item says now."""
     hist = {'versions': []}
     if hist_file.is_file():
-        hist = json.loads(hist_file.read_text(encoding='utf-8'))
+        hist = history_in(hist_file, 'design')
     vs = [v for v in hist.get('versions', []) if v['version'] != data['version']]
     same = next((v for v in hist.get('versions', []) if v['version'] == data['version']), None)
     if vs and vs[-1]['version'] > data['version']:
@@ -547,11 +617,291 @@ def warn_wording(data):
         print(f'note: {len(long)} items have a sentence over 260 characters ({", ".join(long[:8])}); detail belongs behind "more:"')
 
 
+def name_of(d, opt, title):
+    name = opt.get('name') or (d.get('head', {}).get('name') if isinstance(d.get('head'), dict) else None) or d.get('name') or d.get('key') or slug_of(title)
+    if not re.match(r'^[a-z0-9][a-z0-9-]{0,60}$', name):
+        refuse(f'The page name "{name}" is not made of small letters, digits and hyphens.', 'It names a folder and the place where the browser keeps your theme.', 'Pass --name with such a name.')
+    return name
+
+
+def words_of(strings, own, file):
+    unknown = sorted(k for k in own if k not in strings)
+    if unknown:
+        refuse(f'The data sets words the template does not have: {", ".join(unknown)}', 'A word that no part of the page uses would never show.',
+               f'Use the names of template/{file}.')
+    return {**strings, **own}
+
+
+def page_of(data, shell, styles, scripts):
+    css, js = ('\n'.join((TEMPLATE / f).read_text(encoding='utf-8') for f in files) for files in (styles, scripts))
+    for files, text, bad in ((styles, css, '</style'), (scripts, js, '</script')):
+        if bad in text.lower():
+            refuse(f'template/{" or ".join(files)} holds the text {bad}.', 'It would end that part of the page early.', 'Write it another way.')
+    page = (TEMPLATE / shell).read_text(encoding='utf-8')
+    page = fill(page, 'CSS', css)
+    page = fill(page, 'JS', js)
+    page = fill(page, 'TITLE', esc(data['title']))
+    page = fill(page, 'SEARCH', esc(data['strings'].get('search', '')))
+    return fill(page, 'DATA', json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c'))
+
+
+# ---------------------------------------------------------------- the glossary: what an id is, for its tooltip
+def one_line(v):
+    return ' '.join(str(v if v is not None else '').split())
+
+
+def entry_of(iid, e, line=None):
+    e = e if isinstance(e, dict) else {}
+    kind, title = one_line(e.get('kind')), one_line(e.get('title'))
+    if not kind or not title:
+        refuse(f'The glossary entry {iid} has no kind or no title.', 'The tooltip of an id says its kind and its title.', 'Give both: "- ID | kind | title", or "kind" and "title" in JSON.', line)
+    o = {'kind': kind, 'label': one_line(e.get('label')) or kind[0].upper() + kind[1:], 'title': title}
+    if one_line(e.get('run')):
+        o['run'] = one_line(e['run'])
+    return o
+
+
+def glossary_of(g):
+    """The ids of a glossary in the shape `glossary/1`, checked. Only a question page carries one so far."""
+    if not g:
+        return {}
+    if not isinstance(g, dict) or g.get('contract') != CONTRACT or not isinstance(g.get('ids'), dict):
+        refuse('The glossary is not in the shape this tool reads.', 'A glossary read the wrong way would give an id a wrong tooltip.',
+               f'Write {{"contract": "{CONTRACT}", "ids": {{"D-12": {{"kind": "decision", "label": "Decision", "title": "..."}}}}}}.')
+    out = {}
+    for iid, e in g['ids'].items():
+        if not ID.match(iid):
+            refuse(f'The glossary holds "{iid}", which is no id.', 'An id is found in a text by its exact letters.', 'An id holds letters, digits and _ - . ~ : @ +, at most 80.')
+        out[iid] = entry_of(iid, e)
+        also = [entry_of(iid, x) for x in (e.get('also') or [])]
+        if also:
+            out[iid]['also'] = also
+    return out
+
+
+def glossary_section(section):
+    """The section `## Glossary` of the text form, as the same content in JSON. An id written twice is one id of two things."""
+    ids = {}
+    for it in (it for g in section['groups'] for it in g['items']):
+        facts = {f['k']: f['value'] for f in it.get('facts', [])}
+        odd = sorted((set(facts) - {'label', 'run'}) | {k for k in it if k in ATTRS + QUESTION})
+        if odd:
+            refuse(f'The glossary entry {it["id"]} has the part "{odd[0]}:".', 'A tooltip shows a label, an id and a title.', 'Keep only "label:" and "run:" under an entry.', it['_line'])
+        e = entry_of(it['id'], {'kind': it['kind'], 'title': it['text'], **facts}, it['_line'])
+        if it['id'] in ids:
+            ids[it['id']].setdefault('also', []).append(e)
+        else:
+            ids[it['id']] = e
+    return {'contract': CONTRACT, 'ids': ids}
+
+
+# ---------------------------------------------------------------- a question page
+def same_question(a, b):
+    """Whether b can be a rewording of a: a word of four letters or more is left of it, or its options are the same."""
+    asks = {'what', 'which', 'when', 'where', 'does', 'should', 'have', 'will', 'with', 'this', 'that'}
+    words = lambda q: set(re.findall(r'\w{4,}', q['text'].lower())) - asks
+    return a['text'] == b['text'] or bool(words(a) & words(b)) or bool(a['options']) and sorted(a['options']) == sorted(b['options'])
+
+
+def numbers_kept(data, hist_file, afresh):
+    """The numbers of every build of this page, with this one in it. Refuses a number that moved to another question, because the
+    reader's answers go by number."""
+    version, now = data['version'], {q['id']: {'text': q['text'], 'options': [x['text'] for x in q.get('options', [])]} for g in data['sections'] for q in g['items']}
+    if afresh:
+        hist = {'version': 1, 'numbers': {}, 'now': []}
+    elif hist_file.is_file():
+        hist = history_in(hist_file, 'questions')
+    elif version > 1:
+        refuse(f'The data says version {version}, and the history of the earlier ones is not there: {hist_file}', 'Without it nobody can see that a number stood for another question.',
+               'Put the file back, or build with the --name and --out of the version before. When it is lost, compare the numbers with the page yourself and add --new-history.')
+    else:
+        hist = {'version': 1, 'numbers': {}, 'now': []}
+    if hist['version'] > version:
+        refuse(f'The data says version {version}, and version {hist["version"]} was built before.', 'The reader would take an older page for the newest.', f'Give the data a version above {hist["version"]}.')
+    was = hist['numbers']
+    number = {q['text']: n for n, q in was.items()}
+    draft = ' For a draft that nobody has seen, add --new-history.'
+    for n, q in now.items():
+        old = number.get(q['text'])
+        if old and old != n and was.get(n, {}).get('text') != q['text']:
+            refuse(f'Question {n} had the number {old} before.', 'The reader\'s answers go by number, so this one would lose its answer.', f'Give it the number {old} again.{draft}')
+        if n in was and not (same_question(was[n], q) if n in hist['now'] else was[n]['text'] == q['text']):
+            refuse(f'The number {n} stood for another question before: "{was[n]["text"]}"', 'An answer to that one would stand beside this one, and in the chat one number would mean two questions.',
+                   f'Give the new question a number not used before, such as {max(map(int, [*was, *now])) + 1}.{draft}')
+    for n, q in now.items():
+        if n in was and was[n]['text'] != q['text']:
+            print(f'note: question {n} was reworded, was: "{was[n]["text"]}"')
+    if hist['version'] == version and hist['now'] and {n: was.get(n) for n in hist['now']} != now:
+        print(f'note: version {version} was built before with other questions. If the reader has seen that page, raise the version.')
+    return {'page': 'questions', 'version': version, 'numbers': {**was, **now}, 'now': list(now)}
+
+
+def build_questions(d, opt, afresh=False):
+    head = d.get('head') if isinstance(d.get('head'), dict) else {}
+    title = str(d.get('title') or '').strip()
+    if not title:
+        refuse('The data has no title.', 'The title names the page and the artifact.', 'Start the text form with "# Title", or give "title" in the JSON form.')
+    version = str(d.get('version', head.get('version', 1))).strip()
+    if not NUMBER.match(version):
+        refuse(f'The version is not a whole number above 0: "{version}"', 'The page shows which version the reader has open.', 'Write "version: 2".')
+    data = {'page': 'questions', 'title': title, 'version': int(version), 'key': name_of(d, opt, title)}
+    data['intro'] = str(d.get('intro', head.get('intro', ''))).strip()
+    given = {f.get('k'): f.get('value', '') for f in d.get('facts', []) if f.get('k')}
+    facts = [{'k': k, 'label': '', 'value': str(d.get(k, head.get(k, given.get(k, '')))).strip()} for k in ('date', 'author', 'source')]
+    data['facts'] = [f for f in facts if f['value']] + [{'k': '', 'label': str(f.get('label', '')), 'value': str(f['value'])} for f in d.get('facts', []) if f.get('value') and not f.get('k')]
+    words = json.loads((TEMPLATE / 'questions.json').read_text(encoding='utf-8'))
+    data['strings'] = words_of(words, dict(d.get('strings') or {}), 'questions.json')
+
+    glossary, sections = d.get('glossary'), []
+    for s in d.get('sections', []):
+        if str(s.get('name', '')).strip().lower() == 'glossary' and '_text' in d:
+            if glossary:
+                refuse('The data has two sections named Glossary.', 'An id has one place that says what it is.', 'Join them into one.')
+            glossary = glossary_section(s)
+        else:
+            sections.append(s)
+    ids = glossary_of(glossary)
+
+    seen, groups = {}, []
+    for s in sections:
+        name = str(s.get('name', '')).strip()
+        if not name:
+            refuse('A group has no name.', 'The questions stand in groups, and the name is the heading.', 'Give every group a name: "## Group name".')
+        for g in s.get('groups') or []:
+            if g.get('name') or g.get('id'):
+                refuse(f'The group "{name}" holds a group of its own, "{g.get("name") or g.get("id")}".', 'A question page has one level of groups.', 'Make it a "## Group name" of its own.')
+        items = list(s.get('items') or []) + [it for g in s.get('groups') or [] for it in g.get('items') or []]
+        if items:
+            groups.append({'name': name, 'note': str(s.get('note', '')).strip(), 'items': [question_of(it, ids, seen) for it in items]})
+    if not seen:
+        refuse('The data has no question.', 'A question page gathers answers.', 'Add a group "## Group name" and under it "- 1 | question | The question?" with its parts.')
+    data['sections'] = groups
+
+    # only the entries that the page can show go into it, so a page never carries the titles of everything the project holds
+    said = json.dumps([data['title'], data['intro'], data['facts'], groups], ensure_ascii=False)
+    used = {k: v for k, v in ids.items() if k in said}
+    if used:
+        data['glossary'] = {'contract': CONTRACT, 'ids': used}
+    page = page_of(data, 'questions.html', ('system.css', 'page.css', 'tips.css', 'questions.css'), ('tips.js', 'questions.js'))
+
+    out = Path(opt.get('out') or 'out').resolve() / data['key']
+    hist = numbers_kept(data, out / 'history.json', afresh)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / 'index.html').write_text(page, encoding='utf-8')
+    (out / 'data.json').write_text(json.dumps(data, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    (out / 'history.json').write_text(json.dumps(hist, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    (out / 'preview.html').write_text(f'{SKELETON}{page}</body></html>', encoding='utf-8')
+
+    items = [q for g in groups for q in g['items']]
+    print(f'{title} · version {version} · {len(groups)} groups · {len(items)} questions · {sum(1 for q in items if q.get("free-form"))} free-form · '
+          f'{len(used)} ids with a tooltip · {len(page) / 1000:.0f} KB')
+    for part, lack in (('context', 'context'), ('now', 'line on what holds now')):
+        without = [q['id'] for q in items if not q.get(part)]
+        if without:
+            print(f'note: no {lack} in question {", ".join(without)}; add "{part}:"')
+    unknown = sorted(set(re.findall(r'(?<![A-Za-z0-9-])[A-Z]{1,4}-[0-9][0-9a-z]*(?:\.[0-9]+)*', said)) - set(ids))
+    if unknown:
+        print(f'note: ids with no tooltip, because the glossary does not hold them: {", ".join(unknown[:12])}')
+    if re.search('[\u2014\u2013]', said):
+        print('note: a long dash stands in the texts; the house wording has none')
+    print(f'page: {out / "index.html"}')
+    print('publish it with the capabilities {"db": {}, "comments": {}}: without them no answer is stored and Done cannot send')
+    return 0
+
+
+def names(text, iid, e):
+    """Whether a text names an id, by the rule of tips.js: one that is an ordinary word counts only after its label or as code."""
+    plain = re.fullmatch(r'[0-9]{1,4}|[^0-9]+', iid)
+    before = '(?:' + '|'.join(re.escape(x['label']) + r'\s' for x in [e] + e.get('also', [])) + '|`)' if plain else ''
+    return bool(re.search(rf'(?<![A-Za-z0-9_-]){before}{re.escape(iid)}' + r'(?![A-Za-z0-9_]|[.-][0-9])', text, re.I if plain else 0))
+
+
+def question_of(it, ids, seen):
+    iid, line = str(it.get('id', '')).strip(), it.get('_line')
+    kind, text = str(it.get('kind') or 'question').strip().lower(), str(it.get('text', '')).strip()
+    about = it.get('about') or []
+    about = [a.strip() for a in (about.split(',') if isinstance(about, str) else map(str, about)) if a.strip()]
+    for x in [iid] + about:
+        e = ids.get(x)
+        if (x == iid and kind == GATE) or (e and any(y['kind'].lower() == GATE for y in [e] + e.get('also', []))):
+            refuse(f'Question {iid} is about the gate {x}.' if x != iid else f'The question {iid} is a gate.',
+                   'The answer to a gate is an approval, and nothing on a page or sent from it is one.', 'Take it off the page and ask it apart, in the question box.', line)
+    if kind != 'question':
+        refuse(f'The item {iid} is of the kind "{kind}".', 'A question page holds questions only, and an item of another kind would get no answer.', 'Write "- 1 | question | The question?", or take the item out.', line)
+    if not NUMBER.match(iid):
+        refuse(f'The id of a question is not a plain number: "{iid}"', 'It is sent with the answer, and an id of a record in the message could name that record.',
+               'Number the questions 1, 2, 3, and name the record in "about:".', line)
+    opts = choices_of(it.get('options'), iid, line)
+    for x, e in ids.items():
+        if any(y['kind'].lower() == GATE for y in [e] + e.get('also', [])) and any(names(t, x, e) for t in [text] + [o['text'] for o in opts]):
+            refuse(f'Question {iid} names the gate {x}.', 'The answer to a gate is an approval, and nothing on a page or sent from it is one.', 'Take it off the page and ask it apart, in the question box.', line)
+    if iid in seen:
+        refuse(f'The number {iid} is used twice.', 'Answers are kept by number, so two questions with one number would share their answer.', 'Give one of them another number.', line)
+    seen[iid] = line
+    if not text:
+        refuse(f'Question {iid} has no text.', 'The reader has to know what is asked.', 'Write "- 1 | question | The question?".', line)
+    known = {'id', 'kind', 'text', 'options', '_line'} | set(QUESTION)
+    odd = sorted([k for k in it if k not in known and k != 'facts'] + [str(f.get('k') or f.get('label')) for f in it.get('facts') or []])
+    if odd:
+        refuse(f'Question {iid} has the part "{odd[0]}", which a question page does not show.', 'A part that is not shown would be lost without a sign.',
+               'Use one of: ' + ', '.join(f'{a}:' for a in QUESTION[:4] + ('options',) + QUESTION[4:]) + '.', line)
+    o = {'id': iid, 'text': text}
+    for k in QUESTION[:4]:
+        v = str(it.get(k) or '').strip()
+        if v:
+            o[k] = v
+    if about:
+        o['about'] = about
+    free = it.get('free-form')
+    if isinstance(free, str) and free.strip().lower() not in ('yes', 'true', 'no', 'false', ''):
+        refuse(f'Question {iid} says "free-form: {free}".', 'It is either free-form or it is not.', 'Write "free-form: yes", or remove the line.', line)
+    free = free is True or str(free).strip().lower() in ('yes', 'true')
+    if opts and free:
+        refuse(f'Question {iid} has options and says that it is free-form.', 'The page would have to leave one of the two out.', 'Remove "free-form:" or "options:". The page adds Other to options by itself.', line)
+    if not opts and not free:
+        refuse(f'Question {iid} has no options and does not say that it is free-form.', 'Options are easier to answer, so leaving them out has to be on purpose.',
+               'Add "options: The first [advised] | The second", or "free-form: yes" when there are no real options.', line)
+    if opts and not (o.get('advice') and o.get('reason')):
+        refuse(f'Question {iid} has options, and its advice gives no {"reason" if o.get("advice") else "text"}.', 'The reader can weigh an advised option only by its reason.',
+               'Write "advice:" and "reason:" under the question.', line)
+    if opts:
+        o['options'] = opts
+    else:
+        o['free-form'] = True
+    return o
+
+
+def choices_of(val, iid, line):
+    """The options of a question, the advised one first. A letter written before a text is left out: the page gives the letters."""
+    out = []
+    for x in (val.split('|') if isinstance(val, str) else val or []):
+        text = str(x.get('text', '') if isinstance(x, dict) else x).strip()
+        if not text and isinstance(val, str):
+            continue
+        advised = bool(ADVISED.search(text)) or (isinstance(x, dict) and (x.get('advised') is True or x.get('pick') is True))
+        text = one_line(re.sub(r'^[A-Za-z]\)\s+', '', ADVISED.sub(' ', text).strip()))
+        if not text:
+            refuse(f'An option of question {iid} has no text.', 'An option is something the reader can choose.', 'Write a text for every option, split by " | ".', line)
+        if text.lower().rstrip('.:') == 'other':
+            refuse(f'Question {iid} lists "Other" as an option.', 'The page adds Other to every question with options.', 'Take it out of "options:".', line)
+        out.append({'text': text, **({'advised': True} if advised else {})})
+    if not out:
+        return []
+    if len({x['text'].lower() for x in out}) != len(out):
+        refuse(f'Two options of question {iid} have the same text.', 'The answer is kept by the text of the option.', 'Give each option a text of its own.', line)
+    if len(out) > 26:
+        refuse(f'Question {iid} has {len(out)} options.', 'The options are lettered A to Z.', 'Offer fewer, or split the question.', line)
+    if sum(1 for x in out if x.get('advised')) != 1:
+        refuse(f'Question {iid} does not mark exactly one option as advised.', 'The page shows the advised option first.', 'Write "[advised]" after the one you advise.', line)
+    return sorted(out, key=lambda x: not x.get('advised'))
+
+
 def build(argv):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage='python3 build.py DATA [--name NAME] [--out DIR]')
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage='python3 build.py DATA [--name NAME] [--out DIR] [--new-history]')
     ap.add_argument('data')
     ap.add_argument('--name')
     ap.add_argument('--out')
+    ap.add_argument('--new-history', action='store_true')
     got = ap.parse_args(argv)
     opt = {k: v for k, v in (('name', got.name), ('out', got.out)) if v}
     src = Path(got.data).resolve()
@@ -559,37 +909,20 @@ def build(argv):
         refuse(f'The data file is not there: {src}', 'One template and one data file make a page.', 'Give the path of the data file.')
     raw = src.read_text(encoding='utf-8')
     d = json.loads(raw) if src.suffix == '.json' else parse_text(raw, src)
+    if d.get('page') == 'questions':
+        return build_questions(d, opt, got.new_history)
     base_words = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
     base_words.update(d.get('strings') if isinstance(d.get('strings'), dict) else {})
     words = {k[4:].lower(): v.strip() for k, v in base_words.items() if re.match(r'^fact[A-Z]', k) and isinstance(v, str) and v.strip()}
     data = shape(d, src.parent, words)
-    name = opt.get('name') or (d.get('head', {}).get('name') if isinstance(d.get('head'), dict) else None) or d.get('name') or d.get('key') or slug_of(data['title'])
-    if not re.match(r'^[a-z0-9][a-z0-9-]{0,60}$', name):
-        refuse(f'The page name "{name}" is not made of small letters, digits and hyphens.', 'It names a folder and the place where the browser keeps your theme.', 'Pass --name with such a name.')
-    data['key'] = name
+    name = data['key'] = name_of(d, opt, data['title'])
     out = Path(opt.get('out') or 'out').resolve() / name
     out.mkdir(parents=True, exist_ok=True)
     hist = with_history(data, out / 'history.json')
 
     strings = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
-    unknown = sorted(k for k in data['strings'] if k not in strings)
-    if unknown:
-        refuse(f'The data sets words the template does not have: {", ".join(unknown)}', 'A word that no part of the page uses would never show.',
-               'Use the names of template/strings.json.')
-    strings.update(data['strings'])
-    data['strings'] = strings
-
-    css = (TEMPLATE / 'system.css').read_text(encoding='utf-8') + '\n' + (TEMPLATE / 'page.css').read_text(encoding='utf-8')
-    js = (TEMPLATE / 'page.js').read_text(encoding='utf-8')
-    for part, text, bad in (('template/system.css or page.css', css, '</style'), ('template/page.js', js, '</script')):
-        if bad in text.lower():
-            refuse(f'{part} holds the text {bad}.', 'It would end that part of the page early.', 'Write it another way.')
-    page = (TEMPLATE / 'shell.html').read_text(encoding='utf-8')
-    page = fill(page, 'CSS', css)
-    page = fill(page, 'JS', js)
-    page = fill(page, 'TITLE', esc(data['title']))
-    page = fill(page, 'SEARCH', esc(strings.get('search', '')))
-    page = fill(page, 'DATA', json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c'))
+    data['strings'] = words_of(strings, data['strings'], 'strings.json')
+    page = page_of(data, 'shell.html', ('system.css', 'page.css'), ('page.js',))
 
     (out / 'index.html').write_text(page, encoding='utf-8')
     (out / 'data.json').write_text(json.dumps(data, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')

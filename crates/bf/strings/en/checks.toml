@@ -44,7 +44,7 @@
 "checks.wish.off" = "The main session registered it and took it off again."
 
 "checks.no.sub.refused" = "run `bf check {given}`"
-"checks.no.sub.because" = "the words after `bf check` are add, drop, list, ask and decline"
+"checks.no.sub.because" = "the words after `bf check` are add, drop, list, ask, decline and security"
 "checks.no.sub.do_this.1" = "Run `bf check list` to see every check."
 "checks.no.sub.worked_when" = "The command prints the checks."
 

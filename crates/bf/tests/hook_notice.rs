@@ -355,6 +355,19 @@ fn the_notice_with_no_open_intent_and_for_a_session_in_a_space_uses_its_own_keys
     assert_eq!(lines.len(), 3, "{text}");
 }
 
+/// Small work needs no intent, so the notice sends nobody to the human with a question about one.
+#[test]
+fn the_notice_asks_nothing_about_intents_for_a_question_or_a_small_fix() {
+    let main = bf::strings::t("cli.hook.no_intent_notice", &[]);
+    let small = main.find("A question or a small fix that changes no promise needs none").expect(&main);
+    assert!(small < main.find("ask the human which").expect(&main), "{main}");
+    assert!(main.contains("ask nothing about intents"), "{main}");
+    assert!(main.contains("never by your own choice"), "{main}");
+    let none_open = bf::strings::t("cli.hook.no_intent_notice.none_open", &[]);
+    let taken = none_open.find("take it as it stands").expect(&none_open);
+    assert!(taken < none_open.find("ask the human").expect(&none_open), "{none_open}");
+}
+
 #[test]
 fn an_empty_notice_key_hides_only_its_line() {
     // A key with no text gives an empty text and the build refuses an empty text, so a test cannot

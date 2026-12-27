@@ -48,6 +48,8 @@ pub struct Summary {
     pub holder: String,
     pub current: bool,
     pub passing: bool,
+    /// There was no promise, so nothing was verified.
+    pub of_nothing: bool,
     /// When the holder's session first met the engine here; `None` when that is not known.
     pub first_seen: Option<u64>,
     /// (repository, commit, hash of files).
@@ -208,6 +210,7 @@ pub fn of(
         holder: v.holder.clone(),
         current: v.current,
         passing: v.passing,
+        of_nothing: v.of_nothing,
         first_seen: line.and_then(|l| l["first_seen"].as_u64()),
         content: content
             .repos
@@ -306,7 +309,9 @@ pub fn text(s: Option<&Summary>) -> String {
         &[],
     );
     let verdict = t(
-        if s.passing {
+        if s.passing && s.of_nothing {
+            "verify.show.nothing"
+        } else if s.passing {
             "verify.show.passing"
         } else {
             "verify.show.not_passing"
@@ -348,6 +353,7 @@ pub fn json(s: Option<&Summary>) -> Value {
         "holder": s.holder,
         "current": s.current,
         "passing": s.passing,
+        "of_nothing": s.of_nothing,
         "first_seen": s.first_seen,
         "gaps": s.gaps,
         "gaps_at_start": s.gaps_at_start,

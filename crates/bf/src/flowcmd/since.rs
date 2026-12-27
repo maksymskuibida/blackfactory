@@ -6,10 +6,9 @@ use crate::flowcmd::events::{content_from_json, Opened, GATE_OPENED};
 use crate::flowcmd::gather::{parse_refusal, Gathered};
 use crate::flowcmd::pagedata::{row_id, Entry, Section};
 use crate::flowcmd::snapshot::{take, Snap};
-use crate::gitx;
 use crate::refusal::R;
 use crate::strings::t;
-use crate::verify::content::{is_engines, Place};
+use crate::verify::content::{self, Place};
 use serde_json::Value;
 
 /// How many files a row names before the rest goes behind a fold.
@@ -79,24 +78,17 @@ fn earlier<'a>(g: &'a Gathered, raw: &[Value]) -> Option<Earlier<'a>> {
     })
 }
 
-/// The files that differ between two commits, each with the key of the word for what became of it. None when git does not
-/// say, as in a checkout that does not hold the older commit.
+/// The files that differ between two commits, each with the key of the word for what became of it.
 fn files_between(place: &Place, old: &str, new: &str) -> Option<Vec<(&'static str, String)>> {
-    let mut args = vec!["diff-tree", "-r", "-z", "--no-renames", "--name-status"];
-    args.extend([old, new, "--", "."]);
-    let junk = gitx::junk_excludes();
-    args.extend(junk.iter().map(String::as_str));
-    let said = gitx::run(&place.dir, &args, &[]).ok().filter(|o| o.ok)?;
-    let words: Vec<&str> = said.stdout.split('\0').collect();
-    let files = words.as_chunks::<2>().0.iter().map(|pair| {
-        let key = match pair[0] {
-            "A" => "verify.since.added",
-            "D" => "verify.since.removed",
+    let files = content::files_between(place, old, new)?.into_iter();
+    let files = files.map(|(letter, path)| {
+        let key = match letter {
+            'A' => "verify.since.added",
+            'D' => "verify.since.removed",
             _ => "verify.since.edited",
         };
-        (key, pair[1].to_string())
+        (key, path)
     });
-    let files = files.filter(|(_, path)| place.whole || !is_engines(path));
     Some(files.collect())
 }
 

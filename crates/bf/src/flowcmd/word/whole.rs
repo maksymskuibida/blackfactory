@@ -18,6 +18,8 @@ use std::collections::BTreeSet;
 /// A message with what the command settles by it.
 pub(super) struct Whole<'a> {
     pub text: &'a str,
+    /// The words of refusal in it were read line by line, and what they are about is no part of the acts any more.
+    pub read_by_line: bool,
     /// What a picked answer is about, its question included.
     pub about: Option<&'a String>,
     pub acts: &'a [Act],
@@ -92,7 +94,9 @@ impl Whole<'_> {
     fn refuse(&self, cx: &Cx, no: &Declined) -> R<()> {
         let human = &cx.project().policy.human;
         let (acts, g, all_ids, names) = (self.acts, self.g, self.all_ids, self.names);
-        refuse_refusing(self.text, acts, self.w, all_ids, names, human, no)?;
+        if !self.read_by_line {
+            refuse_refusing(self.text, acts, self.w, all_ids, names, human, no)?;
+        }
         // What the human said is judged by itself: Claude wrote the question, so its words are none of the human's. An
         // answer in a question box must fit its question too.
         for words in [Some(self.text), self.about.map(String::as_str)]

@@ -182,3 +182,25 @@ fn the_json_answer_says_it_too() {
     let says = v["detached"]["says"].as_str().unwrap();
     assert!(says.starts_with("The head is detached"), "{v}");
 }
+
+/// A work branch that is checked out is not taken for the main one when the clone knows the default of the remote.
+#[test]
+fn on_a_work_branch_the_default_of_the_remote_is_written() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = repo(tmp.path());
+    git(tmp.path(), &["clone", "-q", root.to_str().unwrap(), "here"]);
+    let here = tmp.path().join("here");
+    git(&here, &["switch", "-q", "-c", "work"]);
+    let (name, lines) = init(&here, &[]);
+    assert_eq!((name.as_str(), lines.len()), ("trunk", 1), "{lines:?}");
+    assert!(lines[0].contains("`main_branch` is `trunk`") && lines[0].contains("not `work`"), "{lines:?}");
+
+    // On the default branch nothing is said, and without a known default the checked-out branch counts.
+    git(tmp.path(), &["clone", "-q", root.to_str().unwrap(), "there"]);
+    assert_eq!(init(&tmp.path().join("there"), &[]), ("trunk".to_string(), vec![]));
+    git(tmp.path(), &["clone", "-q", root.to_str().unwrap(), "blind"]);
+    let blind = tmp.path().join("blind");
+    git(&blind, &["remote", "set-head", "origin", "--delete"]);
+    git(&blind, &["switch", "-q", "-c", "work"]);
+    assert_eq!(init(&blind, &[]), ("work".to_string(), vec![]));
+}

@@ -78,6 +78,7 @@ fn build(q: &Project, space: &str, name: &str) -> R<Summary> {
         intent: name.to_string(),
         state: d.state.word().to_string(),
         wait_kinds: d.waits,
+        nothing_checked: d.nothing_checked,
         head_count,
         head_hash,
         beside,
@@ -165,6 +166,8 @@ pub struct IntentRow {
     pub archived: bool,
     /// The kinds of what it waits for.
     pub waits: Vec<String>,
+    /// The human's yes ended it, and it had no promises.
+    pub nothing_checked: bool,
 }
 
 /// One space as the lists show it.
@@ -191,6 +194,7 @@ pub fn list(cx: &mut Cx) -> R<Vec<IntentRow>> {
             state: d.state(),
             archived: info.archived,
             waits: d.wait_kinds,
+            nothing_checked: d.nothing_checked,
         });
     }
     Ok(out)

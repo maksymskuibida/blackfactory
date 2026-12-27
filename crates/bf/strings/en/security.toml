@@ -1,0 +1,103 @@
+# The words of the security pass: `bf check security`, the line on the page of a final gate, and the reminder in `bf gate open`,
+# `bf status` and `bf next`.
+
+# The facts, as the human reads them on the page. No command stands here.
+"security.none" = "No security pass is recorded, so none stands on this content."
+"security.as_begun" = "No clean security pass stands on this content, and the product's files are the ones from the start of this intent."
+"security.clean" = "A clean security pass stands on this content{of}. It was done by {who} at {at} and looked at: {saw}"
+"security.settled" = "A security pass by {who} at {at} stands on this content{of}, and what it found ({id}) was set aside."
+"security.settled.fixed" = "A security pass by {who} at {at} stands on this content{of}, and what it found was marked as fixed."
+"security.older" = "No clean security pass stands on this content{of}. The last pass, by {who} at {at}, saw older content: {changed}."
+"security.other" = "No clean security pass stands on this content{of}. The last pass, by {who} at {at}, saw other content: {changed}."
+"security.partly" = "No clean security pass stands on all of this content: no security pass saw {repos}."
+"security.untouched" = "The files of {repos} are the ones from the start of this intent."
+"security.open" = "The security pass{of} by {who} at {at} found something that is still open ({id}).{changed} It says: {saw}"
+"security.open.other" = " It saw other content than this: {changed}."
+"security.unread" = "Whether a security pass stands on this content cannot be told, because the content could not be read."
+
+"security.aside.one" = "1 security finding was set aside for later: {all}."
+"security.aside.many" = "{n} security findings were set aside for later: {all}."
+"security.aside.by" = "{id}, decided by {who}"
+"security.aside.on_word" = "{id}, decided by {who} on the human's word"
+
+"security.of" = " of {repos}"
+"security.who.main" = "the main session"
+"security.who.agent" = "an agent"
+"security.who.session" = "another session"
+"security.who.human" = "the human in an interactive session"
+"security.who.reader" = "a session on a machine without the key"
+"security.who.unknown" = "a caller the engine could not tell"
+"security.who.told" = "{who} (recorded by {by})"
+"security.who.unsealed" = "{who} (not sealed)"
+
+"security.files.one" = "1 file"
+"security.files.many" = "{n} files"
+"security.commits.one" = "1 commit"
+"security.commits.many" = "{n} commits"
+"security.changed.since" = "{files}{of} changed since, in {commits}"
+"security.changed.differ.one" = "1 file{of} differs"
+"security.changed.differ.many" = "{n} files{of} differ"
+"security.changed.more" = "{said}, and there are changes that no commit has"
+"security.changed.uncommitted" = "files{of} differ by changes that no commit has"
+"security.changed.loose" = "how much{of} differs cannot be told, because the pass saw changes that no commit had"
+"security.changed.unknown" = "how much{of} differs cannot be told, because git cannot compare the two commits here"
+
+# What a session reads after the fact.
+"security.next.lacking" = "Look the latest content over, then the main session records the pass with `bf check security clean --saw \"what was looked at\"{dirs}`. For an unimportant change this is the normal way."
+"security.next.open" = "Next step: fix it, as any finding of a review, yourself or with a job for a worker. Then look the new content over, and the main session records that pass with `bf check security clean --saw \"what was looked at\"{dirs}`. When one of several is fixed, the main session marks it with `bf check security fixed ID --why \"..\"`. When it can wait, the main session may set {id} aside with `bf check security aside ID --why \"..\"`, or ask the human."
+"security.or" = " or "
+"security.next.elsewhere" = "The files{of} read here are the ones from the start of this intent. When the work lies in another checkout, run the command there, or name that folder with `--dir`."
+"security.dir" = " --dir {dir}"
+
+"security.recorded.clean" = "The security pass is recorded as clean, on the content of {content}."
+"security.recorded.open" = "The security pass is recorded as the finding {id}, still open, on the content of {content}. The next step is the fix, then a new pass on the new content. `bf next` says so until a clean one is recorded."
+"security.recorded.at" = "{repo} at {commit}"
+"security.recorded.loose" = "It saw changes in {repos} that no commit has. Commit them unchanged and the pass still stands on them."
+"security.recorded.unsealed" = "This machine does not hold the project's key, so the pass carries no seal. Git carries it to the other machines with the factory's files."
+
+"security.no.result.refused" = "record a security pass as `{given}`"
+"security.no.result.because" = "a pass is `clean`, or `open` when it found something that is still open, `aside` leaves such a finding for later, and `fixed` says that it is fixed"
+"security.no.result.do_this.1" = "Run `bf check security clean --saw \"what was looked at\"`, or `bf check security open --saw \"what was found\"`."
+"security.no.result.worked_when" = "The command says that the pass is recorded."
+
+"security.no.saw.refused" = "record a security pass"
+"security.no.saw.because" = "it needs one line of at most {max} characters on what was looked at, or for `open` on what was found, and the human reads that line on the page of the final gate"
+"security.no.saw.do_this.1" = "Add `--saw \"what was looked at\"`, or `--saw \"what was found\"` for an open pass, so that the fix has something to work from."
+"security.no.saw.worked_when" = "The command says that the pass is recorded."
+
+"security.no.did.refused" = "record a security pass that `{given}` did"
+"security.no.did.because" = "`--did` names who did a pass that you record for them: `agent`, `session` or `human`"
+"security.no.did.do_this.1" = "Give one of the three, or leave `--did` out when you did the pass yourself."
+"security.no.did.worked_when" = "The command says that the pass is recorded."
+
+"security.aside.what" = "The security finding {id} was set aside for later: {saw}"
+"security.aside.done" = "The security finding {id} is set aside for later as {decision}. The page of the final gate says so, and `bf decision list` keeps it."
+
+"security.no.below.refused" = "run `bf check security {word}`"
+"security.no.below.because" = "only the main session decides that, and you are an agent or work under another session"
+"security.no.below.do_this.1" = "Report to the main session what you know of the finding, and why."
+"security.no.below.worked_when" = "`bf decision list` shows what was decided about the finding."
+
+"security.no.finding.refused" = "set the security finding `{given}` aside"
+"security.no.finding.because" = "no finding of that id is open in this intent. Open now: {ids}"
+"security.no.finding.none" = "none"
+"security.no.finding.do_this.1" = "Give the id of an open finding, as `bf next` names it: `bf check security aside ID --why \"..\"`."
+"security.no.finding.worked_when" = "`bf decision list` shows the finding as set aside."
+
+"security.no.why.refused" = "run `bf check security {word}` with no reason"
+"security.no.why.because" = "whoever reads of it later has to know why"
+"security.no.why.do_this.1" = "Add `--why \"one sentence\"`."
+"security.no.why.worked_when" = "`bf decision list` shows the finding with the reason."
+
+"security.fixed.what" = "The security finding {id} was marked as fixed by {who}: {saw}"
+"security.fixed.done" = "The security finding {id} is marked as fixed as {decision}. The page of the final gate does not name it any more, and `bf decision list` keeps it with your reason."
+
+"security.no.quote.refused" = "take `--quote` with `bf check security fixed`"
+"security.no.quote.because" = "it has no such flag: that a finding is fixed is the word of the main session and rests on no words of the human"
+"security.no.quote.do_this.1" = "Leave `--quote` out and say in `--why` what fixed the finding."
+"security.no.quote.worked_when" = "The command says that the finding is marked as fixed."
+
+"security.no.finding_fixed.refused" = "mark the security finding `{given}` as fixed"
+"security.no.finding_fixed.because" = "no finding of that id is open or set aside in this intent. Open or set aside now: {ids}"
+"security.no.finding_fixed.do_this.1" = "Give the id of an open finding or of one that was set aside: `bf check security fixed ID --why \"..\"`."
+"security.no.finding_fixed.worked_when" = "`bf decision list` shows the finding as fixed."

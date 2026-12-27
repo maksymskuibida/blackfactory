@@ -72,6 +72,8 @@ const VALUE_FLAGS: &[&str] = &[
     "proof",
     "reason",
     "state",
+    "saw",
+    "did",
 ];
 
 #[derive(Clone, Debug)]

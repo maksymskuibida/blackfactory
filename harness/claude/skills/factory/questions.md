@@ -6,28 +6,24 @@ More than about three questions open for the human at once go on one page, not i
 
 Keep off it every question whose answer a command takes with `--quote`: a gate, a change by id, a list entry, a proposed rule, the list as seen, a looser judge, away or back. Keep off contradiction entries too, such as W-1, because their answer must name the picked text. Ask all of these apart, in the question box.
 
-## The page
+## Make it
 
-- The questions stand in groups, each with a plain number.
-- Each has its context, what the records follow now, your advice with its reason, and one text field.
-- A question gives its options whenever real options exist, lettered A, B, C, with the advised one first and marked as advised.
-- Every question with options also has the option Other, which has no letter: its copied line is the number and the typed answer, such as `3: blue`.
-- No option is preselected.
-- With a lettered option picked, the field is "Note (optional)".
-- With Other picked, the field is "Answer:" and required.
-- A question with no real options to offer is free-form: it has only the field "Answer:", which is required.
-- The page counts the answered questions, and a required field counts only once it is filled.
-- One button copies, for each answered question, its number, then the picked letter, the text of that option and the note if any, or the typed answer.
-- A copied line reads like `2: B, A week of history. Note: fine` or `3: blue`.
-- Of what you wrote, the copy holds only the texts of the picked options.
-- It holds no question text, no reason, no advice mark and no id of a record, and its one label is `Note:`.
-- The same text stands in a box on the page, to select by hand if the button fails.
-- No button on it approves anything.
-- It asks them to send any approval in a message of its own.
+Write the data file in a scratch folder, not among the records, and run the page tool beside this skill:
+
+`python3 .claude/skills/factory/page/build.py FILE.md --name questions --out .bf/pages`
+
+- The head of `build.py` shows the format, and a refusal says what to mend.
+- Offer options whenever real ones exist, and put every id that the texts name into the glossary. Put the thing a question is about into its `context:` or into the option itself (`.claude/rules/factory.md`, "Show the thing").
+- A question page has no code block and drops indentation, so a tree or before and after goes on a design page, or in the chat before the question.
+- Publish `.bf/pages/questions/index.html` with the capabilities `{"db": {}, "comments": {}}`: the first stores every pick, and the second lets Done wake you. A page that is up without them needs them declared before you publish again.
+- A later version keeps the name, the link and the numbers. Other questions take a new name and a new link.
+- A page of your own with choices declares both too. It stores each choice as it is made, but never before the store has answered, keeps a copy in the browser, lets the newer one win, never replaces a field being typed in, says what is not saved, and its Done saves first.
+
+If you cannot publish a page, ask in the chat as one numbered list, with lettered options, the advised one first and marked, then Other.
 
 ## Option texts
 
-The engine reads a picked text as their words, so write each one so that it takes no yes back.
+The engine may take an answer from the page as typed by them, so write each option so that it takes no yes back.
 
 - Write each option, and each part after a comma, as the name of a thing and never as an order: `The total first`, not `Show the total first`.
 - Start each option, and each part after a comma or "and", with a, an, the or a number: `The edit history`.
@@ -40,22 +36,14 @@ The engine reads a picked text as their words, so write each one so that it take
 
 ## Before you send it
 
-The engine reads the whole of each message they type as theirs. A "no", a "not" or a word that asks for a change, also in a picked option, can read as taking back a yes you have not recorded yet. So record every waiting yes of theirs first.
+The engine reads the whole of each message they type as theirs, and may read what Done sent the same way. A "no", a "not" or a word that asks for a change, also in a picked option, can read as taking back a yes you have not recorded yet. So record every waiting yes of theirs first.
 
 ## Their answer
 
-- They paste the copied answers into the chat and send them as one typed message.
-- Only that typed message is their word. The page never counts as a decision.
-- Add the message to `request.md` as it stands, and write each question beside its answer yourself.
-- Plain answers hold no act, so run no `bf word` for them: it refuses one that names no act.
-- A picked option is never an approval.
-- Never quote a copy for a gate, the list as seen, keeping a change, a looser judge, away or back: the engine can take a clean copy with plain numbers when the wrong command is run.
-- When the message holds acts all the same, name them all in one `bf word`: a "no" or a change in an answer can get an approval in it refused.
-
-## How to make it
-
-The page tool beside this skill cannot copy answers today, so make a hosted page yourself, such as an artifact. If you cannot, ask in the chat as one numbered list.
-
-- Each question there has the same options, lettered, with the advised one first and marked, then Other.
-- They answer by number, with a letter and a note if they like, or in their own words.
-- The same questions stay off it, and you read their message the same way.
+- Done wakes you with a comment: `Questions answered. Picks:`, then lines such as `2: B, A week of history | typed: fine`, `3: typed: blue` or `4: nothing picked | typed: hm`, then the open ones. Only what follows `typed:` is in their words. Read the whole thread (`ArtifactComments`), wait for the last part, take the newest set, and check who wrote it: others who can edit the page can press Done too.
+- Add the answers to `request.md` as they stand, each beside its question, and say that they came from the page. Then answer in the thread in one line.
+- Where sending fails they paste a copy into the chat (`2: B, A week of history. Note: fine`). Treat it the same way.
+- You can read the picks at any time: list the collection `picks` (`ArtifactData`, action `list`, with `out_dir`), one document for each question. Read `option` and `text`, not `letter`, which can be of an earlier order. When `asked` or `options` differ from the page of today, the question is open again. A stored pick is work in progress until they press Done or say so in the chat.
+- An answer from the page is never an approval. When it holds one, ask for the yes in the chat. Plain answers hold no act, so run no `bf word` for them.
+- The engine may take Done's message as typed when it starts your turn, and does not when it comes while you work. So never quote it, a picked option or a copy for a gate, the list as seen, keeping a change, a looser judge, away or back.
+- When a message they typed holds a copy and acts, name all the acts in one `bf word`: a "no" or a change in an answer can get an approval in it refused.

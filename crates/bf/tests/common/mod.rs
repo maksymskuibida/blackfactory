@@ -1543,6 +1543,12 @@ impl Fx {
         git(&self.root, &["add", "-A"]);
         git(&self.root, &["commit", "-q", "-m", msg]);
     }
+
+    /// A commit of everything, pushed by hand: a sync sends no product file.
+    pub fn push_all(&self, msg: &str) {
+        self.commit_all(msg);
+        git(&self.root, &["push", "-q", "origin", "HEAD:main"]);
+    }
 }
 
 /// A row as Claude Code writes it for words that the human typed, in a transcript below the folder of them all.

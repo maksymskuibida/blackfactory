@@ -8,5 +8,6 @@ pub mod own_lines;
 pub mod reasons;
 pub mod renamed;
 pub mod said;
+pub mod security;
 pub mod token;
 pub mod trunk;

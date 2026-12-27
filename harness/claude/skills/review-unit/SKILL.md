@@ -88,7 +88,7 @@ One fault is one finding. A family is one finding that names each member and its
 
 What you hand in, with its parts:
 
-- Findings, each with `title`, `severity`, `where`, `text` (the evidence) and `action`.
+- Findings, each with `title`, `severity`, `where`, `text` (the evidence) and `action`. A finding that reaches the human shows the lines or the screen it is about (`.claude/rules/factory.md`, "Show the thing").
 - A clean report, with no findings, and one sentence on what you checked.
 - A judgement of a check in the review of a slice: flaky, a real failure or other, with a reason.
 - A blocked report carries a note: what holds the review and what would end the hold.

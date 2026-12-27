@@ -8,7 +8,7 @@ use crate::refusal::R;
 use crate::store::head::Place;
 use crate::store::Project;
 use crate::strings;
-use crate::words::decide::{judge_words, judges_turn, Decide, Words};
+use crate::words::decide::{judge_words, judged_part, judges_turn, Decide, Words};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 
@@ -482,6 +482,8 @@ impl Fold {
             .unwrap_or(u64::MAX)
             .max(st.flow_positions.after_hiding(&in_time, &unknown));
         let some_left = acts.is_empty() || !in_time.is_empty();
+        let (quote, judged) = (sv("quote"), sv("judged"));
+        let by_id = super::flow::are_by_id(&acts);
         if some_left
             && decision_turn_ok(
                 "word.recorded",
@@ -490,7 +492,7 @@ impl Fold {
                 tseq,
                 after,
                 seq,
-                &sv("quote"),
+                judged_part(&quote, &judged, by_id),
                 super::flow::decide_of(&acts),
             )
         {

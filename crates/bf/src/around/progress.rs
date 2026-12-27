@@ -1,13 +1,20 @@
 //! The one short line for the status line, read from the standing. It runs on every refresh, so it does no
 //! more than read the standing it is given and join a few words.
 
-use crate::flow::decide::{Open, Standing};
+use crate::flow::decide::{Open, OpenChange, Standing};
 use crate::strings::t;
 
-/// For example `design ✓ · 2 open · verify stale · clean 3`. A finished intent says so and nothing more.
+/// For example `design ✓ · 2 open · verify stale · clean 3`. A finished intent says so and what is still open, and
+/// nothing more.
 pub fn progress(s: &Standing) -> String {
+    let open = open(s);
     if s.finished {
-        return t("around.progress.finished", &[]);
+        let said = match s.final_of_nothing() {
+            Some(_) => "around.progress.finished.nothing",
+            None => "around.progress.finished",
+        };
+        let parts = [Some(t(said, &[])), open];
+        return joined(parts.into_iter().flatten().collect());
     }
     let mut parts: Vec<String> = Vec::new();
     parts.push(if s.design_approved {
@@ -15,14 +22,7 @@ pub fn progress(s: &Standing) -> String {
     } else {
         t("around.progress.design.open", &[])
     });
-    let open = s.open_list.len()
-        + s.open_changes
-            .iter()
-            .filter(|c| !s.open_list.contains(&Open::Change(c.id.clone())))
-            .count();
-    if open > 0 {
-        parts.push(t("around.progress.open", &[("n", &open.to_string())]));
-    }
+    parts.extend(open);
     if s.design_approved && !s.final_approved {
         match &s.verification {
             _ if s.under_way.is_some() => parts.push(t("around.progress.verify.under_way", &[])),
@@ -31,6 +31,11 @@ pub fn progress(s: &Standing) -> String {
             Some(v) if !v.passing => parts.push(t("around.progress.verify.failing", &[])),
             Some(_) => {}
         }
+    }
+    if s.verified_nothing() {
+        parts.push(t("around.progress.verify.nothing", &[]));
+    } else if s.final_of_nothing().is_some() {
+        parts.push(t("around.progress.gate.nothing", &[]));
     }
     if s.final_outdated().is_some() {
         parts.push(t("around.progress.gate.outdated", &[]));
@@ -44,7 +49,18 @@ pub fn progress(s: &Standing) -> String {
     if s.absent {
         parts.push(t("around.progress.absent", &[]));
     }
+    joined(parts)
+}
+
+fn joined(parts: Vec<String>) -> String {
     parts.join(" \u{b7} ")
+}
+
+/// How many entries and changes are open, in words. Nothing when there is none.
+fn open(s: &Standing) -> Option<String> {
+    let listed = |c: &&OpenChange| !s.open_list.contains(&Open::Change(c.id.clone()));
+    let n = s.open_list.len() + s.open_changes.iter().filter(listed).count();
+    (n > 0).then(|| t("around.progress.open", &[("n", &n.to_string())]))
 }
 
 #[cfg(test)]
@@ -85,6 +101,7 @@ mod tests {
             asker: "a".into(),
             current: false,
             passing: true,
+            of_nothing: false,
         });
         s.cleanup_left = vec!["C-1".into(), "C-2".into(), "C-3".into()];
         assert_eq!(
@@ -99,6 +116,14 @@ mod tests {
         s.finished = true;
         s.cleanup_left = vec!["C-1".into()];
         assert_eq!(progress(&s), "finished");
+    }
+
+    #[test]
+    fn a_finished_intent_says_what_is_still_open() {
+        let mut s = base();
+        s.finished = true;
+        s.open_list = vec![Open::Change("P".into()), Open::Entry("D-1".into())];
+        assert_eq!(progress(&s), "finished \u{b7} 2 open");
     }
 
     #[test]

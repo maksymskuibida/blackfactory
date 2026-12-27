@@ -6,7 +6,7 @@ use super::policy::{self, Seen};
 use super::{duties, hooktable, intent_rules, limits, watch, way};
 use crate::context::caller::who::{under_another, Who};
 use crate::facts::gather::{gather_any, Gathered, Want};
-use crate::facts::numbered;
+use crate::facts::{content, numbered, security};
 use crate::flow::decide::Standing;
 use crate::refusal::R;
 use crate::standing::openlist::{self, CHANGE_PREFIX};
@@ -216,6 +216,27 @@ fn not_in_verified(p: &Project, g: &Gathered, s: &Standing) -> Vec<String> {
     super::job_work::of(p, &on).lacks
 }
 
+/// What to remind of about the security pass, from the first verification until the final gate is approved, and of a finding
+/// that is still open from the moment it is recorded. An approval that counts is not taken back, so nothing is said after it.
+fn security_pass(cx: &mut Cx, g: &Gathered, s: &Standing) -> Option<String> {
+    let log = log_values(cx);
+    let is_near = security::is_near(&log);
+    if s.final_approved || !(is_near || !security::findings(cx.project(), &log).is_empty()) {
+        return None;
+    }
+    let places = content::places_of(cx.project(), &[]).unwrap_or_default();
+    // The facts hold the content only once a verification is recorded.
+    let read = match g.content.repos.is_empty() {
+        true => content::folder_content(&places).ok(),
+        false => None,
+    };
+    let now = read.as_ref().unwrap_or(&g.content);
+    let said = security::said(cx, &log, now, &places);
+    (is_near || said.is_open())
+        .then(|| said.reminder(&[]))
+        .flatten()
+}
+
 pub(crate) fn view(cx: &mut Cx, who: &Who) -> R<View> {
     view_for(cx, who, who)
 }
@@ -238,6 +259,7 @@ pub(crate) fn view_for(cx: &mut Cx, who: &Who, lead: &Who) -> R<View> {
         extra.checks = crate::verify::checks::for_checklist(p, &checks, standing.under_way);
     }
     extra.not_in_verified = not_in_verified(p, &g, &standing);
+    extra.security = security_pass(cx, &g, &standing);
     let off = limits::taken_off(cx, who);
     (extra.rules_off, extra.off_on_word) = (off.untold.clone(), off.on_word.clone());
     let lists = openlist::lists(&g, &standing);
@@ -340,7 +362,7 @@ fn data(p: &Project, g: &Gathered, s: &Standing, x: &Extra, lists: &openlist::Li
         "gates": gate_rows(s),
         "open": lists.open.iter().map(entry).collect::<Vec<_>>(),
         "notes": {"count": lists.notes.len(), "entries": lists.notes.iter().map(entry).collect::<Vec<_>>()},
-        "verification": s.verification.as_ref().map(|v| json!({"n": v.n, "current": v.current, "passing": v.passing})),
+        "verification": s.verification.as_ref().map(|v| json!({"n": v.n, "current": v.current, "passing": v.passing, "of_nothing": v.of_nothing})),
         "under_way": s.under_way,
         "cleanup": {
             "left": s.cleanup_left.iter().map(named).collect::<Vec<_>>(),
@@ -353,6 +375,7 @@ fn data(p: &Project, g: &Gathered, s: &Standing, x: &Extra, lists: &openlist::Li
         "design_approved": s.design_approved,
         "final_approved": s.final_approved,
         "finished": s.finished,
+        "nothing_checked": s.final_of_nothing().is_some(),
     })
 }
 

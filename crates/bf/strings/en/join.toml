@@ -82,6 +82,12 @@
 "join.refuse.taken_waits.do_this.2" = "If that machine is gone, show the human `{diff}`, bring what they want here with `{restore}`, but first copy the file that is here to a place outside the repository, and delete the branch with `{delete}` when they say so."
 "join.refuse.taken_waits.worked_when" = "The next `bf sync` names the branch no more."
 
+"join.refuse.product_waits.refused" = "The waiting branch was not taken in."
+"join.refuse.product_waits.because" = "it has commits with files that are not the factory's, and a sync brings none of those to the main branch of the code: {commits}. `{look}` shows them. Tell the human. On the machine that sent the branch `bf sync` prints the command that keeps them apart, and `bf sync --waiting` after it sends the rest, which is then taken in. If that machine is gone, the human brings what they want of the branch to the remote the way this project does it."
+"join.refuse.product_waits.do_this.1" = "Tell the human, and show them `{look}`."
+"join.refuse.product_waits.do_this.2" = "Run `bf sync` on the machine that sent the branch, keep the commits back with the command it prints, and run `bf sync --waiting` there."
+"join.refuse.product_waits.worked_when" = "The next `bf sync` takes the branch in."
+
 "join.refuse.kind.refused" = "Nothing was pushed."
 "join.refuse.kind.because" = "Line {seq} of {path} is of the kind {kind}, and this engine does not know which numbers in it have to move."
 "join.refuse.kind.do_this.1" = "Install the engine that wrote the line, and run `bf sync` again."

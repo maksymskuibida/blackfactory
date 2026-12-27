@@ -40,3 +40,5 @@ The review of this stage reads the same four things: every claim has a tag, the 
 A blocked report carries a note: what holds the work and what would end the hold, in plain words.
 
 Report to whoever asked you, and in the closing message list each call you made without asking, each with the other option.
+
+What the human is to read or decide shows the thing itself, in the record or finding that reaches them (`.claude/rules/factory.md`, "Show the thing").

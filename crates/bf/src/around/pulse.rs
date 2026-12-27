@@ -550,6 +550,7 @@ fn runs_of(receipts: &[Receipt], log: &[Value]) -> Vec<Run> {
         })
         .collect();
     let remote = log.iter().filter(|e| e["kind"] == events::REMOTE_CHECK);
+    let remote = remote.filter(|e| !crate::facts::security::is_pass(e));
     runs.extend(remote.map(|e| Run {
         at: at(e),
         key: (text(e, "repo"), true, text(e, "name")),

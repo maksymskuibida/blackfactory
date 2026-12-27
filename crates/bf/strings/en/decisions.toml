@@ -125,7 +125,7 @@
 # Words written before the notice tie a session only as a clause that says to use the intent and holds
 # nothing else. Each key lists phrases apart by `|`: the verbs of a tie, the further verbs of
 # an unarchiving, the words allowed before the verb and after the name, and the words allowed around it.
-"decisions.tie_words.use" = "use|choose|pick|select|switch to|move to|go to|go on with|work on|continue|continue on|continue with|resume"
+"decisions.tie_words.use" = "use|choose|pick|select|switch to|move to|go to|go on with|work on|continue|continue on|continue with|resume|in|add to|go back to"
 "decisions.tie_words.ask" = "shall i|should i|may i|can i|do i|do you want me to|do you want to|would you like me to|shall we|should we"
 "decisions.tie_words.session" = "this session"
 "decisions.tie_words.space" = "space"
@@ -235,7 +235,7 @@
 # A command of a session with no recorded message of its own.
 "decisions.no_own_turn.refused" = "record a decision"
 "decisions.no_own_turn.because" = "no message the human typed in this session is recorded, and the messages of other sessions never decide for it; a brief a session was started with is the host's message, not the human's"
-"decisions.no_own_turn.do_this.1" = "Ask the human to type their decision in this session, in their own words."
+"decisions.no_own_turn.do_this.1" = "When this session works on no intent, tie it first with `bf intent use NAME --quote <their words>`: until then its messages do not reach the intent, also with `--intent`. Then ask the human to type their decision in this session, in their own words."
 "decisions.no_own_turn.do_this.2" = "Then run the command again with `--quote` set to the words that decide it."
 "decisions.no_own_turn.worked_when" = "The command prints what was decided with the quoted words of this session's human."
 "decisions.other_session.refused" = "record a decision with this quote"

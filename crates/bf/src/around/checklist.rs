@@ -45,6 +45,8 @@ pub struct Extra {
     pub off_on_word: Vec<String>,
     /// The jobs whose work the verified commit does not hold, a sentence for each.
     pub not_in_verified: Vec<String>,
+    /// Near the final gate: what to remind of about the security pass, as a sentence.
+    pub security: Option<String>,
 }
 
 /// The rules a lead set, as the caller of the checklist sees them. Empty for whoever has none.
@@ -119,6 +121,8 @@ pub enum Line {
     VerificationUnderWay(u64),
     VerificationStale,
     VerificationFailing,
+    /// It was over no promise.
+    VerificationOfNothing,
     ListNotCovered(usize),
     GateWaits(String),
     /// The human's word for a final gate came, and the gate does not count as approved.
@@ -175,10 +179,12 @@ pub enum Line {
     Check(String),
     /// A job whose work the verified commit does not hold, as a sentence.
     NotInVerified(String),
+    /// No clean security pass stands on the content now, as a sentence.
+    Security(String),
 }
 
 /// The lines, in this order: the reminder, edited promises without a verdict, open changes, redo asked, the
-/// verification, the open list, the gates, cleanup, old run, policy, jobs, the remote, the way of building, the watch, the rules.
+/// verification, the security pass, the open list, the gates, cleanup, old run, policy, jobs, the remote, the way of building, the watch, the rules.
 /// The verification is shown once the design gate is approved and until the final gate is.
 pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
     let mut out = Vec::new();
@@ -204,9 +210,11 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
             None => out.push(Line::NoVerification),
             Some(v) if !v.current => out.push(Line::VerificationStale),
             Some(v) if !v.passing => out.push(Line::VerificationFailing),
+            Some(v) if v.of_nothing => out.push(Line::VerificationOfNothing),
             Some(_) => {}
         }
     }
+    out.extend(x.security.clone().map(Line::Security));
     let lacks = x.not_in_verified.iter().cloned();
     out.extend(lacks.map(Line::NotInVerified));
     out.extend(x.checks.iter().cloned().map(Line::Check));
@@ -353,6 +361,7 @@ pub fn sentence(l: &Line) -> String {
         }
         Line::VerificationStale => t("around.check.verify.stale", &[]),
         Line::VerificationFailing => t("around.check.verify.failing", &[]),
+        Line::VerificationOfNothing => t("around.check.verify.nothing", &[]),
         Line::ListNotCovered(n) => t("around.check.list", &[("n", &n.to_string())]),
         Line::GateWaits(g) => t("around.check.gate.waits", &[("gate", g)]),
         Line::GateOutdated { gate, why, next } => t(
@@ -417,7 +426,10 @@ pub fn sentence(l: &Line) -> String {
             "around.check.handback.failed_run",
             &[("job", job), ("runs", &runs.join(", "))],
         ),
-        Line::TakenOffOnWord(said) | Line::Check(said) | Line::NotInVerified(said) => said.clone(),
+        Line::TakenOffOnWord(said)
+        | Line::Check(said)
+        | Line::NotInVerified(said)
+        | Line::Security(said) => said.clone(),
         Line::TakenOffUntold(rules) => t(
             "around.check.taken_off_untold",
             &[("rules", &rules.join(", "))],
@@ -576,6 +588,7 @@ mod tests {
             asker: "a".into(),
             current,
             passing,
+            of_nothing: false,
         };
         s.verification = Some(v(false, true));
         assert_eq!(
@@ -589,6 +602,14 @@ mod tests {
         );
         s.verification = Some(v(true, true));
         assert!(checklist(&s, &Extra::default()).is_empty());
+        s.verification = Some(VerifState {
+            of_nothing: true,
+            ..v(true, true)
+        });
+        assert_eq!(
+            checklist(&s, &Extra::default()),
+            vec![Line::VerificationOfNothing]
+        );
         s.verification = None;
         s.final_approved = true;
         assert!(checklist(&s, &Extra::default()).is_empty());

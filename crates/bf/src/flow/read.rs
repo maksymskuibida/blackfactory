@@ -46,6 +46,7 @@ pub(super) fn standing(facts: Facts, input: &Input) -> Standing {
         .map(|(name, g)| GateInfo {
             name: name.clone(),
             kind: g.kind,
+            promises: g.snapshot.len(),
             page_linked: !g.linked.is_empty(),
             approved: g.approved,
             outdated: g.outdated.clone(),
@@ -212,6 +213,7 @@ fn verification(facts: &Facts, input: &Input) -> Option<VerifState> {
             && r.started_hash == set_now
             && r.set_hash == set_now,
         passing: r.passes(&ids),
+        of_nothing: r.set_hash == promise_set_hash(&[]),
     })
 }
 

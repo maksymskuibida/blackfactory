@@ -36,3 +36,5 @@ Each legal record holds:
 - `action`: what must be done.
 
 A report that says you are blocked holds a note: what holds the work and what would end the hold, in plain words.
+
+What the human is to read or decide shows the thing itself, in the record or finding that reaches them (`.claude/rules/factory.md`, "Show the thing").

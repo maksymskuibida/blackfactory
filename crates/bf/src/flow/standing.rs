@@ -68,12 +68,16 @@ pub struct VerifState {
     pub current: bool,
     /// It names exactly one passing item with sealed receipts for every promise now.
     pub passing: bool,
+    /// There was no promise when it was recorded, so it verified nothing.
+    pub of_nothing: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GateInfo {
     pub name: String,
     pub kind: GateKind,
+    /// How many promises its page held.
+    pub promises: usize,
     pub page_linked: bool,
     pub approved: bool,
     /// The human's word for a final gate came, and the gate does not count as approved.
@@ -129,6 +133,20 @@ impl Standing {
         let name = self.final_gate.as_deref()?;
         let gate = self.gates.iter().find(|g| g.name == name)?;
         Some((name, gate.outdated.as_ref()?))
+    }
+
+    /// The final gate that was opened last, when it is approved and its page held no promise: the yes ends the intent,
+    /// and nothing was checked for it.
+    pub fn final_of_nothing(&self) -> Option<&str> {
+        let name = self.final_gate.as_deref().filter(|_| self.final_approved)?;
+        let gate = self.gates.iter().find(|g| g.name == name)?;
+        (gate.promises == 0).then_some(name)
+    }
+
+    /// Whether the newest verification is current and verified nothing, because there was no promise.
+    pub fn verified_nothing(&self) -> bool {
+        let last = self.verification.as_ref();
+        self.under_way.is_none() && last.is_some_and(|v| v.current && v.passing && v.of_nothing)
     }
 }
 
@@ -201,5 +219,6 @@ pub struct Standing {
     pub abandoned: Vec<(u64, String)>,
     pub cleanup_left: Vec<String>,
     pub cleanup_stays: Vec<String>,
+    /// The final gate opened last is approved and nothing is left to clean up.
     pub finished: bool,
 }

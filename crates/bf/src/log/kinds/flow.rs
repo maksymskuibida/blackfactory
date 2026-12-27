@@ -10,6 +10,12 @@ pub const OLD_RUN: &str = "oldrun";
 /// the fingerprint of the texts that were read, and [`FAILS`], the names of the readings that failed it.
 pub const CLEARED: &str = "reading_cleared";
 pub const FAILS: &str = "fails";
+/// The field of a decision that sets a finding of a security pass aside for later: `finding`, its id (`facts::security`),
+/// `by_role` and `by`, who decided, and `word`, the `quote` and the `message` of the human when the decision rests on their
+/// words. No number.
+pub const SECURITY_ASIDE: &str = "security_aside";
+/// The field of a decision that marks such a finding as fixed: `finding`, `by_role` and `by`. No number.
+pub const SECURITY_FIXED: &str = "security_fixed";
 /// The field of a decision that names the files of an old run which git does not keep: the run and a short hash of each
 /// file, so that the answer of the human counts for these files and for no later ones. `listed` has their names, as the folds
 /// of the entry.

@@ -219,6 +219,21 @@ pub(super) fn acts_of(w: &WordIn, st: &Standing, g: &Gathered, unsealed: &[Strin
     Ok(acts)
 }
 
+/// The ids that the acts agree to by name, and those that they have redone.
+pub(super) fn acts_ids(acts: &[Act]) -> (BTreeSet<String>, BTreeSet<String>) {
+    let (mut agreed, mut redo) = (BTreeSet::new(), BTreeSet::new());
+    for a in acts {
+        match a {
+            Act::ApproveChanges { items } => agreed.extend(items.iter().map(|(id, _)| id.clone())),
+            Act::Keep { entries, .. } => agreed.extend(entries.iter().cloned()),
+            Act::RedoChanges { items } => redo.extend(items.iter().map(|(id, _)| id.clone())),
+            Act::Redo { entries } => redo.extend(entries.iter().cloned()),
+            _ => {}
+        }
+    }
+    (agreed, redo)
+}
+
 /// The acts without the ones that set the judge or the absent flag, one of them left out or both, each time with the
 /// options that name what is left out. Only where some act is left.
 pub(super) fn without_settings(acts: &[Act]) -> Vec<(String, Vec<Act>)> {

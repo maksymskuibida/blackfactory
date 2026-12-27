@@ -362,3 +362,14 @@ jobs:
           if bad:
               raise SystemExit("not green: " + ", ".join(bad))
           PY
+
+  # After every job has passed on a push to main: release the version, if it has no release yet. To release, raise
+  # the version and merge. This job runs no step of its own: in release.yml, only the job that publishes writes.
+  release:
+    needs: check
+    if: >-
+      ${{ !cancelled() && needs.check.result == 'success' && github.event_name == 'push'
+      && github.ref == 'refs/heads/main' && !github.event.repository.fork }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml

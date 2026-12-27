@@ -257,6 +257,7 @@ fn cmd_record(args: &Args, cx: &mut Cx) -> R<()> {
         "why": done.why,
         "kept": done.kept,
         "passing": done.passing,
+        "of_nothing": done.of_nothing,
         "current": done.current,
         "commits": done.commits.iter().map(|(repo, commit)| serde_json::json!({"repo": repo, "commit": commit})).collect::<Vec<_>>(),
     });
@@ -298,7 +299,11 @@ fn cmd_record(args: &Args, cx: &mut Cx) -> R<()> {
                 },
                 &[],
             );
-            t("verify.record.passing", &[("current", &current)])
+            let key = match done.of_nothing {
+                true => "verify.record.nothing",
+                false => "verify.record.passing",
+            };
+            t(key, &[("current", &current)])
         } else {
             t("verify.record.not_passing", &[])
         });

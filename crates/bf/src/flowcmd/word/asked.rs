@@ -2,6 +2,7 @@
 
 use super::acts::{acts_of, settles, without_settings};
 use super::by_gate::{Form, Reader};
+use super::by_line::{self, ByLine, Left};
 use super::effect::{keep_texts, no_effect, standing_with, with_word};
 use super::names::Names;
 use super::refusals::agrees;
@@ -35,6 +36,20 @@ pub(super) struct Asked {
     positions: Positions,
     /// Where the message must lie after.
     after: u64,
+}
+
+/// How the message is held against the command.
+pub(super) struct Read {
+    /// The message, with the ids of a range and of "the rest" written out.
+    pub(super) text: String,
+    /// Its words of refusal were read line by line.
+    pub(super) by_line: bool,
+    /// What it says no to, and the command no longer names.
+    pub(super) left: Left,
+    /// The entries on which it leaves the decision to the session.
+    pub(super) handed: Vec<String>,
+    /// Its lines that were counted for no entry.
+    pub(super) uncounted: Vec<String>,
 }
 
 /// The message of the human that a word rests on.
@@ -232,12 +247,47 @@ impl Asked {
         .collect()
     }
 
+    /// Read a message that answers the ids of the command one by one, and take out of the command what it says no to.
+    pub(super) fn read_by_line(
+        &mut self,
+        cx: &Cx,
+        w: &mut WordIn,
+        m: &Message,
+        all_ids: &BTreeSet<String>,
+        names: &Names,
+    ) -> R<Read> {
+        let mut read = Read {
+            text: m.text.clone(),
+            by_line: false,
+            left: Left::new(),
+            handed: Vec::new(),
+            uncounted: Vec::new(),
+        };
+        if m.picked || !by_line::is_by_id(w) {
+            return Ok(read);
+        }
+        read.text = by_line::spelled(&m.text, all_ids);
+        let human = &cx.project().policy.human;
+        let reader = ByLine::new(&self.acts, &self.before, all_ids, names, human);
+        if let Some(found) = reader.read(&read.text, &m.text)? {
+            *w = by_line::without_left(w, &mut self.acts, &self.before, &found.left);
+            read.by_line = true;
+            read.left = found.left;
+            read.uncounted = found.uncounted;
+            read.handed = found.handed.into_iter().collect();
+            // "The rest is up to you" names them as a range names what is in it.
+            read.text = [&read.text, "\n", &found.rest.join(" ")].concat();
+        }
+        Ok(read)
+    }
+
     /// Refuse a message that speaks against what the command takes from it.
     pub(super) fn judge(
         &self,
         cx: &mut Cx,
         w: &WordIn,
         m: &Message,
+        read: &Read,
         all_ids: &BTreeSet<String>,
         names: &Names,
     ) -> R<()> {
@@ -256,7 +306,8 @@ impl Asked {
             reader.yes_beside(&m.text, gate)
         });
         let whole = whole::Whole {
-            text: own.as_ref().unwrap_or(&m.text),
+            text: own.as_ref().unwrap_or(&read.text),
+            read_by_line: read.by_line,
             about: m.picked.then_some(&m.about),
             acts: &self.acts,
             w,

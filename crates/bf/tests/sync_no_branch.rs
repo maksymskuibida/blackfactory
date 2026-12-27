@@ -897,7 +897,7 @@ mod a_switch_keeps_what_is_staged_and_what_is_on_the_disk {
             _ => drop(c.git(&["checkout", "-q", "-b", on])),
         }
         put(&n.fx.root, "app.txt", "there\n");
-        n.fx.commit_all("the app");
+        n.fx.push_all("the app");
         n.fx.must(&["sync"]);
         c.git(&["fetch", "-q"]);
         c.git(&["branch", "-f", "main", "origin/main"]);
@@ -1014,7 +1014,7 @@ fn a_product_file_in_the_way_without_the_key_is_set_aside() {
         let c = n.clone("c", false, &[]);
         c.git(&["checkout", "-q", "--detach"]);
         put(&n.fx.root, "new.txt", "there\n");
-        n.fx.commit_all("a new file");
+        n.fx.push_all("a new file");
         n.fx.must(&["sync"]);
         c.git(&["fetch", "-q"]);
         let file = if how == "new" { "new.txt" } else { "app.txt" };

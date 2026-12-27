@@ -22,6 +22,7 @@ use super::pagedata::{
 use super::said::{self, Said};
 use super::snapshot::{also, also_json, take};
 use super::yes;
+use crate::facts::security;
 use crate::flow::decide::{decide, Act, Ev, GateKind, NoWhy, Outdated, Standing};
 use crate::flow::page::Page;
 use crate::refusal::{from_key, R};
@@ -52,7 +53,8 @@ pub struct OpenedGate {
     pub data_json: PathBuf,
     /// The folder of the records.
     pub records: PathBuf,
-    /// What there is to say of the trunk and the verified commit, and the jobs whose work it does not hold.
+    /// What there is to say of the trunk and the verified commit, the jobs whose work it does not hold, and the reminder of
+    /// the security pass.
     pub about: Vec<String>,
 }
 
@@ -154,6 +156,7 @@ pub fn open_with(
         .join("\n")
         .trim()
         .to_string();
+    let (caution, reminder) = with_security(cx, &g, is_final.then_some(dirs), caution)?;
     extra.splice(0..0, jobs_section(&about.jobs));
     for s in &mut moved.first {
         set_apart(&mut used, "row", &mut s.entries);
@@ -221,7 +224,7 @@ pub fn open_with(
         data_md,
         data_json,
         records: cx.project().records_dir(),
-        about: [about.trunk, about.jobs].concat(),
+        about: [about.trunk, about.jobs, reminder].concat(),
     })
 }
 
@@ -339,6 +342,24 @@ fn final_sections(
     let since = super::since::section(g, &cx.log_lines()?, &places)?;
     parts.splice(0..0, since);
     Ok((caution, parts))
+}
+
+/// The caution with the line on the security pass, and what to remind the session of. It stops nothing. `dirs`: the folders
+/// named for a final gate; any other gate says nothing of it.
+fn with_security(
+    cx: &mut Cx,
+    g: &Gathered,
+    dirs: Option<&[String]>,
+    caution: String,
+) -> R<(String, Vec<String>)> {
+    let Some(dirs) = dirs else {
+        return Ok((caution, Vec::new()));
+    };
+    let (log, places) = (cx.log_lines()?, places_of(cx.project(), dirs)?);
+    let said = security::said(cx, &log, &g.content, &places);
+    let caution = [caution, said.line()].join("\n");
+    let reminder = said.reminder(dirs).into_iter().collect();
+    Ok((caution.trim().to_string(), reminder))
 }
 
 /// The section on the checks, and the seals of the lines it shows. `dirs`: the folders named for a final gate.
@@ -526,6 +547,7 @@ pub fn opened_text(o: &OpenedGate) -> String {
                 ("name", &o.name),
                 ("page", &o.page),
                 ("path", &crate::remote::shown_dir(&o.data_json)),
+                ("text", &crate::remote::shown_dir(&o.data_md)),
             ],
         ),
     ]
@@ -690,6 +712,7 @@ pub fn show_text(r: &GateRow, data: &std::path::Path) -> String {
         lines.push(said::outdated_line(&r.name, d));
     }
     lines.push(match &r.url {
+        Some(url) if url == super::in_chat::IN_CHAT => t("flowcmd.gate.show.chat", &[]),
         Some(url) => t("flowcmd.gate.show.page", &[("url", url)]),
         None => t("flowcmd.gate.show.no_page", &[("name", &r.name)]),
     });

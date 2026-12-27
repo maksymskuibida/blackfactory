@@ -22,6 +22,10 @@ const SYNC_WAIT_MS: u64 = 5_000;
 const SAID: &str = "sync-said";
 /// The same for what a sync that went through had to say.
 const TOLD: &str = "sync-told";
+/// The commits with a product file that were named already, a hash of each in a line, the newest last.
+const PRODUCT: &str = "sync-product";
+/// How many of them are kept.
+const PRODUCT_KEPT: usize = 2_000;
 /// What waits for the next prompt of a session. The name goes on with a hash of the session.
 const WAITS: &str = "sync-waits";
 
@@ -176,7 +180,69 @@ fn refused(p: &Project, end: &End, e: &crate::refusal::Fail) -> Said {
     };
     let why = why.split_whitespace().collect::<Vec<_>>().join(" ");
     let human = t("join.turn.human", &[("why", &why)]);
+    if let crate::refusal::Fail::Refused(no) = e {
+        if let Some(news) = crate::remote::sync::product::of_product(no) {
+            return over_product(p, end, no, news, human);
+        }
+    }
     once(p, end, &which(e), e.to_string(), human)
+}
+
+/// The "no" over product files stands until a person decides, so it is said once for the same commits, to the human too. The
+/// reason names them. What a later sync did here before it stopped is said by itself.
+fn over_product(
+    p: &Project,
+    end: &End,
+    no: &crate::refusal::Refusal,
+    news: Option<String>,
+    human: String,
+) -> Said {
+    if !has_new_product(p, no) {
+        let news = news.filter(|news| is_new(p, TOLD, news));
+        return match news {
+            Some(news) => Said {
+                human: vec![news.clone()],
+                claude: to_claude(p, end, news),
+            },
+            None => Said::default(),
+        };
+    }
+    // The text holds the news too.
+    if let Some(news) = news {
+        is_new(p, TOLD, &news);
+    }
+    Said {
+        human: vec![human],
+        claude: to_claude(
+            p,
+            end,
+            crate::refusal::Fail::Refused(no.clone()).to_string(),
+        ),
+    }
+}
+
+/// Whether the "no" is over a commit that no turn end named yet. All of them are noted. Another "no" in between, or a sync that
+/// went through from another branch, forgets none.
+fn has_new_product(p: &Project, no: &crate::refusal::Refusal) -> bool {
+    let commits = crate::remote::sync::product::told_apart(p).unwrap_or_default();
+    let mut commits: Vec<String> = commits.into_iter().collect();
+    if commits.is_empty() {
+        commits.push(without_hashes(&no.because));
+    }
+    let file = p.state_dir().join(PRODUCT);
+    let was = std::fs::read_to_string(&file).unwrap_or_default();
+    let mut all: Vec<String> = was.lines().map(str::to_string).collect();
+    let hashes = commits
+        .iter()
+        .map(|c| crate::util::sha256_hex(c.as_bytes()));
+    let new: Vec<String> = hashes.filter(|h| !all.contains(h)).collect();
+    if new.is_empty() {
+        return false;
+    }
+    all.extend(new);
+    let from = all.len().saturating_sub(PRODUCT_KEPT);
+    // What cannot be noted is not new, or the turn would never end.
+    crate::util::atomic_write(&file, all[from..].join("\n").as_bytes()).is_ok()
 }
 
 /// What makes this "no" another one than the last: its own words and steps. git's words stand in the reason and change
@@ -219,13 +285,17 @@ fn once(p: &Project, end: &End, which: &str, text: String, human: String) -> Sai
 /// not turned back again: the text then waits for the next prompt.
 fn handed(p: &Project, end: &End, name: &str, which: &str, text: String) -> Vec<String> {
     match is_new(p, name, which) {
-        true if end.again => {
-            keep(p, end.session, &text);
-            Vec::new()
-        }
-        true => vec![text],
+        true => to_claude(p, end, text),
         false => Vec::new(),
     }
+}
+
+fn to_claude(p: &Project, end: &End, text: String) -> Vec<String> {
+    if end.again {
+        keep(p, end.session, &text);
+        return Vec::new();
+    }
+    vec![text]
 }
 
 /// Whether `which` differs from what was handed over last under this name, noted at once. What cannot be noted is not

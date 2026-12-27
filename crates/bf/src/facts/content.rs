@@ -144,6 +144,21 @@ pub(crate) fn is_engines(path: &str) -> bool {
     })
 }
 
+/// The files that differ between two commits, each with git's letter for what became of it. None when git does not say, as
+/// in a checkout that does not hold the older commit.
+pub fn files_between(place: &Place, old: &str, new: &str) -> Option<Vec<(char, String)>> {
+    let mut args = vec!["diff-tree", "-r", "-z", "--no-renames", "--name-status"];
+    args.extend([old, new, "--", "."]);
+    let junk = gitx::junk_excludes();
+    args.extend(junk.iter().map(String::as_str));
+    let said = gitx::run(&place.dir, &args, &[]).ok().filter(|o| o.ok)?;
+    let words: Vec<&str> = said.stdout.split('\0').collect();
+    let files = words.as_chunks::<2>().0.iter();
+    let files = files.filter_map(|pair| Some((pair[0].chars().next()?, pair[1].to_string())));
+    let files = files.filter(|(_, path)| place.whole || !is_engines(path));
+    Some(files.collect())
+}
+
 /// The edits inside the submodules, one line for each that has some.
 fn submodule_edits(dir: &Path, submodules: &[String]) -> R<String> {
     let mut out = String::new();

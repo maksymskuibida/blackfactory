@@ -205,7 +205,19 @@ fn the_shipped_files_are_the_template_and_two_scripts_and_nothing_else() {
     parts.sort();
     assert_eq!(
         parts,
-        ["page.css", "page.js", "shell.html", "strings.json", "system.css"]
+        [
+            "page.css",
+            "page.js",
+            "questions.css",
+            "questions.html",
+            "questions.js",
+            "questions.json",
+            "shell.html",
+            "strings.json",
+            "system.css",
+            "tips.css",
+            "tips.js"
+        ]
     );
 }
 

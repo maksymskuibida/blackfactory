@@ -44,6 +44,8 @@ pub struct Recorded {
     pub kept: Vec<String>,
     /// Every promise passed with sealed receipts or steps.
     pub passing: bool,
+    /// There was no promise, so nothing was verified.
+    pub of_nothing: bool,
     /// The recorded content is the one now and the promises are the ones now.
     pub current: bool,
     /// Each repository with the commit it ran on.
@@ -239,6 +241,7 @@ pub fn record(cx: &mut Cx, caller: &Caller, handed: &Handed) -> R<Recorded> {
             .map(|i| i.id.clone())
             .collect(),
         passing: state.as_ref().is_some_and(|v| v.n == n && v.passing),
+        of_nothing: state.as_ref().is_some_and(|v| v.n == n && v.of_nothing),
         current: state.as_ref().is_some_and(|v| v.n == n && v.current),
     })
 }

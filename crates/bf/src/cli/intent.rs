@@ -49,6 +49,15 @@ pub(crate) fn state_text(s: State) -> String {
     )
 }
 
+/// The state of a row, with what stands beside it when nothing was checked.
+fn state_of(r: &IntentRow) -> String {
+    let state = state_text(r.state);
+    match r.nothing_checked {
+        true => t("cli.intents.nothing_checked", &[("state", &state)]),
+        false => state,
+    }
+}
+
 fn step_text(s: State) -> String {
     t(&format!("cli.intents.step.{}", s.word()), &[])
 }
@@ -143,7 +152,7 @@ fn cmd_new(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
 fn row_json(r: &IntentRow, current: bool, workspace_current: bool) -> Value {
     json!({
         "space": r.space, "name": r.name, "state": r.state.word(),
-        "archived": r.archived, "waits": r.waits, "current": current,
+        "archived": r.archived, "waits": r.waits, "nothing_checked": r.nothing_checked, "current": current,
         "workspace_current": workspace_current,
     })
 }
@@ -243,12 +252,12 @@ fn cmd_list(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
                         t(
                             "cli.intents.state_archived_form",
                             &[
-                                ("state", &state_text(r.state)),
+                                ("state", &state_of(r)),
                                 ("word", &t("cli.intent.state.archived", &[])),
                             ],
                         )
                     } else {
-                        state_text(r.state)
+                        state_of(r)
                     };
                     let of_the_log = |cell: String| crate::reader::mark(p, &cell);
                     let (state, waits) = (of_the_log(state), of_the_log(waits_text(r)));

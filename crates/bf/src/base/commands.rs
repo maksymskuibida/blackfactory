@@ -343,6 +343,8 @@ pub static ROWS: &[Row] = &[
         .sealed()
         .takes_a_token()
         .pass(PassKind::Tool),
+    // Anyone records a security pass, also without the key.
+    row("check", &["security"]).work().pass(PassKind::Tool),
     row("check", &[]),
     row("job", &["handback"]).pass(PassKind::Tool),
     row("job", &[]),

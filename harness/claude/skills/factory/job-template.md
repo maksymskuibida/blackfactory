@@ -62,4 +62,4 @@ The dates and the effort you expect, with what they rest on. They are estimates:
 
 ## The report
 
-What the final message holds. Default: the outcome first, then links, what the verifier ran and saw, what the conductor decided on its own, what is left, the risks. Also what was put on the disk, what was removed, what stays and why, with sizes.
+What the final message holds. Default: the outcome first, then links, what the verifier ran and saw, what the conductor decided on its own, what is left, the risks. Also what was put on the disk, what was removed, what stays and why, with sizes. What it asks the human to judge is shown in it (`.claude/rules/factory.md`, "Show the thing").

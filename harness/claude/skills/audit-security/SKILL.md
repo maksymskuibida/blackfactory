@@ -64,3 +64,12 @@ The findings, each holding:
 - `action`: what must be done.
 
 A report with no finding says in one sentence what you checked, lenses included. A report that says you are blocked holds a note: what holds the work and what would end the hold, in plain words. You never accept a finding and never set an outcome.
+
+## The security pass
+
+- Your audit can be the security pass of the intent. Say in your report which content you looked at, in one line that can stand as `--saw`.
+- Whoever asked you records it with `bf check security clean --saw "<one line>" --did agent` (`--did session` when the audit ran in a session of its own), when nothing is open. A worktree is named with `--dir NAME=PATH`.
+- Each finding that is still open takes one `bf check security open --saw "<what was found>" --did agent` call of its own (`--did session` as above), and the engine gives it an id such as `S-3fa29c`. Its `--saw` says in one line what was found, where and how severe, so that the fix has something to work from. Give that line with each finding in your report.
+- An open finding is handled like any other finding of a review or verification: the main session fixes it itself or with a job for a worker. You never set one aside or mark one as fixed. The main session decides that.
+- A `clean` pass closes every open finding of the repositories that it covers, so it is recorded only when each of them is fixed or set aside.
+- After the fixes, the latest content is looked at again and recorded again. The engine only reminds of this.

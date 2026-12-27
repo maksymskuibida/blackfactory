@@ -264,6 +264,10 @@ fn a_first_message_that_says_to_use_an_intent_ties_the_session_at_once() {
         (C, "Work on billing, the export is broken.", "billing"),
         ("sess-d", "OK, switch to the search intent please.", "search"),
         ("sess-e", "use intent billing intent", "billing"),
+        ("sess-f", "In billing, the button is too small.", "billing"),
+        ("sess-g", "In the intent search: the hint is wrong.", "search"),
+        ("sess-h", "Add to billing: a button that exports.", "billing"),
+        ("sess-i", "Please go back to search. The hint is wrong.", "search"),
     ] {
         hook(&fx, Some(session), words);
         let o = bfs(&fx, session, &["intent", "use", name, "--quote", words]);
@@ -283,6 +287,9 @@ fn a_first_message_that_names_an_intent_inside_work_is_still_refused() {
         (C, "we need to work on billing exports", "billing"),
         ("sess-d", "can you use search?", "search"),
         ("sess-e", "fix the bug and use search", "search"),
+        ("sess-f", "in search results the date is missing", "search"),
+        ("sess-g", "add to billing exports a date", "billing"),
+        ("sess-h", "the hint in search is wrong", "search"),
     ] {
         hook(&fx, Some(session), words);
         let o = bfs(&fx, session, &["intent", "use", name, "--quote", words]);

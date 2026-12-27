@@ -40,6 +40,13 @@ pub fn net(sent: bool) -> Net {
 }
 
 impl Net {
+    /// The product file that the evidence was made of. No sync sends it.
+    fn push_the_shot(&self) {
+        git(&self.fx.root, &["add", "shot.txt"]);
+        git(&self.fx.root, &["commit", "-q", "-m", "the shot"]);
+        git(&self.fx.root, &["push", "-q", "origin", "HEAD:main"]);
+    }
+
     fn ok(&self, args: &[&str]) -> Out {
         let o = self.fx.bf(args);
         assert_eq!(o.code, 0, "{args:?}: {}", o.all());
@@ -140,6 +147,7 @@ fn a_kept_file_that_was_changed_stops_the_sync_and_both_kinds_are_named_at_once(
 fn a_change_in_a_commit_that_was_not_sent_is_found_too() {
     for sent in [true, false] {
         let n = net(sent);
+        n.push_the_shot();
         git(&n.fx.root, &["add", "-A"]);
         git(&n.fx.root, &["commit", "-q", "--allow-empty", "-m", "as it was"]);
         fs::write(n.receipt(), "x [").unwrap();
@@ -458,6 +466,7 @@ fn a_file_that_was_put_back_needs_a_new_word_to_go_again() {
 fn of_two_branches_that_met_here_the_text_that_a_merge_left_out_is_found() {
     for keep_first in [true, false] {
         let n = net(true);
+        n.push_the_shot();
         let root = &n.fx.root;
         let first = n.receipt();
         let second = first.with_file_name("rc-00002.toml");
@@ -470,7 +479,7 @@ fn of_two_branches_that_met_here_the_text_that_a_merge_left_out_is_found() {
         git(root, &["checkout", "-q", "-b", "side"]);
         commit("older");
         git(root, &["checkout", "-q", "main"]);
-        fs::write(root.join("here.txt"), "here").unwrap();
+        fs::write(n.fx.project().records_dir().join("here.md"), "here").unwrap();
         commit("newer");
         let strategy = if keep_first { "theirs" } else { "ours" };
         git(root, &["merge", "-q", "--no-ff", "-X", strategy, "-m", "merged", "side"]);
@@ -497,8 +506,11 @@ fn what_was_let_go_elsewhere_asks_nobody_after_a_pull() {
         git(n._tmp.path(), &["clone", "-q", n._tmp.path().join("bare.git").to_str().unwrap(), "other"]);
         git(&other, &["config", "user.name", "O"]);
         git(&other, &["config", "user.email", "o@example.invalid"]);
-        fs::write(other.join("app.txt"), "app").unwrap();
-        git(&other, &["add", "app.txt"]);
+        let app = n.fx.project().records_dir().join("app.md");
+        let app = app.strip_prefix(&n.fx.root).unwrap().to_str().unwrap();
+        fs::create_dir_all(other.join(app).parent().unwrap()).unwrap();
+        fs::write(other.join(app), "app").unwrap();
+        git(&other, &["add", app]);
         git(&other, &["commit", "-q", "-m", "app"]);
         n.ok(&["sync"]);
         git(&other, &["pull", "-q", pull]);

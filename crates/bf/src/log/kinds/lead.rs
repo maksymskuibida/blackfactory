@@ -18,6 +18,10 @@ pub const DUTY_PROVED: &str = "duty.proved";
 /// A job was handed back with `bf job handback`: the lines on its duties as they were written. The intent's log.
 pub const HANDED_BACK: &str = "job.handback";
 /// A check that ran on a remote machine, as Claude recorded it. The intent's log.
+/// With a `content` and the name `security` it is a security pass (`facts::security`): `content`, the repositories that it
+/// saw, as `verify.recorded` keeps them. `loose`: those whose files were not the files of their commit. `did`, `by_role`,
+/// `by`: who did it and who recorded it. `saw`: one line on what was looked at. `ms`: when, in milliseconds.
+/// No numbers.
 pub const REMOTE_CHECK: &str = "check.remote";
 /// The main session registered a check under a name. The intent's log. `name`, `repo`, `why`, `by`: the session. `argv`:
 /// the program and its arguments, word by word. `files`: the hash of each file of the repository that a word names.
