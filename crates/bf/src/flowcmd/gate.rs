@@ -26,6 +26,7 @@ use crate::facts::security;
 use crate::flow::decide::{decide, Act, Ev, GateKind, NoWhy, Outdated, Standing};
 use crate::flow::page::Page;
 use crate::refusal::{from_key, R};
+use crate::standing::glossary::{self, Glossary};
 use crate::statecache::Cx;
 use crate::store::{layout, Project};
 use crate::strings::t;
@@ -136,6 +137,7 @@ pub fn open_with(
         false => (String::new(), Vec::new()),
     };
     lists.open.extend(skipped_lines(cx.project()));
+    let mut names = glossary::of_gate(cx, &g, &standing, &lists, (name, gate_kind), &pages)?;
     // An id that stands twice is refused on the records as they are, before any item is moved to another section.
     let mut used = ids_of_records(&pages)?;
     let mut moved = Moved::default();
@@ -168,6 +170,10 @@ pub fn open_with(
         set_apart(&mut used, "row", &mut s.entries);
     }
     set_apart(&mut used, "note", &mut lists.notes);
+    let rows = moved.first.iter().chain(&extra).flat_map(|s| &s.entries);
+    for e in rows.chain(&lists.open).chain(&lists.notes) {
+        names.add_row(e);
+    }
     let promises: BTreeSet<String> = snapshot.iter().map(|s| s.id.clone()).collect();
     let (page, caution) = own_page(cx.project(), name, round, caution);
     let data = GateData {
@@ -186,7 +192,7 @@ pub fn open_with(
         labels: &moved.labels,
         texts: &moved.texts,
     };
-    let (data_md, data_json, json_form) = write_data(cx.project(), &data, &mut pages)?;
+    let (data_md, data_json, json_form) = write_data(cx.project(), &data, &mut pages, names)?;
     let mut payload = gate_opened(
         name,
         gate_kind,
@@ -383,13 +389,21 @@ fn own_page(p: &Project, gate: &str, round: u64, caution: String) -> (String, St
     }
 }
 
-/// Write the page data in both forms: the two files, and the text of the second.
-fn write_data(p: &Project, data: &GateData, pages: &mut [Page]) -> R<(PathBuf, PathBuf, String)> {
+/// Write the page data in both forms: the two files, and the text of the second. That one holds what each id on the page
+/// stands for, so the page can say it.
+fn write_data(
+    p: &Project,
+    data: &GateData,
+    pages: &mut [Page],
+    names: Glossary,
+) -> R<(PathBuf, PathBuf, String)> {
     let md = render(data);
     let dir = data_dir(p);
     fs::create_dir_all(&dir)?;
     place_pictures(pages, &p.records_dir(), &dir);
-    let json_form = serde_json::to_string_pretty(&render_json(data, pages))?;
+    let mut json_form = render_json(data, pages);
+    json_form["glossary"] = names.used_in(&json_form.to_string()).json();
+    let json_form = serde_json::to_string_pretty(&json_form)?;
     let data_md = dir.join(format!("{}.md", page_name(data.name)));
     let data_json = data_path(p, data.name);
     util::atomic_write(&data_md, md.as_bytes())?;

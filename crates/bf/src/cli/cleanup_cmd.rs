@@ -445,15 +445,19 @@ fn folders(p: &Project, list: &CleanupList) -> Vec<Folder> {
         .collect()
 }
 
+/// The folders that the list of the intent in hand names.
+pub(crate) fn own_folders(cx: &mut Cx) -> Vec<Folder> {
+    let p = &cx.project().clone();
+    let lines = cx.log_lines().unwrap_or_default();
+    folders(p, &own::whole_cleanup(p, &lines))
+}
+
 /// The folders that the list of the intent in hand names, and those that the lists of the other intents named when they
 /// were read last. A list that cannot be read is left out: the commands of an old run stop at no log but their own.
 pub(crate) fn listed_folders(cx: &mut Cx) -> Vec<Folder> {
     let p = &cx.project().clone();
     let mut all = match p.layout.has_intent() {
-        true => folders(
-            p,
-            &own::whole_cleanup(p, &cx.log_lines().unwrap_or_default()),
-        ),
+        true => own_folders(cx),
         false => Vec::new(),
     };
     for path in kept_targets(p).into_values().flatten().map(PathBuf::from) {

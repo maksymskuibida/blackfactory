@@ -321,7 +321,7 @@ kinds! {
             row(&[("turn", In::Own), ("after", In::Own)])
                 .names(&["acts[].entries[]", "acts[].named[]", "unsealed[]"]),
         ),
-    Flow::DecisionAdded = DECISION_ADDED => line(counting("D", "id")),
+    Flow::DecisionAdded = DECISION_ADDED => line(counting("D", "id").names(&["outside_git.settles[]"])),
     Flow::EntryRedone = ENTRY_REDONE => line(naming(&["entry"])),
     Flow::PolicyNoticed = POLICY_NOTICED => line(counting("P", "id")).by_scope(),
     Flow::VerdictAsked = VERDICT_ASKED => line(row(NONE)).rests(Lies::Intent, Copy::None),

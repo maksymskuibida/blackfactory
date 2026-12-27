@@ -103,6 +103,13 @@ pub struct Pass {
     unknown: Vec<(u64, u64)>,
 }
 
+impl Pass {
+    /// Whether it found something, so that its id is the id of that finding.
+    pub fn is_finding(&self) -> bool {
+        self.is_open
+    }
+}
+
 /// A pass as its caller gives it.
 pub struct New<'a> {
     pub is_open: bool,

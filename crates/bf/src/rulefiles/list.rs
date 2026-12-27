@@ -180,6 +180,24 @@ fn only_loses(old: Option<&str>, new: Option<&str>) -> bool {
     new.len() < old.len() && new.iter().all(|line| left.any(|l| l == line))
 }
 
+/// What a proposal is about, in the words of its rule.
+fn title_of(step: &Step, path: &str) -> String {
+    let bare = |rule: &str| rule.trim_start().trim_start_matches("- ").to_string();
+    match (&step.replaces, &step.rule) {
+        (_, Some(rule)) => bare(rule),
+        (Some(old), None) => t("rules.title.remove", &[("rule", &bare(old))]),
+        (None, None) => t("rules.title.text", &[("path", path)]),
+    }
+}
+
+/// Every numbered proposal of the project with its title, those that were answered too.
+pub fn titles(p: &Project) -> Vec<(String, String)> {
+    let q = quick::fresh(p).unwrap_or_default();
+    let all = q.proposals.iter();
+    all.map(|x| (x.id.clone(), title_of(&x.step, &x.path)))
+        .collect()
+}
+
 /// The two answers to a proposal in full. "Keep" could be read as either one, so the list says how it is taken. Empty for one
 /// that can no longer be made, because there only a "no" is left.
 fn answers(w: &propose::Waiting) -> String {
@@ -203,6 +221,14 @@ fn with_space(q: &Quick, path: &str, what: String) -> String {
     match space_of_rules(&format!("{}factory", q.prefix), path) {
         Some(space) => [what, t("rules.entry.of_space", &[("space", space)])].join(" "),
         None => what,
+    }
+}
+
+/// The entry of a change that no turn made, told by its file.
+fn by_hand(c: &Change, e: EntryText) -> EntryText {
+    EntryText {
+        title: t("rulefiles.title.outside", &[("path", &c.path)]),
+        ..e
     }
 }
 
@@ -239,7 +265,11 @@ pub fn entries(p: &Project) -> Vec<(String, EntryText)> {
         };
         // The words of a proposed rule hold its reason already, so that every list shows it.
         let why = if w.level.is_some() { "" } else { &w.why };
-        out.push((w.id.clone(), entry(what, why, &w.who, Some(texts))));
+        let e = EntryText {
+            title: title_of(&w.step, &w.path),
+            ..entry(what, why, &w.who, Some(texts))
+        };
+        out.push((w.id.clone(), e));
     }
     if let Some(w) = &watch {
         let files = FileNames::of(p);
@@ -251,7 +281,7 @@ pub fn entries(p: &Project) -> Vec<(String, EntryText)> {
                 let keeps = t("rulefiles.keeps.refused", &[("path", &c.path)]);
                 let what = format!("{what}\n{keeps}");
                 let texts = Some((c.old.as_deref(), c.new.as_deref()));
-                out.push((id, entry(what, "", "", texts)));
+                out.push((id, by_hand(&c, entry(what, "", "", texts))));
                 continue;
             }
             let say = files.said_of(p, &c.path, &id);
@@ -264,7 +294,7 @@ pub fn entries(p: &Project) -> Vec<(String, EntryText)> {
             let what = with_space(&q, &c.path, what);
             let what = format!("{what}\n{}", keeps_new(&c, &id));
             let texts = Some((c.old.as_deref(), c.new.as_deref()));
-            out.push((id, entry(what, "", "", texts)));
+            out.push((id, by_hand(&c, entry(what, "", "", texts))));
         }
     }
     for s in &q.first_sights {
@@ -318,7 +348,11 @@ pub fn entries(p: &Project) -> Vec<(String, EntryText)> {
             what = [what, t("rules.entry.why", &[("why", &r.why)])].join(" ");
         }
         let what = [what, t("rules.intent.keeps", &places)].join("\n");
-        out.push((r.entry.clone(), entry(what, "", "", None)));
+        let e = EntryText {
+            title: r.sentence.clone(),
+            ..entry(what, "", "", None)
+        };
+        out.push((r.entry.clone(), e));
     }
     out.retain(|(id, _)| !q.closed.contains_key(id));
     out

@@ -20,6 +20,7 @@
 
 use crate::events::{self, Place};
 use crate::refusal::R;
+use crate::state::delivered::{Delivered, TOLD_AT};
 use crate::store::Project;
 use crate::util;
 use serde::Serialize;
@@ -298,6 +299,11 @@ pub fn put(p: &Project, kind: &str, mut data: Value, unplaced: bool) -> R<String
     let key = p.read_key().ok_or_else(|| crate::reader::no_write(p))?;
     let id = new_id();
     data["spool"] = json!(id);
+    // The start of the hook and not this write, which a busy machine can hold up. A pick is known by its call alone.
+    if !data["picked"].is_array() {
+        let took = hook_start().elapsed().as_millis() as u64;
+        data[TOLD_AT] = json!(util::now_ms().saturating_sub(took));
+    }
     let mut v = json!({
         "id": id,
         "kind": kind,
@@ -505,15 +511,10 @@ pub(crate) fn pending_for(
     let mut written = spool_ids(log);
     // Two settings files can each name the prompt hook, and then one prompt arrives twice. The hook saves both,
     // since it waits for nothing; the second is dropped here.
-    let prompt_of = |e: &Value| {
-        let id = e["prompt_id"].as_str().filter(|x| !x.is_empty())?;
-        Some((
-            e["session"].as_str().unwrap_or("").to_string(),
-            id.to_string(),
-        ))
-    };
-    let turns = log.events.iter().filter(|e| e["kind"] == "human.turn");
-    let mut prompts: std::collections::BTreeSet<_> = turns.filter_map(prompt_of).collect();
+    let mut prompts = Delivered::default();
+    for e in log.events.iter().filter(|e| e["kind"] == "human.turn") {
+        prompts.is_again(e);
+    }
     let mut add = Vec::new();
     let mut done = Vec::new();
     for f in all {
@@ -552,7 +553,7 @@ pub(crate) fn pending_for(
             put_aside(&f, session);
             continue;
         }
-        if kind == "human.turn" && prompt_of(&v["data"]).is_some_and(|x| !prompts.insert(x)) {
+        if kind == "human.turn" && prompts.is_again(&v["data"]) {
             done.push(f);
             continue;
         }

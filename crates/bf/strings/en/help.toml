@@ -193,6 +193,10 @@ bf ledger [--json]
 bf status [--json]
   Where the session works and what the engine knows of the intent."""
 
+"help.of.glossary" = """
+bf glossary [--json]
+  Every id of the intent with its kind and title, for a page you write yourself."""
+
 "help.of.progress" = """
 bf progress
   The status line."""

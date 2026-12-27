@@ -949,6 +949,7 @@ impl Lines {
                 Ev::VerifyAbandoned { n, why } => {
                     self.push(by, events::VERIFY_ABANDONED, json!({"n": n, "why": why}));
                 }
+                Ev::Settled { .. } => unreachable!("the random events settle no entry"),
                 Ev::Part { .. } => unreachable!("a machine writes no part"),
             }
         }

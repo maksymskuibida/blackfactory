@@ -128,8 +128,8 @@ pub struct State {
     pub absent_moves: BTreeMap<u64, bool>,
     /// Where the newest gate was opened and where the page of each gate was linked.
     pub flow_positions: super::flow::Positions,
-    /// The ids the harness gave the prompts of the human's messages.
-    pub prompts: std::collections::BTreeSet<String>,
+    /// The human's messages with the id of a prompt, to know a second delivery of one.
+    pub prompts: super::delivered::Delivered,
     /// The lines that a moved message did not know, because a sync put them before it: by the position of the message.
     #[serde(default)]
     pub unknown_to: BTreeMap<u64, Vec<(u64, u64)>>,
@@ -407,8 +407,7 @@ impl Fold {
         // (an older build recorded some) can never decide anything.
         let machine = crate::words::host::recorded_text_is_host(&sv("text"));
         // One prompt that two hooks delivered is one message: the second line decides nothing.
-        let prompt = sv("prompt_id");
-        let again = !prompt.is_empty() && !st.prompts.insert(prompt.clone());
+        let again = st.prompts.is_again(ev);
         st.turns.push(Turn {
             seq,
             text: sv("text"),
@@ -416,7 +415,7 @@ impl Fold {
             used: machine || again,
             transcript: sv("transcript"),
             session: sv("session"),
-            prompt,
+            prompt: sv("prompt_id"),
             space: sv("space"),
             intent: sv("intent"),
             count: ev["count"].as_u64().unwrap_or(0),

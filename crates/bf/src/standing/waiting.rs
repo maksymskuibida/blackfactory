@@ -1,6 +1,7 @@
 //! What waits for the human, as typed entries. The checklist is Claude's list; this is the human's: same facts,
 //! only what the human can act on. An item of the ledger with the part `waits: you` is one of them.
 
+use super::glossary::Glossary;
 use crate::flow::decide::{Open, Standing};
 use crate::strings::t;
 
@@ -56,13 +57,13 @@ pub fn waiting(s: &Standing, ledger: Vec<Wait>) -> Vec<Wait> {
     out
 }
 
-/// One sentence for an entry.
-pub fn sentence(w: &Wait) -> String {
+/// One sentence for an entry. An id in it stands with its title.
+pub fn sentence(w: &Wait, names: &Glossary) -> String {
     match w {
         Wait::Gate(g) => t("around.wait.gate", &[("gate", g)]),
         Wait::GateNoLink(g) => t("around.wait.gate.nolink", &[("gate", g)]),
-        Wait::Change(id) => t("around.wait.change", &[("id", id)]),
-        Wait::Entry(id) => t("around.wait.entry", &[("id", id)]),
+        Wait::Change(id) => t("around.wait.change", &[("id", &names.named(id))]),
+        Wait::Entry(id) => t("around.wait.entry", &[("id", &names.named(id))]),
         Wait::Ledger { id, sentence } => {
             t("around.wait.ledger", &[("id", id), ("sentence", sentence)])
         }
@@ -106,7 +107,10 @@ mod tests {
             id: "L-1".into(),
             sentence: "Pick the colour.".into(),
         };
-        assert_eq!(sentence(&item), "L-1: Pick the colour.");
+        assert_eq!(
+            sentence(&item, &Glossary::default()),
+            "L-1: Pick the colour."
+        );
     }
 
     #[test]
@@ -146,7 +150,7 @@ mod tests {
             Wait::Change("P".into()),
             Wait::Entry("E".into()),
         ] {
-            let s = sentence(&w);
+            let s = sentence(&w, &Glossary::default());
             assert!(!s.is_empty() && !s.contains('{'), "{w:?}: {s}");
         }
     }

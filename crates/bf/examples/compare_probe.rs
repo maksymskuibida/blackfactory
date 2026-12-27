@@ -229,6 +229,7 @@ fn log_of(events: &[Ev], mode: JudgeMode) -> Vec<Value> {
             Ev::Redone { entry } => {
                 put(&mut out, lines::ENTRY_REDONE, lines::entry_redone(entry));
             }
+            Ev::Settled { .. } => unreachable!("the random events settle no entry"),
             Ev::ReminderGiven { turn } => {
                 let turn = said.get(turn).copied().unwrap_or(*turn);
                 put(&mut out, lines::REMINDER_GIVEN, lines::reminder_given(turn));

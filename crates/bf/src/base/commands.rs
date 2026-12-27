@@ -364,6 +364,7 @@ pub static ROWS: &[Row] = &[
     row("cleanup", &[]).pass(PassKind::List),
     row("ledger", &[""]).shows_a_run().pass(PassKind::List),
     gone("ledger").pass(PassKind::List),
+    row("glossary", &[]).shows_a_run(),
     // The workspace. `bf repo add` comes right after `bf init --workspace`, before any intent; `bf repo sync` is a
     // step of an intent's work and needs one.
     row("repo", &["add"])
@@ -402,7 +403,9 @@ pub static ROWS: &[Row] = &[
     row("oldrun", &["ask", "read", "clear", "outside-ask"])
         .sealed()
         .pass(PassKind::Needed),
-    row("oldrun", &["start", "done", "aside"]).sealed(),
+    // It says no to an agent only where it would close an entry of the human.
+    row("oldrun", &["done"]).sealed().pass(PassKind::Tool),
+    row("oldrun", &["start", "aside"]).sealed(),
     row("oldrun", &[]),
     row("audit", &[]).shows_a_run(),
     row("harness", &[]),

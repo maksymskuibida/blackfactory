@@ -853,14 +853,19 @@ fn folds(fx: &Fx) -> String {
 const SESSION: &str = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
 
 /// The human says these words, and the main session records them as this act.
-fn word(fx: &Fx, words: &str, act: &[&str]) {
+pub fn word(fx: &Fx, words: &str, act: &[&str]) {
     fx.human(words);
     let args = [&["word", "--quote", words], act].concat();
     let o = fx.bf_env(&fx.root, &args, "", &[("CLAUDE_CODE_SESSION_ID", SESSION)]);
     assert_eq!(o.code, 0, "{}", o.all());
 }
 
-fn done_refuses(fx: &Fx, words: &str) {
+/// The end of the move, run by the main session, or by this agent.
+pub fn done_as(fx: &Fx, agent: &str) -> Out {
+    as_caller(fx, &who("asker", agent, ""), "oldrun done ", &["oldrun", "done", RUN])
+}
+
+pub fn done_refuses(fx: &Fx, words: &str) {
     let o = fx.bf(&["oldrun", "done", RUN]);
     assert!(o.code == 2 && o.all().contains(words), "{words}: {}", o.all());
 }
@@ -1240,11 +1245,11 @@ fn with_a_folder_of_the_project_named_a_relative_path_is_meant_from_there() {
 }
 
 /// The run of `moved` with everything read and approved, whose question has this context, and no drawing.
-fn ready_with(context: &str) -> Fx {
+pub fn ready_with(context: &str) -> Fx {
     ready_with_builds(context, 0, "")
 }
 
-fn put_file(root: &std::path::Path, file: &str, text: &str) {
+pub fn put_file(root: &std::path::Path, file: &str, text: &str) {
     let file = root.join(file);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(file, text).unwrap();

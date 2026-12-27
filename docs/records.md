@@ -130,7 +130,7 @@ The head of the log (its length and last hash) is kept in the state folder, outs
 | `verdict.given` | the id, both fingerprints, `fix` or `change`, who gave it, one sentence of why |
 | `verdict.refused` | the ask it belongs to and why the judge's answer was refused. It uses the token up |
 | `change.filed` | the id, both fingerprints, how to take the change back, what a redo costs |
-| `decision.added` | the id, important or note, what, why, how to take it back, what a redo costs, the run when it set one of the earlier flow aside, and in `reading_cleared` the run, the item, the fingerprint and the readings it answers when it cleared the fail of an item of a moved run |
+| `decision.added` | the id, important or note, what, why, how to take it back, what a redo costs, the run when it set one of the earlier flow aside, and in `reading_cleared` the run, the item, the fingerprint and the readings it answers when it cleared the fail of an item of a moved run. One about files of an old run that git does not keep has the run, a hash of each file, their names and the places it is about in `outside_git`. A note has there in `settles` the ids of such entries that ask nothing any more |
 | `entry.redone` | the entry of the list that was redone and waits for the human again |
 | `reminder.given` | the human turn that ended the absence and was answered with the reminder to show the list |
 | `policy.noticed` | the hash of the accepted text of the policy, and the text up to 256 KB, when a read saw it differ from the one before. The question about an edit shows a larger text as long as it is the text in force: the page data of a gate then holds it too, and a sync carries it. When it is not in force any more, the question says that the text is missing |

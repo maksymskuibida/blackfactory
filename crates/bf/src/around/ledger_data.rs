@@ -13,6 +13,7 @@ pub(crate) fn engine_of(cx: &mut Cx, v: &super::view::View) -> Value {
     engine["rules"] = json!(super::limits::history(cx));
     engine["waiting"] = json!(v.waiting);
     engine["checklist"] = json!(v.checklist);
+    engine["glossary"] = v.names.json();
     engine
 }
 

@@ -10,7 +10,7 @@ use crate::flowcmd::events as flow;
 use crate::jobs;
 use crate::reader;
 use crate::refusal::{Fail, R};
-use crate::standing::own;
+use crate::standing::{glossary, openlist, own};
 use crate::statecache::Cx;
 use crate::store::{layout, Project, Repo};
 use crate::strings::t;
@@ -506,9 +506,14 @@ fn words_of(f: Fail) -> String {
 /// What waits for the human, as `bf waiting` says it.
 fn waits_for_human(cx: &mut Cx, log: &[Value], out: &mut Pulse) {
     let ledger = crate::standing::ledger::peek_ledger(cx.project());
-    let standing = crate::around::view::facts(cx).and_then(|mut g| own::standing(cx, &mut g));
-    let st = match standing {
-        Ok(st) => st,
+    let standing = crate::around::view::facts(cx).and_then(|mut g| {
+        let st = own::standing(cx, &mut g)?;
+        let lists = openlist::lists(&g, &st);
+        let names = glossary::of(&g, &st, &lists, ledger.view.as_ref());
+        Ok((st, names))
+    });
+    let (st, names) = match standing {
+        Ok(both) => both,
         Err(f) => {
             out.faults.push(words_of(f));
             return;
@@ -518,7 +523,7 @@ fn waits_for_human(cx: &mut Cx, log: &[Value], out: &mut Pulse) {
     for w in waiting::waiting(&st, ledger.waits()) {
         out.waits.push(Waits {
             key: key_of(&w),
-            what: waiting::sentence(&w),
+            what: waiting::sentence(&w, &names),
             whom: Whom::Human,
             since: waits_since(&w, &st, log),
             from: From::Said,

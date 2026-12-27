@@ -34,6 +34,7 @@ mod tests {
         "duty",
         "evidence",
         "gate",
+        "glossary",
         "guard",
         "hand-in",
         "harness",

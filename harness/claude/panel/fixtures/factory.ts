@@ -78,9 +78,20 @@ export function full(): Scenario {
       { name: 'final', page_linked: false, approved: false },
     ],
   }
-  const waits = item('L-1', 'Pick a name.', [['waits', 'you'], ['why', 'The page needs one.']])
+  const waits = item('L-1', 'Pick a name.', [['waits', 'you'], ['why', 'The page needs one. See D-64.']])
   s.ledger = {
     contract: 'ledger/1',
+    engine: {
+      glossary: {
+        contract: 'glossary/1',
+        ids: {
+          'D-6': { kind: 'decision', label: 'Decision', title: 'Another one.' },
+          'U-7': { kind: 'unit', label: 'Unit', title: 'The export.' },
+          'U-8': { kind: 'unit', label: 'Unit', title: 'The import.' },
+          'D-64': { kind: 'decision', label: 'Decision', title: 'Bookings are kept for a year.' },
+        },
+      },
+    },
     title: 'Where the work stands',
     waiting_for_you: [waits],
     sections: [
@@ -90,7 +101,7 @@ export function full(): Scenario {
   }
   s.cleanup = {
     entries: [
-      entry('C-1'),
+      entry('C-1', { why: 'A place to try U-8.' }),
       entry('C-2', { kind: 'build', state: 'done', present: false }),
       entry('C-3', { kind: 'copy', state: 'stays', stays_why: 'The human still reads it.' }),
       entry('from-ab', { kind: 'other', target: 'a test account', present: null, sealed: false, who: 'cloud' }),
@@ -146,7 +157,7 @@ export function answer(s: Scenario, argv: readonly string[]): Answer {
   if (args === 'progress --json') return ok({ ...where, line: s.status.progress ?? '' })
   if (args === 'waiting --json') return ok({ ...where, waiting: s.status.waiting ?? [] })
   if (s.status.intent === null) return { exitCode: 2, stdout: JSON.stringify({ refused: 'read', because: 'no intent' }), stderr: '' }
-  if (args === 'ledger --json') return ok({ ...where, ...s.ledger, engine: {} })
+  if (args === 'ledger --json') return ok({ ...where, engine: {}, ...s.ledger })
   if (args === 'cleanup list --no-size --json') return ok({ ...where, ...s.cleanup })
   if (args === 'cleanup list --json') return ok({ ...where, ...measured(s.cleanup) })
   return { exitCode: 1, stdout: '', stderr: `unexpected: ${args}` }

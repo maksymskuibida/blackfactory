@@ -3,8 +3,8 @@
 //! alone. The engine answers such a word with one sentence, from `old_answer` and nowhere else.
 
 use super::{
-    absent, audit, check_cmd, cleanup_cmd, cloud, doctor, duty_cmd, flow_cmd, group, guard,
-    handback_cmd, harness_cmd, head, hook, hooks_cmd, human_turn, init, intent, job_cmd,
+    absent, audit, check_cmd, cleanup_cmd, cloud, doctor, duty_cmd, flow_cmd, glossary_cmd, group,
+    guard, handback_cmd, harness_cmd, head, hook, hooks_cmd, human_turn, init, intent, job_cmd,
     ledger_cmd, log, oldrun, page, pulse_cmd, repo, rule_cmd, space, sync_cmd, verify, views_cmd,
     watch_cmd, Args,
 };
@@ -75,6 +75,7 @@ const TABLE: &[Row] = &[
     row("oldrun", &[], Opens(oldrun::cmd_oldrun)),
     row("cloud", &[], Args(cloud::cmd_cloud)),
     row("ledger", &[], Context(ledger_cmd::cmd_ledger)),
+    row("glossary", &[], Context(glossary_cmd::cmd_glossary)),
     row("policy", &[], Context(views_cmd::cmd_policy)),
     row("progress", &[], Line(views_cmd::cmd_progress)),
     row("next", &[], Context(views_cmd::cmd_next)),

@@ -1,0 +1,30 @@
+# What an id stands for, on a page and in a sentence.
+
+"glossary.named" = "{id} ({title})"
+
+"glossary.kind.gate" = "Gate"
+"glossary.kind.decision" = "Decision"
+"glossary.kind.policy" = "Policy edit"
+"glossary.kind.proposal" = "Proposed rule"
+"glossary.kind.intent_rule" = "Rule of this intent"
+"glossary.kind.rules" = "Rule file change"
+"glossary.kind.change" = "Change"
+"glossary.kind.fix" = "Fix"
+"glossary.kind.verification" = "Verification"
+"glossary.kind.run" = "Run of a check"
+"glossary.kind.security_finding" = "Security finding"
+"glossary.kind.security_pass" = "Security pass"
+"glossary.kind.cleanup" = "Cleanup entry"
+"glossary.kind.hook" = "Hook entry"
+
+"glossary.gate.design" = "The design gate, before the full build."
+"glossary.gate.look" = "A gate to look at something on the way."
+"glossary.gate.final" = "The final gate, over the finished work."
+
+"glossary.policy" = "An edit of the policy file."
+"glossary.verification.started" = "The result is being checked against the promises."
+"glossary.verification.recorded" = "The result was checked against the promises."
+"glossary.verification.abandoned" = "A check against the promises that was given up."
+
+"glossary.line" = "{label} {id}: {title}"
+"glossary.none" = "No id is known yet."
