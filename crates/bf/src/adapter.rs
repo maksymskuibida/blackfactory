@@ -56,6 +56,12 @@ pub struct Data {
     pub absent_commands: &'static [&'static str],
     /// The forms a started session's first message begins with.
     pub nested_forms: &'static [&'static str],
+    /// Every line of the frame around a comment on an artifact, which the app hands over as a message: before it and after it.
+    pub comment_before: &'static [&'static str],
+    pub comment_after: &'static [&'static str],
+    /// The lines before and after what the comment says, without the token that ends them.
+    pub comment_begin: &'static str,
+    pub comment_end: &'static str,
     /// The permission modes in which a tool asks before it runs.
     pub ask_modes: &'static [&'static str],
     /// The tools that plan mode is entered or left with.

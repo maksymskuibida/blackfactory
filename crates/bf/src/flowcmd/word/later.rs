@@ -9,7 +9,9 @@ use super::acts::settles;
 use super::asked::{Asked, Message};
 use super::by_gate::is_named_as_gate;
 use super::names::{id_forms, ids_ever, is_said, Names};
+use super::press::known_press;
 use super::refusals::{is_bare_no, takes_back};
+use super::sent::{no_beside, Lines, Typed};
 use super::{record, WordIn};
 use crate::decisions::left_unnamed;
 use crate::decisions::names::holds_name;
@@ -17,6 +19,7 @@ use crate::flow::decide::{decide, Act, NoWhy, Open};
 use crate::flowcmd::clauses::{clauses_of, phrases, split_at};
 use crate::flowcmd::events::WORD_RECORDED;
 use crate::flowcmd::gather::Gathered;
+use crate::policy::HumanPol;
 use crate::refusal::{from_key, R};
 use crate::rulefiles::list as rules;
 use crate::state::flow::acts_in;
@@ -42,6 +45,7 @@ pub(super) fn refuse_older_yes(
         return Ok(());
     }
     let gate = w.gate.as_ref().map(|(gate, _)| gate);
+    let human = cx.project().policy.human.clone();
     let recorded = gate
         .map(|gate| recorded_no(cx, gate, yes.turn))
         .transpose()?;
@@ -54,7 +58,6 @@ pub(super) fn refuse_older_yes(
             if let Some(gate) = gate {
                 // One that settled something else is used up. It takes the yes back all the same. One that approves another
                 // gate too is left for the command on that gate, which records both.
-                let human = cx.project().policy.human.clone();
                 let reader = asked.reader(all_ids, names, &human);
                 if no.picked
                     || asked
@@ -76,7 +79,10 @@ pub(super) fn refuse_older_yes(
                 ("question", &short(&no.asked)),
             ],
         ),
-        false => short(&no.text),
+        false => match gate.and_then(|gate| line_of(&no, asked, gate, all_ids, names, &human)) {
+            Some(line) => line,
+            None => short(&no.text),
+        },
     };
     Err(match gate {
         Some(gate) => from_key(
@@ -212,34 +218,35 @@ fn newest_no(
         let mut each = settled.chunks(1);
         each.any(|one| left_unnamed(x, one).is_none())
     };
-    let is_of_other = |text: &str| is_of_other(text, asked, agreed, all_ids, names);
     let gate = agreed.iter().find_map(|a| match a {
         Act::ApproveGate { gate, .. } => Some(gate),
         _ => None,
     });
-    let reader = asked.reader(all_ids, names, human);
-    // How a message is read that is not divided by gates.
-    let undivided = |x: &Turn| {
-        if gate.is_none() && !x.picked && only_no_to_another(&x.text, asked).is_some() {
-            return false;
-        }
-        let (own, names_another) = without_others(&x.text, &is_of_other);
-        takes_back(&own, names_another, all_ids, names, human)
-    };
+    let answers = gate.map(|gate| Lines {
+        gate,
+        all_ids,
+        names,
+        human,
+    });
     let says_no = |x: &Turn| {
-        let said = gate
-            .filter(|_| !x.picked)
-            .map(|g| (g, reader.read(&x.text, g)));
-        match said.filter(|(_, said)| !said.others.is_empty()) {
-            None if gate.is_none() && is_only_a_redo(&x.text, agreed, &redone_by(asked, x.seq)) => {
-                false
+        if let Some(press) = known_press(x, &asked.lines) {
+            let is_no = !press.approves && gate == Some(&press.gate);
+            return is_no || no_beside(&x.new_lines(), all_ids, names, human).is_some();
+        }
+        // Answers to questions and entries speak for those, by the same short forms typed and sent with Done.
+        if let Some(answers) = answers.as_ref().filter(|_| !x.picked) {
+            if x.by_done() {
+                return answers.sent_take_back(&x.text).is_some();
             }
-            None => undivided(x),
-            Some((gate, said)) => {
-                takes_back(&said.own, false, all_ids, names, human)
-                    || reader.plain_no(&said, gate).is_some()
+            match answers.typed(&x.text) {
+                Typed::Stands => return false,
+                Typed::TakesBack(_) => return true,
+                Typed::Whole => {}
             }
         }
+        let is_redo = || is_only_a_redo(&x.text, agreed, &redone_by(asked, x.seq));
+        !(gate.is_none() && is_redo())
+            && whole_says_no(&x.text, x.picked, asked, agreed, all_ids, names, human)
     };
     let is_no = |x: &&Turn| {
         // The question of a picked answer was looked at by what it could approve.
@@ -247,6 +254,85 @@ fn newest_no(
     };
     let mut newer = turns.iter().rev().filter(is_newer);
     Ok(newer.find(is_no).cloned())
+}
+
+/// Whether a message that is read as a whole takes back a yes to what the acts are for.
+fn whole_says_no(
+    text: &str,
+    picked: bool,
+    asked: &Asked,
+    agreed: &[Act],
+    all_ids: &BTreeSet<String>,
+    names: &Names,
+    human: &HumanPol,
+) -> bool {
+    let gate = agreed.iter().find_map(|a| match a {
+        Act::ApproveGate { gate, .. } => Some(gate),
+        _ => None,
+    });
+    let reader = asked.reader(all_ids, names, human);
+    let said = gate
+        .filter(|_| !picked)
+        .map(|gate| (gate, reader.read(text, gate)));
+    if let Some((gate, said)) = said.filter(|(_, said)| !said.others.is_empty()) {
+        return takes_back(&said.own, false, all_ids, names, human)
+            || reader.plain_no(&said, gate).is_some();
+    }
+    // A message that is not divided by gates.
+    if gate.is_none() && !picked && only_no_to_another(text, asked).is_some() {
+        return false;
+    }
+    let is_of_other = |text: &str| is_of_other(text, asked, agreed, all_ids, names);
+    let (own, names_another) = without_others(text, &is_of_other);
+    takes_back(&own, names_another, all_ids, names, human)
+}
+
+/// The line that took a yes to the gate back, for the refusal, with the message it stands in. None for a message of one line,
+/// and where no line does it alone.
+fn line_of(
+    no: &Turn,
+    asked: &Asked,
+    gate: &str,
+    all_ids: &BTreeSet<String>,
+    names: &Names,
+    human: &HumanPol,
+) -> Option<String> {
+    let message: String = no.text.trim().chars().take(300).collect();
+    let alone = |line: &str| {
+        let of = [("line", line.trim()), ("message", message.as_str())];
+        t("flowcmd.word.taken_back.line", &of)
+    };
+    // The sentence of a button that approves is no no: the line beside it is.
+    if known_press(no, &asked.lines).is_some_and(|press| press.approves) {
+        return no_beside(&no.new_lines(), all_ids, names, human).map(|line| alone(line));
+    }
+    let lines = no.text.lines().filter(|l| !l.trim().is_empty());
+    if lines.count() < 2 {
+        return None;
+    }
+    let answers = Lines {
+        gate,
+        all_ids,
+        names,
+        human,
+    };
+    if no.by_done() {
+        return answers.sent_take_back(&no.text).map(|line| alone(&line));
+    }
+    if let Typed::TakesBack(line) = answers.typed(&no.text) {
+        return Some(alone(&line));
+    }
+    let agreed = [Act::ApproveGate {
+        gate: gate.to_string(),
+        except: Vec::new(),
+    }];
+    let is_no = |line: &str| whole_says_no(line, false, asked, &agreed, all_ids, names, human);
+    let (line, beside) = answers.line_of_whole(&no.text, &is_no)?;
+    let Some(beside) = beside else {
+        return Some(alone(line));
+    };
+    let of = [("line", line), ("beside", beside), ("message", &message)];
+    Some(t("flowcmd.word.taken_back.beside", &of))
 }
 
 /// A message without its parts about something else, and whether there were any. A part goes from one sign to the next. One

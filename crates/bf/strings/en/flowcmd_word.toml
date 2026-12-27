@@ -265,6 +265,8 @@
 "flowcmd.word.taken_back.picked" = "{answer}\" as the answer to \"{question}"
 
 # The refusal of an older yes that a newer message takes back.
+"flowcmd.word.taken_back.line" = "{line}\" in the message \"{message}"
+"flowcmd.word.taken_back.beside" = "{line}\" beside \"{beside}\", which is no short answer to one thing, in the message \"{message}"
 "flowcmd.word.taken_back.refused" = "take this message as a yes to the gate `{name}`"
 "flowcmd.word.taken_back.because" = "the human wrote a newer message that takes it back: \"{words}\". The gate is not approved, and no yes from before the newer message counts for it any more"
 "flowcmd.word.taken_back.do_this.1" = "Tell the human in chat at once that their earlier yes no longer counts, which of their words were read as a no, and that they can type \"Approve it as it is.\" when they still approve the page."
@@ -371,6 +373,49 @@
 "flowcmd.word.not_taken.worked_when" = "`bf word` prints what it recorded."
 
 # What `bf word` prints.
+# A no that answers one question, entry or promise, typed or sent with Done, leaves an older yes to a gate as it is only in a known
+# short form. `noes` and `short` are whole parts of such a line, only those in `behind_label` stand behind one too, `leads` stand beside an id, `forbids` before one say
+# that this one is not to be built, and `changes` change an id or one of `flowcmd.word.asks.parts`. `remarks` start no label of an option. The words of
+# refusal in `own_answer` only answer the question of their line; every other one, those in `more` and those in `of_gate` are in no short form.
+"flowcmd.word.sent.noes" = "no|nope|nein|non"
+"flowcmd.word.sent.behind_label" = "not longer|not shorter|no more than that"
+"flowcmd.word.sent.short" = "yes|ok|fine|keep|redo|please redo|no thanks|not that one|not this one|not longer|not shorter|no more than that"
+"flowcmd.word.sent.changes" = "change ... to|rename ... to|replace ... with|replace ... by"
+"flowcmd.word.sent.remarks" = "i|i'm|i'd|i'll|we|we're|you|he|she|they|it|it's|this|that|these|those|there|let|let's|please|but|and|so|if|because|though|although|however|still|sorry|actually|first|then"
+"flowcmd.word.sent.own_answer" = "no|nope|not|never|redo|instead|nein|nicht|kein|keine|non|pas"
+"flowcmd.word.sent.leads" = "keep|redo|drop|please|no|not|to|and"
+"flowcmd.word.sent.forbids" = "do not build|don't build|please do not build|please don't build"
+"flowcmd.word.sent.of_gate" = "gate|gates|plan|plans|page|design|approve|approved|approval|my yes|the yes"
+"flowcmd.word.sent.more" = "do not|does not go|must not|should not|yet|paused|postpone|on hold|hang on|not so fast|not ready|no go|leave it|think about it|one moment|a minute|not this week|let me look|look again|rather not|no longer want|not like this|second thoughts|ignore my yes|let me think|give me time|give me a day|need more time|too early|start over|no way|another day|next week|tomorrow|before you|until|undo|scrap|never mind|skip it|drop it|kill it|not start|not build|not go ahead|hold off|halt|abort|revoke|revoked|withdraw|withdrawn|retract|take back|take it back|taking back|change my mind|changing my mind|i refuse|i decline|i object|against it|noch nicht|pas encore|todavía no"
+"flowcmd.word.done.new_lines" = "These lines around the answers are new to the engine. If the human added them, read them before you go on.\n{lines}"
+"flowcmd.press.gate" = "{kind} gate {name} of {intent}, round {round}"
+"flowcmd.press.gate_of_kind" = "{kind} gate of {intent}, round {round}"
+# `words/done.rs` knows a press by how these two sentences begin and end.
+"flowcmd.press.approve" = "I approve the {gate}, content {content}."
+"flowcmd.press.reject" = "I reject the {gate}, content {content}."
+# The first word of the note to a no, which stands on a line below the sentence.
+"flowcmd.press.note" = "Note:"
+"flowcmd.press.not_alone.refused" = "take this message as a yes to the gate `{name}`"
+"flowcmd.press.not_alone.because" = "it holds the sentence of a button of a page with other words around it, and that sentence counts only alone"
+"flowcmd.press.not_alone.do_this.1" = "Ask the human to press the button on the page that is open now, or to say the yes in the chat in their own words."
+"flowcmd.press.not_alone.worked_when" = "`bf word` records the new answer."
+"flowcmd.press.no_beside.refused" = "take this press as a yes to the gate `{name}`"
+"flowcmd.press.no_beside.because" = "a line beside it reads as a no, a wait, a wish for a change or a question: \"{line}\""
+"flowcmd.press.no_beside.do_this.1" = "Tell the human that the gate is not approved and which line stands beside their press. Ask them what they mean, and for a new press or a yes in the chat."
+"flowcmd.press.no_beside.do_this.2" = "When the line is a new text of the app and not theirs, a yes in the chat is the way on."
+"flowcmd.press.no_beside.worked_when" = "`bf word` records the new answer."
+"flowcmd.press.came_from_elsewhere" = "This message looks like a press on the page of a gate, but it is not from the page of a gate that is open now in this intent. Record nothing from it. Read the comment thread, tell the human that the page is out of date or belongs to another gate, and give them the link of the page that is open now."
+"flowcmd.press.came" = "This message comes from a button on the page of a gate. Whoever can edit the page can press it, so read the comment thread first and record it only when the comment is by the user: `bf word --quote \"{words}\" --gate {name}`. Record the answers that came just before it first. Then say in one line in the chat what was approved or rejected."
+"flowcmd.press.other_page.refused" = "take this press as an answer to the gate `{name}`"
+"flowcmd.press.other_page.because" = "the button was pressed on another page than the one of this gate that is open now"
+"flowcmd.press.other_page.do_this.1" = "Tell the human that the page they pressed on is out of date or belongs to another gate, and give them the link of the page that is open now: `bf page list` names it."
+"flowcmd.press.other_page.worked_when" = "`bf word` records a press on the page that is open now."
+"flowcmd.press.rejected.refused" = "take this message as a yes to the gate `{name}`"
+"flowcmd.press.rejected.because" = "the human pressed Reject on its page. The no is recorded, and no yes from before it counts for this gate any more"
+"flowcmd.press.rejected.do_this.1" = "Say in one line in the chat that the gate was rejected, with the note of the human when there is one."
+"flowcmd.press.rejected.do_this.2" = "Make the change that the note asks for, or ask what should change. Then open the gate again with `bf gate open {name}` and its kind, link the page and show it."
+"flowcmd.press.rejected.worked_when" = "`bf word` records a new yes that says no to nothing."
+"flowcmd.word.done.sent" = "The message was sent with Done from a page."
 "flowcmd.word.done.recorded" = "Recorded the human's word of turn {turn}."
 "flowcmd.word.done.gate" = "Approved the gate {name}."
 "flowcmd.word.done.gate_except" = "Approved the gate {name}, leaving out {ids}."

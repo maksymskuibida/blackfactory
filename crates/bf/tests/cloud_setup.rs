@@ -350,6 +350,13 @@ fn the_release_is_planned_and_published_only_as_it_should_be() {
     let (ok, _, log) = run(&publish, "", None, &[("PUBLISHED_AT", "other")]);
     assert!(!ok && published(&log), "{log}");
 
+    // The lines of the version go on when the draft is published, so a draft that a failed run left has none.
+    let (ok, _, log) = run(&format!("echo new > notes.md\n{publish}"), "", None, &[]);
+    let with: Vec<&str> = log.lines().filter(|l| l.contains("--notes-file")).collect();
+    assert!(ok && with.len() == 1 && with[0].starts_with("release edit"), "{log}");
+    let (ok, _, log) = run(&publish, "", None, &[]);
+    assert!(ok && !log.contains("--notes-file"), "{log}");
+
     let tagged = ("GITHUB_REF_TYPE", "tag");
     let (ok, _, log) = run(&publish, "", Some("built"), &[tagged]);
     assert!(ok && published(&log), "{log}");
@@ -361,4 +368,66 @@ fn the_release_is_planned_and_published_only_as_it_should_be() {
     assert!(ok && !log.contains("release upload"), "{log}");
     let (ok, _, log) = run(&publish, done, Some("built"), &[tagged, ("RELEASED", "other")]);
     assert!(!ok && !log.contains("release upload"), "{log}");
+}
+
+/// The text of a release is the section of its version in RELEASE_NOTES.md, copied and never run. Without one the
+/// release is published as before.
+#[cfg(unix)]
+#[test]
+fn a_release_carries_the_lines_of_its_own_version_only() {
+    use std::fs;
+    let pick = step("Pick the lines of this version");
+    let picked = |file: Option<&str>| {
+        let tmp = tempfile::TempDir::new().unwrap();
+        fs::create_dir_all(tmp.path().join("source")).unwrap();
+        if let Some(text) = file {
+            fs::write(tmp.path().join("source/RELEASE_NOTES.md"), text).unwrap();
+        }
+        let o = Command::new("bash")
+            .args(["-e", "-c", &pick])
+            .current_dir(tmp.path())
+            .env("TAG", "v0.2.0")
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let left = fs::read_dir(tmp.path()).unwrap().count();
+        let notes = fs::read_to_string(tmp.path().join("notes.md")).ok();
+        assert_eq!(left, 1 + usize::from(notes.is_some()), "the text was run");
+        let said = String::from_utf8_lossy(&o.stdout);
+        assert_eq!(said.contains("no lines for 0.2.0"), notes.is_none(), "{said}");
+        notes
+    };
+    let data = "- \"two\" 'one' `touch a` $(touch b) ${{ github.token }} %s \\n\n";
+    let file = format!("intro\n\n## 0.2.0 \r\n{data}## 0.1.0\n- old\n");
+    assert_eq!(picked(Some(&file)).as_deref(), Some(data));
+    for nothing in [
+        None,
+        Some(""),
+        Some("## 0.1.0\n- old\n"),
+        Some("## 0.2.0\n\n  \n## 0.1.0\n- old\n"),
+        Some("## 0.2.0-rc1\n- other\n## 10.2.0\n- other\n"),
+    ] {
+        assert_eq!(picked(nothing), None, "{nothing:?}");
+    }
+    for next in [
+        "### 0.1.0",
+        "# 0.1.0",
+        "##0.1.0",
+        "##\t0.1.0",
+        " ## 0.1.0",
+        "0.1.0\n-----",
+        "Older\n=====",
+        "v0.1.0:",
+        "**0.1.0**",
+        "[0.1.0] - 2000-01-01",
+        "Version 0.1.0",
+    ] {
+        let file = format!("## 0.2.0\n- new\n\n{next}\n- old\n");
+        assert_eq!(picked(Some(&file)).as_deref(), Some("- new\n\n"), "{next:?}");
+    }
+    // A text too long for GitHub is cut, also one that is a single line.
+    for long in ["- é line\n".repeat(20000), "é".repeat(100000)] {
+        let notes = picked(Some(&format!("## 0.2.0\nx{long}"))).unwrap();
+        assert!(notes.len() <= 100000 && notes.len() > 99990, "{}", notes.len());
+    }
 }

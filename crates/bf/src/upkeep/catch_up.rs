@@ -10,6 +10,7 @@ use crate::turn_spool::{
     Budget, FLAG_STEP_MS, GUARD_STEP_MS,
 };
 use crate::util;
+use crate::words::done::words_of;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::fs;
@@ -118,9 +119,13 @@ impl Steps<'_> {
             words("prompt")
         }
         .unwrap_or("");
-        // The log holds the human's words; a message an older build recorded holds the whole prompt.
-        let said = ev["text"].as_str();
-        if (said != Some(prompt) && said != Some(crate::gates::typed_words(prompt)))
+        // The log holds the human's words, and the whole message beside them when Done sent it. A message an older build
+        // recorded holds the whole prompt.
+        let said = match words_of(&ev) {
+            (text, whole) if whole.is_empty() => text,
+            (_, whole) => whole,
+        };
+        if (said != prompt && said != crate::gates::typed_words(prompt))
             || ev["session"].as_str().is_some_and(|s| s != session)
         {
             let _ = fs::rename(f, f.with_extension("unsealed"));

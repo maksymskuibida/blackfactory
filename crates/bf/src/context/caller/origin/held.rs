@@ -4,7 +4,7 @@
 //! the text of one alone is held. When the next one is read, the rows that the coming messages need are taken out of the
 //! text before it goes, and they answer until the file changes.
 
-use super::{of_any_prompt, of_prompt, Row};
+use super::{of_any_prompt, of_prompt, with_a_tool, Row};
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, Metadata};
 use std::io::Read;
@@ -56,6 +56,8 @@ impl Stamp {
 pub(super) enum Ask<'a> {
     OfPrompt(&'a str),
     OfAnyPrompt,
+    /// Those that hold the answer of a tool too. No word is judged by them.
+    WithATool,
 }
 
 /// The rows of one transcript that were asked for, or will be.
@@ -63,6 +65,7 @@ pub(super) enum Ask<'a> {
 struct Rows {
     of_prompts: HashMap<String, Vec<Row>>,
     of_any_prompt: Option<Vec<Row>>,
+    with_a_tool: Option<Vec<Row>>,
 }
 
 impl Rows {
@@ -70,6 +73,7 @@ impl Rows {
         match ask {
             Ask::OfPrompt(id) => self.of_prompts.get(id).cloned(),
             Ask::OfAnyPrompt => self.of_any_prompt.clone(),
+            Ask::WithATool => self.with_a_tool.clone(),
         }
     }
 
@@ -85,6 +89,7 @@ impl Rows {
             Ask::OfAnyPrompt => self
                 .of_any_prompt
                 .get_or_insert_with(|| of_any_prompt(text)),
+            Ask::WithATool => self.with_a_tool.get_or_insert_with(|| with_a_tool(text)),
         }
     }
 }
@@ -217,6 +222,7 @@ mod tests {
             match ask {
                 Ask::OfPrompt(id) => of_prompt(text, id),
                 Ask::OfAnyPrompt => of_any_prompt(text),
+                Ask::WithATool => with_a_tool(text),
             }
         }
     }

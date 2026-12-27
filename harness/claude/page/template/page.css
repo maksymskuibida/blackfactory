@@ -147,6 +147,16 @@ a.d-ref .bf-id, .rv-go .bf-id { border-bottom: 0; }
 .d-gq { margin: 0; font-size: var(--fs-fact); font-weight: 600; line-height: 1.35; max-width: 60ch; text-wrap: balance; }
 .d-tally { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .d-tally li { padding: 4px 10px; border: 1px solid var(--line-soft); border-radius: var(--r-box); background: var(--raised); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.d-press { display: flex; flex-direction: column; gap: 10px; }
+.d-press-ask { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: var(--r-box); background: var(--accent-tint); }
+.d-press-ask[hidden], .d-press-acts[hidden] { display: none; }
+.d-press-ask p, .d-press-state { margin: 0; max-width: 76ch; overflow-wrap: anywhere; }
+.d-press-ask p:focus { outline: none; }
+.d-press-state { font-weight: 600; }
+.d-press-state:empty { display: none; }
+.d-press-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.d-press-acts .btn { min-height: 44px; }
+.d-press-acts .btn[aria-disabled="true"] { opacity: .5; cursor: default; }
 .d-gh { margin: 0; color: var(--fg-2); font-size: var(--fs-md); }
 
 .d-flash { animation: d-flash 1.4s ease-out 1; }

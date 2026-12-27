@@ -133,7 +133,7 @@ Sessions on several machines talk through git: write your notes on a branch of y
 Skills that hold craft knowledge from earlier work. Nobody is told to follow them: load one when you want it, or point a worker at it.
 
 - Delivery: `ways-to-build`.
-- Design: `design-idea`, `design-requirements`, `design-architecture`, `design-plan`, `design-uiux`, `design-consistency`, `legal-design`.
+- Design: `design-idea`, `design-requirements`, `design-architecture`, `design-plan`, `design-uiux`, `design-page`, `design-consistency`, `legal-design`.
 - Review and repair: `review-design` (one file for each kind of document), `review-unit`, `fix-design`.
 - Build and verify: `build-unit`, `code-knowledge`, `verify-checks`, `verify-uiux`.
 - Audit: `threat-model`, `audit-security`, `audit-legal`.

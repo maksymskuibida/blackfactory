@@ -53,6 +53,7 @@ flow/standing.rs
 words/asks.rs
 words/clauses.rs
 words/decide.rs
+words/done.rs
 words/host.rs
 words/mod.rs
 words/names.rs
@@ -195,6 +196,7 @@ context/caller/origin.rs
 context/caller/origin/folders.rs
 context/caller/origin/held.rs
 context/caller/origin/spoken.rs
+context/caller/origin/typed.rs
 context/caller/table.rs
 context/caller/tools.rs
 context/caller/who.rs
@@ -331,6 +333,8 @@ flowcmd/word/by_line/about.rs
 flowcmd/word/by_line/handed.rs
 flowcmd/word/by_line/lines.rs
 flowcmd/word/by_line/ranges.rs
+flowcmd/word/sent.rs
+flowcmd/word/press.rs
 flowcmd/word/effect.rs
 flowcmd/word/later.rs
 flowcmd/word/names.rs
@@ -470,6 +474,7 @@ hook/around.rs
 hook/mod.rs
 hook/refuse.rs
 hook/turn_end.rs
+hook/unrecorded.rs
 hooks.rs
 statusline.rs
 

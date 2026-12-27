@@ -47,6 +47,7 @@ fn turn(seq: u64, text: &str, intent: &str, session: &str) -> Turn {
         unsealed: false,
         asked: String::new(),
         picked: false,
+        sent: String::new(),
     }
 }
 

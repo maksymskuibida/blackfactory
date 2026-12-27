@@ -17,7 +17,9 @@ mod by_line;
 mod effect;
 pub(super) mod later;
 mod names;
+pub(crate) mod press;
 mod refusals;
+mod sent;
 mod whole;
 
 pub(crate) use super::clauses::{says_keep, sentences_of};
@@ -115,6 +117,10 @@ pub struct WordDone {
     pub said: Said,
     /// The word is for a final gate, and the gate does not count: why.
     pub outdated: Option<Outdated>,
+    /// The message was sent with Done from a question page.
+    pub by_done: bool,
+    /// The lines around the answers that the engine does not know as the app's.
+    pub new_lines: Vec<String>,
 }
 
 /// The word with the ids of the entries as they were filed. A page shows an entry as `list.D-1` when a record
@@ -158,18 +164,25 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let w = &filed;
     whole::refuse_no_to_gate(cx, w)?;
     let mut asked = Asked::of(cx, w)?;
-    let m = asked.message(cx, w)?;
-    refuse_renamed(&asked.acts, &asked.lines, &cx.workspace_lines()?, m.turn)?;
+    let m = match asked.message(cx, w) {
+        Ok(m) => m,
+        Err(no) => return Err(press::said_of_page(cx, w, &asked.lines)?.unwrap_or(no)),
+    };
     let all_ids = ids_ever(&asked.g, &asked.before, &asked.others);
     let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
+    let human = &cx.project().policy.human;
+    press::judge(&m, w, &asked.lines, (&all_ids, &names), human)?;
+    refuse_renamed(&asked.acts, &asked.lines, &cx.workspace_lines()?, m.turn)?;
     let read = asked.read_by_line(cx, &mut filed, &m, &all_ids, &names)?;
     let w = &filed;
     if asked_too && !read.by_line {
         return Err(from_key("flowcmd.word.ends_asking", &[]));
     }
+    press::refuse_part(&m, w)?;
     asked.judge(cx, w, &m, &read, &all_ids, &names)?;
 
-    if !m.picked {
+    // A press on the page of a gate is about that gate alone.
+    if !m.picked && !m.is_press {
         let human = cx.project().policy.human.clone();
         let reader = asked.reader(&all_ids, &names, &human);
         let noes = asked.noes_beside(&reader, &m.text, m.turn);
@@ -187,6 +200,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let (acts, before) = (&asked.acts, &asked.before);
     let workspace = cx.workspace_lines()?;
     let mut unsealed = unsealed_covered(acts, before, &asked.lines, &workspace, m.turn);
+    let by_done = m.by_done;
     let rules_left = declined::left_open(cx, w, &mut unsealed, m.said_there(&asked.lines))?;
     let then = asked.standing(m.turn);
     let gone = gone_texts(&asked.g);
@@ -228,6 +242,9 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let left = !then.open_list.is_empty() || before.open_list.iter().any(is_left);
     let reminder = then.back == Some(m.turn) && left;
     let mut payload = asked.payload(&m, &said, outdated.as_ref(), &unsealed);
+    if by_done {
+        payload["sent_with_done"] = json!(true);
+    }
     if asked_too {
         payload["judged"] = json!(w.quote);
     }
@@ -245,6 +262,8 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         handed: read.handed,
         uncounted: read.uncounted,
         outdated,
+        by_done,
+        new_lines: m.new_lines.clone(),
         said,
         acts: asked.acts,
     })
@@ -296,6 +315,17 @@ pub fn list_first(cx: &mut Cx) -> R<bool> {
     Ok(true)
 }
 
+/// What the session is told of lines around the answers that Done sent, which the engine does not know as the app's.
+pub fn new_lines_text(lines: &[String]) -> Option<String> {
+    let shown = || lines.iter().map(|l| format!("> {l}")).collect::<Vec<_>>();
+    (!lines.is_empty()).then(|| {
+        t(
+            "flowcmd.word.done.new_lines",
+            &[("lines", &shown().join("\n"))],
+        )
+    })
+}
+
 /// The words `bf word` prints: what was recorded, then the reminder when one is due.
 pub fn done_text(d: &WordDone) -> String {
     let join = |v: &[String]| v.join(", ");
@@ -303,6 +333,10 @@ pub fn done_text(d: &WordDone) -> String {
         "flowcmd.word.done.recorded",
         &[("turn", &d.turn.to_string())],
     )];
+    if d.by_done {
+        lines.push(t("flowcmd.word.done.sent", &[]));
+    }
+    lines.extend(new_lines_text(&d.new_lines));
     lines.extend(said::lines(&d.said));
     if !d.left.is_empty() {
         let of = |(id, word): &(String, String)| {

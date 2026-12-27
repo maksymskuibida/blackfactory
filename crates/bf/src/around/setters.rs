@@ -4,7 +4,7 @@
 
 use crate::around::rule_words::{self, No, Rule, Said};
 use crate::base::args::Args;
-use crate::context::caller::origin::{Recorded, Transcripts};
+use crate::context::caller::origin::{self, Recorded, Transcripts};
 use crate::context::caller::who::{under_another, Who};
 use crate::context::caller::{self, Told};
 use crate::context::record::append_many_at;
@@ -452,6 +452,9 @@ fn renamed(id: &str) -> crate::refusal::Fail {
 }
 
 fn text(line: &Value, key: &str) -> String {
+    if key == "text" {
+        return crate::words::done::words_of(line).0;
+    }
     line[key].as_str().unwrap_or("").to_string()
 }
 
@@ -521,7 +524,8 @@ fn decides(p: &Project, line: &Value, quote: &str, act: &Act) -> R<()> {
             &[("why", &why), ("message", &start_of(&message))],
         ));
     }
-    match Transcripts::of(p).why_untyped(Recorded::of_line(line)) {
+    let untyped = Transcripts::of(p).why_untyped(Recorded::of_line(line));
+    match untyped.or(origin::press_of(line)) {
         Some(why) => Err(why.refusal()),
         None => Ok(()),
     }

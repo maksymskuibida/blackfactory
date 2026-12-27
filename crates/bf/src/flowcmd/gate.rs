@@ -21,6 +21,7 @@ use super::pagedata::{
 };
 use super::said::{self, Said};
 use super::snapshot::{also, also_json, take};
+use super::word::press::{self, PRESS};
 use super::yes;
 use crate::facts::security;
 use crate::flow::decide::{decide, Act, Ev, GateKind, NoWhy, Outdated, Standing};
@@ -192,7 +193,8 @@ pub fn open_with(
         labels: &moved.labels,
         texts: &moved.texts,
     };
-    let (data_md, data_json, json_form) = write_data(cx.project(), &data, &mut pages, names)?;
+    let (data_md, data_json, json_form, press) =
+        write_data(cx.project(), &data, &mut pages, names)?;
     let mut payload = gate_opened(
         name,
         gate_kind,
@@ -205,8 +207,14 @@ pub fn open_with(
             .collect::<Vec<_>>(),
         &util::sha256_hex(json_form.as_bytes()),
     );
-    payload["also"] = others;
-    payload["checks"] = seals;
+    add(
+        &mut payload,
+        [
+            ("also", others),
+            ("checks", seals),
+            (PRESS, press::for_log(&press)),
+        ],
+    );
     payload["without_text"] = json!(lists.without_text);
     if is_final {
         // What the human approves with a final gate, so that a later merge can be compared with it.
@@ -214,13 +222,7 @@ pub fn open_with(
         // Where it stands, to be read again when the human's word comes.
         payload["checkouts"] = said::checkouts_json(&places_of(cx.project(), dirs)?);
     }
-    let mut lines = vec![(GATE_OPENED.to_string(), payload)];
-    // As a list does: a change that was shown and is gone is not covered by older words when it returns.
-    if !standing.shown_gone.is_empty() {
-        let gone = list_shown(&standing.shown_gone, &[], &[]);
-        lines.insert(0, (LIST_SHOWN.to_string(), gone));
-    }
-    append(cx, lines)?;
+    append(cx, lines_of(payload, &standing))?;
     Ok(OpenedGate {
         name: name.to_string(),
         kind: gate_kind,
@@ -232,6 +234,23 @@ pub fn open_with(
         records: cx.project().records_dir(),
         about: [about.trunk, about.jobs, reminder].concat(),
     })
+}
+
+/// The lines that the opening writes. As a list does: a change that was shown and is gone is not covered by older words when it
+/// returns.
+fn lines_of(payload: Value, standing: &Standing) -> Vec<(String, Value)> {
+    let mut lines = vec![(GATE_OPENED.to_string(), payload)];
+    if !standing.shown_gone.is_empty() {
+        let gone = list_shown(&standing.shown_gone, &[], &[]);
+        lines.insert(0, (LIST_SHOWN.to_string(), gone));
+    }
+    lines
+}
+
+fn add(payload: &mut Value, fields: [(&str, Value); 3]) {
+    for (key, value) in fields {
+        payload[key] = value;
+    }
 }
 
 /// Refuses the name of a gate that differs from another one only in case or signs.
@@ -389,26 +408,30 @@ fn own_page(p: &Project, gate: &str, round: u64, caution: String) -> (String, St
     }
 }
 
-/// Write the page data in both forms: the two files, and the text of the second. That one holds what each id on the page
+/// Write the page data in both forms: the two files, the text of the second and what the buttons of the page send. That one holds what each id on the page
 /// stands for, so the page can say it.
 fn write_data(
     p: &Project,
     data: &GateData,
     pages: &mut [Page],
     names: Glossary,
-) -> R<(PathBuf, PathBuf, String)> {
+) -> R<(PathBuf, PathBuf, String, Value)> {
     let md = render(data);
     let dir = data_dir(p);
     fs::create_dir_all(&dir)?;
     place_pictures(pages, &p.records_dir(), &dir);
     let mut json_form = render_json(data, pages);
     json_form["glossary"] = names.used_in(&json_form.to_string()).json();
+    // The buttons of the page name its data, so they are made last.
+    let of = (data.name, data.kind);
+    let press = press::of_page(of, p.intent(), data.round, data.promises.len(), &json_form);
+    json_form[PRESS] = press.clone();
     let json_form = serde_json::to_string_pretty(&json_form)?;
     let data_md = dir.join(format!("{}.md", page_name(data.name)));
     let data_json = data_path(p, data.name);
     util::atomic_write(&data_md, md.as_bytes())?;
     util::atomic_write(&data_json, json_form.as_bytes())?;
-    Ok((data_md, data_json, json_form))
+    Ok((data_md, data_json, json_form, press))
 }
 
 /// The line for a page that does not go on from the one of the rounds before: an engine of before built that under the name of

@@ -8,6 +8,7 @@
 pub mod around;
 mod refuse;
 mod turn_end;
+mod unrecorded;
 
 use crate::absent::Say;
 use crate::around::wake;
@@ -222,6 +223,7 @@ fn turn_start(
     let gone = wake::at_a_prompt(&mut make_cx(&p), &who);
     let lines = changed.into_iter();
     let lines = lines.chain(turn_end::waiting(&p, session)).chain(gone);
+    let lines = lines.chain(unrecorded::once(&p, session, prompt, make_cx));
     lines.fold(said, |said, line| {
         Some(around::also_in_context(said, "UserPromptSubmit", &line))
     })

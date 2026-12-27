@@ -79,9 +79,28 @@ pub struct Turn {
     pub asked: String,
     /// The human picked this message in a question box.
     pub picked: bool,
+    /// The whole message, when the human sent it with Done from a question page. `text` is then the answers in it.
+    #[serde(default)]
+    pub sent: String,
 }
 
 impl Turn {
+    /// The lines around the answers that Done sent, which are not known as the app's.
+    pub fn new_lines(&self) -> Vec<String> {
+        let sent = crate::words::done::sent_in(&self.sent);
+        sent.map(|x| x.new_lines).unwrap_or_default()
+    }
+
+    /// Whether the human sent it with Done from a question page.
+    pub fn by_done(&self) -> bool {
+        !self.sent.is_empty()
+    }
+
+    /// Whether it is a press on a button of the page of a gate, sent from there or copied into the chat.
+    pub fn is_press(&self) -> bool {
+        crate::words::done::is_press_of(&self.text, &self.sent, self.picked)
+    }
+
     /// What the message is about, for a check of names: its text, with the question it answers before it.
     pub fn about(&self) -> String {
         if !self.picked {
@@ -408,9 +427,10 @@ impl Fold {
         let machine = crate::words::host::recorded_text_is_host(&sv("text"));
         // One prompt that two hooks delivered is one message: the second line decides nothing.
         let again = st.prompts.is_again(ev);
+        let (text, sent) = crate::words::done::words_of(ev);
         st.turns.push(Turn {
             seq,
-            text: sv("text"),
+            text,
             at: at.to_string(),
             used: machine || again,
             transcript: sv("transcript"),
@@ -427,6 +447,7 @@ impl Fold {
             unsealed: ev[UNSEALED] == true,
             asked: crate::words::host::question_of(ev),
             picked: ev["picked"].is_array(),
+            sent,
         });
         super::absent::replay_turn(st, seq);
     }

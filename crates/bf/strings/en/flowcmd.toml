@@ -160,7 +160,7 @@
 # What `bf gate open` prints when it opened a gate.
 "flowcmd.gate.opened.line" = "Opened the {kind} gate {name}, round {round}, with {count} promises."
 "flowcmd.gate.opened.data" = "Page data: {path}"
-"flowcmd.gate.opened.next" = "Next: build the page with `python3 .claude/skills/factory/page/build.py {path} --name {page} --out .bf/pages`, publish `.bf/pages/{page}/index.html` (the first time with the `db` capability), record its link with `bf page set gate-{name} URL`, then show it to the human. Where no page can be published, show the whole text of {text} in the chat instead, and then run `bf page set gate-{name} --chat`."
+"flowcmd.gate.opened.next" = "Next: build the page with `python3 .claude/skills/factory/page/build.py {path} --name {page} --out .bf/pages`, publish `.bf/pages/{page}/index.html` (the first time with the capabilities `db` and `comments`, which its marks and its buttons need), record its link with `bf page set gate-{name} URL`, then show it to the human. Where no page can be published, show the whole text of {text} in the chat instead, and then run `bf page set gate-{name} --chat`."
 
 # The entries of the open list and of the notes, in words.
 "flowcmd.entry.edited" = "{id} was edited and the judge says the edit changes what you approved."

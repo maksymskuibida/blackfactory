@@ -215,6 +215,7 @@ fn the_first_page_under_the_new_name_names_the_old_page() {
     let (path, mut data, _) = open_it("plan");
     assert_eq!(named(&data), 0, "a gate that is new has no old page");
     data["name"] = json!("gate-plan");
+    data.as_object_mut().unwrap().remove("press");
     fs::write(&path, data.to_string()).unwrap();
     build(&fx, &format!("python3 .claude/skills/factory/page/build.py '{}' --out .bf/pages", path.display()));
 
@@ -383,4 +384,30 @@ fn what_reads_the_records_names_their_folder() {
     fx.bf_stdin(&fx.root, &["guard"], &call.to_string());
     assert!(ok(&fx, &["verify", "start"]).contains(&line));
     assert!(!ok(&fx, &["progress"]).contains("Records:"));
+}
+
+/// The page tool takes the same hash of the data as the engine, so it can hold the buttons against the page.
+#[test]
+fn the_page_tool_builds_the_buttons_from_the_file_of_the_engine() {
+    let fx = Fx::light_intent();
+    let dir = fx.project().records_dir();
+    fs::create_dir_all(&dir).unwrap();
+    let text = "# Design\n\n- N-1 | promise | A \"page\" with \u{fc}, \u{1f469} and a \\ loads in a second.\n  more: Two\n    lines.\n";
+    fs::write(dir.join("design.md"), text).unwrap();
+    for kind in ["design", "look"] {
+        fx.must(&["gate", "open", kind, "--kind", kind]);
+        let file = fx.project().records_dir().parent().unwrap().join(format!("data/gate-{kind}.json"));
+        let tool = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page/build.py");
+        let build = || {
+            let mut run = std::process::Command::new("python3");
+            run.arg("-I").arg(&tool).arg(&file).arg("--out").arg(fx.root.join(".bf/pages"));
+            run.output().unwrap()
+        };
+        let o = build();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let changed = fs::read_to_string(&file).unwrap().replace("in a second", "in a minute");
+        fs::write(&file, changed).unwrap();
+        let o = build();
+        assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("does not belong to this page"));
+    }
 }

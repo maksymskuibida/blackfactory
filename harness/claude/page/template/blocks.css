@@ -1,0 +1,29 @@
+/* The blocks of blocks.js. The colours and sizes are those of system.css. Each block scrolls inside itself, never the page. */
+.bf-block { margin: 0; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.bf-name { font-size: var(--fs-sm); font-weight: 600; color: var(--fg-2); overflow-wrap: anywhere; }
+.bf-code > .bf-name { font-family: var(--mono); font-weight: 500; }
+.bf-box { margin: 0; min-width: 0; max-width: 100%; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--raised); color: var(--fg); font-size: var(--fs-md); }
+.bf-box:focus-visible, .bf-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+pre.bf-box, .bf-tree .bf-box { padding: 10px 12px; font: var(--fs-sm)/1.5 var(--mono); white-space: pre; tab-size: 4; }
+.bf-tree ul { list-style: none; margin: 0; padding: 0; width: max-content; }
+.bf-tree ul ul { margin-left: 5px; padding-left: 14px; border-left: 1px solid var(--control); }
+.bf-tree .bf-side { color: var(--muted); }
+.bf-table table { border-collapse: collapse; min-width: 100%; }
+.bf-table th, .bf-table td { min-width: 88px; padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.bf-table th { font-weight: 600; color: var(--fg-2); }
+.bf-table tbody tr:last-child td { border-bottom: 0; }
+.bf-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 10px; min-width: 0; }
+.bf-pair > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bf-pair pre.bf-box { flex: 1; }
+/* a wide picture keeps a width that can be read, also on a phone, and a tall one scrolls */
+.bf-picture .bf-box { align-self: flex-start; max-height: 520px; }
+.bf-picture img { display: block; width: auto; height: auto; max-width: max(100%, 560px); }
+.bf-fold { display: block; border: 1px solid var(--line); border-radius: var(--r-ctl); }
+.bf-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 10px; cursor: pointer; list-style: none; border-radius: var(--r-ctl); }
+.bf-fold > summary::-webkit-details-marker { display: none; }
+.bf-fold > summary::before { content: ""; flex: none; width: 6px; height: 6px; margin-right: 2px; border-right: 1.6px solid var(--accent); border-bottom: 1.6px solid var(--accent); transform: rotate(-45deg); }
+.bf-fold[open] > summary::before { transform: rotate(45deg); }
+.bf-fold > summary .bf-name { min-width: 0; }
+.bf-fold > summary .bf-long { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-sm); }
+.bf-fold > .bf-box { border-width: 1px 0 0; border-radius: 0; }
+.bf-fold > .bf-pair { padding: 4px 10px 10px; }

@@ -20,6 +20,7 @@ Keep private notes out of the repository. Write as if the reader knows nothing a
 - One concern per pull request. Say what changed and how you checked it.
 - A refusal from `bf` is a design feature (what, why, steps, how to check). Do not weaken a check to make a test pass.
 - To release, raise the version and merge: change `version` in `Cargo.toml`, run `cargo build` so that `Cargo.lock` follows, and land both on `main`.
+- With it, write a few plain lines of what is new under `## <version>` in `RELEASE_NOTES.md`: they become the text of the release, and without them it is published with none.
 
 <details><summary>What happens then</summary>
 

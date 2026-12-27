@@ -20,7 +20,7 @@ pub(crate) use turns::left_unnamed;
 pub use turns::{judge, switch_turn, switch_turn_for, Kind, Named, Thing};
 // (Judging is defined below.)
 
-use crate::context::caller::origin::{Recorded, Transcripts};
+use crate::context::caller::origin::{Recorded, Transcripts, Untyped};
 use crate::refusal::{refuse_owned, R};
 use crate::state::fold::State;
 use crate::state::fold::Turn;
@@ -219,6 +219,10 @@ pub struct Judging {
     pub settles: Vec<Vec<String>>,
     /// The caller judges the words of refusal in the message itself, by what its command leaves out.
     pub reads_refusal: bool,
+    /// The command approves a gate, which a message sent with Done from a question page does not.
+    pub is_gate: bool,
+    /// The command answers a gate, with a yes or a no, so a press on a button of its page can be the answer.
+    pub takes_press: bool,
 }
 
 impl Default for Judging {
@@ -230,6 +234,8 @@ impl Default for Judging {
             others: vec![],
             settles: vec![],
             reads_refusal: false,
+            is_gate: false,
+            takes_press: false,
         }
     }
 }
@@ -324,7 +330,7 @@ pub fn decide_turn_in(
     j: Judging,
 ) -> R<(u64, String)> {
     let p = &cx.project().clone();
-    let st = &only_typed(p, st, quote)?;
+    let st = &typed_for(p, st, quote, j.is_gate, j.takes_press)?;
     if let Err(e) = pick_turn(st, after_seq, decide, quote) {
         // Words recorded for another intent decide nothing here, and the refusal names that intent.
         let here = st
@@ -365,13 +371,28 @@ pub fn decide_turn_in(
 /// why. Every way to take the human's words asks this before the judge, because the mark is
 /// often not there yet when the prompt hook runs.
 pub fn only_typed(p: &Project, st: &State, quote: &str) -> R<State> {
+    typed_for(p, st, quote, false, false)
+}
+
+/// [`only_typed`], and with `is_gate` also without the messages that Done sent. Without `takes_press` a press on the page of a
+/// gate is left out too.
+fn typed_for(p: &Project, st: &State, quote: &str, is_gate: bool, takes_press: bool) -> R<State> {
     let mut out = st.clone();
     let mut why = None;
     let holds = |t: &crate::state::fold::Turn| !t.used && t.text.contains(quote.trim());
     let asked = st.turns.iter().filter(|t| holds(t)).map(Recorded::of_turn);
     let transcripts = Transcripts::of(p).expecting(asked);
     for turn in out.turns.iter_mut().filter(|t| holds(t)) {
-        let found = transcripts.why_untyped(Recorded::of_turn(turn));
+        let of = Recorded::of_turn(turn);
+        // A press on the page of a gate answers that gate and nothing else.
+        let is_press = turn.is_press();
+        let of_kind = match (is_gate, is_press) {
+            (true, false) if turn.by_done() => Some(Untyped::SentWithDone),
+            (false, true) if !takes_press => Some(Untyped::Press),
+            _ => None,
+        };
+        let found = transcripts.why_untyped(of);
+        let found = found.or(of_kind);
         turn.used = found.is_some();
         why = why.max(found);
     }
@@ -386,9 +407,7 @@ pub fn only_typed(p: &Project, st: &State, quote: &str) -> R<State> {
 pub(crate) fn is_not_marked(p: &Project, turn: &Turn) -> bool {
     let of = Recorded::of_turn(turn);
     let transcripts = Transcripts::of(p).expecting(std::iter::once(of));
-    transcripts
-        .marked_untyped(Recorded::of_turn(turn))
-        .is_none()
+    transcripts.marked_untyped(of).is_none()
 }
 
 /// `intents_open`, asking the command's context for the registry.

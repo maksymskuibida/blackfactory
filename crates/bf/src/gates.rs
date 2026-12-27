@@ -6,6 +6,7 @@ use crate::refusal::R;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings;
+use crate::words::done::{answers_of, SENT_WITH_DONE};
 use crate::words::host::{host_form, machine_tag_prefix};
 pub use crate::words::host::{
     machine_tag, payload_session, picked_answers, question_of, recorded_text_is_host,
@@ -344,7 +345,13 @@ pub fn human_turn_spooled(cx: &Cx, payload: &Value, unplaced: bool) -> R<(bool, 
     match classify_prompt(payload, &p.root.to_string_lossy(), &p.policy.human) {
         Ok((text, transcript)) => {
             let session = payload_session(payload);
-            let fields = turn_fields(cx, session, &text, payload, transcript);
+            // The words of the app around what Done sent are not the human's.
+            let answers = answers_of(&text);
+            let said = answers.as_deref().unwrap_or(&text);
+            let mut fields = turn_fields(cx, session, said, payload, transcript);
+            if answers.is_some() {
+                fields[SENT_WITH_DONE] = json!(text);
+            }
             Ok((
                 true,
                 crate::turn_spool::put(p, "human.turn", fields, unplaced)?,

@@ -178,6 +178,8 @@ fn adapter_data(manifest: &Path, out_dir: &Path) {
         "fallback_variable",
         "config_variable",
         "transcript_dir",
+        "comment_begin",
+        "comment_end",
     ] {
         writeln!(out, "    {k}: {:?},", text_of(k)).unwrap();
     }
@@ -187,6 +189,8 @@ fn adapter_data(manifest: &Path, out_dir: &Path) {
         "packages",
         "absent_commands",
         "nested_forms",
+        "comment_before",
+        "comment_after",
         "ask_modes",
         "remote_session_commands",
     ] {

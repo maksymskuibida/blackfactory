@@ -206,12 +206,15 @@ fn the_shipped_files_are_the_template_and_two_scripts_and_nothing_else() {
     assert_eq!(
         parts,
         [
+            "blocks.css",
+            "blocks.js",
             "page.css",
             "page.js",
             "questions.css",
             "questions.html",
             "questions.js",
             "questions.json",
+            "send.js",
             "shell.html",
             "strings.json",
             "system.css",
@@ -237,4 +240,74 @@ fn a_folded_section_and_the_name_in_the_data_reach_the_page() {
     let built = fs::read_to_string(out.join("design/data.json")).unwrap();
     let built: serde_json::Value = serde_json::from_str(&built).unwrap();
     assert_eq!(built["sections"][0]["folded"], true, "{built}");
+}
+
+/// The data of the page of a gate as the engine writes it.
+fn gate_data() -> serde_json::Value {
+    let mut data = serde_json::json!({"title": "Gate plan", "version": 2, "gate": "Which way?",
+        "sections": [{"name": "One", "items": [{"id": "N-1", "kind": "promise", "text": "A \"sentence\" with ü, \u{1f469} and \u{7f}\u{1}."}]}]});
+    data["press"] = serde_json::json!({"gate": "design gate plan of shop, round 2", "note": "Note:", "promises": 1});
+    sealed(data)
+}
+
+fn sealed(mut data: serde_json::Value) -> serde_json::Value {
+    let gate = data["press"]["gate"].as_str().unwrap().to_string();
+    let content = bf::util::sha256_hex(data.to_string().as_bytes())[..8].to_string();
+    for what in ["approve", "reject"] {
+        data["press"][what] = serde_json::json!(format!("I {what} the {gate}, content {content}."));
+    }
+    data["press"]["content"] = serde_json::json!(content);
+    data
+}
+
+fn gate_page(data: &serde_json::Value) -> (tempfile::TempDir, Output) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("gate-plan.json");
+    fs::write(&file, serde_json::to_string_pretty(data).unwrap()).unwrap();
+    let o = python("build.py", &[&file, Path::new("--name"), Path::new("g"), Path::new("--out"), dir.path()]);
+    (dir, o)
+}
+
+#[test]
+fn the_page_of_a_gate_carries_the_two_sentences_of_the_engine() {
+    let data = gate_data();
+    let (dir, o) = gate_page(&data);
+    let said = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(said.contains(r#"{"db": {}, "comments": {}}"#), "{said}");
+    let read = |p: &str| fs::read_to_string(dir.path().join("g").join(p)).unwrap();
+    let built: serde_json::Value = serde_json::from_str(&read("data.json")).unwrap();
+    assert_eq!(built["press"], data["press"]);
+    assert!(read("index.html").contains("bfSend"));
+}
+
+type Change = fn(&mut serde_json::Value);
+
+#[test]
+fn a_page_that_does_not_fit_its_buttons_is_refused() {
+    let cells: &[(&str, Change)] = &[
+        ("a button with another name", |d| d["strings"] = serde_json::json!({"pressReject": "Next"})),
+        ("the words as a list", |d| d["strings"] = serde_json::json!([["pressReject", "Next"]])),
+        ("no words, as a list", |d| d["strings"] = serde_json::json!([])),
+        ("another first line", |d| d["strings"] = serde_json::json!({"sendHead": "Hello"})),
+        ("a promise with another text", |d| d["sections"][0]["items"][0]["text"] = serde_json::json!("Another.")),
+        ("another round", |d| d["version"] = serde_json::json!(3)),
+        ("another gate", |d| d["press"]["gate"] = serde_json::json!("design gate look of shop, round 2")),
+        ("another number of promises", |d| d["press"]["promises"] = serde_json::json!(9)),
+        ("a no that says yes", |d| d["press"]["reject"] = d["press"]["approve"].clone()),
+        ("a part that is no press", |d| d["press"] = serde_json::json!(true)),
+    ];
+    for (about, change) in cells {
+        let mut data = gate_data();
+        change(&mut data);
+        let (dir, o) = gate_page(&data);
+        let said = String::from_utf8_lossy(&o.stderr).to_string();
+        assert!(!o.status.success() && said.contains("Refused.") && said.contains("Fix:"), "{about}: {said}");
+        assert!(!dir.path().join("g").exists(), "{about}");
+    }
+    // The content fits here, and the round of the sentence is not the one of the page.
+    let mut data = gate_data();
+    data["version"] = serde_json::json!(3);
+    data["press"] = serde_json::json!({"gate": "design gate plan of shop, round 2", "note": "Note:", "promises": 1});
+    assert!(!gate_page(&sealed(data)).1.status.success());
 }
