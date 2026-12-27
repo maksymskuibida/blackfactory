@@ -92,6 +92,17 @@ test('a gate whose last message was no yes is not approved and does not wait for
   await ui.unmount()
 })
 
+test('a gate that a later one answered does not wait for them', COMMAND_ONLY, async ($, on) => {
+  const s = waitsOnGate()
+  s.status = { ...s.status, waiting: [], gates: [{ name: 'design-1', page_linked: true, approved: false, answered_later: true }] }
+  await started($, on, s)
+  const ui = await mount($)
+  const all = await texts(ui)
+  expect(all).toContain('you approved a later gate with all it asked')
+  expect(all).not.toContain('waits for you')
+  await ui.unmount()
+})
+
 test('a final gate that a sync moved has to be opened again', COMMAND_ONLY, async ($, on) => {
   const s = waitsOnGate()
   s.status = { ...s.status, waiting: [], gates: [{ name: 'final', page_linked: true, approved: false, moved: true }] }

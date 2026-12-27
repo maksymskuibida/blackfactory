@@ -681,3 +681,28 @@ fn a_staged_text_of_a_receipt_is_kept_before_the_receipt_goes_back() {
         assert_eq!(git(&n.fx.root, &["show", &format!("{first}:{rel}")]).trim(), "only staged");
     }
 }
+
+/// The receipt was gone at the "no", and somebody wrote or staged one before the command runs.
+#[test]
+fn a_receipt_that_is_there_again_is_not_written_over() {
+    for staged in [false, true] {
+        let n = net(true);
+        let file = n.receipt();
+        fs::remove_file(&file).unwrap();
+        let command = command_for(&n.no(&["sync"]), "rc-00001");
+        fs::write(&file, "mine").unwrap();
+        if staged {
+            git(&n.fx.root, &["add", "-f", file.to_str().unwrap()]);
+            fs::remove_file(&file).unwrap();
+        }
+        let done = std::process::Command::new("sh").args(["-c", &command]).output().unwrap();
+        assert!(!done.status.success(), "{staged}: {command}");
+        let rel = file.strip_prefix(&n.fx.root).unwrap().to_str().unwrap();
+        match staged {
+            true => assert_eq!(git(&n.fx.root, &["show", &format!(":{rel}")]), "mine"),
+            false => assert_eq!(fs::read_to_string(&file).unwrap(), "mine"),
+        }
+        shell(&command_for(&n.no(&["sync"]), "rc-00001"));
+        n.ok(&["sync"]);
+    }
+}

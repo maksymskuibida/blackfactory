@@ -183,6 +183,9 @@
 # Words that join a new statement, so three dots stand for none of them.
 "flowcmd.word.refuses.breaks" = "and|but|so|or|now|because|then|which|that|else|less|more|next|other|others|rest"
 
+# The words, beside the ids, of a message that says nothing but a redo: "No, please redo D-2 and D-3, thanks."
+"flowcmd.word.only_redo" = "redo|please|and|no|thanks|bitte"
+
 # How a picked answer is quoted.
 "flowcmd.word.taken_back.picked" = "{answer}\" as the answer to \"{question}"
 

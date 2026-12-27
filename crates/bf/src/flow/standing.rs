@@ -83,6 +83,8 @@ pub struct GateInfo {
     pub moved: bool,
     /// The human's last word on this opening is a no, and why. None once they approved it.
     pub turned_down: Option<NoWhy>,
+    /// A design gate that is not approved, and a later one of its series (design-2 after design-1) that is held all it asked.
+    pub answered_later: bool,
 }
 
 impl GateInfo {

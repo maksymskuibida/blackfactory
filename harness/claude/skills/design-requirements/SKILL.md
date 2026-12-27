@@ -11,7 +11,7 @@ A requirement says what the product must do, in lines a check can prove. This st
 
 1. Read the approved idea, the request and every earlier answer. Note what the idea left open.
 2. Run the corner sweep before you ask or draft. Make a list of the parts the request names. Cross each part with the surfaces it touches: files, formats it parses, stores, the network, time, identity, concurrency and versions. For each crossing that applies, settle the condition in one of three ways: a requirement, an assumption with its reason, or out of scope with its reason. Ask the human only what you cannot know yourself. (This catches the cases the design was silent on.)
-3. Put the questions that change the result to the human (through the main session, in one question box), each with what it is in plain words, the problem and the options with a reason each, your pick marked. Ask them before you draft, and draft against your picks.
+3. Put the questions that change the result to the human (through the main session), each with what it is in plain words, the problem and the options with a reason each, your pick marked. Ask them before you draft, and draft against your picks.
 4. Scan the answers when they come back, before you draft. Look for hedged words ("maybe", "probably", "should be fine", "or so", "depends", "at some point") and for two answers, or an answer and the idea, that contradict each other. Ask a follow-up question for each one, and draft only when none is open. (This catches a misread answer before it becomes a rejected gate.)
 5. Draft each requirement with:
    - acceptance lines that a check can prove, each one sentence, with a number, a state or an output in it, and no word such as "fast", "easy" or "appropriate" that a check cannot decide;

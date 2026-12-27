@@ -5,7 +5,7 @@ This folder holds everything Black Factory needs inside Claude Code. The engine 
 | Path | What it is |
 |---|---|
 | `skills/factory/SKILL.md` | The main session, the one the human types in: the six fixed things, how to talk to the human, gates, when they are away. Used as `/factory`. |
-| `skills/factory/commands.md`, `skills/factory/job-template.md`, `skills/factory/rewritten-lines.md` | Every `bf` command in one line, the file a main session writes for each job it gives a conductor, and how to judge a line that the move of an old run had to rewrite. |
+| `skills/factory/commands.md`, `skills/factory/job-template.md`, `skills/factory/rewritten-lines.md`, `skills/factory/questions.md` | Every `bf` command in one line, the file a main session writes for each job it gives a conductor, how to judge a line that the move of an old run had to rewrite, and how to ask many open questions on one page. |
 | `skills/conductor/SKILL.md` | A conductor: runs one job under the main session and comes back with a verified result. |
 | `skills/<name>/` (all the others), `ux/` | Knowledge a worker can load when it wants it: how to design, review, build, verify and audit well, and the UI/UX contracts, checklist and one driver guide for each platform. Nobody is told to follow them. `ux/` is installed as `.claude/ux/`. |
 | `rules/factory.md` | The rules every session and agent reads, installed as `.claude/rules/factory.md`: nobody passes words as the human, and only the main session, or a session it names, sets a rule for others. |

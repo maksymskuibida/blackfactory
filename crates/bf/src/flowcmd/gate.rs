@@ -548,6 +548,8 @@ pub struct GateRow {
     pub outdated: Option<Outdated>,
     /// The human's last word on it is a no, and why.
     pub turned_down: Option<NoWhy>,
+    /// The human approved all it asked on a later page.
+    pub answered_later: bool,
 }
 
 /// The gates of the intent as the log tells them, in the order they were first opened.
@@ -584,6 +586,7 @@ pub fn rows(g: &Gathered) -> Vec<GateRow> {
                     .cloned(),
                 outdated: info.outdated.clone(),
                 turned_down: info.turned_down,
+                answered_later: info.answered_later,
             }
         })
         .collect()
@@ -594,6 +597,8 @@ fn state_key(r: &GateRow) -> &'static str {
         "approved"
     } else if r.outdated.is_some() {
         "outdated"
+    } else if r.answered_later {
+        "answered_later"
     } else if r.turned_down.is_some() {
         "turned_down"
     } else if r.page_linked {

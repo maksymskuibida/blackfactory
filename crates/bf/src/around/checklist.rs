@@ -219,7 +219,7 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
         out.push(Line::ListNotCovered(entries));
     }
     for g in &s.gates {
-        if g.approved {
+        if g.approved || g.answered_later {
             continue;
         }
         if g.outdated.is_some() {
@@ -310,13 +310,16 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
     out
 }
 
-/// What waits for the human's word: the gates, those that count first, then the open changes. The entries of the open
+/// What waits for the human's word: the gates, those that count first, then the open changes. A gate whose promises the human
+/// approved on a later page is none of them. The entries of the open
 /// list are left out: nearly always some stand there, and no job waits for them.
 fn waits_for_the_human(s: &Standing) -> Vec<String> {
     let last = s.final_gate.as_ref();
     // Of the final gates that are over only the one opened last can still be approved.
     let is_open = |g: &&GateInfo| {
-        !g.approved && (!(g.moved || g.outdated.is_some()) || last == Some(&g.name))
+        !g.approved
+            && !g.answered_later
+            && (!(g.moved || g.outdated.is_some()) || last == Some(&g.name))
     };
     let gates = s.gates.iter().filter(is_open);
     let gates = gates.map(|g| t("around.check.jobs.gate", &[("gate", &g.name)]));

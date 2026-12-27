@@ -322,6 +322,131 @@ fn a_job_is_not_to_be_closed_while_a_gate_waits_for_the_human() {
     assert!(!said.contains("state: closed"), "{said}");
 }
 
+/// Two gates that are open side by side are two questions, whatever their pages share: approving one answers the other only
+/// where it is the next of the same series with every promise of it.
+#[test]
+fn a_gate_beside_an_approved_one_still_waits() {
+    let plan = "# Plan\n\n- P-1 | promise | The door opens.\n";
+    // The two gates, their kind, the records, and whether the first is on a file outside the records.
+    for (first, second, kind, text, is_outside, waits) in [
+        ("look-home", "look-settings", "look", plan, false, true),
+        ("look-1", "look-2", "look", plan, false, true),
+        ("design-api", "design-app", "design", plan, false, true),
+        ("design-1", "design-2", "design", "# Plan\n\n- F-1 | fact | The door is old.\n", false, true),
+        ("design-1", "design-2", "design", plan, true, true),
+        ("design-1", "design-2", "design", plan, false, false),
+        ("design", "design-2", "design", plan, false, false),
+    ] {
+        let at = format!("{first} {second} {kind} {is_outside}");
+        let fx = Fx::light_intent();
+        write(fx.project().layout.records_dir(), "plan.md", text);
+        write(fx.root.clone(), "other.md", "# Other\n\n- P-9 | promise | The window opens.\n");
+        for gate in [first, second] {
+            let file: &[&str] = if is_outside && gate == first { &["--file", "other.md"] } else { &[] };
+            ok(&fx, &[&["gate", "open", gate, "--kind", kind][..], file].concat());
+            ok(&fx, &["page", "set", &format!("gate-{gate}"), "https://example.com/pages/x"]);
+        }
+        let yes = format!("I approve the gate {second}.");
+        fx.human(&yes);
+        ok(&fx, &["word", "--gate", second, "--quote", &yes]);
+        for args in [&["next"][..], &["status"], &["waiting"]] {
+            let said = ok(&fx, args).stdout;
+            assert_eq!(said.contains(&format!("The gate {first} waits")), waits, "{at} {args:?}: {said}");
+        }
+        let gates = ok(&fx, &["gate", "list", "--json"]).json();
+        let state = if waits { "waiting_word" } else { "answered_later" };
+        assert_eq!(gates["items"][0]["state"], state, "{at}: {gates}");
+    }
+}
+
+/// A gate that was never answered holds no job open once the human approved a later page of its kind with all it asked. One
+/// that asked for more, that is of another kind or that was opened again waits as before.
+#[test]
+fn a_gate_that_a_later_one_answered_holds_no_job_open() {
+    let open = |fx: &Fx, gate: &str, kind: &str, more: &[&str]| {
+        ok(fx, &[&["gate", "open", gate, "--kind", kind][..], more].concat());
+        ok(fx, &["page", "set", &format!("gate-{gate}"), "https://example.com/pages/x"]);
+    };
+    let approve = |fx: &Fx, gate: &str| {
+        let yes = format!("I approve the gate {gate}.");
+        fx.human(&yes);
+        ok(fx, &["word", "--gate", gate, "--quote", &yes]);
+    };
+    let two = "- P-1 | promise | The door opens.\n- P-2 | promise | The door is red.\n";
+    for (case, waits) in [
+        ("never answered", None),
+        ("said no to", None),
+        ("a promise is gone", Some("the gate design-1")),
+        ("not approved yet", Some("the gate design-1, the gate design-2")),
+        ("the later one asks less", Some("the gate design-1")),
+        ("of another kind", Some("the gate design-1")),
+        ("opened again", Some("the gate design-1")),
+        ("a no behind the later page", Some("the gate design-1")),
+    ] {
+        let fx = Fx::light_intent();
+        job(&fx, "door", "for: builder\n");
+        hand_back(&fx, "door", "state: done\n");
+        let records = fx.project().layout.records_dir();
+        write(records.clone(), "plan.md", &format!("# Plan\n\n{two}"));
+        write(records.clone(), "small.md", "# Small\n\n- P-3 | promise | The door is small.\n");
+        open(&fx, "design-1", "design", &[]);
+        if case == "said no to" {
+            fx.human("Yes, but rename the button.");
+            assert_eq!(fx.bf(&["word", "--gate", "design-1", "--quote", "Yes, but rename the button."]).code, 2);
+        }
+        if case == "a promise is gone" {
+            write(records.clone(), "plan.md", "# Plan\n\n- P-1 | promise | The door opens wide.\n");
+        }
+        let kind = if case == "of another kind" { "look" } else { "design" };
+        let small = records.join("small.md").to_string_lossy().to_string();
+        let more: &[&str] = if case == "the later one asks less" { &["--file", &small] } else { &[] };
+        open(&fx, "design-2", kind, more);
+        if case == "a no behind the later page" {
+            fx.human("Yes, but rename the button.");
+            assert_eq!(fx.bf(&["word", "--gate", "design-1", "--quote", "Yes, but rename the button."]).code, 2);
+        }
+        if case != "not approved yet" {
+            approve(&fx, "design-2");
+        }
+        if case == "opened again" {
+            open(&fx, "design-1", "design", &[]);
+        }
+        let v = ok(&fx, &["next", "--json"]).json();
+        let all = v["checklist"].as_array().unwrap().clone();
+        let mut all = all.iter().map(|l| l.as_str().unwrap().to_string());
+        let said = all.find(|l| l.contains("still open: door")).unwrap();
+        let shown = |args: &[&str]| ok(&fx, args).stdout;
+        let listed = shown(&["gate", "list"]);
+        let listed = listed.lines().find(|l| l.contains("design-1")).unwrap();
+        let intent = shown(&["intent", "list"]);
+        match waits {
+            None => {
+                assert!(said.contains("close the job with `state: closed`"), "{case}: {said}");
+                // No other line says that the old gate waits.
+                for args in [&["next"][..], &["status"], &["waiting"]] {
+                    assert!(!shown(args).contains("design-1"), "{case} {args:?}: {}", shown(args));
+                }
+                assert!(listed.contains("never approved, and waits for nothing"), "{case}: {listed}");
+                assert!(!intent.contains("decision on a gate"), "{case}: {intent}");
+                let status = ok(&fx, &["status", "--json"]).json();
+                assert_eq!(status["gates"][0]["answered_later"], true, "{case}: {status}");
+                let gates = ok(&fx, &["gate", "list", "--json"]).json();
+                assert_eq!(gates["items"][0]["state"], "answered_later", "{case}: {gates}");
+                assert!(shown(&["gate", "show", "design-1"]).contains("waits for nothing"), "{case}");
+            }
+            Some(first) => {
+                assert!(said.contains(&format!("the human's word on {first}")), "{case}: {said}");
+                assert!(shown(&["next"]).contains("design-1") && shown(&["status"]).contains("design-1"), "{case}");
+                assert!(!listed.contains("waits for nothing"), "{case}: {listed}");
+                // One with a no waits for Claude.
+                let is_theirs = case != "a no behind the later page";
+                assert_eq!(shown(&["waiting"]).contains("design-1"), is_theirs, "{case}");
+                assert_eq!(intent.contains("decision on a gate"), is_theirs, "{case}: {intent}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_hand_back_without_a_text_says_what_the_job_asks_for() {
     let fx = Fx::light_intent();

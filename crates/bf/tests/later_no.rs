@@ -581,6 +581,64 @@ fn a_no_that_is_used_up_still_takes_the_yes_back() {
     assert_eq!(row(&fx, "plan")["approved"], false);
 }
 
+/// A redo that is recorded is settled: an older "I saw the list" closes the rest of the list, and the entry stays open. Not
+/// recorded, or with more in it than the redo, the message still takes that yes back.
+#[test]
+fn a_recorded_redo_leaves_the_list_as_seen() {
+    const SEEN: &str = "I saw the list.";
+    // The message, what the command records of it, whether the redo is done by then, and whether the yes stands.
+    for (text, redone, is_done, stands) in [
+        ("Redo D-2.", &["D-2"][..], false, true),
+        ("Redo D-2.", &["D-2"], true, true),
+        ("No, please redo D-2. Thanks!", &["D-2"], false, true),
+        ("Redo D-1 and D-2.", &["D-1", "D-2"], false, true),
+        ("Redo N-2.", &["N-2"], false, true),
+        ("Redo D-2.", &[], false, false),
+        ("Redo D-2: use spaces instead.", &["D-2"], false, false),
+        ("Redo D-2: I haven't gone through the remaining ones.", &["D-2"], false, false),
+        ("Redo D-1 and D-2.", &["D-2"], false, false),
+        ("Redo D-2. I have not seen the rest.", &["D-2"], false, false),
+        ("Wait. Redo D-2.", &["D-2"], false, false),
+        ("Redo D-2. D-1: not yet.", &["D-2"], false, false),
+        ("Redo D-2 and I have not seen the rest.", &["D-2"], false, false),
+        ("Redo D-2: the whole list has to wait.", &["D-2"], false, false),
+        ("Redo D-2 and do not close the others.", &["D-2"], false, false),
+        ("I take it back and redo D-2.", &["D-2"], false, false),
+        ("Redo D-2 and all the others.", &["D-2"], false, false),
+        ("Redo D-2. Nothing on the list is fine.", &["D-2"], false, false),
+        ("Redo D-2: spaces. The others stay open.", &["D-2"], false, false),
+        ("Redo D-2: same for D-1.", &["D-2"], false, false),
+    ] {
+        let at = format!("{text} {redone:?} {is_done}");
+        let fx = with_a_list();
+        fx.human(SEEN);
+        fx.human(text);
+        if !redone.is_empty() {
+            let o = fx.bf(&["word", "--redo", &redone.join(","), "--quote", text]);
+            assert_eq!(o.code, 0, "{at}: {}", o.all());
+        }
+        if is_done {
+            fx.must(&["decision", "redone", "D-2"]);
+        }
+        let o = fx.bf(&["word", "--seen", "--quote", SEEN]);
+        assert_eq!(o.code, if stands { 0 } else { 2 }, "{at}: {}", o.all());
+        let list = fx.must(&["decision", "list"]).stdout;
+        for id in ["D-1", "D-2"] {
+            let is_open = !stands || redone.contains(&id);
+            assert_eq!(list.contains(&format!("{id}:")), is_open, "{at}: {id} in {list}");
+        }
+        assert!(stands || o.stderr.contains(TOLD), "{at}: {}", o.all());
+    }
+    // A yes to the entry itself is taken back by its redo all the same.
+    let fx = with_a_list();
+    for text in ["Keep D-2.", "Redo D-2."] {
+        fx.human(text);
+    }
+    fx.must(&["word", "--redo", "D-2", "--quote", "Redo D-2."]);
+    let o = fx.bf(&["word", "--keep", "D-2", "--quote", "Keep D-2."]);
+    assert!(o.code == 2 && o.stderr.contains(TOLD), "{}", o.all());
+}
+
 /// An older engine recorded a yes that a newer message had taken back. The log reads as it did then.
 #[test]
 fn an_old_log_reads_as_before() {

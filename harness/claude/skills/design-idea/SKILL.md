@@ -9,7 +9,7 @@ The idea stage turns the human's words into one record the human can say go or s
 
 ## Method
 
-1. Read the human's description and every answer to the stage's questions. Before you draft, put to the human (through the main session, in one question box) each question that changes the result and that you cannot decide yourself: the inputs to a go or stop call, the markets the product faces, and what v1 leaves out. Give each question what it is in plain words, the problem and the options with a reason each, mark your pick, and draft against your picks. Never ask what you can decide.
+1. Read the human's description and every answer to the stage's questions. Before you draft, put to the human (through the main session) each question that changes the result and that you cannot decide yourself: the inputs to a go or stop call, the markets the product faces, and what v1 leaves out. Give each question what it is in plain words, the problem and the options with a reason each, mark your pick, and draft against your picks. Never ask what you can decide.
 2. Put what you wrote in two places: one idea record and the idea file. Both hold the same parts, in the same words:
    - the problem the product solves;
    - the user it is for;

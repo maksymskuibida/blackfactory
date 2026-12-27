@@ -373,6 +373,9 @@ pub(crate) fn gate_rows(s: &Standing) -> Vec<Value> {
             if let Some(why) = g.turned_down {
                 row["turned_down"] = json!(why.word());
             }
+            if g.answered_later {
+                row["answered_later"] = json!(true);
+            }
             if let Some(d) = &g.outdated {
                 row["outdated"] = json!(crate::facts::said::outdated_words(d));
             }
