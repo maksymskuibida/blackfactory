@@ -10,6 +10,7 @@ use super::events::{
 use super::gather::{append, gather_any, Want};
 use super::numbered;
 use crate::flow::decide::decide;
+use crate::log::kinds::flow::{SECURITY_ASIDE, SECURITY_FIXED};
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
 use crate::strings::t;
@@ -71,6 +72,16 @@ pub fn add_clearing(cx: &mut Cx, d: NewDecision, cleared: serde_json::Value) -> 
 /// The same for approved files of an old run that git does not keep. The line names the run and the files.
 pub fn add_outside(cx: &mut Cx, d: NewDecision, files: serde_json::Value) -> R<String> {
     file(cx, d, Some((OUTSIDE_GIT, files)))
+}
+
+/// The same for the decision to leave a finding of a security pass for later. The line names the finding.
+pub fn add_aside(cx: &mut Cx, d: NewDecision, finding: serde_json::Value) -> R<String> {
+    file(cx, d, Some((SECURITY_ASIDE, finding)))
+}
+
+/// The same for the decision that such a finding is fixed.
+pub fn add_fixed(cx: &mut Cx, d: NewDecision, finding: serde_json::Value) -> R<String> {
+    file(cx, d, Some((SECURITY_FIXED, finding)))
 }
 
 fn file(cx: &mut Cx, d: NewDecision, field: Option<(&str, serde_json::Value)>) -> R<String> {

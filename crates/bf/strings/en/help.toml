@@ -118,7 +118,15 @@ bf check list
 bf check ask NAME [--repo NAME] --token T --why TEXT -- PROGRAM ARGS
   Ask the main session for a check. Only the verifier does.
 bf check decline NAME --why TEXT
-  Say no to what a verifier asked for."""
+  Say no to what a verifier asked for.
+bf check security clean|open --saw "ONE LINE" [--did agent|session|human] [--repo NAME] [--dir NAME=PATH]
+  Record a security pass over the content as it is now, or one that found something still open.
+bf check security aside ID --why TEXT [--quote "WORDS"]
+  Set an open finding aside for later. The main session decides that: an agent and a session under another are
+  refused. A caller that the engine cannot tell is taken, and the page of the gate says so.
+bf check security fixed ID --why TEXT
+  Mark an open finding, or one that was set aside, as fixed. The same callers are refused, and a caller that the engine
+  cannot tell is taken here too."""
 
 "help.of.duty" = """
 bf duty add NAME --for everyone|session:ID|role:AGENT --proof check|record|evidence --why TEXT [--firm] [--check CHECK] [--quote "WORDS"]
@@ -134,7 +142,7 @@ bf duty prove NAME --file PATH [--job JOB]
 
 "help.of.sync" = """
 bf sync
-  Commit the factory's own files, bring in what the remote has and push.
+  Commit the factory's own files, bring in what the remote has and push. It sends no commit with a product file to the main branch of the code.
 bf sync --check
   Say what the remote lacks and change nothing.
 bf sync --waiting
@@ -200,6 +208,8 @@ bf next [--json]
 "help.of.page" = """
 bf page set gate-NAME URL
   Tell the engine the link of the page of a gate.
+bf page set gate-NAME --chat
+  Say that the whole text of the gate was shown in the chat, where no page can be published.
 bf page list
   The links of the pages."""
 

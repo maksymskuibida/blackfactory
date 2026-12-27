@@ -34,7 +34,7 @@ One file, so nothing is forgotten and the main session can see where you stand w
 
 ## Decided on my own
 
-Everything you decide goes in the ledger as a note. An important one also goes on the list for the human: `bf decision add --important` with what, why, how to take it back and what a redo costs. Important means: it changes a promise, cannot be undone, would be expensive to redo, is a matter of taste the human cares about, or reaches outside the project. Fixes and small decisions stay notes (`--note`).
+Everything you decide goes in the ledger as a note. An important one also goes on the list for the human: `bf decision add --important` with what, why, how to take it back and what a redo costs. Important means: it changes a promise, cannot be undone, would be expensive to redo, is a matter of taste the human cares about, or reaches outside the project. Fixes and small decisions stay notes (`--note`). In `--what` show the thing as flat lines with full paths, or name the record item on the same page that shows it (`.claude/rules/factory.md`, "Show the thing").
 
 ## Advisor
 
@@ -141,4 +141,4 @@ Skills that hold craft knowledge from earlier work. Nobody is told to follow the
 
 ## The report
 
-One message. The outcome first. Then what was changed (with links), what the verifier ran and saw, what you decided on your own, what is left on the disk with sizes, and the risks. A claim in it names who checked it: you, a named agent or session, or nobody.
+One message. The outcome first. Then what was changed (with links), what the verifier ran and saw, what you decided on your own, what is left on the disk with sizes, and the risks. A claim in it names who checked it: you, a named agent or session, or nobody. What the human has to read or decide is shown, not named (`.claude/rules/factory.md`, "Show the thing").

@@ -40,3 +40,5 @@ What you hand in:
 A blocked report carries a note: what holds the work and what would end the hold, in plain words.
 
 Report to whoever asked you, and close with each call you made without asking and the other option.
+
+What the human is to read or decide shows the thing itself, in the record or finding that reaches them (`.claude/rules/factory.md`, "Show the thing").

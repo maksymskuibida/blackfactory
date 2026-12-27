@@ -26,7 +26,7 @@ impl State {
 
 /// The form of the summary this engine writes. A summary of no `form` reads as form 0 and is never
 /// trusted.
-pub const FORM: u32 = 5;
+pub const FORM: u32 = 6;
 
 /// The sealed short form of one intent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -40,6 +40,9 @@ pub struct Summary {
     pub state: String,
     /// The kinds of what the intent waits for, from its own state.
     pub wait_kinds: Vec<String>,
+    /// The human's yes ended it, and it had no promises.
+    #[serde(default)]
+    pub nothing_checked: bool,
     /// The count and last hash of the log this summary was derived from.
     pub head_count: u64,
     pub head_hash: String,

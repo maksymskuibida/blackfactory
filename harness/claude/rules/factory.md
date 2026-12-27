@@ -7,3 +7,26 @@
 - No session, agent or script prints, copies or passes on the project's key or the environment that holds it.
 - No session changes a rule file that the human did not ask for. Change one only when the human's words ask for it, and name those words to the judge in the same turn.
 - A rule file is the policy, the instruction file of the factory's repository, its rules folder or a path that the policy's `rules:` line names. The policy's section on the way of building is left out.
+
+## Show the thing
+
+- Whatever you give the human to read or decide shows the concrete thing it talks about, right there: a question in the chat or on a page, a gate, a decision, a report.
+- The thing is the folder tree, the list of routes, ports or files, the few lines of code or the picture, and before beside after where something changes.
+- An id, a file name or a link never stands in for the thing, and is only the way to more of it.
+- Of a long thing, show the part the question is about, and on a page put the rest behind a fold.
+- The human never has to open another file to judge a point.
+- A finding or a result that another session passes on to the human carries the thing too, because whoever passes it on may not have it.
+- The engine does not check this, so you judge it before you send.
+
+Bad: "Is the new layout in D-4 all right? See `layout.md`."
+
+Good: "D-4 moves the settings into a folder of their own. Is that right?", with this under it:
+
+```
+before          after
+app/            app/
+  main.py         main.py
+  config.py       settings/
+                    load.py
+                    defaults.toml
+```

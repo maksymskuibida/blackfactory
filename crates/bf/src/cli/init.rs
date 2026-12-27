@@ -91,7 +91,7 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
             &[
                 ("project", &toml::Value::String(name).to_string()),
                 ("project_id", &project_id),
-                ("main", &toml::Value::String(main.name).to_string()),
+                ("main", &toml::Value::String(main.name.clone()).to_string()),
             ],
         );
         fs::write(crate::store::layout::config_file(&dir), cfg)?;
@@ -117,7 +117,7 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
         crate::store::add_lines(&gi, &[".bf/".to_string()])?;
     }
     if empty {
-        return finish_empty(args, &dir, from_elsewhere, main.detached);
+        return finish_empty(args, &dir, from_elsewhere, &main);
     }
     let mut p = Project::discover_workspace(&dir)?;
     // A project with no flat first intent, or with one of the old flow, has no log of its own to put right.
@@ -154,22 +154,49 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
     Ok(())
 }
 
-/// The main branch that a new project's settings name, and the line about it when no branch is checked out.
+/// The main branch that a new project's settings name, and the line about it when it is not the branch that is checked out.
 #[derive(Default)]
 struct MainBranch {
     name: String,
+    /// When no branch is checked out.
     detached: Option<String>,
+    /// When another one is.
+    other: Option<String>,
 }
 
-/// The checked-out branch, and `main` for a workspace, whose own branch is not built on. On a detached head it is `main`
+/// The branch that the remote names as its default, as this clone knows it: nothing here opens a connection.
+fn default_there(dir: &Path) -> Option<String> {
+    let below = ["refs/remotes", &gitx::remote_of(dir)?, ""].join("/");
+    let head = gitx::must(
+        dir,
+        &["symbolic-ref", "--quiet", &[&below, "HEAD"].concat()],
+    )
+    .ok()?;
+    head.trim().strip_prefix(&below).map(str::to_string)
+}
+
+/// The default branch of the remote when another one is checked out, which may be there for one piece of work. Else the
+/// checked-out branch, and `main` for a workspace, whose own branch is not built on. On a detached head it is `main`
 /// where that points at this commit, here or on the remote, then another local branch there, then one of the remote,
 /// else `main`. The line says which.
 fn main_branch(dir: &Path, workspace: bool) -> R<MainBranch> {
     const USUAL: &str = "main";
     if let Some(now) = gitx::current_branch(dir) {
+        if workspace {
+            return Ok(MainBranch {
+                name: USUAL.into(),
+                ..MainBranch::default()
+            });
+        }
+        let first = default_there(dir).filter(|first| *first != now);
+        let other = first.as_ref().map(|main| {
+            let of = [("main", main.as_str()), ("now", &now)];
+            crate::strings::t("cli.init.other.line", &of)
+        });
         return Ok(MainBranch {
-            name: if workspace { USUAL.into() } else { now },
-            detached: None,
+            name: first.unwrap_or(now),
+            other,
+            ..MainBranch::default()
         });
     }
     let (name, why) = match workspace {
@@ -183,6 +210,7 @@ fn main_branch(dir: &Path, workspace: bool) -> R<MainBranch> {
     Ok(MainBranch {
         name,
         detached: Some(line),
+        ..MainBranch::default()
     })
 }
 
@@ -301,8 +329,9 @@ fn note_programs(p: &Project, from_elsewhere: bool) -> R<()> {
 }
 
 /// The end of `bf init` for a new project of the one flow: the state folder with the key, the first line of
-/// the workspace's log and the guard table. No intent is made. `detached` is the line about a detached head.
-fn finish_empty(args: &Args, dir: &Path, from_elsewhere: bool, detached: Option<String>) -> R<()> {
+/// the workspace's log and the guard table. No intent is made. `main` has the line about
+/// the main branch.
+fn finish_empty(args: &Args, dir: &Path, from_elsewhere: bool, main: &MainBranch) -> R<()> {
     let mut p = Project::discover_workspace(dir)?;
     note_programs(&p, from_elsewhere)?;
     p.ensure_state()?;
@@ -319,12 +348,15 @@ fn finish_empty(args: &Args, dir: &Path, from_elsewhere: bool, detached: Option<
     // A workspace whose code repositories live inside it keeps them out of its own git repository.
     let _ = p.ensure_excludes()?;
     let mut answer = initialised(&p, true);
-    if let Some(line) = &detached {
+    if let Some(line) = &main.detached {
         answer["detached"] = json!({"main_branch": p.config.main_branch, "says": line});
+    }
+    if let Some(line) = &main.other {
+        answer["other_branch"] = json!({"main_branch": p.config.main_branch, "says": line});
     }
     out(args, &answer, || {
         let done = crate::strings::t("cli.init.initialised", &[("project", &p.config.project)]);
-        match &detached {
+        match main.detached.as_ref().or(main.other.as_ref()) {
             Some(line) => format!("{done}\n{line}"),
             None => done,
         }

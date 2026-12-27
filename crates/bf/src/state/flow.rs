@@ -457,6 +457,19 @@ pub fn decide_of(acts: &[Act]) -> crate::words::decide::Decide {
     }
 }
 
+/// Whether the acts answer only entries and changes of the list, and nothing that the whole message has to agree to.
+pub(crate) fn are_by_id(acts: &[Act]) -> bool {
+    !acts.iter().any(|a| {
+        matches!(
+            a,
+            Act::ApproveGate { .. }
+                | Act::TurnDown { .. }
+                | Act::LoosenMode
+                | Act::SetAbsent { on: true }
+        )
+    })
+}
+
 /// The texts a `word.recorded` line keeps of the promises it approves by id.
 pub(super) fn approved_texts(line: &Value) -> Vec<Snap> {
     line.get("acts")

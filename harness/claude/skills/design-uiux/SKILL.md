@@ -39,3 +39,5 @@ You hand in records and boards.
 - A blocked report has a note: what holds the stage and what would end the hold, in plain words.
 
 Report to whoever asked you. If you need the human's choice, say so and stop; the main session asks them. Your last message is a few lines: the records, the boards and anything the human must decide.
+
+What the human is to read or decide shows the thing itself, in the record or finding that reaches them (`.claude/rules/factory.md`, "Show the thing").

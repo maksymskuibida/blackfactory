@@ -11,7 +11,7 @@ pub(in crate::flow) struct GateState {
     /// For a final gate: the verification that counted when it was opened, which its page showed.
     pub(super) showed: Option<Recorded>,
     pub(in crate::flow) outdated: Option<Outdated>,
-    pub(super) snapshot: Vec<(Id, Fp)>,
+    pub(in crate::flow) snapshot: Vec<(Id, Fp)>,
     pub(super) shown: Vec<EntryId>,
     /// Where the opening stands in the events: the page shows what was there then.
     pub(super) opened: usize,

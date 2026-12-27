@@ -9,6 +9,7 @@ pub use crate::state::flow as events;
 pub mod final_page;
 pub mod gate;
 pub use crate::facts::gather;
+pub mod in_chat;
 pub mod listing;
 pub mod mode;
 pub mod moved;

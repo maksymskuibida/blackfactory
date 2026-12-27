@@ -941,7 +941,7 @@ fn a_waiting_branch_that_may_not_be_deleted_is_taken_in_once() {
     let line = said.lines().find(|l| l.contains(&branch)).unwrap();
     assert!(line.contains("Took in") && line.contains("does no harm"), "{said}");
     assert_eq!(said.matches(&branch).count(), 1, "{said}");
-    for raw in ["403", "remote:", "error:", "rejected", "hook"] {
+    for raw in ["HTTP 403", "remote:", "error:", "rejected", "hook"] {
         assert!(!said.contains(raw), "{raw}: {said}");
     }
     assert_eq!(n.branches(), std::slice::from_ref(&branch));
@@ -1001,7 +1001,7 @@ fn an_own_waiting_branch_that_may_not_be_deleted_looks_new_to_nobody() {
     git(&a.root, &["commit", "-q", "-m", "a"]);
     git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
     let said = b.must(&["sync"]).all();
-    assert!(!said.contains(&branch) && !said.contains("403"), "{said}");
+    assert!(!said.contains(&branch) && !said.contains("HTTP 403"), "{said}");
     assert_eq!(b.head(), n.tip());
     assert_eq!(git(&n.bare(), &["rev-parse", &branch]).trim(), n.tip());
     // The file goes on, so that the old commits would be in conflict with it now.
@@ -1046,8 +1046,9 @@ fn a_commit_made_during_a_sync_goes_nowhere() {
     let c = n.machine("c");
     git(&c.root, &["config", "user.name", "x"]);
     git(&c.root, &["config", "user.email", "x@localhost"]);
-    fs::write(c.root.join("app.txt"), "more\n").unwrap();
-    git(&c.root, &["commit", "-q", "-am", "named"]);
+    c.write("c.md", "# C\n");
+    git(&c.root, &["add", "-A"]);
+    git(&c.root, &["commit", "-q", "-m", "named"]);
     let mut named = Vec::new();
     bf::remote::sync::run(&mut Cx::new(&c.project()), &mut |others| {
         named.extend(others.to_vec());
@@ -1358,12 +1359,14 @@ fn a_commit_made_while_the_rebase_runs_stays_on_the_branch() {
     let ran = n.tmp.path().join("ran");
     let driver = n.tmp.path().join("driver.sh");
     let root = a.root.display();
+    let late = a.project().records_dir().join("late.md");
     let script = format!(
-        "if [ ! -e '{ran}' ]; then touch '{ran}'; echo late > '{root}/late.txt'\n\
-         env -i PATH=\"$PATH\" git -C '{root}' add late.txt\n\
+        "if [ ! -e '{ran}' ]; then touch '{ran}'; echo late > '{late}'\n\
+         env -i PATH=\"$PATH\" git -C '{root}' add '{late}'\n\
          env -i PATH=\"$PATH\" git -C '{root}' -c user.name=t -c user.email=t@example.com commit -q -m late\n\
          fi\ngit merge-file \"$1\" \"$2\" \"$3\"\n",
-        ran = ran.display()
+        ran = ran.display(),
+        late = late.display()
     );
     fs::write(&driver, script).unwrap();
     let run = format!("sh '{}' %A %O %B", driver.display());
@@ -1372,7 +1375,7 @@ fn a_commit_made_while_the_rebase_runs_stays_on_the_branch() {
     fs::write(a.root.join(".git/info/attributes"), "*.md merge=late\n").unwrap();
     a.sync();
     assert!(ran.exists());
-    assert_eq!(fs::read_to_string(a.root.join("late.txt")).unwrap(), "late\n");
+    assert_eq!(fs::read_to_string(&late).unwrap(), "late\n");
     assert!(git(&a.root, &["log", "--format=%s"]).lines().any(|l| l == "late"));
     assert_eq!(a.head(), n.tip());
 }
@@ -1488,11 +1491,12 @@ fn waiting_branches_are_taken_the_oldest_first() {
 fn the_end_of_a_turn_says_what_went_along() {
     let n = net();
     let b = n.cloud("b");
-    fs::write(b.root.join("app.txt"), "more\n").unwrap();
-    git(&b.root, &["commit", "-q", "-am", "the app grows"]);
+    b.write("b.md", "# B\n");
+    git(&b.root, &["add", "-A"]);
+    git(&b.root, &["commit", "-q", "-m", "the records grow"]);
     let said = b.stop();
     let line = said["systemMessage"].as_str().unwrap();
-    assert!(line.contains("the app grows"), "{said}");
+    assert!(line.contains("the records grow"), "{said}");
     assert!(said["decision"].is_null(), "{said}");
 }
 
@@ -1988,19 +1992,22 @@ fn a_log_with_a_bad_seal_can_be_mended_before_and_after_the_commit() {
 fn a_waiting_branch_is_not_taken_in_while_a_line_here_has_a_bad_seal() {
     let n = net();
     let (a, b) = (n.first(), n.machine("b"));
-    fs::write(b.root.join("app.txt"), "from there\n").unwrap();
-    git(&b.root, &["commit", "-q", "-am", "the app there"]);
+    b.write("there.md", "from there\n");
+    git(&b.root, &["add", "-A"]);
+    git(&b.root, &["commit", "-q", "-m", "the work there"]);
     b.must(&["sync", "--waiting"]);
     let good = committed_with_a_bad_seal(&a, "a second word");
     let said = a.no();
-    assert!(!said.contains("the app there"), "{said}");
-    assert_eq!(fs::read_to_string(a.root.join("app.txt")).unwrap(), "app\n");
+    assert!(!said.contains("the work there"), "{said}");
+    let there = a.project().records_dir().join("there.md");
+    assert!(!there.exists());
     assert_eq!(n.branches().len(), 1);
     fs::write(a.log_file(), &good).unwrap();
     take_back(&said);
     a.sync();
     assert_eq!(n.branches().len(), 0);
-    assert_eq!(git(&n.bare(), &["show", "main:app.txt"]).trim(), "from there");
+    assert_eq!(fs::read_to_string(there).unwrap(), "from there\n");
+    assert_eq!(a.head(), n.tip());
     a.verifies();
 }
 
@@ -2028,6 +2035,7 @@ fn the_way_back_over_a_merge_names_only_the_commits_made_here() {
     fs::write(b.root.join("there.txt"), "there\n").unwrap();
     git(&b.root, &["add", "there.txt"]);
     git(&b.root, &["commit", "-q", "-m", "work from there"]);
+    git(&b.root, &["push", "-q", "origin", "HEAD:main"]);
     b.sync();
     let good = committed_with_a_bad_seal(&a, "a second word");
     git(&a.root, &["fetch", "-q"]);
@@ -2233,6 +2241,7 @@ fn a_repository_that_asks_git_for_other_line_breaks_syncs() {
     fs::write(a.root.join(".gitattributes"), "* text=auto eol=crlf\n").unwrap();
     git(&a.root, &["add", ".gitattributes"]);
     git(&a.root, &["commit", "-q", "-m", "breaks of another system"]);
+    git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
     a.sync();
     let b = n.machine("b");
     assert!(b.text().contains("\r\n"), "git wrote the log so");
@@ -2797,6 +2806,7 @@ fn a_refused_move_leaves_the_heads_as_they_were() {
     fs::write(a.root.join("new.txt"), "from there\n").unwrap();
     git(&a.root, &["add", "new.txt"]);
     git(&a.root, &["commit", "-q", "-m", "new"]);
+    git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
     a.sync();
     b.decided("Two tables.");
     // A file that git does not know stands where one comes.

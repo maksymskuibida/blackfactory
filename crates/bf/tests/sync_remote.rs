@@ -387,12 +387,14 @@ fn from_another_branch_a_record_is_named_and_not_carried_and_from_a_detached_hea
 #[test]
 fn a_commit_of_claudes_is_listed_and_then_pushed() {
     let n = net();
-    n.write("app.txt", "better\n");
-    n.git(&["commit", "-q", "-am", "Better app"]);
+    let mine = format!("{}/a.md", n.records());
+    n.write(&mine, "# A\n");
+    n.git(&["add", &mine]);
+    n.git(&["commit", "-q", "-m", "A better record"]);
     let text = n.sync().stdout;
-    assert!(text.contains("Better app"), "{text}");
+    assert!(text.contains("A better record"), "{text}");
     assert!(!text.contains("Factory state\n"), "only the others: {text}");
-    assert_eq!(n.at_remote("app.txt").trim(), "better");
+    assert_eq!(n.at_remote(&mine).trim(), "# A");
 }
 
 #[cfg(unix)]
@@ -970,10 +972,10 @@ fn a_file_the_installer_took_out_leaves_the_remote_too() {
 }
 
 /// A branch `feature` with a commit of its own, merged here with `extra` added to the merge commit alone.
-fn merged_here(n: &Net, extra: impl Fn(&Net)) {
+fn merged_here(n: &Net, feature: &str, extra: impl Fn(&Net)) {
     n.git(&["switch", "-q", "-c", "feature"]);
-    n.write("feature.txt", "feature\n");
-    n.git(&["add", "feature.txt"]);
+    n.write(feature, "feature\n");
+    n.git(&["add", feature]);
     n.git(&["commit", "-q", "-m", "a feature"]);
     n.git(&["switch", "-q", "main"]);
     n.git(&["merge", "-q", "--no-ff", "--no-commit", "feature"]);
@@ -984,7 +986,7 @@ fn merged_here(n: &Net, extra: impl Fn(&Net)) {
 #[test]
 fn what_stands_only_in_a_merge_commit_is_never_dropped() {
     let n = net();
-    merged_here(&n, |n| {
+    merged_here(&n, "feature.txt", |n| {
         n.write("only.txt", "only in the merge\n");
         n.write("app.txt", "changed in the merge\n");
         n.git(&["add", "only.txt", "app.txt"]);
@@ -1018,11 +1020,12 @@ fn what_stands_only_in_a_merge_commit_is_never_dropped() {
 #[test]
 fn a_merge_commit_with_nothing_of_its_own_goes_as_one_line_with_a_log_that_both_sides_wrote() {
     let n = net();
-    merged_here(&n, |_| {});
+    let feature = format!("{}/feature.md", n.records());
+    merged_here(&n, &feature, |_| {});
     n.pushed_elsewhere("other.txt", "moved\n");
     n.fx.human("a word written here");
     n.sync();
-    assert_eq!(n.at_remote("feature.txt").trim(), "feature");
+    assert_eq!(n.at_remote(&feature).trim(), "feature");
     assert_eq!(n.read("other.txt"), "moved\n");
     assert_eq!(n.git(&["rev-list", "--merges", "HEAD"]).trim(), "");
     assert_eq!(n.head(), n.tip());
@@ -1310,6 +1313,7 @@ fn a_machine_that_lost_its_key_is_told_of_the_lines_that_only_it_has() {
     put(&k.root, &log, &mine);
     n.write("app.txt", "better\n");
     n.git(&["commit", "-q", "-am", "Better app"]);
+    n.git(&["push", "-q"]);
     n.sync();
     let o = k.bf(&["sync"]);
     assert_eq!(o.code, 2, "{}", o.all());

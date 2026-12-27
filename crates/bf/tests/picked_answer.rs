@@ -424,3 +424,54 @@ fn a_picked_answer_takes_a_log_only_by_its_own_text() {
         assert_eq!(o.code, code, "{answer}: {}", o.all());
     }
 }
+
+/// The way of `small-work.md` for a session that works on no intent. Its yes to a changed promise does not reach the
+/// intent, so it is tied first, by a yes to a question that asks for that, and then the yes to the new text counts.
+#[test]
+fn a_session_on_no_intent_is_tied_before_the_yes_to_a_changed_promise() {
+    const LOOSE: &str = "0b6f1c3e-aaaa-bbbb-cccc-000000000002";
+    let fx = fixture();
+    let approve = "Yes, build it.";
+    fx.human(approve);
+    fx.must(&["word", "--quote", approve, "--gate", "plan"]);
+    let env = [("BF_TEST_UNTIED", "1"), ("CLAUDE_CODE_SESSION_ID", LOOSE)];
+    let run = |args: &[&str], stdin: &str| fx.bf_env(&fx.root, args, stdin, &env);
+    let says = |text: &str| {
+        let tr = fx.transcript_root().join("transcript.jsonl");
+        let payload = json!({"session_id": LOOSE, "transcript_path": tr.to_string_lossy(),
+            "cwd": fx.root.to_string_lossy(), "hook_event_name": "UserPromptSubmit", "prompt": text});
+        let o = run(&["human-turn"], &payload.to_string());
+        assert_eq!(o.code, 0, "{}", o.all());
+    };
+    // A list counts as shown when the guard saw who printed it.
+    let shows = |args: &[&str]| {
+        let command = format!("bf {}", args.join(" "));
+        let call = json!({"tool_name": "Bash", "tool_input": {"command": command},
+            "session_id": LOOSE, "cwd": fx.root.to_string_lossy()});
+        run(&["guard"], &call.to_string());
+        let o = run(args, "");
+        assert_eq!(o.code, 0, "{}", o.all());
+        o.stdout
+    };
+    says("Promise as well that it prints on one sheet.");
+    let more = format!("{DESIGN}- N-3 | promise | It prints on one sheet.\n");
+    fs::write(fx.project().records_dir().join("design.md"), more).unwrap();
+    shows(&["next", "--intent", "first"]);
+    says("Yes, merge it.");
+    let word = ["word", "--quote", "Yes, merge it.", "--change", "N-3", "--intent", "first"];
+    let o = run(&word, "");
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("bf intent use NAME"), "the refusal names the way out: {}", o.stderr);
+
+    let mut box_ = payload(&fx, &[("Shall I work on first?", json!("Yes"))]);
+    box_["session_id"] = json!(LOOSE);
+    let o = run(&["hook", "ask-answer"], &box_.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = run(&["intent", "use", "first", "--quote", "Yes"], "");
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(shows(&["next"]).contains("N-3"));
+    says("Yes, merge it now.");
+    let o = run(&["word", "--quote", "Yes, merge it now.", "--change", "N-3"], "");
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(!shows(&["next"]).contains("N-3 is a change"));
+}

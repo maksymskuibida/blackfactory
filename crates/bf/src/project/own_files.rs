@@ -148,7 +148,7 @@ fn in_other_case(path: &str, real: Option<String>) -> Option<String> {
 }
 
 /// Whether the name is one of a copy the installer kept: `.bak`, or `.bak.1` and so on.
-fn is_backup(name: &str) -> bool {
+pub(crate) fn is_backup(name: &str) -> bool {
     let numbered = name.rsplit_once('.').filter(|(_, n)| {
         let digits = n.bytes().all(|b| b.is_ascii_digit());
         digits && !n.is_empty()

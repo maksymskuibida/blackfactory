@@ -230,7 +230,10 @@ fn a_change_that_a_sync_brings_becomes_a_proposal() {
     // So does a builder's commit from a waiting branch, and the rest of that branch is taken in.
     let there = n.elsewhere();
     fs::write(there.join("CLAUDE.md"), "# Rules\n\nBe quick.\n").unwrap();
-    fs::write(there.join("built.txt"), "built\n").unwrap();
+    let built = n.r.fx.project().records_dir().join("built.md");
+    let built = built.strip_prefix(&n.r.fx.root).unwrap().to_str().unwrap();
+    fs::create_dir_all(there.join(built).parent().unwrap()).unwrap();
+    fs::write(there.join(built), "built\n").unwrap();
     git(&there, &["add", "-A"]);
     git(&there, &["commit", "-q", "-m", "a builder's work"]);
     let waits = "HEAD:refs/heads/bf-waiting/main/builder";
@@ -242,7 +245,7 @@ fn a_change_that_a_sync_brings_becomes_a_proposal() {
     for text in [n.r.read("CLAUDE.md"), n.at_remote("CLAUDE.md")] {
         assert_eq!(text, CLAUDE);
     }
-    assert_eq!(n.at_remote("built.txt"), "built\n");
+    assert_eq!(n.at_remote(built), "built\n");
     assert_eq!(n.r.accepted("CLAUDE.md").as_deref(), Some(CLAUDE));
 }
 
@@ -423,6 +426,10 @@ fn what_was_accepted_as_a_link_or_as_bytes_goes_with_the_sync() {
     let bare = tmp.path().join("bare.git");
     git(root, &["remote", "add", "origin", bare.to_str().unwrap()]);
     git(root, &["push", "-q", "-u", "origin", "main"]);
+    // What the links lead to is no file of the factory's, so no sync sends it.
+    git(root, &["add", "AGENTS.md", "shared"]);
+    git(root, &["commit", "-q", "-m", "the texts"]);
+    git(root, &["push", "-q"]);
     r.fx.commit_all("all of it");
     let said = r.fx.must(&["sync", "--json"]).json();
     assert!(texts(&said["rules_held"]).is_empty(), "{said}");

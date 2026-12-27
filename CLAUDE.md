@@ -19,6 +19,20 @@ Keep private notes out of the repository. Write as if the reader knows nothing a
 - Every change goes through a pull request. The CI checks must pass before merge.
 - One concern per pull request. Say what changed and how you checked it.
 - A refusal from `bf` is a design feature (what, why, steps, how to check). Do not weaken a check to make a test pass.
+- To release, raise the version and merge: change `version` in `Cargo.toml`, run `cargo build` so that `Cargo.lock` follows, and land both on `main`.
+
+<details><summary>What happens then</summary>
+
+- After all of `ci` has passed on that push, `.github/workflows/release.yml` builds both programs from that commit and publishes the release `v<version>`, which sets the tag.
+- A push whose version already has a release or a tag releases nothing.
+- The first push to main with this workflow releases the version it holds, if that version has no release.
+- A run that fails before it publishes leaves no published release and no tag. Run its failed jobs again.
+- A run that fails after it published says why: the commit of the tag could not be read, or it is not the commit of the programs.
+- When the commit could not be read, delete nothing and run the failed job again: it compares the release with the tag.
+- A re-run cannot work when a workflow file changed on `main` meanwhile, because GitHub can then refuse the tag. The next green push to `main` releases.
+- Only the repository that `Cargo.toml` names releases this way. A `v*` tag pushed by hand releases too.
+
+</details>
 
 ## Build and test
 

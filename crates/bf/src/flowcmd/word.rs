@@ -13,6 +13,7 @@
 mod acts;
 mod asked;
 mod by_gate;
+mod by_line;
 mod effect;
 pub(super) mod later;
 mod names;
@@ -44,7 +45,7 @@ use effect::{
 };
 use names::{ids_ever, is_said, Names};
 use refusals::refuse_seen_beyond;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// What one message of the human settles.
 #[derive(Clone, Debug, Default)]
@@ -104,6 +105,12 @@ pub struct WordDone {
     pub closed: Vec<(String, String)>,
     /// Entries the word keeps that the human asked to redo before: the redo stands until it is recorded.
     pub redo_stands: Vec<String>,
+    /// What the command named and the message says no to, each with the word: these stay as they were.
+    pub left: Vec<(String, String)>,
+    /// Entries on which the human left the decision to the session.
+    pub handed: Vec<String>,
+    /// The lines of the message that were counted for no entry, word for word.
+    pub uncounted: Vec<String>,
     /// The words that were taken, the message they stand in, and the caution.
     pub said: Said,
     /// The word is for a final gate, and the gate does not count: why.
@@ -126,16 +133,41 @@ fn as_filed(w: &WordIn) -> WordIn {
     }
 }
 
+/// Leave out of the judged words the question that ends them, where a line above it answers something: "D-1: keep." and
+/// "D-2: is that right?" on two lines answer D-1.
+fn leave_question(w: &mut WordIn) -> bool {
+    let is_asked =
+        w.quote.trim().ends_with('?') && by_line::is_by_id(w) && !w.keep.iter().any(|id| joins(id));
+    match is_asked
+        .then(|| by_line::before_question(&w.quote))
+        .flatten()
+    {
+        Some(before) => {
+            w.quote = before;
+            true
+        }
+        None => false,
+    }
+}
+
 /// Record one message of the human.
 pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
-    let w = &as_filed(w);
+    let mut filed = as_filed(w);
+    let quote = filed.quote.trim().to_string();
+    let asked_too = leave_question(&mut filed);
+    let w = &filed;
     whole::refuse_no_to_gate(cx, w)?;
     let mut asked = Asked::of(cx, w)?;
     let m = asked.message(cx, w)?;
     refuse_renamed(&asked.acts, &asked.lines, &cx.workspace_lines()?, m.turn)?;
     let all_ids = ids_ever(&asked.g, &asked.before, &asked.others);
     let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
-    asked.judge(cx, w, &m, &all_ids, &names)?;
+    let read = asked.read_by_line(cx, &mut filed, &m, &all_ids, &names)?;
+    let w = &filed;
+    if asked_too && !read.by_line {
+        return Err(from_key("flowcmd.word.ends_asking", &[]));
+    }
+    asked.judge(cx, w, &m, &read, &all_ids, &names)?;
 
     if !m.picked {
         let human = cx.project().policy.human.clone();
@@ -168,7 +200,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     if w.seen {
         came_later = declined::still_open(acts, before, &then, &unsealed);
         let closed = declined::closed_as_seen(before, &came_later, &rules_left, &gone, w)?;
-        refuse_seen_beyond(&m.text, acts, &asked.g, &closed, &all_ids, &names)?;
+        refuse_seen_beyond(&read.text, acts, &asked.g, &closed, &all_ids, &names)?;
     }
     came_later.retain(|id| !rules_left.contains(id));
     let mut without_text = without_text(acts, &asked.lines, &then);
@@ -179,7 +211,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     without_text.dedup();
     let said = Said {
         turn: m.turn,
-        quote: w.quote.trim().to_string(),
+        quote,
         caution: declined::caution(cx.project(), &m.about, acts, &|c, id| {
             is_said(&names, c, id)
         }),
@@ -195,7 +227,10 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let is_left = |o: &Open| matches!(o, Open::Entry(id) if joins(id) && !unsealed.contains(id));
     let left = !then.open_list.is_empty() || before.open_list.iter().any(is_left);
     let reminder = then.back == Some(m.turn) && left;
-    let payload = asked.payload(&m, &said, outdated.as_ref(), &unsealed);
+    let mut payload = asked.payload(&m, &said, outdated.as_ref(), &unsealed);
+    if asked_too {
+        payload["judged"] = json!(w.quote);
+    }
     write(cx, w, &asked, &m, payload, &unsealed, reminder)?;
     Ok(WordDone {
         turn: m.turn,
@@ -206,6 +241,9 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         without_text,
         newer_shown: newer_shown(acts, &asked.g, &then),
         redo_stands,
+        left: read.left.into_iter().collect(),
+        handed: read.handed,
+        uncounted: read.uncounted,
         outdated,
         said,
         acts: asked.acts,
@@ -266,8 +304,21 @@ pub fn done_text(d: &WordDone) -> String {
         &[("turn", &d.turn.to_string())],
     )];
     lines.extend(said::lines(&d.said));
+    if !d.left.is_empty() {
+        let of = |(id, word): &(String, String)| {
+            t("flowcmd.word.done.left_one", &[("id", id), ("word", word)])
+        };
+        let ids: Vec<String> = d.left.iter().map(of).collect();
+        lines.push(t("flowcmd.word.done.left", &[("ids", &join(&ids))]));
+    }
+    if !d.handed.is_empty() {
+        let ids = join(&d.handed);
+        lines.push(t("flowcmd.word.done.handed", &[("ids", &ids)]));
+    }
     for a in &d.acts {
         lines.push(match a {
+            // Said above, with the reason.
+            Act::LeaveOpen { .. } if !d.left.is_empty() => continue,
             Act::ApproveGate { gate, .. } if d.outdated.is_some() => {
                 said::outdated_line(gate, &d.outdated.clone().unwrap_or_default())
             }
@@ -310,10 +361,37 @@ pub fn done_text(d: &WordDone) -> String {
         ));
     }
     lines.extend(d.rules_left.lines());
+    lines.extend(uncounted_lines(d));
     if d.reminder {
         lines.push(t("flowcmd.word.done.reminder", &[]));
     }
     lines.join("\n")
+}
+
+/// The lines that were counted for no entry, and how an answer is taken back.
+fn uncounted_lines(d: &WordDone) -> Vec<String> {
+    if d.uncounted.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![t("flowcmd.word.done.uncounted", &[])];
+    lines.extend(d.uncounted.iter().cloned());
+    let kept = d.acts.iter().filter_map(|a| match a {
+        Act::Keep { entries, .. } => Some(entries.join(",")),
+        _ => None,
+    });
+    let closed = d.closed.iter().map(|(id, _)| id.clone());
+    let ids: Vec<String> = kept.chain(closed).collect();
+    if !ids.is_empty() {
+        let ids = ids.join(",");
+        lines.push(t("flowcmd.word.done.undo", &[("ids", &ids)]));
+    }
+    if d.acts
+        .iter()
+        .any(|a| matches!(a, Act::ApproveChanges { .. }))
+    {
+        lines.push(t("flowcmd.word.done.undo_change", &[]));
+    }
+    lines
 }
 
 #[cfg(test)]

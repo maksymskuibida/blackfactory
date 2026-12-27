@@ -70,7 +70,10 @@ pub fn text(b: &Brief) -> String {
     if !b.gaps.is_empty() {
         out.push(t("verify.brief.gaps", &[("gaps", &b.gaps.join("; "))]));
     }
-    out.push(t("verify.brief.promises_head", &[]));
+    out.push(match b.lines {
+        [] => t("verify.brief.no_promises", &[]),
+        _ => t("verify.brief.promises_head", &[]),
+    });
     for l in b.lines {
         let (key, was) = match &l.state {
             State::Approved => ("verify.brief.state_approved", ""),

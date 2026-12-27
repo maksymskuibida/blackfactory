@@ -1,11 +1,12 @@
 //! `bf sync`: commit the factory's own files on the state branch, fetch, put the local commits on top of
-//! the remote's, push. It stops at the first step that cannot be done, with a "no" to its own act. It never
+//! the remote's, push. Commits with a product file are not pushed to the main branch of the code ([`product`]). It stops at the first step that cannot be done, with a "no" to its own act. It never
 //! makes a merge commit, never uses the stash and never resolves a conflict in a text file. A log only
 //! grows, and a machine without the project's key commits none. A log with new lines on both sides is joined
 //! ([`super::join`]). With the key a sync also takes in the waiting branches it finds, and where the remote takes no
 //! push to the state branch, the commits go to this machine's own ([`super::waiting`]).
 
 use super::compare::{config_ignored, ignored};
+use super::leave::on_it::Main;
 use super::own::{Kind, Own};
 use super::{join, leave, notice, remotes, sessions, shown_dir, waiting, Factory, Upstream};
 use crate::gitx::{How, Out};
@@ -28,6 +29,7 @@ mod commit;
 mod guard;
 mod moved;
 mod no_upstream;
+pub(crate) mod product;
 mod rebase;
 mod report;
 mod sides;
@@ -75,6 +77,8 @@ struct Run<'a, 'c> {
     /// The logs that were short when this sync first held their locks. The lines of the remote can make such a log verify
     /// again, and then nothing says any more that a line is gone.
     short: Option<Vec<Short>>,
+    /// What came is in, and only the push was held back.
+    is_held_back: bool,
 }
 
 impl Run<'_, '_> {
@@ -257,6 +261,7 @@ impl Run<'_, '_> {
             }
             carry::check_push(&self.f, tip.as_deref(), &head)?;
             self.guard_pushed(tip.as_deref().unwrap_or(&empty), &head)?;
+            self.guard_product(tip.as_deref(), &head)?;
             let others: Vec<String> = ahead
                 .lines()
                 .filter(|l| l.split_once(' ').map_or("", |x| x.1) != ours)
@@ -451,10 +456,14 @@ fn told_what_goes(e: Fail, p: &Project) -> R<Fail> {
         // A sync of a factory that git ignores sends nothing.
         if !config_ignored(&f)? {
             let own = Own::read(&f)?;
-            let is_own = |path: &str| own.kind(path).is_some();
+            let to_main = product::is_main(&f, &own, &up, false)?;
+            let is_product = |path: &str| match to_main {
+                Main::No => own.kind(path).is_none(),
+                _ => own.is_product(path),
+            };
             let said = no.do_this.join("\n");
             let of = (&*branch, &up);
-            let line = leave::on_it::still_go(&f, of, &is_own, &said, unfinished)?;
+            let line = leave::on_it::still_go(&f, of, &is_product, &said, (unfinished, to_main))?;
             if let Some(line) = line {
                 no.because = [no.because, line].join("\n");
             }
@@ -530,6 +539,10 @@ pub struct Would {
     pub uses: Option<String>,
     /// These files stand in the way, so only the lines of the logs would go.
     pub blocked: Vec<String>,
+    /// It sends nothing, because these commits hold product files and would go to the main branch of the code.
+    pub product: Vec<String>,
+    /// That holds only when the branch is the first one of the remote, which a look does not ask.
+    pub is_unasked: bool,
 }
 
 /// What a sync would do or say before it reaches the remote, its "no" included. It changes nothing, and what the remote has
@@ -539,10 +552,20 @@ pub fn would(p: &Project, ask: &Ask) -> R<Would> {
         let ready = ready(p)?;
         let up = ready.upstream(false)?;
         let mut out = Would::default();
+        let (f, own) = (&ready.f, Own::read(&ready.f)?);
+        // The waiting branch takes them.
+        if ready.beside.is_none() && !ask.waiting {
+            out.product = match product::is_main(f, &own, &up, false)? {
+                Main::No => Vec::new(),
+                to_main => {
+                    out.is_unasked = to_main == Main::Unasked;
+                    product::known(f, &own, &up)?
+                }
+            };
+        }
         if !ready.beside.as_ref().is_some_and(|b| b.on_none) {
             return Ok(out);
         }
-        let (f, own) = (&ready.f, Own::read(&ready.f)?);
         if let Some(no) = attach::in_the_way(f, &own, &up, &ready.branch, ready.key)? {
             return Err(no);
         }
@@ -618,6 +641,7 @@ fn run_held(
         ask: ask.clone(),
         heads: Vec::new(),
         short: None,
+        is_held_back: false,
     };
     // What a killed sync left behind stands in the way of the fetch too.
     run.drop_copy(&run.copy_place()?);
@@ -648,6 +672,10 @@ fn run_held(
     let short = run.short.take().unwrap_or_default();
     run.report.short = beside::short_after(&run.f, short);
     exchanged.map_err(|e| {
+        let e = match run.is_held_back {
+            true => product::with_what_came(e, &run.report),
+            false => e,
+        };
         let over = run.report.short.iter().filter(|s| s.is_over);
         let over: Vec<String> = over.map(Short::says).collect();
         and_says(told_with(e, &run.report.unfinished), &over)

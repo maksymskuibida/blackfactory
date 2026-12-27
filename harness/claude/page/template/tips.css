@@ -1,0 +1,9 @@
+/* Tooltips of ids, made by tips.js. A page without system.css gets the plain values after the commas. */
+.bf-id { border-bottom: 1px dotted currentColor; }
+span.bf-id[tabindex] { cursor: help; border-radius: 2px; }
+span.bf-id:focus-visible { outline: 2px solid var(--accent, #2F49C4); outline-offset: 2px; }
+#bf-tip { position: absolute; z-index: 30; left: 0; top: 0; box-sizing: border-box; width: max-content; max-width: min(340px, calc(100vw - 16px)); margin: 0; padding: 7px 10px; border: 1px solid var(--tip-line, #171A21); border-radius: var(--r-box, 8px); background: var(--tip-bg, #171A21); color: var(--tip-fg, #FFFFFF); font: 400 13px/1.45 var(--body, system-ui, sans-serif); text-align: left; overflow-wrap: anywhere; }
+#bf-tip[hidden] { display: none; }
+#bf-tip.through { pointer-events: none; }
+#bf-tip p { margin: 0; }
+#bf-tip p + p { margin-top: 4px; }

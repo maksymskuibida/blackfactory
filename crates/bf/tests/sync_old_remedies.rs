@@ -456,7 +456,7 @@ fn a_push_that_brings_the_state_branch_back_goes_to_no_guessed_remote() {
 fn the_way_past_a_file_with_two_texts_loses_nothing_that_is_staged() {
     let n = net();
     put(&n.fx.root, "other.txt", "other\n");
-    n.fx.commit_all("another file");
+    n.fx.push_all("another file");
     n.fx.must(&["sync"]);
     let c = n.clone("c", false, &[]);
     for (file, texts) in [("app.txt", ["app one", "app two"]), ("other.txt", ["other one", "other two"])] {
@@ -485,6 +485,7 @@ fn a_changed_submodule_in_the_way_is_said_in_words() {
         git(&sub, &["commit", "-q", "--allow-empty", "-m", "one"]);
         git(&n.fx.root, &["add", "sub"]);
         git(&n.fx.root, &["commit", "-q", "-m", "a submodule"]);
+        git(&n.fx.root, &["push", "-q"]);
         n.fx.must(&["sync"]);
         let c = n.clone("c", false, &[]);
         git(n.tmp.path(), &["clone", "-q", sub.to_str().unwrap(), "c/sub"]);
@@ -528,7 +529,7 @@ fn into_a_no(c: &Clone, how: &str, one: &str) {
         }
         "written over" => {
             put(&n.fx.root, "new.txt", "theirs\n");
-            n.fx.commit_all("new");
+            n.fx.push_all("new");
             n.fx.must(&["sync"]);
             put(&c.root, "new.txt", "mine too\n");
         }
@@ -605,8 +606,19 @@ fn check_what_still_goes(part: Part) {
         let no = c.run(&["sync"], "");
         assert_eq!(no.code, 2, "{what}: {}", no.all());
         assert_four_parts(&no.all());
-        let said = no.stderr.contains("which bring files that are not the factory's");
-        assert_eq!(said, private, "{what}: {}", no.all());
+        // Each case has its own text. Where nothing else stops the sync before the push, the commit itself does.
+        let itself = "and these commits hold files that are not the factory's";
+        let ends = "which bring files that are not the factory's, and a sync sends nothing while they are there";
+        let beside = "Beside this, the next sync sends nothing while main has these commits, which bring files that are not the factory's";
+        let text = match how {
+            "refused" => itself,
+            "merge" | "merge ended" | "rebase" => ends,
+            _ => beside,
+        };
+        for part in [itself, ends, beside] {
+            assert_eq!(no.stderr.contains(part), private && part == text, "{what}, {part}: {}", no.all());
+        }
+        assert_eq!(no.stderr.contains("files that are not the factory's"), private, "{what}: {}", no.all());
         if !private {
             assert!(!no.stderr.contains("My record"), "{what}: {}", no.all());
             continue;
@@ -710,7 +722,7 @@ fn a_commit_without_a_product_file_of_its_own_is_not_named() {
             _ => {
                 c.commit(&n.record("mine.md"), "# Mine\n", "My record");
                 put(&n.fx.root, "theirs.txt", "theirs\n");
-                n.fx.commit_all("theirs");
+                n.fx.push_all("theirs");
                 n.fx.must(&["sync"]);
                 c.git(&["fetch", "-q"]);
                 c.git(&["merge", "-q", "--no-ff", "--no-commit", "origin/main"]);
@@ -781,6 +793,7 @@ fn a_submodule_that_git_ignores_is_named() {
     put(&n.fx.root, ".gitmodules", "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n");
     git(&n.fx.root, &["add", "-f", "sub", ".gitmodules"]);
     git(&n.fx.root, &["commit", "-q", "-m", "a submodule"]);
+    git(&n.fx.root, &["push", "-q"]);
     n.fx.must(&["sync"]);
     let c = n.clone("c", false, &[]);
     let head = rev(&c.root, "HEAD");
@@ -927,7 +940,7 @@ fn a_file_name_that_reads_as_a_pattern_is_taken_as_it_is_written() {
             let n = net();
             put(&n.fx.root, name, "ours\n");
             put(&n.fx.root, "own-other.txt", "other\n");
-            n.fx.commit_all("odd names");
+            n.fx.push_all("odd names");
             n.fx.must(&["sync"]);
             let c = n.clone("c", false, &[]);
             put(&c.root, name, "half done\n");

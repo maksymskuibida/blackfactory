@@ -468,3 +468,116 @@ fn the_no_for_a_folder_that_is_not_clean_leads_to_a_clean_checkout() {
     let open: Vec<&str> = step("bf gate open done --kind final --dir ").split(' ').skip(1).collect();
     fx.must(&open);
 }
+
+const NO_PROMISE: &str = "# Design\n\n## Notes\n\n- A-1 | note | The product as it is.\n";
+
+/// The words of `bf status` and its data form.
+fn status(fx: &Fx) -> (String, Value) {
+    let data = fx.must(&["status", "--json"]).stdout;
+    (fx.must(&["status"]).stdout, serde_json::from_str(&data).unwrap())
+}
+
+#[test]
+fn over_no_promise_the_engine_says_that_nothing_was_verified_and_the_yes_ends_the_intent() {
+    let fx = Fx::light_intent();
+    let p = fx.project();
+    records(&p, NO_PROMISE);
+    approve(&fx, &p, "plan", "design");
+    let s = start(&mut Cx::new(&p), &who("asker"), &[]).unwrap();
+    assert!(s.brief.contains("There is no promise in the records"), "{}", s.brief);
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("results.md");
+    fs::write(&file, "").unwrap();
+    let dirs = [fx.root.display().to_string()];
+    let handed = Handed {
+        token: &s.token,
+        file: &file,
+        dirs: &dirs,
+    };
+    let done = record(&mut Cx::new(&p), &who("verifier"), &handed).unwrap();
+    assert!(done.passing && done.of_nothing, "{done:?}");
+    let shown = fx.must(&["verify", "show"]).stdout;
+    assert!(shown.contains("there was no promise, so nothing was verified"), "{shown}");
+    assert!(!shown.contains("every promise passed"), "{shown}");
+    let (said, _) = status(&fx);
+    assert!(said.contains("no promise, nothing verified"), "{said}");
+    assert!(said.contains("The last verification was over no promise"), "{said}");
+
+    // Nothing is refused, and the page says it at its top and in the section on the verification.
+    let o = gate::open(&mut Cx::new(&p), "done", "final", None).unwrap();
+    build_page(&o.data_json).unwrap();
+    let text = fs::read_to_string(&o.data_json).unwrap();
+    assert!(text.contains("This page holds no promise, so nothing was verified."), "{text}");
+    let data: Value = serde_json::from_str(&text).unwrap();
+    let row = items(&data, "Verification")[0]["text"].as_str().unwrap().to_string();
+    assert!(row.starts_with("There was no promise, so nothing was verified."), "{row}");
+
+    // The yes ends the intent, and the state says beside it that nothing was checked.
+    approve(&fx, &p, "done", "final");
+    let (said, data) = status(&fx);
+    assert_eq!(data["finished"], true, "{data}");
+    assert_eq!(data["nothing_checked"], true, "{data}");
+    let line = "finished on your yes; it had no promises, so nothing was checked";
+    assert!(said.contains(line), "{said}");
+    assert_eq!(fx.must(&["progress"]).stdout.trim(), line);
+    let list = fx.must(&["intent", "list"]).stdout;
+    assert!(list.contains("complete, had no promises, nothing checked"), "{list}");
+    let list = fx.must(&["intent", "list", "--json"]).json();
+    assert_eq!(list["intents"][0]["nothing_checked"], true, "{list}");
+
+    // With a promise that is approved, verified and on the page of a final gate, it is finished.
+    records(&p, DESIGN);
+    approve(&fx, &p, "more", "look");
+    verified(&fx, &p, "- N-1 | pass | It loads.\n  steps: Opened it.\n");
+    approve(&fx, &p, "done", "final");
+    let (said, data) = status(&fx);
+    assert_eq!(data["finished"], true, "{said}");
+    assert_eq!(data["nothing_checked"], false, "{said}");
+    assert!(!said.contains("no promise"), "{said}");
+}
+
+#[test]
+fn a_finished_intent_shows_what_is_still_open_beside_it() {
+    let fx = Fx::light_intent();
+    let p = fx.project();
+    records(&p, DESIGN);
+    approve(&fx, &p, "plan", "design");
+    verified(&fx, &p, "- N-1 | pass | It loads.\n  steps: Opened it.\n");
+    approve(&fx, &p, "done", "final");
+    assert_eq!(fx.must(&["progress"]).stdout.trim(), "finished");
+    let more = DESIGN.replace("- D-1", "- N-2 | promise | It prints.\n- D-1");
+    records(&p, &more);
+    assert_eq!(fx.must(&["progress"]).stdout.trim(), "finished \u{b7} 1 open");
+}
+
+/// The answer of `bf verify record` over no promise, run as an agent runs it.
+#[test]
+fn the_answer_to_a_record_over_no_promise_claims_no_proof() {
+    let fx = Fx::light_intent();
+    records(&fx.project(), NO_PROMISE);
+    git(&fx.root, &["add", "-A"]);
+    git(&fx.root, &["commit", "-q", "-m", "work"]);
+    let session = "0b6f1c3e-1111-2222-3333-1234567890ab";
+    let env = [("CLAUDE_CODE_SESSION_ID", session)];
+    let run = |agent: bool, args: &[&str]| {
+        let command = format!("bf {}", args.join(" "));
+        let mut call = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": command},
+            "session_id": session, "cwd": fx.root.to_string_lossy()});
+        if agent {
+            call["agent_id"] = "a-1".into();
+            call["agent_type"] = "verifier".into();
+        }
+        fx.bf_stdin(&fx.root, &["guard"], &call.to_string());
+        let o = fx.bf_env(&fx.root, args, "", &env);
+        assert_eq!(o.code, 0, "{}", o.all());
+        o
+    };
+    let started = run(false, &["verify", "start", "--json"]).json();
+    let token = started["token"].as_str().unwrap();
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("results.md");
+    fs::write(&file, "").unwrap();
+    let said = run(true, &["verify", "record", "--token", token, "--file", file.to_str().unwrap()]).stdout;
+    assert!(said.contains("There was no promise, so nothing was verified. The record is current."), "{said}");
+    assert!(!said.contains("Every promise passed"), "{said}");
+}

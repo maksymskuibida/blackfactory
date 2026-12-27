@@ -153,13 +153,14 @@
 "flowcmd.outdated.next.open" = "Settle this, and open the gate again."
 "flowcmd.gate.show.promises" = "{count} promises in the snapshot"
 "flowcmd.gate.show.page" = "Page: {url}"
-"flowcmd.gate.show.no_page" = "Page: not linked yet. Publish it, then `bf page set gate-{name} URL`."
+"flowcmd.gate.show.no_page" = "Page: not linked yet. Publish it, then `bf page set gate-{name} URL`, or show the whole text in the chat and run `bf page set gate-{name} --chat`."
+"flowcmd.gate.show.chat" = "Shown in the chat, without a page."
 "flowcmd.gate.show.data" = "Page data: {path}"
 
 # What `bf gate open` prints when it opened a gate.
 "flowcmd.gate.opened.line" = "Opened the {kind} gate {name}, round {round}, with {count} promises."
 "flowcmd.gate.opened.data" = "Page data: {path}"
-"flowcmd.gate.opened.next" = "Next: build the page with `python3 .claude/skills/factory/page/build.py {path} --name {page} --out .bf/pages`, publish `.bf/pages/{page}/index.html` (the first time with the `db` capability), record its link with `bf page set gate-{name} URL`, then show it to the human."
+"flowcmd.gate.opened.next" = "Next: build the page with `python3 .claude/skills/factory/page/build.py {path} --name {page} --out .bf/pages`, publish `.bf/pages/{page}/index.html` (the first time with the `db` capability), record its link with `bf page set gate-{name} URL`, then show it to the human. Where no page can be published, show the whole text of {text} in the chat instead, and then run `bf page set gate-{name} --chat`."
 
 # The entries of the open list and of the notes, in words.
 "flowcmd.entry.edited" = "{id} was edited and the judge says the edit changes what you approved."
@@ -228,3 +229,12 @@
 "flowcmd.on_commit.approved.alone.unknown" = "Whether the approved commit {commit} of {repo} has all of the fetched trunk {trunk} at commit {fetched} is not known: git could not compare the two. The history in this clone may be cut short or damaged."
 "flowcmd.on_commit.approved.apart" = "Whether the fetched trunk {trunk} of {repo} at commit {fetched} holds commits that the local one at commit {tip} lacks is not known: git could not compare the two. The history in this clone may be cut short or damaged."
 "flowcmd.on_commit.moved_since" = "The trunk {trunk} of {repo} has gone on to commit {tip} since the gate was opened. The approval is about commit {commit}, and what came after it was not verified."
+
+# A gate that is shown in the chat, where no page can be published.
+"flowcmd.chat.set" = "{page} counts as shown in the chat, as it was opened last. Open the gate again when something changes, and show it again."
+"flowcmd.chat.listed" = "{page} shown in the chat"
+"flowcmd.chat.not_seen" = "The chat does not seem to hold the words of these promises since the gate was opened: {ids}. When you have just shown the whole text, this can come too early, because the harness writes the transcript a moment later: run `bf page set {page} --chat` once more. Else show the human the whole text before you ask for their yes, then run it again."
+"flowcmd.chat.not_open.refused" = "record that {page} was shown in the chat"
+"flowcmd.chat.not_open.because" = "no gate of that page was opened, so there is no text that could have been shown"
+"flowcmd.chat.not_open.do_this.1" = "Open the gate with `bf gate open NAME --kind KIND`, show its whole text in the chat and run `bf page set gate-NAME --chat`."
+"flowcmd.chat.not_open.worked_when" = "`bf gate show NAME` says that it was shown in the chat."

@@ -5,13 +5,13 @@ This folder holds everything Black Factory needs inside Claude Code. The engine 
 | Path | What it is |
 |---|---|
 | `skills/factory/SKILL.md` | The main session, the one the human types in: the six fixed things, how to talk to the human, gates, when they are away. Used as `/factory`. |
-| `skills/factory/commands.md`, `skills/factory/job-template.md`, `skills/factory/rewritten-lines.md`, `skills/factory/questions.md` | Every `bf` command in one line, the file a main session writes for each job it gives a conductor, how to judge a line that the move of an old run had to rewrite, and how to ask many open questions on one page. |
+| `skills/factory/commands.md`, `skills/factory/job-template.md`, `skills/factory/rewritten-lines.md`, `skills/factory/questions.md`, `skills/factory/security-pass.md`, `skills/factory/small-work.md` | Every `bf` command in one line, the file a main session writes for each job it gives a conductor, how to judge a line that the move of an old run had to rewrite, how to ask many open questions on one page, how the security pass is done and recorded, and how small work is done and an intent stays open. |
 | `skills/conductor/SKILL.md` | A conductor: runs one job under the main session and comes back with a verified result. |
 | `skills/<name>/` (all the others), `ux/` | Knowledge a worker can load when it wants it: how to design, review, build, verify and audit well, and the UI/UX contracts, checklist and one driver guide for each platform. Nobody is told to follow them. `ux/` is installed as `.claude/ux/`. |
-| `rules/factory.md` | The rules every session and agent reads, installed as `.claude/rules/factory.md`: nobody passes words as the human, and only the main session, or a session it names, sets a rule for others. |
+| `rules/factory.md` | The rules every session and agent reads, installed as `.claude/rules/factory.md`: nobody passes words as the human, and only the main session, or a session it names, sets a rule for others. What the human reads or decides shows the thing itself. |
 | `agents/` | Five agent files: the verifier, the judge of edits to promises, the migrator of an old run, and two helpers that a session may start for a piece of work (`implementer`) or a review (`reviewer`). |
 | `retired.txt` | The files of the earlier flow. The installer takes out each one that the factory wrote, and `bf harness check` names those. |
-| `page/` | The page tool: `build.py` makes a page from a data file with the files in `template/`, and `marks.py` reads the marks a reader left. Installed as `.claude/skills/factory/page/`. |
+| `page/` | The page tool: `build.py` makes a design page, or a question page that stores each answer and whose Done button sends them to the session, from a data file with the files in `template/`, and `marks.py` reads the marks a reader left. Installed as `.claude/skills/factory/page/`. |
 | `settings.fragment.json` | The hooks and permission rules a project needs. |
 | `hooks/map-stale.sh` | A stub that does nothing. A session started before the engine was rebuilt still calls it. |
 | `hooks/no-engine.sh`, `strings/no-engine.toml` | The hook that says when `bf` is missing or does not start, and its texts. Installed together in `.claude/hooks/`. |

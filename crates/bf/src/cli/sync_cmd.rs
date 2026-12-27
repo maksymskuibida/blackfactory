@@ -241,10 +241,21 @@ fn check(args: &Args, p: &Project) -> R<()> {
         "fetched": fetched,
         "would_use": would.uses,
         "blocked": would.blocked,
+        "product": would.product,
+        "product_unasked": would.is_unasked,
         "waiting": b.waiting,
     });
     out(args, &value, || {
-        let text = check_text(&b, fetched.as_deref(), crate::reader::holds_key(p));
+        let mut text = check_text(&b, fetched.as_deref(), crate::reader::holds_key(p));
+        if !would.product.is_empty() {
+            let commits = would.product.join("; ");
+            let key = match would.is_unasked {
+                true => "sync.check.product.unasked",
+                false => "sync.check.product",
+            };
+            let of = [("commits", commits.as_str()), ("branch", &b.branch)];
+            text = [text, t(key, &of)].join("\n");
+        }
         let first = match &would.uses {
             Some(branch) => t("sync.check.would_use", &[("branch", branch)]),
             None if !would.blocked.is_empty() => {

@@ -58,6 +58,7 @@ fn final_gate_from_any_standing() {
                 asker: String::new(),
                 current,
                 passing,
+                of_nothing: kani::any(),
             })
         } else {
             None

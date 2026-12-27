@@ -144,6 +144,16 @@ impl Asker {
         Ok(!under_another(cx, &self.who))
     }
 
+    /// The caller that the guard named.
+    pub fn told(&self) -> Option<&Who> {
+        self.told.as_ref()
+    }
+
+    /// Whether an agent is among several callers of these very words, so that this one may be it.
+    pub fn may_be_an_agent(&self) -> bool {
+        self.agent_too
+    }
+
     /// The asker's session, empty when nothing names one.
     pub fn session(&self) -> &str {
         &self.who.session

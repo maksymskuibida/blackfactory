@@ -52,7 +52,10 @@ pub fn verification_entries(s: &Summary) -> Vec<Entry> {
         id: name(s),
         kind: t("verify.final.kind", &[]),
         sentence: t(
-            "verify.final.who",
+            match s.of_nothing {
+                true => "verify.final.who_nothing",
+                false => "verify.final.who",
+            },
             &[("holder", &s.holder), ("asker", &s.asker)],
         ),
         parts: vec![("more".into(), facts.join("\n")), ("state".into(), state)],
@@ -247,6 +250,9 @@ pub fn final_parts(cx: &mut Cx, g: &Gathered, standing: &Standing) -> R<(String,
     let receipts = cx.receipts()?;
     let summary = of(g, standing, &raw, &receipts);
     let mut caution: Vec<String> = summary.as_ref().map(caution).into_iter().collect();
+    if g.promises.is_empty() {
+        caution.insert(0, t("verify.final.nothing", &[]));
+    }
     caution.extend(kept::look(cx.project(), &raw, &receipts).sentences());
     caution.retain(|said| !said.is_empty());
     let caution = caution.join(" ");

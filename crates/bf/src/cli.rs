@@ -46,6 +46,7 @@ mod page;
 mod pulse_cmd;
 mod repo;
 mod rule_cmd;
+mod security_cmd;
 mod status;
 pub(crate) mod sync_cmd;
 pub(crate) mod table;
@@ -863,10 +864,10 @@ fn no_intent_answer(args: &Args, make_cx: &MakeCx) -> R<()> {
             if !chosen {
                 let mut lines = crate::session::notice::lines(
                     &crate::strings::t,
-                    Some(&open),
+                    Some(&open[..]).filter(|o| !(worker && o.is_empty())),
                     space.as_deref(),
                 );
-                // A worker does not tie its session: it names the intent of its task.
+                // A worker does not tie its session or start an intent: it names the intent of its task.
                 // Neither does a session on a machine without the key, where nothing can be tied.
                 if let (true, Some(first)) = (worker || reader, lines.first_mut()) {
                     *first = match reader {

@@ -223,6 +223,7 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
         "final_approved": v.standing.final_approved,
         "absent": v.standing.absent,
         "finished": v.standing.finished,
+        "nothing_checked": v.standing.final_of_nothing().is_some(),
         "ignored_events": ignored,
         "events": count,
         "checked": crate::reader::holds_key(&p),

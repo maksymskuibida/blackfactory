@@ -11,6 +11,20 @@ pub fn now() -> String {
     rfc3339(now_secs())
 }
 
+/// The time in milliseconds, for the order of lines that two machines write within one second.
+pub fn now_ms() -> u64 {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    // The time that a test tells holds here too.
+    let told = now_secs();
+    if told == ms / 1000 {
+        ms
+    } else {
+        told * 1000
+    }
+}
+
 pub fn now_secs() -> u64 {
     // A test build may be told the time: a fixture made long ago is read at the minute it was
     // made, so a unit in flight is not idle for the limit of its policy. A release build has no such

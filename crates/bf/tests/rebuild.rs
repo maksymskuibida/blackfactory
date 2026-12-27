@@ -3875,9 +3875,15 @@ fn the_way_back_of_a_joined_log_publishes_nothing_else() {
             assert_eq!(git(&there.root, &["rev-parse", "HEAD"]), head, "{on}");
             run_printed(&there, &no);
             there.bf(&["sync"]);
-            assert!(!git(&bare, &["ls-tree", "-r", "--name-only", "main"]).contains("private.txt"), "{on}");
+        }
+        if on == "main" {
+            // The commit is on the state branch, and the sync stops over it until it is kept on a branch of its own.
+            let no = there.run(&["sync"], "");
+            assert!(no.code == 2 && no.stderr.contains("private.txt"), "{}", no.all());
+            crate::sync_remote::run_printed(&there.root, &crate::sync_remote::printed(&no.stderr, "test ")[0]);
         }
         there.bf(&["sync"]);
+        assert!(!git(&bare, &["ls-tree", "-r", "--name-only", "main"]).contains("private.txt"), "{on}");
         assert!(at_the_remote(&n, "factory/spaces/log/events.jsonl").contains("/tmp/ws-own"), "{on}");
     }
 }

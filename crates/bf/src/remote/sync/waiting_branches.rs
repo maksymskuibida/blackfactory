@@ -95,6 +95,7 @@ impl Run<'_, '_> {
         let base = meet.stdout;
         // Its new lines are lines from elsewhere: a log may only have grown, and each line has to carry a good seal.
         self.guard_fetched(&base, &base, &branch.commit)?;
+        self.guard_product_waiting(&base, &branch.commit, tip)?;
         let paths = self.between(&base, &branch.commit)?;
         let stay = carry::not_taken_back(&self.f, &branch.commit, &paths)?;
         if !stay.is_empty() {

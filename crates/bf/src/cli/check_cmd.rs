@@ -1,4 +1,4 @@
-//! `bf check add|drop|list|ask|decline`: the checks of an intent by name. Who may register one is asked of
+//! `bf check add|drop|list|ask|decline`: the checks of an intent by name. `bf check security` is in `security_cmd`. Who may register one is asked of
 //! `around::setters`, and what the engine takes as one of `verify::checks`.
 
 use super::{out, Args};
@@ -44,6 +44,7 @@ pub(crate) fn cmd_check(args: &Args, cx: &mut Cx) -> R<()> {
             say(args, &line, "checks.asked");
         }
         "list" => list(args, cx)?,
+        "security" => super::security_cmd::cmd_security(args, cx)?,
         other => return Err(from_key("checks.no.sub", &[("given", other)])),
     }
     Ok(())

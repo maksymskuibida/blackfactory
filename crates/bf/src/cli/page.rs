@@ -1,6 +1,7 @@
 //! `bf page set|list`.
 
 use super::{checked, out, Args};
+use crate::flowcmd::in_chat;
 use crate::hook::MakeCx;
 use crate::refusal::R;
 use crate::run;
@@ -11,6 +12,21 @@ pub(crate) fn cmd_page(args: &Args, make_cx: &MakeCx) -> R<()> {
     let mut cx = checked(args, make_cx)?;
     let p = cx.project().clone();
     match args.pos_at(1, &super::what("page_sub"))? {
+        "set" if args.has("chat") => {
+            if args.pos.len() > 3 {
+                return Err(crate::refusal::from_key("cli.page.usage", &[]));
+            }
+            let page = args.pos_at(2, &super::what("page_name"))?;
+            let session = args.ctx.as_ref().and_then(|c| c.session_id.as_deref());
+            let (v, warning) = in_chat::set(&mut cx, page, session)?;
+            out(args, &v, || {
+                let line = crate::strings::t("flowcmd.chat.set", &[("page", page)]);
+                std::iter::once(line)
+                    .chain(warning)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
+        }
         "set" => {
             let v = run::page_set_cx(
                 &mut cx,
@@ -35,7 +51,12 @@ pub(crate) fn cmd_page(args: &Args, make_cx: &MakeCx) -> R<()> {
                 run::pages_json(&st)
                     .iter()
                     .map(|r| {
-                        let line = format!("{} {}", s(r, "name"), s(r, "url"));
+                        let line = match s(r, "url") {
+                            in_chat::IN_CHAT => {
+                                crate::strings::t("flowcmd.chat.listed", &[("page", s(r, "name"))])
+                            }
+                            url => format!("{} {}", s(r, "name"), url),
+                        };
                         crate::reader::mark(&p, &line)
                     })
                     .collect::<Vec<_>>()

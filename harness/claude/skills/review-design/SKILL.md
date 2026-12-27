@@ -65,7 +65,7 @@ Read only what your request names or links to. Do not read drafts, other workers
 
 Your result is the findings and one settled review.
 
-- Each finding has its `severity`, its `where` and its `action`.
+- Each finding has its `severity`, its `where` and its `action`. A finding that reaches the human shows the sentence or the part it is about (`.claude/rules/factory.md`, "Show the thing").
 - The review is settled with one sentence of what you judged.
 - A blocked review carries a note: what holds the review and what would end the hold, in plain words.
 

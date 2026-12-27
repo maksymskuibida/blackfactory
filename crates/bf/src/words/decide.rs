@@ -164,6 +164,17 @@ pub fn judge_words(thing: &str, kind: Decide, quote: &str) -> Result<(), String>
     }
 }
 
+/// The part of a recorded quote that is judged. A word on answers that stand line by line can end with a question about
+/// something else: its line holds the words before that question as `judged`, beside the whole quote. A gate, a looser judge
+/// and the absent flag are never taken from such a message, so there the field counts for nothing.
+pub(crate) fn judged_part<'a>(quote: &'a str, judged: &'a str, is_by_id: bool) -> &'a str {
+    let is_part = !judged.trim().is_empty() && quote.trim().starts_with(judged);
+    match is_by_id && is_part {
+        true => judged,
+        false => quote,
+    }
+}
+
 /// The kinds whose event the replay judges against the human's turn it cites. The one list: the recheck
 /// under the log's lock (`events::refuse_used_message`) reads it through `judges_turn`, and
 /// `decision_turn_ok` asserts that its caller's kind is in it.

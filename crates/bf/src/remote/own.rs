@@ -6,7 +6,7 @@ pub use crate::project::own_files::{
     factory_kind, inside, is_rule, listed, rules_line, space_of, space_of_rules, space_rules,
     spelled, Kind, INSTALL_LIST, RULE_ROOTS, SPACE_RULES,
 };
-use crate::project::own_files::{taken_out, LOCAL_SETTINGS};
+use crate::project::own_files::{is_backup, taken_out, LOCAL_SETTINGS};
 use crate::refusal::R;
 use std::collections::BTreeSet;
 use std::fs;
@@ -20,6 +20,10 @@ pub struct Own {
     rules: Vec<String>,
     /// The installer's list and the files it names.
     installed: BTreeSet<String>,
+    /// The ignore file beside `factory/`.
+    ignore: String,
+    /// `<prefix>.claude/`, with the copies that the installer keeps beside what it changes.
+    harness: String,
 }
 
 impl Own {
@@ -58,6 +62,8 @@ impl Own {
             factory,
             rules,
             installed,
+            ignore: format!("{}.gitignore", f.prefix),
+            harness: format!("{claude}/"),
         })
     }
 
@@ -75,6 +81,18 @@ impl Own {
             return Some(Kind::Rules);
         }
         self.installed.contains(path).then_some(Kind::Instructions)
+    }
+
+    /// Whether a commit with the file at `path` holds a product file, which no sync sends. The ignore file beside `factory/`
+    /// is none, though no sync commits it: `bf init` writes it, and the person commits it by hand. Neither is anything else below
+    /// `factory/`, nor are the copies that the installer keeps, but for one of the person's local settings, which the installer never writes.
+    pub fn is_product(&self, path: &str) -> bool {
+        let is_copy =
+            path.starts_with(&self.harness) && is_backup(path) && !path.contains(LOCAL_SETTINGS);
+        let is_factory = path
+            .strip_prefix(&self.factory)
+            .is_some_and(|rest| rest.starts_with('/'));
+        !is_factory && self.kind(path).is_none() && path != self.ignore && !is_copy
     }
 
     /// The paths to give git to look at. What lies under them and is not the factory's own is left out by
@@ -99,8 +117,22 @@ mod tests {
             factory: "factory".to_string(),
             rules: vec![".claude".to_string()],
             installed: BTreeSet::from([".claude/settings.local.json".to_string()]),
+            ignore: ".gitignore".to_string(),
+            harness: ".claude/".to_string(),
         };
         assert_eq!(own.kind(".claude/settings.json"), Some(Kind::Rules));
         assert_eq!(own.kind(".claude/settings.local.json"), None);
+        assert!(!own.is_product("factory/README.md") && own.is_product("factory.md"));
+        assert!(own.is_product("src/.gitignore") && !own.is_product(".gitignore"));
+        for copy in ["settings.json.bak", "agents/verifier.md.bak.2"] {
+            assert!(!own.is_product(&format!(".claude/{copy}")), "{copy}");
+        }
+        for file in [
+            "app.bak",
+            ".claude/settings.local.json.bak",
+            "docs/.claude/x.bak",
+        ] {
+            assert!(own.is_product(file), "{file}");
+        }
     }
 }

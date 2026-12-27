@@ -1,11 +1,15 @@
 name: release
 
-# A version tag publishes the engine: the Linux x86-64 and the macOS program, beside each a file with the commit it
-# was built from, and one checksum file, attached to the release of the tag. The script of `bf cloud setup`
-# downloads them by these names.
+# A release is the engine's Linux x86-64 and macOS program, beside each a file with the commit it was built from,
+# and one checksum file. The script of `bf cloud setup` downloads them by these names.
+#
+# It is made in one of two ways. To release, raise the version and merge: after all of `ci` has passed on a push to
+# `main`, `ci` calls this workflow, which makes the release of `v<version>` unless that release or tag exists. A
+# version tag pushed by hand releases too. The tag that publishing sets starts no second run.
 on:
   push:
     tags: ["v*"]
+  workflow_call:
 
 permissions:
   contents: read
@@ -14,7 +18,54 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      make: ${{ steps.plan.outputs.make }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decide which release to make, if any
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            echo "make=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The value of a key in the table [workspace.package] of Cargo.toml.
+          package() {
+            awk -F'"' -v key="$1" '/^\[/ {t = $0} t == "[workspace.package]" && index($0, key " = ") == 1 {print $2}' Cargo.toml
+          }
+          version="$(package version)"
+          repository="$(package repository)"
+          # Each on its own line: `set -e` passes over the first part of `a && b`.
+          [ -n "$version" ]
+          [ -n "$repository" ]
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # The program downloads from the repository that Cargo.toml names, so no other one releases by itself.
+          if [ "$GITHUB_REF" != refs/heads/main ] || [ "https://github.com/$GITHUB_REPOSITORY" != "$repository" ]; then
+            echo "no release: this is not main of $repository"
+            echo "make=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          published="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\" and .draft == false) | .id")"
+          if grep -qxF "refs/tags/$tag" <<< "$refs" || [ -n "$published" ]; then
+            echo "no release: $tag already has a tag or a release"
+            echo "make=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "make=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: plan
+    if: needs.plan.outputs.make == 'true'
     strategy:
       matrix:
         include:
@@ -26,6 +77,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
+      TAG: ${{ needs.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - name: Install the Rust toolchain pinned in rust-toolchain.toml
@@ -36,14 +88,14 @@ jobs:
         run: |
           commit="$(git rev-parse HEAD)"
           said="$("target/$TARGET/release/bf" --version 2>&1)"
-          if [ "$said" != "bf ${GITHUB_REF_NAME#v}, commit $(printf '%.12s' "$commit")" ]; then
-            echo "the program does not say that it is a clean build of $GITHUB_REF_NAME at $commit: $said" >&2
+          if [ "$said" != "bf ${TAG#v}, commit $(printf '%.12s' "$commit")" ]; then
+            echo "the program does not say that it is a clean build of $TAG at $commit: $said" >&2
             exit 1
           fi
           "target/$TARGET/release/bf" --version --json | python3 -c '
           import json, os, sys
           v = json.load(sys.stdin)
-          tag = os.environ["GITHUB_REF_NAME"]
+          tag = os.environ["TAG"]
           if v["test_seam"] is not False:
               raise SystemExit("this is a test build")
           if tag != "v" + v["version"]:
@@ -58,26 +110,175 @@ jobs:
             bf-${{ matrix.target }}
             bf-${{ matrix.target }}.commit
           if-no-files-found: error
+          overwrite: true
 
   publish:
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # One release is published at a time, so what the step reads stays true while it works.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+      # Every waiting run keeps its place: by default a third one would cancel the second.
+      queue: max
     steps:
+      # Each by its exact name, never by a wildcard, since the run also holds what other jobs handed on.
       - uses: actions/download-artifact@v4
         with:
-          pattern: bf-*
-          merge-multiple: true
+          name: bf-x86_64-unknown-linux-gnu
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: bf-aarch64-apple-darwin
           path: out
       - name: Attach the programs, their commits and the checksum file to the release of the tag
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
+          set -euo pipefail
           cd out
-          sha256sum bf-x86_64-unknown-linux-gnu bf-x86_64-unknown-linux-gnu.commit \
-            bf-aarch64-apple-darwin bf-aarch64-apple-darwin.commit > SHA256SUMS
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes ""
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber bf-* SHA256SUMS
+          files="bf-x86_64-unknown-linux-gnu bf-x86_64-unknown-linux-gnu.commit bf-aarch64-apple-darwin bf-aarch64-apple-darwin.commit"
+          sha256sum $files > SHA256SUMS
+          # The commit that both programs were built from.
+          built="$(cat bf-x86_64-unknown-linux-gnu.commit)"
+          [ "$(cat bf-aarch64-apple-darwin.commit)" = "$built" ]
+          # A refusal: what, why, steps, check.
+          stop() {
+            printf '%s\nwhy: %s\nsteps: %s\ncheck: %s\n' "$@" >&2
+            exit 1
+          }
+          if [ "$(ls -A | grep -vx SHA256SUMS | LC_ALL=C sort)" != "$(printf '%s\n' $files | LC_ALL=C sort)" ]; then
+            stop "the folder of the programs does not hold exactly the four files of the builds: $(ls -A | tr '\n' ' ')" \
+              "nothing but what the two builds handed on may be released" \
+              "find which job of this run made the other file, or lost one, then run all jobs again" \
+              "the release holds the four files and SHA256SUMS"
+          fi
+          # A lookup ends the step when it fails: inside `if` and `||`, `set -e` does not. So each one says `|| exit 1`.
+          # Sets `published` and `drafts` to the ids of the releases of this tag, and `latest` to whether it is the newest.
+          look() {
+            releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq ".[] | \"\(.draft) \(.id) \(.body // \"\" | length) \(.tag_name)\"")" || exit 1
+            published="$(awk -v t="$TAG" '$1 == "false" && $4 == t {print $2}' <<< "$releases")"
+            drafts="$(awk -v t="$TAG" '$1 == "true" && $4 == t {print $2}' <<< "$releases")"
+            written="$(awk -v t="$TAG" '$1 == "true" && $4 == t && $3 > 0 {print $2}' <<< "$releases")"
+            versions="$( (awk '$1 == "false" {print $4}' <<< "$releases"; echo "$TAG") | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V)"
+            latest=false
+            if [ "$(tail -n 1 <<< "$versions")" = "$TAG" ]; then latest=true; fi
+          }
+          # Sets `at` to the commit that the tag names now, or to nothing where there is no tag.
+          look_tag() {
+            refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')" || exit 1
+            at=
+            if grep -qxF "refs/tags/$TAG" <<< "$refs"; then
+              at="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)" || exit 1
+            fi
+          }
+          # Sets `at` as `look_tag` does, and succeeds only where it read a commit. A failed lookup is a no, not an end.
+          read_tag() {
+            at=
+            refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')" || return 1
+            grep -qxF "refs/tags/$TAG" <<< "$refs" || return 1
+            commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$TAG" --jq .sha)" || return 1
+            at="$commit"
+            [ -n "$at" ]
+          }
+          # Sets `at` to the commit of a tag that has to be there. GitHub can show a new tag a moment late, so it
+          # asks a few times. A tag that was not read says nothing against a release.
+          name_tag() {
+            for pause in 2 4 8 16 30 0; do
+              if read_tag; then return 0; fi
+              sleep "$pause"
+            done
+            stop "the commit of the tag $TAG could not be read" \
+              "GitHub did not answer, or does not show the tag" \
+              "leave the release as it is, see on the tags page which commit $TAG names, then run this job again" \
+              "the commit files of the release of $TAG hold the commit that the tag names"
+          }
+          must_name_built() {
+            name_tag
+            if [ "$at" != "$built" ]; then
+              stop "the tag $TAG names $at, and the programs were built from $built" \
+                "a release must hold the programs of the commit its tag names" \
+                "find who moved or made the tag, delete the release of $TAG if it is published, then push the tag to the commit you mean" \
+                "the commit files of the release of $TAG hold the commit that the tag names"
+            fi
+          }
+          # The commit files of a published release hold the commit that its tag names.
+          compare_release() {
+            name_tag
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.commit' --dir released
+            for f in released/*.commit; do
+              if [ "$(cat "$f")" != "$at" ]; then
+                stop "the release of $TAG holds programs of $(cat "$f"), and the tag names $at" \
+                  "the tag was moved after the release was made" \
+                  "push the tag back to the commit of the release, or delete the release and run this job again" \
+                  "the commit files of the release of $TAG hold the commit that the tag names"
+              fi
+            done
+          }
+          drop_drafts() {
+            for id in $drafts; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+            done
+          }
+          look
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            must_name_built
+            if [ -n "$published" ]; then
+              # A release made already, by hand or by a push to main.
+              have="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+              missing=
+              for f in $files SHA256SUMS; do grep -qxF "$f" <<< "$have" || missing=yes; done
+              if [ -n "$missing" ]; then
+                gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber $files SHA256SUMS
+              else
+                compare_release
+                echo "$TAG is released with all its files: nothing to do"
+              fi
+              must_name_built
+              exit 0
+            fi
+            where=(--verify-tag)
+          else
+            look_tag
+            if [ -n "$published" ]; then
+              # A release without commit files was made by hand: the run of its tag gives it the files.
+              have="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+              if grep -q '\.commit$' <<< "$have"; then compare_release; fi
+              echo "$TAG got a release in the meantime: nothing to do"
+              exit 0
+            fi
+            if [ -n "$at" ]; then
+              echo "$TAG got a tag in the meantime: nothing to do"
+              exit 0
+            fi
+            where=(--target "$GITHUB_SHA")
+          fi
+          if [ -n "$written" ]; then
+            stop "a draft release of $TAG has notes, so it is left alone" \
+              "this workflow replaces drafts, and would lose the notes" \
+              "copy the notes, delete the draft, run the failed job again, add the notes to the release" \
+              "the release of $TAG is published with five files"
+          fi
+          # A draft without notes is what a run that failed left behind.
+          drop_drafts
+          # A draft shows nobody anything. It is published once it holds every file, and publishing sets the tag.
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft "${where[@]}" --title "$TAG" --notes ""
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" $files SHA256SUMS
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            must_name_built
+          else
+            look_tag
+            if [ -n "$at" ]; then
+              echo "$TAG was tagged by hand while this ran: the run of that tag makes the release"
+              look
+              drop_drafts
+              exit 0
+            fi
+          fi
+          # Only the highest version is marked as the latest release.
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$latest"
+          must_name_built

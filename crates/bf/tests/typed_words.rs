@@ -159,6 +159,12 @@ const CASES: &[(&str, Make)] = &[
         let fx = with_rule(&["duty", "add", "tests", "--for", "everyone", "--proof", "record", "--why", "x"]);
         Case::new(fx, &["duty", "drop", "tests", "--why", "x"], "Take the duty tests off.")
     }),
+    ("check security aside", || {
+        let fx = Fx::light_intent();
+        let id = crate::security_pass::finds(&fx, "A token stands in the log.");
+        let args = ["check", "security", "aside", &id, "--why", "x"];
+        Case::new(fx, &args, "Leave the token for later.")
+    }),
     ("sync", || {
         let net = sync_once::net(true);
         let receipts = net.fx.project().receipts_dir();

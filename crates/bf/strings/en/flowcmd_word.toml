@@ -156,6 +156,81 @@
 # Of the words of refusal, those that put a yes off. In a question only they take an older yes back, because "Is it not ready?" asks.
 "flowcmd.word.puts_off" = "wait|not yet|not now|hold off|hold on|warte|attendez|espera"
 
+# How a message with a line for each answer is read, apart by `|`. How the lists work together stands in
+# `flowcmd/word/by_line.rs`.
+# Words that join the ends of a range or two ids, and those of them that join no range.
+"flowcmd.word.lines.to" = "to|through|thru|till|until|bis|and|und|or|et|y"
+"flowcmd.word.lines.and" = "and|und|or|et|y"
+# Words before the number of a line.
+"flowcmd.word.lines.labels" = "q|question|point|item|topic|number|nr|frage|punkt"
+# With a no beside them they speak of all answers, wherever they stand.
+"flowcmd.word.lines.all" = "all of these|all of those|all of them|all these|all those|all of the above|the above|all above|everything else|everything above|everything here|each of these|each of them|none of these|none of those|none of them|none of the above|none of this|all of this|the rest|the others|the other ones|all others|all the others|others too|any of these|any of those|any of them|both of these|both of them|the whole list|whole thing|the list|the open list|the entries|all entries|all answers|my answers|these answers|these entries|the ones above|to all|them all|these all|all later|all for later|all can|all must|all should|all have|all has to|all on|all wait|all until|all till|all open|the last one|the last two|the last three|the first one|the first two|the first three|the one above|the one before|the ones before|the previous|alles|alle"
+# In a line about something else this speaks of all answers too.
+"flowcmd.word.lines.all_elsewhere" = "whole message|this message|my message|everything|above|all of it|none of it|any of it|nothing else|nothing|of this|record this|record that|record it|record any|record anything|record them|record these|record my|record the|be recorded|with these|on these|my answers|the answers|the decisions|my decisions|my approval|my approvals|my yes|as a whole|my mind|draft|allem|alles davon|tout|todo eso"
+# These do it only behind the answer of a line: "D-1: no, redo all of it" is about D-1.
+"flowcmd.word.lines.all_behind" = "all|everything"
+"flowcmd.word.lines.pointing" = "these|those|them|both"
+# They turn around what stands before them. The halts do it only behind a yes, at the end of a message.
+"flowcmd.word.lines.turns_around" = "actually|on second thought|on second thoughts|on reflection|no wait|no, wait|hold on|scratch that|scrap that|forget it|forget that|never mind|in fact|doch nicht"
+"flowcmd.word.lines.halts" = "wait|please hold|please wait|please stop|please don't|please do not|hold|cancel|hold off|stop|sorry|hm|hmm|also|but|don't|do not|not yet|warte|stopp|attendez|espera"
+# A line that starts with one of these goes on from the one above it.
+"flowcmd.word.lines.goes_on" = "but|and|because|so|since|though|although|only|unless|until|before|after|first|yet|however|still|then|aber|und|denn|erst|mais|et|car|pero|y|porque"
+"flowcmd.word.lines.after_all" = "though|after all"
+"flowcmd.word.lines.not_yet" = "yet|please|doch|noch nicht|pas encore|todavía"
+# How a line says what it is about: "The lamp is wrong". Before a word of time it says nothing of the kind.
+"flowcmd.word.lines.articles" = "the|a|an|my|your|our|their|its|der|die|das|ein|eine|einen|mein|meine|unser|unsere|le|la|les|un|une|mon|ma|el|los|las|una|mi"
+"flowcmd.word.lines.times" = "today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|evening|day|days|week|weeks|weekend|month|months|year|moment|while|bit|minute|hour|spring|summer|autumn|winter|end|next|heute|morgen|woche|monat|tag|nächste|nächsten|demain|semaine|mois|prochaine|mañana|semana|mes|próxima"
+"flowcmd.word.lines.waits_for" = "before|until|till|after|without|unless|for|by|vor|bis|nach|avant|après|antes"
+"flowcmd.word.lines.points" = "this|that|it|these|those|das|dies|es|ça|ceci|esto|eso"
+"flowcmd.word.lines.ifs" = "if|should|when|in case|wenn|falls|si|cuando"
+"flowcmd.word.lines.it" = "it|they|them|es|sie|il|elle|lo"
+# Words that put off, whatever else stands beside them.
+"flowcmd.word.lines.puts_off" = "first|yet|wait|hold|before|after|until|till|later|soon|now|only|zuerst|erst|noch|warte|später|vorher|d'abord|avant|après|attendez|primero|antes|después|espera"
+# Options of a question that are no letter.
+"flowcmd.word.lines.options" = "other|option|andere|autre|otra|otro"
+# Signs that say no.
+"flowcmd.word.lines.signs" = "✗|✘|❌|☒|👎|⛔|[ ]"
+# An answer of nothing but one of these is a no, though it holds no word of refusal: "D-1: skip it".
+"flowcmd.word.lines.skips" = "skip|let's skip|let us skip|postpone|drop it|drop this|i'll think about it|i will think about it"
+"flowcmd.word.lines.short_no" = "maybe|perhaps|vielleicht|peut-être|quizás|hm|hmm|too expensive|needs work|skip for now|skip it for now|skip this|skip this one|skip that|skip that one|leave it for now|leave it|leave this one open|leave this open|not decided|open|neither|neither of them|neither one|none|none of them|skip|skip it|drop|drop it|leave it open|leave open|keep it open|keep open|still open|postpone|postpone it|postponed|pause|paused|on hold|park it|parked|tomorrow|next week|next month|another time|let's talk|let us talk|let's discuss|discuss|to discuss|undecided|tbd|nah|weder noch|überspringen|offen lassen|morgen"
+# Ends of a message that hold a word of refusal and refuse nothing.
+"flowcmd.word.lines.closing" = "no more questions|no further questions|no other questions|no questions|no more comments|no further comments|no rush|no hurry|not urgent"
+# The first word of a loose line that is a note on the answer above it.
+"flowcmd.word.lines.note" = "note|nb"
+# The answer of a line is that of another one. The weak ones count only right behind a no.
+"flowcmd.word.lines.same" = "same|ditto|likewise|neither|nor|idem|as above|see above|dito|ebenso"
+"flowcmd.word.lines.same_weak" = "also|too|as well|auch"
+"flowcmd.word.lines.like" = "as|like|with|see|for"
+# A no with one of these beside an id is about the other ids of its line as well: "not before D-2".
+"flowcmd.word.lines.ties" = "before|until|unless|without|after|than|like|as|if|while|when|because|once"
+# They leave out the ids behind them.
+"flowcmd.word.lines.leaves_out" = "except|except for|all but|apart from|excluding|other than|without"
+
+# Above the answers these ask to wait, and so does one of the verbs with a word for "first": "Read this first."
+"flowcmd.word.lines.asks_to_wait" = "hold on|hold off|not yet|not now|not today|not before|please wait|noch nicht|nicht jetzt|pas encore|pas maintenant|todavía no|ahora no"
+"flowcmd.word.lines.asks" = "read|answer|look|see|check|talk|discuss|explain|show|tell|let|please|i want|i need|we need"
+"flowcmd.word.lines.first" = "first|zuerst|erst|d'abord|primero"
+# Beside a word of refusal above the answers these wait too, or speak of the answers.
+"flowcmd.word.lines.waits_above" = "before|after|first|yet|until|till|wait|hold|later|now|noch|später|warte"
+"flowcmd.word.lines.of_answers" = "message|my final|final word|not final|last word|act on|these|those|them|the following|anything|none|neither|approve|approved|approval|agree|decide|decided|decision|record|recorded|sure|questions|answers|answer|the list|list"
+# Above the answers "questions" is no refusal beside one of these: "Questions answered. Picks:"
+"flowcmd.word.lines.questions" = "question|questions"
+"flowcmd.word.lines.answers" = "answers|answered|picks|picked|your questions|your question"
+"flowcmd.word.lines.my_questions" = "my question|my questions"
+# Words of not knowing. They are no refusal in the line of an entry that also hands the decision over.
+"flowcmd.word.lines.not_knowing" = "no idea|no clue|i don't know|i do not know|i dont know|don't know|do not know|dont know|not sure|unsure|no opinion|no strong opinion|no preference|keine ahnung|weiß nicht|weiss nicht|weiß ich nicht|weiss ich nicht|weiß es nicht|weiss es nicht|nicht sicher|keine meinung|je ne sais pas|ne sais pas|pas d'idée|pas sûr|pas sûre|pas d'avis|no sé|no lo sé|no estoy seguro|no estoy segura"
+# Words that hand the decision over, where they start a part of the sentence or stand behind one that leads to them.
+"flowcmd.word.lines.hands_over" = "you can decide it|you decide it|decide yourself|decide it yourself|decide for yourself|answer yourself|answer it yourself|choose yourself|pick yourself|you decide|you can decide|you choose|you pick|your call|your choice|your decision|up to you|it's up to you|it is up to you|that's up to you|that is up to you|it's your call|it is your call|that's your call|that is your call|entscheide selbst|entscheide du|entscheid du|du entscheidest|deine entscheidung|décide toi-même|décidez vous-même|à toi de décider|à vous de décider|à toi de voir|c'est toi qui décides|decide tú|tú decides|decídelo tú|tu decisión"
+"flowcmd.word.lines.leads_over" = "so|and|please|just|therefore|also|und|bitte|et|alors|y|entonces|other"
+# With one of these in that part it hands nothing over.
+"flowcmd.word.lines.conditions" = "if|should|when|once|until|unless|whether|in case|wenn|falls|ob|si|cuando"
+# Behind the words that hand over only these may stand, and with a doubt about the thing itself nothing is handed over.
+"flowcmd.word.lines.tails" = "please|thanks|thank|you|really|here|bitte|danke|merci|gracias"
+"flowcmd.word.lines.doubts" = "show me|tell me|send me|give me|let me|ask me|call me|talk to|explain|i want|i like|i need|we want|we need|we should|i agree|i trust|good idea|makes sense|without me"
+# "The rest is up to you" leaves every answer that is missing to the session.
+"flowcmd.word.lines.rest" = "the rest|the others|everything else|all others|all the others|den rest|der rest|le reste|el resto"
+"flowcmd.word.lines.is" = "is|are|for|on|of|them|ist|est|es"
+
 # Messages that are a no when they say this and nothing else. They approve nothing and take an older yes back.
 "flowcmd.word.no_whole" = "pause|forget it|i changed my mind|stop|wait|hold on|cancel|nah|approve? nah|approved? nah|i refuse the plan|i refuse the gate|i decline the plan|i retract that|i take that back|i take this back|take it back|this is denied|this is refused|it is refused|none of it|none of this|none of them|not quite|far from it|maybe tomorrow"
 
@@ -228,6 +303,11 @@
 "flowcmd.word.only_left_out.do_this.2" = "What they want taken back is recorded alone with `bf word --redo ID`, when it is an open change or an entry of the list."
 "flowcmd.word.only_left_out.worked_when" = "`bf word` records the approval of the rest."
 
+"flowcmd.word.ends_asking.refused" = "take this message as a yes"
+"flowcmd.word.ends_asking.because" = "it ends with a question, and a question is not an approval"
+"flowcmd.word.ends_asking.do_this.1" = "Answer the question, and ask the human for the answer again."
+"flowcmd.word.ends_asking.worked_when" = "`bf word` records the answer."
+
 "flowcmd.word.only_some.refused" = "settle {ids} with these words"
 "flowcmd.word.only_some.because" = "the message names {named} and not {ids}"
 "flowcmd.word.only_some.do_this.1" = "Record {named} alone, and ask the human about {ids}."
@@ -280,7 +360,7 @@
 "flowcmd.word.no_effect.because.not_linked" = "the page of the gate was not linked after the gate was opened, so the human has not been shown it"
 "flowcmd.word.no_effect.because.approved" = "the gate is approved already"
 "flowcmd.word.no_effect.because.final" = "a final gate is approved only after a design gate was approved and a verification was recorded"
-"flowcmd.word.no_effect.do_this.not_linked" = "Publish the page, record its link with `bf page set gate-{name} URL`, show it to the human and ask again."
+"flowcmd.word.no_effect.do_this.not_linked" = "Publish the page, record its link with `bf page set gate-{name} URL`, show it to the human and ask again. Where no page can be published, show the whole text of the gate in the chat, run `bf page set gate-{name} --chat` and ask again."
 "flowcmd.word.no_effect.do_this.approved" = "Open the gate again with `bf gate open` if something changed since."
 "flowcmd.word.no_effect.do_this.final" = "Approve a design gate and verify first."
 "flowcmd.word.no_effect.worked_when" = "`bf word` records the approval."
@@ -303,6 +383,12 @@
 "flowcmd.word.done.keep" = "Kept {ids}."
 "flowcmd.word.done.declined" = "Closed without effect, so it does not come into force: {ids}."
 "flowcmd.word.done.left_open" = "Left open on the list: {ids}."
+"flowcmd.word.done.left" = "Not recorded as a yes, so these stay open: {ids}. In brackets stands what the engine read as a no in a line that counts for the id. Read the message again, and ask the human about them."
+"flowcmd.word.done.left_one" = "{id} (for \"{word}\")"
+"flowcmd.word.done.handed" = "The human left the decision to you: {ids}."
+"flowcmd.word.done.uncounted" = "These lines were not counted for any entry. If one of them takes an answer back or asks to wait, undo it now and ask."
+"flowcmd.word.done.undo" = "Stop and ask the human only if one of these lines takes an answer back, limits it or asks to wait. Then do nothing that rests on that answer, and record their new message, because this one is used up: `bf word --quote \"THEIR NEW WORDS\" --redo {ids}`, with the ids that they take back. If no line does, go on without a question."
+"flowcmd.word.done.undo_change" = "Stop and ask the human only if one of these lines takes the approval of a change back, limits it or asks to wait. No command takes that approval back, so put the old text of the promise back then. If no line does, go on without a question."
 "flowcmd.word.done.redo" = "Redo asked for {ids}."
 "flowcmd.word.done.redo_changes" = "Asked to take back the changes {ids}."
 "flowcmd.word.done.redo_stands" = "{ids} stays on the list: the human asked to redo it before, and that stands until `bf decision redone` records it."

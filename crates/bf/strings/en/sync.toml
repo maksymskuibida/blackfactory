@@ -92,6 +92,8 @@
 "sync.check.uncommitted" = "  not committed: {path}"
 "sync.check.unpushed" = "  commit: {commit}"
 "sync.check.unpushed_file" = "  in a commit: {path}"
+"sync.check.product" = "A sync sends nothing while these commits are here, because they hold files that are not the factory's: {commits}. `bf sync` prints how to send them on purpose and how to keep them back."
+"sync.check.product.unasked" = "These commits hold files that are not the factory's: {commits}. `bf sync` asks the remote for its default branch. It sends nothing while they are here when {branch} goes to that one, and else it sends them too."
 "sync.check.remote" = "Only the remote has, {as_of}:"
 "sync.check.remote_nothing" = "The remote has nothing this machine lacks, {as_of}."
 "sync.check.waiting.no_key" = "The branch {branch} waits on the remote, {as_of}, or was taken in already. Only a machine that holds the project's key can tell, and takes it in with `bf sync`."
@@ -133,6 +135,7 @@
 
 "sync.commits.none" = "none"
 "sync.commits.more" = "{commits}; and {n} older ones"
+"sync.files.more" = "{files} and {n} more"
 
 "sync.no_upstream.refused" = "Nothing was synced."
 "sync.no_upstream.because" = "The state branch {branch} tracks no branch of a remote. The commits on it that no remote branch here holds: {commits}."
@@ -202,7 +205,7 @@
 "sync.refuse.log_between.refused" = "Nothing was pushed."
 "sync.refuse.log_between.because" = "The human took {path} as it stood, and the commit {commit}, which was never pushed, holds lines of the older log. On the remote they would stop every new machine."
 "sync.refuse.log_between.do_this.1" = "Take the commits here back with `{command}`. Every file stays as it is."
-"sync.refuse.log_between.do_this.2" = "These were the commits: {commits}.{left} What is not the factory's own stays changed in the files here: bring it to the remote the way this project does it, and commit none of it on this branch, because a sync would send that."
+"sync.refuse.log_between.do_this.2" = "These were the commits: {commits}.{left} What is not the factory's own stays changed in the files here: bring it to the remote the way this project does it, and commit none of it on this branch, because a sync would send that or stop over it."
 "sync.refuse.log_between.do_this.3" = "Run `bf sync` again. It commits the factory's own files."
 "sync.refuse.log_between.worked_when" = "`bf sync` ends with the commit it is at."
 
@@ -237,6 +240,26 @@
 "sync.refuse.push.do_this.2" = "Run `bf sync` again."
 "sync.refuse.push.worked_when" = "`bf sync --check` says the remote has everything."
 
+"sync.product.command.push" = "git -C {top} push --no-follow-tags {remote} {commit}:{to}"
+"sync.product.command.look" = "git -C {top} log --stat {base}..{commit}"
+"sync.product.main.named" = "the project's settings name {there} as `main_branch`"
+"sync.product.main.first" = "{there} is the default branch of {remote}"
+"sync.product.came" = "Take note first of what this sync did here before it stopped: {news}"
+"sync.refuse.product.refused" = "Nothing was pushed, and nothing of the factory's state either. Every commit and every file is here."
+"sync.refuse.product.because" = "{branch} goes to the main branch of the code: {main}. An ordinary sync publishes no product files there, and these commits hold files that are not the factory's: {commits}. The files: {files}."
+"sync.refuse.product.do_this.1" = "Show the human these commits, and ask whether they may go to {remote}."
+"sync.refuse.product.do_this.2" = "If they may, send them on purpose: `{push}`. It sends everything that {branch} holds here now, the factory's state too. When git rejects it because {remote} moved, run `bf sync` again and take the command it prints then."
+"sync.refuse.product.do_this.3" = "If not, keep them back: `{keep}`. It keeps the commits on the branch {name}, which no sync sends, and changes no file. The next sync sends what the factory owns in them. The rest stays changed here: bring it to the remote the way this project does it. If the command changes nothing at all, {branch} has moved since or another branch is checked out."
+"sync.refuse.product.do_this.4" = "Run `bf sync` again after either."
+"sync.refuse.product.worked_when" = "`bf sync` ends with the commit it is at."
+
+"sync.refuse.product_first.refused" = "Nothing was pushed, and nothing of the factory's state either. Every commit and every file is here."
+"sync.refuse.product_first.because" = "{remote} has no branch {branch} yet, so its first push sends the whole history. It is the main branch of the code: {main}. An ordinary sync publishes no product files there, and these commits hold files that are not the factory's: {commits}. The files: {files}."
+"sync.refuse.product_first.do_this.1" = "Show the human these commits, and ask whether all of them may go to {remote}."
+"sync.refuse.product_first.do_this.2" = "If they may, send them on purpose: `{push}`. If not, leave them here and ask the human where the factory's state belongs."
+"sync.refuse.product_first.do_this.3" = "Run `bf sync` again after the push."
+"sync.refuse.product_first.worked_when" = "`bf sync` ends with the commit it is at."
+
 "sync.refuse.unrelated.refused" = "Nothing was pushed."
 "sync.refuse.unrelated.because" = "The branch here and the remote's branch share no commit."
 "sync.refuse.unrelated.do_this.1" = "Check that the remote and the branch are the right ones, and join them with git."
@@ -252,7 +275,7 @@
 
 "sync.refuse.submodule.refused" = "The remote's commits were not brought in, and nothing was pushed. A commit made here stays."
 "sync.refuse.submodule.because" = "The remote moved, and these submodules are changed here: {paths}. A command of this repository leaves the folder of a submodule as it is, so none is printed."
-"sync.refuse.submodule.do_this.1" = "Tell the human, because the work may be in it. Either put each submodule back to the commit that this branch names, or bring its new commit to the remote by hand, the way this project does it, and not on this branch: a sync would send that."
+"sync.refuse.submodule.do_this.1" = "Tell the human, because the work may be in it. Either put each submodule back to the commit that this branch names, or bring its new commit to the remote by hand, the way this project does it, and not on this branch: a sync would send that or stop over it."
 "sync.refuse.submodule.do_this.2" = "Run `bf sync` again when git shows none of them as changed."
 "sync.refuse.submodule.worked_when" = "`bf sync` ends with the commit it is at."
 

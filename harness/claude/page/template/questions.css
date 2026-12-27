@@ -1,0 +1,48 @@
+/* A question page. The rows, options and fields are those of system.css; here is what only this page has. */
+.qp { --qp-text: 820px; max-width: calc(var(--qp-text) + 2 * var(--gutter)); }
+.qp-how { margin: 0; padding: 0 0 0 20px; display: grid; gap: 4px; color: var(--fg-2); font-size: var(--fs-md); max-width: 76ch; }
+.qp-bar { flex-wrap: wrap; padding: 6px 8px 6px 14px; }
+.qp-stand { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.qp-saved { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qp-count { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qp-only { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; white-space: nowrap; font-size: var(--fs-md); }
+.qp-only input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.qp-acts { display: flex; gap: 8px; margin-left: auto; }
+.qp-acts .btn { height: 40px; }
+.qp-acts .btn[aria-disabled="true"] { opacity: .5; cursor: default; }
+#qp-main { display: flex; flex-direction: column; gap: var(--sp-4); overflow-anchor: none; }
+.qp-g > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 14px 20px; }
+.qp-g h2 { margin: 0; flex: 1 1 200px; min-width: 0; font-size: var(--fs-fact); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.qp-g header span { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.qp-g header p { flex: 1 1 100%; margin: 0; color: var(--fg-2); font-size: var(--fs-md); max-width: 76ch; }
+.qp-q { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 20px; border-top: 1px solid var(--line); scroll-margin-top: calc(var(--qp-bar, 110px) + 12px); }
+.qp-q p { margin: 0; overflow-wrap: anywhere; }
+.qp-qh { display: flex; align-items: flex-start; gap: 10px; }
+.qp-qh .q-title { line-height: 1.45; }
+.qp-qh .q-id { flex: none; }
+.qp-q.done .q-id { background: var(--ok-bg); color: var(--ok-fg); }
+.qp-q.done .q-id::before { content: "\2713\00a0"; }
+.qp-part { display: flex; flex-direction: column; gap: 4px; max-width: 76ch; color: var(--fg-2); }
+.qp-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; }
+.qp-pair .qp-part { padding: 10px 12px; border-radius: var(--r-box); background: var(--raised); border: 1px solid var(--line-soft); }
+.qp-pair .qp-adv { background: var(--accent-tint); }
+.qp-adv .d-lbl { color: var(--accent); }
+.qp-adv .d-lbl + p + .d-lbl { margin-top: 4px; }
+.qp-q fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.qp-q legend { padding: 0; margin-bottom: 6px; }
+.qp-q .opt { min-height: 44px; }
+.qp-q .opt.oth:has(input:checked) { border-radius: var(--r-box); }
+.qp-field label { display: block; margin-bottom: 6px; font-size: var(--fs-md); font-weight: 600; }
+.qp-field.need label { color: var(--accent); }
+.qp-old { padding: 6px 10px; white-space: pre-line; border-radius: var(--r-ctl); background: var(--warn-bg); color: var(--warn-fg); font-size: var(--fs-sm); }
+.qp-all { margin: 0; padding: 20px; font-weight: 600; }
+.qp-hand { display: flex; flex-direction: column; gap: 8px; padding: 16px 20px 20px; }
+.qp-hand h2 { flex: none; margin: 0; font-size: var(--fs-lg); font-weight: 600; }
+@media (max-width: 767px) {
+  .qp-bar { gap: 2px 12px; padding: 4px 8px 6px 12px; justify-content: space-between; }
+  .qp-stand { flex: 1 1 0; }
+  .qp-acts { flex: 1 1 100%; margin: 0; }
+  .qp-acts .btn { flex: 1 1 auto; min-width: 0; padding: 0 6px; white-space: normal; line-height: 1.15; }
+  .qp-g > header, .qp-q, .qp-hand { padding-left: 14px; padding-right: 14px; }
+}
+@media (pointer: coarse) { .qp textarea.tx { font-size: 16px; } }

@@ -104,6 +104,16 @@ fn record_word(args: &Args, cx: &mut Cx, w: &WordIn) -> R<()> {
         let row = |(id, line): &(String, String)| json!({"id": id, "what": line});
         value["closed"] = done.closed.iter().map(row).collect();
     }
+    if !done.left.is_empty() {
+        let row = |(id, word): &(String, String)| json!({"id": id, "word": word});
+        value["left"] = done.left.iter().map(row).collect();
+    }
+    if !done.uncounted.is_empty() {
+        value["uncounted"] = json!(done.uncounted);
+    }
+    if !done.handed.is_empty() {
+        value["handed"] = json!(done.handed);
+    }
     if !done.without_text.is_empty() {
         value["without_text"] = json!(done.without_text);
     }
@@ -390,19 +400,28 @@ fn list_decisions(args: &Args, cx: &mut Cx) -> R<()> {
         true => None,
         false => listing::note(args, cx, &st, listing::Prints::Words).line,
     };
-    let row = |key: &str, e: &crate::flowcmd::pagedata::Entry| {
-        let line = t(key, &[("id", &e.id), ("what", &e.sentence)]);
-        if e.id.starts_with(own::PREFIX) {
-            line
-        } else {
-            crate::reader::mark(&p, &line)
-        }
-    };
     let part = |e: &crate::flowcmd::pagedata::Entry, name: &str| {
         let found = e.parts.iter().find(|(n, _)| n == name);
         found.map(|(_, text)| text.clone())
     };
-    let json_row = |e: &crate::flowcmd::pagedata::Entry| json!({"id": e.id, "what": e.sentence, "sealed": !e.id.starts_with(own::PREFIX), "was": part(e, "was"), "now": part(e, "now")});
+    // A decision stands with its reason.
+    let why = |e: &crate::flowcmd::pagedata::Entry| {
+        let why = part(e, "why").filter(|w| e.kind == "decision" && !w.trim().is_empty());
+        why.map(|w| t("reader.decision.why", &[("why", &w)]))
+    };
+    let row = |key: &str, e: &crate::flowcmd::pagedata::Entry| {
+        let line = t(key, &[("id", &e.id), ("what", &e.sentence)]);
+        let line = match e.id.starts_with(own::PREFIX) {
+            true => line,
+            false => crate::reader::mark(&p, &line),
+        };
+        [Some(line), why(e)]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let json_row = |e: &crate::flowcmd::pagedata::Entry| json!({"id": e.id, "what": e.sentence, "sealed": !e.id.starts_with(own::PREFIX), "was": part(e, "was"), "now": part(e, "now"), "why": part(e, "why"), "who": part(e, "who")});
     let read = own::read(&p);
     let value = json!({
         "checked": crate::reader::holds_key(&p),
