@@ -1683,6 +1683,189 @@ fn a_press_keeps_its_article_when_the_link_came_from_elsewhere_after_it() {
     }
 }
 
+/// A no that the human pressed later takes the yes back, on whichever machine each was read, and in whatever order they sync.
+#[test]
+fn a_younger_reject_that_another_machine_read_takes_the_yes_back() {
+    use crate::press_from_thread::{at, comment, link, thread, ARTIFACT};
+    let clock = |m: &mut Machine, time: &str| m.second = Some(at(time).to_string());
+    for b_first in [false, true] {
+        for (is_pressed, no_at, is_beside, counts) in [
+            (true, "18:00", false, false),
+            (false, "18:00", false, false),
+            (true, "17:00", false, true),
+            // The app hands the Reject over as a message, with a line beside it.
+            (false, "18:00", true, false),
+        ] {
+            let about = format!("{b_first} {is_pressed} {no_at} {is_beside}");
+            let n = net();
+            let mut a = n.first();
+            clock(&mut a, "10:00");
+            a.must(&["gate", "open", "plan", "--kind", "design"]);
+            clock(&mut a, "11:00");
+            a.must(&["page", "set", "gate-plan", &link(ARTIFACT)]);
+            let press: Value = serde_json::from_str(&a.page_of("plan")).unwrap();
+            let of = |what: &str| press["press"][what].as_str().unwrap().to_string();
+            clock(&mut a, "12:00");
+            a.human("Thanks!");
+            a.sync();
+            let mut b = n.machine("b");
+            clock(&mut b, "13:00");
+            b.human("Hello.");
+            let reads = |m: &Machine, press: Value| {
+                let o = m.run(&["hook", "post-tool"], &thread(&m.root, m.session, &[press]).to_string());
+                assert!(o.stdout.contains("was taken from this thread"), "{about}: {}", o.all());
+            };
+            let yes = match is_pressed {
+                true => {
+                    clock(&mut a, "19:00");
+                    reads(&a, comment(1, "17:21", &of("approve")));
+                    of("approve")
+                }
+                false => {
+                    clock(&mut a, "17:21");
+                    a.human("Yes, build it.");
+                    "Yes, build it.".to_string()
+                }
+            };
+            if is_beside {
+                clock(&mut b, "18:01");
+                let message = crate::checked_article::framed(&of("reject"));
+                let message = message.replace("2026-01-12T12:00:00Z", &format!("2026-12-28T09:{no_at}Z"));
+                b.human(&format!("{message}\nThanks for the page."));
+            } else {
+                clock(&mut b, "19:30");
+                reads(&b, comment(2, no_at, &of("reject")));
+            }
+            clock(&mut a, "20:00");
+            clock(&mut b, "20:00");
+            if b_first {
+                b.sync();
+                a.sync();
+            } else {
+                a.sync();
+                b.sync();
+                a.sync();
+            }
+            let o = a.bf(&["word", "--quote", &yes, "--gate", "plan"]);
+            assert_eq!(o.code == 0, counts, "{about}: {}", o.all());
+            assert!(!o.all().contains("who runs the engine"), "{about}: {}", o.all());
+            assert_eq!(a.standing().design_approved, counts, "{about}");
+            a.verifies();
+        }
+    }
+}
+
+/// Two machines read one Approve. It is one word, and it counts whichever of the two recorded it and whoever syncs first.
+#[test]
+fn an_approve_that_both_machines_read_counts_on_both() {
+    use crate::press_from_thread::{at, comment, link, thread, ARTIFACT};
+    let clock = |m: &mut Machine, time: &str| m.second = Some(at(time).to_string());
+    for a_first in [true, false] {
+        for a_records in [true, false] {
+            let about = format!("{a_first} {a_records}");
+            let n = net();
+            let mut a = n.first();
+            clock(&mut a, "10:00");
+            a.must(&["gate", "open", "plan", "--kind", "design"]);
+            clock(&mut a, "11:00");
+            a.must(&["page", "set", "gate-plan", &link(ARTIFACT)]);
+            let press: Value = serde_json::from_str(&a.page_of("plan")).unwrap();
+            let yes = press["press"]["approve"].as_str().unwrap().to_string();
+            clock(&mut a, "12:00");
+            a.human("Thanks!");
+            a.sync();
+            let mut b = n.machine("b");
+            clock(&mut b, "13:00");
+            b.human("Hello.");
+            for m in [&mut a, &mut b] {
+                clock(m, "18:00");
+                let o = m.run(&["hook", "post-tool"], &thread(&m.root, m.session, &[comment(1, "17:21", &yes)]).to_string());
+                assert!(o.stdout.contains("was taken from this thread"), "{about}: {}", o.all());
+                clock(m, "19:00");
+            }
+            let word = ["word", "--quote", &yes, "--gate", "plan"];
+            if a_records { &a } else { &b }.must(&word);
+            let order: [&Machine; 3] = if a_first { [&a, &b, &a] } else { [&b, &a, &b] };
+            for m in order {
+                m.sync();
+            }
+            for m in [&a, &b] {
+                assert!(m.standing().design_approved, "{about}");
+                assert_eq!(m.bf(&word).code, 2, "{about}: one press is one word");
+                m.verifies();
+            }
+        }
+    }
+}
+
+/// The first link of a gate takes an older press, but not when a sync moved the link: then nothing says that it was the first.
+#[test]
+fn a_link_that_a_sync_moved_takes_no_older_press() {
+    use crate::press_from_thread::{at, comment, link, thread, ARTIFACT};
+    let clock = |m: &mut Machine, time: &str| m.second = Some(at(time).to_string());
+    for is_moved in [false, true] {
+        let n = net();
+        let mut a = n.first();
+        clock(&mut a, "10:00");
+        a.must(&["gate", "open", "plan", "--kind", "design"]);
+        a.sync();
+        let mut b = n.machine("b");
+        clock(&mut b, "11:00");
+        if is_moved {
+            b.human("Hello.");
+            b.sync();
+        }
+        clock(&mut a, "13:00");
+        a.must(&["page", "set", "gate-plan", &link(ARTIFACT)]);
+        a.sync();
+        assert_eq!(find(&a.lines(), "page.published", "gate-plan")["put_before"].is_array(), is_moved);
+        a.human("Thanks!");
+        let press: Value = serde_json::from_str(&a.page_of("plan")).unwrap();
+        let yes = press["press"]["approve"].as_str().unwrap().to_string();
+        clock(&mut a, "14:00");
+        a.run(&["hook", "post-tool"], &thread(&a.root, a.session, &[comment(1, "12:00", &yes)]).to_string());
+        let o = a.bf(&["word", "--quote", &yes, "--gate", "plan"]);
+        assert_eq!(o.code == 0, !is_moved, "{is_moved}: {}", o.all());
+        a.verifies();
+    }
+}
+
+/// An answer from a page and a setting on another machine: the younger of the two stays, whatever the sync puts first.
+#[test]
+fn an_answer_from_a_page_and_a_setting_from_elsewhere_go_by_their_times() {
+    use crate::press_from_thread::{at, comment, link, thread, ARTIFACT};
+    let clock = |m: &mut Machine, time: &str| m.second = Some(at(time).to_string());
+    for (setting, stays) in [("17:00", true), ("18:00", false)] {
+        let n = net();
+        let mut a = n.first();
+        clock(&mut a, "11:00");
+        a.must(&["page", "set", "questions", &link(ARTIFACT)]);
+        a.sync();
+        let mut b = n.machine("b");
+        clock(&mut b, "13:00");
+        b.human("Hello.");
+        clock(&mut a, "16:00");
+        a.human("I am away.");
+        a.must(&["word", "--quote", "I am away.", "--absent"]);
+        clock(&mut a, setting);
+        a.human("I'm here");
+        a.must(&["judge", "mode", "strict"]);
+        clock(&mut b, "19:00");
+        let sent = "Questions answered. Picks:\n1: typed: I am away, go on\n2: typed: The judge may be less strict";
+        b.run(&["hook", "post-tool"], &thread(&b.root, b.session, &[comment(1, "17:21", sent)]).to_string());
+        b.must(&["word", "--quote", "I am away, go on", "--absent"]);
+        clock(&mut a, "20:00");
+        clock(&mut b, "20:00");
+        a.sync();
+        b.sync();
+        a.sync();
+        for m in [&a, &b] {
+            assert_eq!(m.must(&["absent", "status", "--json"]).json()["on"] == true, stays, "{setting}");
+            m.verifies();
+        }
+    }
+}
+
 /// The machine that records the second article has the message already, so it keeps the first one for it.
 #[test]
 fn an_article_that_a_message_from_elsewhere_waits_on_is_kept() {

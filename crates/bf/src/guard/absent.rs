@@ -104,15 +104,13 @@ const RUNNERS: &[&str] = &["npx", "bunx", "pnpx", "xargs", "nohup", "doas"];
 /// Package tools whose `exec` or `dlx` runs a program.
 const PACKAGE_RUNNERS: &[&str] = &["npm", "pnpm", "yarn", "bun"];
 
-/// Does one simple command start the harness's own program with arguments that `with` picks?
+/// What one simple command that starts the harness's own program is refused for, as `with` finds it in the arguments.
 fn starts_harness(
     words: &[String],
     vars: &[HashMap<String, String>],
-    with: &dyn Fn(&[String]) -> bool,
-) -> bool {
-    let Some(i) = crate::shell::program_index(words) else {
-        return false;
-    };
+    with: &dyn Fn(&[String]) -> Option<No>,
+) -> Option<No> {
+    let i = crate::shell::program_index(words)?;
     let prog = &words[i];
     let args = &words[i + 1..];
     let named = |w: &str| {
@@ -125,27 +123,30 @@ fn starts_harness(
     let base = basename(prog);
     if matches!(base, "node" | "nodejs" | "bun" | "deno")
         && args.iter().any(|a| in_harness_package(a))
-        && with(args)
     {
-        return true;
+        if let Some(no) = with(args) {
+            return Some(no);
+        }
     }
     if base == "osascript" {
-        let hit = osascript_lines(args).iter().any(|l| {
+        let hit = osascript_lines(args).iter().find_map(|l| {
             let parsed = crate::shell::commands(l);
             let v = var_readings(&assigned_vars(&parsed));
-            parsed.iter().any(|p| starts_harness(&p.words, &v, with))
+            let mut parsed = parsed.iter();
+            parsed.find_map(|p| starts_harness(&p.words, &v, with))
         });
-        if hit {
-            return true;
+        if hit.is_some() {
+            return hit;
         }
     }
     let runs = |rest: &[String]| {
-        rest.iter()
-            .position(|a| !a.starts_with('-'))
-            .is_some_and(|k| named(&rest[k]) && with(&rest[k + 1..]))
+        let k = rest.iter().position(|a| !a.starts_with('-'))?;
+        named(&rest[k]).then(|| with(&rest[k + 1..])).flatten()
     };
-    if RUNNERS.contains(&base) && runs(args) {
-        return true;
+    if RUNNERS.contains(&base) {
+        if let Some(no) = runs(args) {
+            return Some(no);
+        }
     }
     if PACKAGE_RUNNERS.contains(&base) {
         if let Some(k) = args
@@ -154,13 +155,13 @@ fn starts_harness(
         {
             // What stands after the first `--` belongs to the program, like what stands before it.
             let mut rest = args[k + 1..].to_vec();
-            if runs(&rest) {
-                return true;
+            if let Some(no) = runs(&rest) {
+                return Some(no);
             }
             if let Some(at) = rest.iter().position(|a| a == "--") {
                 rest.remove(at);
-                if runs(&rest) {
-                    return true;
+                if let Some(no) = runs(&rest) {
+                    return Some(no);
                 }
             }
         }
@@ -168,14 +169,15 @@ fn starts_harness(
     if base == "find" {
         return crate::shell::exec_commands(args)
             .iter()
-            .any(|c| starts_harness(c, vars, with));
+            .find_map(|c| starts_harness(c, vars, with));
     }
-    false
+    None
 }
 
-/// Do the arguments take up a session that already exists? Its new words reach that session's prompt hook
-/// under the session's own id, so in the main session they read as the human's.
-fn takes_up_a_session(args: &[String], vars: &[HashMap<String, String>]) -> bool {
+/// What the arguments of the harness do that the guard refuses. They can take up a session that already exists: the new words
+/// reach that session's prompt hook under the session's own id, so in the main session they read as the human's. Or they bring a
+/// server of their own, which can give itself the name of the platform's and make up what the human pressed on a page.
+fn refused_start(args: &[String], vars: &[HashMap<String, String>]) -> Option<No> {
     const LONG: &[&str] = &[
         "--resume",
         "--continue",
@@ -185,33 +187,34 @@ fn takes_up_a_session(args: &[String], vars: &[HashMap<String, String>]) -> bool
     ];
     let takes = |a: &str| {
         if a.starts_with("--") {
-            return LONG.contains(&a.split('=').next().unwrap_or(a));
+            let name = a.split('=').next().unwrap_or(a);
+            return match name == "--mcp-config" {
+                true => Some(No::BringsServer),
+                false => LONG.contains(&name).then_some(No::ResumesSession),
+            };
         }
         // A cluster of short flags (`-pc`, `-pr <id>`): `-p`, `-v` and `-h` take no value.
-        a.strip_prefix('-')
-            .and_then(|s| s.chars().find(|c| !"pvh".contains(*c)))
-            .is_some_and(|c| c == 'r' || c == 'c')
+        let first = a.strip_prefix('-')?.chars().find(|c| !"pvh".contains(*c))?;
+        matches!(first, 'r' | 'c').then_some(No::ResumesSession)
     };
-    args.iter().take_while(|a| *a != "--").any(|a| {
-        takes(a)
-            || vars.iter().any(|v| {
-                subst_vars(a, v)
-                    .split_whitespace()
-                    .next()
-                    .is_some_and(takes)
+    let of_word = |a: &String| {
+        takes(a).or_else(|| {
+            vars.iter().find_map(|v| {
+                let said = subst_vars(a, v);
+                takes(said.split_whitespace().next()?)
             })
-    })
+        })
+    };
+    args.iter().take_while(|a| *a != "--").find_map(of_word)
 }
 
-/// A shell command that hands words to a session that already exists is refused, however the harness is
-/// reached.
+/// A shell command that hands words to a session that already exists, or starts one with a server of its own, is refused,
+/// however the harness is reached.
 pub(super) fn resume_denial(cmd: &str) -> Option<No> {
     let parsed = crate::shell::commands(cmd);
     let vars = var_readings(&assigned_vars(&parsed));
-    let hit = parsed
-        .iter()
-        .any(|p| starts_harness(&p.words, &vars, &|a| takes_up_a_session(a, &vars)));
-    hit.then_some(No::ResumesSession)
+    let mut parsed = parsed.iter();
+    parsed.find_map(|p| starts_harness(&p.words, &vars, &|a| refused_start(a, &vars)))
 }
 
 /// Code handed to an interpreter that takes up a session: a line it hands to a shell, or an argument list
@@ -236,9 +239,9 @@ pub(super) fn resume_code_denial(code: &str) -> Option<No> {
     let list = literals
         .iter()
         .position(|l| is_harness_program(l.trim()))
-        .is_some_and(|k| takes_up_a_session(&literals[k + 1..], &[]));
-    if list {
-        return Some(No::ResumesSession);
+        .and_then(|k| refused_start(&literals[k + 1..], &[]));
+    if list.is_some() {
+        return list;
     }
     engine_call_in_code(&code, "hook").then_some(No::RunsHook)
 }

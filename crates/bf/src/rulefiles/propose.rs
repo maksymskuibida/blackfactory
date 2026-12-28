@@ -5,12 +5,13 @@ use super::quick::{self, Quick};
 use super::rule::{carried_of, is_done, same, stands_for, step_of, Carried, Step};
 use super::watch::{is_raw, stands_for_other, Watch};
 use super::{accepted_line, sha_of};
+use crate::base::shipped::shipped_hash;
 use crate::context::record::append_many_at;
 use crate::events::{Place, RULEFILE_ACCEPTED, RULEFILE_PROPOSED};
 use crate::facts::own_lines as own;
 use crate::refusal::R;
 pub use crate::state::rulefiles::first::{first_items, first_texts, state, states};
-use crate::state::rulefiles::first::{in_harness, installed};
+use crate::state::rulefiles::first::{in_harness, installed, is_the_products};
 use crate::store::Project;
 use crate::util;
 use serde::{Deserialize, Serialize};
@@ -90,7 +91,17 @@ fn due_file(p: &Project) -> PathBuf {
 
 /// Every difference between the rule files and their accepted texts. None before the first sight. A file that is no
 /// text and never had a line is not watched.
+///
+/// An update of the harness is none: it waits for nobody. A machine without the key cannot write that down, so there the
+/// file is only left alone.
 pub fn changes(w: &Watch, q: &Quick) -> Vec<Change> {
+    let mut all = differences(w, q);
+    all.retain(|c| !is_update(w, q, c));
+    all
+}
+
+/// Every difference, with the updates of the harness.
+fn differences(w: &Watch, q: &Quick) -> Vec<Change> {
     if !q.begun() {
         return Vec::new();
     }
@@ -117,17 +128,24 @@ pub fn other_form(w: &Watch, c: &Change) -> bool {
     stands_for_other(c.new.as_deref()) || w.linked_above(&c.path).is_some()
 }
 
-/// The lines for the files that the installer brought up to date: the text is the one this engine ships for the
-/// path, the installer's list says that it wrote it, and the accepted text before it was a shipped one too, or the
-/// path is a new one.
+/// Whether the installer brought the file up to date: the text is the one this engine ships for the path, the
+/// installer's list says that it wrote it, and the accepted text before it was a shipped one too, or the path is a new
+/// one. How a text of an earlier release came to be accepted makes no difference.
+fn is_update(w: &Watch, q: &Quick, c: &Change) -> bool {
+    let products = |text: &String| is_the_products(&w.prefix, &c.path, text);
+    let before = q
+        .files
+        .get(&c.path)
+        .is_none_or(|h| h.from == "engine" || h.text.as_ref().is_some_and(products));
+    let shipped = in_harness(w, &c.path).and_then(shipped_hash);
+    before && shipped.is_some_and(|h| h == c.new_sha()) && installed(w, &c.path)
+}
+
+/// The lines for the files that the installer brought up to date.
 fn updated_items(w: &Watch, q: &Quick) -> Vec<(String, Value)> {
-    changes(w, q)
+    differences(w, q)
         .into_iter()
-        .filter(|c| q.files.get(&c.path).is_none_or(|h| h.from == "engine"))
-        .filter(|c| {
-            let shipped = in_harness(w, &c.path).and_then(crate::cli::harness_cmd::shipped_hash);
-            shipped.is_some_and(|h| h == c.new_sha()) && installed(w, &c.path)
-        })
+        .filter(|c| is_update(w, q, c))
         .map(|c| {
             let line = accepted_line(&c.path, c.new.as_deref(), "engine");
             (RULEFILE_ACCEPTED.to_string(), line)

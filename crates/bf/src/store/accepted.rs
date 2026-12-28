@@ -13,8 +13,10 @@ use std::path::{Path, PathBuf};
 pub(crate) const FILE: &str = "rulefiles.json";
 /// Beside the copy, one small number: how often an accepted text changed on this machine.
 pub(crate) const VERSION_FILE: &str = "rulefiles.version";
+/// In `project.init`: the policy files that the command wrote itself, by name, each with the hash of its text.
+pub(crate) const INIT_WROTE: &str = "wrote";
 /// The format of the copy. A copy of another format is made again.
-pub(crate) const FORMAT: u64 = 13;
+pub(crate) const FORMAT: u64 = 14;
 
 /// What stands for the text of a file that is none, or is too large: this, and the hash of its bytes. No text holds a
 /// NUL byte, so nothing else reads like it.

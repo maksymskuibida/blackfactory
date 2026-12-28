@@ -12,10 +12,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const DESIGN: &str = "# Design\n\n- N-1 | promise | The page loads in a second.\n- N-2 | promise | It prints on one sheet.\n";
-const ARTICLE: &str = "<title>A fast page</title><h1>It is there at once</h1><p data-point=\"speed\" data-promise=\"N-1\">You do not wait.</p>\
+pub const DESIGN: &str = "# Design\n\n- N-1 | promise | The page loads in a second.\n- N-2 | promise | It prints on one sheet.\n";
+pub const ARTICLE: &str = "<title>A fast page</title><h1>It is there at once</h1><p data-point=\"speed\" data-promise=\"N-1\">You do not wait.</p>\
     <p data-point=\"paper\" data-promise=\"N-2\">One sheet is enough.</p><div data-kit=\"everything\"></div>";
-const BUTTONS: &str = "<div data-kit=\"gate\"></div>";
+pub const BUTTONS: &str = "<div data-kit=\"gate\"></div>";
 const URL: &str = "https://example.com/pages/article";
 
 fn records(fx: &Fx, text: &str) {
@@ -42,7 +42,7 @@ fn build(fx: &Fx, html: &str, flags: &[&str]) -> (bool, String) {
     (o.status.success(), String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).to_string())
 }
 
-fn built(fx: &Fx, html: &str, flags: &[&str]) {
+pub fn built(fx: &Fx, html: &str, flags: &[&str]) {
     let (ok, said) = build(fx, html, flags);
     assert!(ok, "{said}");
 }
@@ -50,7 +50,7 @@ fn built(fx: &Fx, html: &str, flags: &[&str]) {
 const SET: [&str; 6] = ["page", "set", "gate-plan", URL, "--built", "out/fast"];
 
 /// The two sentences that the built page sends.
-fn buttons(fx: &Fx) -> (String, String) {
+pub fn buttons(fx: &Fx) -> (String, String) {
     let html = fs::read_to_string(fx.root.join("out/fast/index.html")).unwrap();
     let from = html.split_once("id=\"kit-data\">").unwrap().1;
     let kit: Value = serde_json::from_str(from.split_once("</script>").unwrap().0).unwrap();

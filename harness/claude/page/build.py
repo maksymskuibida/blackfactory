@@ -714,6 +714,41 @@ def item_hash(o):
     return hashlib.sha256(json.dumps(c, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()[:12]
 
 
+# ---------------------------------------------------------------- the questions of a design
+# The section of the data file that holds what a yes closes, as the engine names it. The sections before it are the engine's own too.
+OPEN_LIST = 'Open list'
+CONTRADICTION = 'contradiction'
+# The parts of an item that say how it was settled.
+SETTLED = ('answer', 'picked')
+
+
+def stands_of(data):
+    """How each question and each contradiction of the data stands, by its id: `asks` for a question, `answer` with the words that settled it, and `open` while it
+    has none. A question is an item of the kind question or one with options, but no promise and nothing of the engine's own sections, such as the open list. A
+    contradiction of a run that was moved stands in those too: the engine writes its proposal beside it and says that a yes takes it, so it is `taken` and not open.
+    One that a record holds is open. What the engine folds away is settled: an answered contradiction, or one that the later text decides."""
+    out, names = {}, [s['name'] for s in data['sections']]
+    own = names.index(OPEN_LIST) + 1 if OPEN_LIST in names else 0
+    for at, s in enumerate(data['sections']):
+        for it in (it for g in s['groups'] for it in g['items']):
+            kind = it['kind'].lower()
+            asks = at >= own and bool(it.get('options') or kind == 'question')
+            if it.get('approve') or not (asks or (kind == CONTRADICTION and at != own - 1)):
+                continue
+            answer = next((f['value'] for f in it.get('facts', []) if f['k'].lower() in SETTLED), '')
+            out[it['id']] = {**({'asks': True} if asks else {}), **({'answer': answer} if answer else {} if s.get('folded') else {'taken': True} if kind == CONTRADICTION and at < own else {'open': True})}
+    return out
+
+
+def open_ones(data, stands):
+    """The open questions and undecided contradictions, each with the start of its words."""
+    items = {it['id']: it for s in data['sections'] for g in s['groups'] for it in g['items']}
+    return [f'{i} "{one_line(items[i]["text"])[:70]}"' for i, x in stands.items() if x.get('open')]
+
+
+ASK_FIRST = 'Ask first, on a question page or in the question box, change the design by the answer, and open the gate again. An item that was answered says so in the part "answer:", or "picked:" for a contradiction.'
+
+
 # ---------------------------------------------------------------- versions
 PARTS = ('kind', 'text', 'facts', 'quote', 'more', 'problem', 'options', 'undo', 'state', 'code')
 
@@ -1208,6 +1243,7 @@ def build(argv):
     data = shape(d, src.parent, words)
     if press:
         data['press'] = press
+    data['stands'] = stands_of(data)
     ids = glossary_of(d.get('glossary'))
     name = data['key'] = name_of(d, opt, data['title'])
     out = Path(opt.get('out') or 'out').resolve() / name
@@ -1241,6 +1277,9 @@ def build(argv):
         print(f'against version {hist["versions"][-2]["version"]}: new {len(now["new"])} {now["new"][:12]} · changed {len(now["changed"])} {now["changed"][:12]} · '
               f'removed {len(now["removed"])} {[r["id"] for r in now["removed"]][:12]}')
     warn_wording(data)
+    waits = open_ones(data, data['stands']) if press and not press['gate'].startswith('final gate') else []
+    if waits:
+        print(f'note: the page of a gate holds no open question, and this one has {len(waits)}: {"; ".join(waits)}. The page takes no answer to them and says so. {ASK_FIRST}')
     print(f'page: {out / "index.html"}')
     if press:
         print('publish it with the capabilities {"db": {}, "comments": {}}: without them no mark is stored and Approve and Reject cannot send')

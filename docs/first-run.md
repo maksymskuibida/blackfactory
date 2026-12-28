@@ -49,7 +49,7 @@ The exact steps for trying Black Factory on a project of your own for the first 
    ```
    A code repository outside the workspace works too (`bf repo add app ../app`).
 
-   The installer lists what it created. It adds the hooks and the permission rules to `.claude/settings.json`, sets the status line (`bf progress`) when the project has none, keeps a `.bak` copy of anything it changed or took out and warns when git would take such copies into a commit, touches nothing outside the folder it is given and can be run again safely.
+   The installer lists what it created. It adds the hooks and the permission rules to `.claude/settings.json`, sets the status line (`bf progress`) when the project has none, leaves a file that you changed by hand and shows the difference, keeps a `.bak` copy of the settings and of a file that you let it replace, and warns when git would take such copies into a commit, touches nothing outside the folder it is given and can be run again safely.
 4. Restart Claude Code if it was already open in that folder, so it reads the new settings.
 
 ## Run it
@@ -58,7 +58,7 @@ The exact steps for trying Black Factory on a project of your own for the first 
 2. Describe what you want in one message: the problem, who it is for, how you will know it works.
 3. The main session asks only what it cannot settle itself, works the design out in its own order and gives you a **design page**: an article about the design that the page tool checked, which holds every promise word for word, or the gate page that the engine's data makes. Read it. When the article links a gate page and says that your yes covers that one, it does. Pages are published through the Claude app's artifact feature. Without it, the session asks and describes in chat. On the gate page read items are hidden as you mark them, and "Show" in the bar brings them back. Add notes where you like. Marks and notes are only notes for the session, never your approval.
 4. Reply in chat in your own words. "Yes, build it" approves the design. "Change the second item to ..." asks for a new version, and so does "Yes, but change the second item": a yes that comes with a change approves nothing yet. Changed items come back as unread, and the new page needs a new yes. A question approves nothing.
-5. After your word, the main session or a conductor builds. It may show you working pieces on the way. It asks you only for what it cannot decide, one question at a time, or many together on one page.
+5. After your word, the main session or a conductor builds. It may show you working pieces on the way. It asks you only for what it cannot decide, one question at a time, or many together on a question page.
 6. At the end someone who did not build it verifies the result against the promises. You get a **result page**: what was built, the proof for each promise, who verified, what was decided without you, and what the work left on your disk with its size. Say your final word there.
 
 ## Come back later

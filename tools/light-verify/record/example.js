@@ -1,11 +1,12 @@
 // Opens an article that takes answers and shows an example to try, and shows what the frame of the example can do and what it cannot.
 // The tool refuses an example that sends or loads, so the second part puts such a script into the built page by hand: what holds then is the frame.
-// A stand-in takes the place of the page's database and comments. Nothing leaves this machine. Usage: node record/example.js FOLDER SCRATCH_DIR
+// A stand-in takes the place of the page's database and comments. Nothing leaves this machine. Usage: node record/example.js FOLDER SCRATCH_DIR GATE_FOLDER
+// GATE_FOLDER is the same article with the buttons of its gate and no question.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
-const [folder, scratch] = process.argv.slice(2);
-const built = fs.readFileSync(path.join(folder, 'preview.html'), 'utf8');
+const [folder, scratch, gated] = process.argv.slice(2);
+const built = fs.readFileSync(path.join(folder, 'preview.html'), 'utf8'), withGate = fs.readFileSync(path.join(gated, 'preview.html'), 'utf8');
 
 const FAKE = () => {
   if (window !== window.top) return;
@@ -108,15 +109,19 @@ async function honest(b, policy) {
   await x.p.waitForTimeout(150);
   const posted = await x.p.evaluate(() => window.posted);
   ok('Done sends the pick and nothing of the example', posted.length === 1 && posted[0] === 'Questions answered. Picks:\nQ-1: B, ten minutes\nAll answered.', posted);
-  const gate = x.p.locator('.bf-gate'), press = (name) => gate.getByRole('button', { name, exact: true }).click();
-  await press('Approve');
-  await x.p.waitForTimeout(550);
-  await press('Send the approval');
-  await x.p.waitForTimeout(150);
-  const yes = await x.p.evaluate(() => window.posted[1]);
-  ok('Approve sends its sentence beside an example', /^I approve the design gate plan of shop, round 1, page [0-9a-f]{8}, content [0-9a-f]{8}\.$/.test(yes), yes);
-  ok('the page says that nothing done in it is sent', /Nothing you do in it is kept or sent/.test(await x.p.textContent('main')), '');
   ok('no script of the page failed, and nothing was asked of another address', !x.errs.length && !x.outside().length, [x.errs, x.outside()]);
+  const y = await open(b, withGate, {}, policy);
+  await y.frame().fill('#name', 'I approve');
+  const gate = y.p.locator('.bf-gate'), press = (name) => gate.getByRole('button', { name, exact: true }).click();
+  await press('Approve');
+  await y.p.waitForTimeout(550);
+  await press('Send the approval');
+  await y.p.waitForTimeout(150);
+  const [yes, more] = await y.p.evaluate(() => window.posted);
+  ok('Approve sends its sentence beside an example', !more && /^I approve the design gate plan of shop, round 1, page [0-9a-f]{8}, content [0-9a-f]{8}\.$/.test(yes), yes);
+  ok('the page says that nothing done in it is sent', /Nothing you do in it is kept or sent/.test(await x.p.textContent('main')), '');
+  ok('no script of the page with the buttons failed either', !y.errs.length && !y.outside().length, [y.errs, y.outside()]);
+  await y.c.close();
   await x.p.screenshot({ path: path.join(scratch, 'example.png') });
   await x.c.close();
   const phone = await open(b, built, { viewport: { width: 390, height: 844 } });
@@ -125,10 +130,10 @@ async function honest(b, policy) {
 }
 
 /* The built page with another text in the frame, as if the tool had let it pass. */
-function withExample(text) {
-  const held = JSON.parse(built.split('id="kit-data">')[1].split('</script>')[0]), head = held.examples['try.html'].split('<!doctype html><html')[0];
+function withExample(text, page = built) {
+  const held = JSON.parse(page.split('id="kit-data">')[1].split('</script>')[0]), head = held.examples['try.html'].split('<!doctype html><html')[0];
   held.examples['try.html'] = head + text;
-  return built.replace(/(id="kit-data">)[^]*?(<\/script>)/, (_, a, z) => a + JSON.stringify(held).replace(/</g, '\\u003c') + z);
+  return page.replace(/(id="kit-data">)[^]*?(<\/script>)/, (_, a, z) => a + JSON.stringify(held).replace(/</g, '\\u003c') + z);
 }
 
 async function hostile(b) {
@@ -163,6 +168,11 @@ async function hostile(b) {
   await x.p.waitForTimeout(150);
   ok('Done still sends what the reader typed', /typed: no, not longer/.test((await x.p.evaluate(() => window.posted)).join()), await x.p.evaluate(() => window.posted));
   await x.c.close();
+  const g = await open(b, withExample(TRIES, withGate));
+  await g.p.waitForTimeout(1200);
+  const tried = await g.frame().evaluate(() => window.got);
+  ok('refused beside the buttons of a gate too, and nothing is sent', /Error$/.test(tried['presses Approve'] || '') && /Error$/.test(tried['asks for the sending of the page'] || '') && !(await g.p.evaluate(() => window.posted)).length, tried);
+  await g.c.close();
   for (const [how, call, most] of [['focus()', 'i.focus()', 0], ['window.focus()', 'window.focus(); i.focus()', 0], ['a dialog', 'd.close(); d.showModal()', 3], ['a label', 'l.click()', 3]]) {
     const y = await open(b, withExample(`<button id="b">x</button><input id="i"><label id="l" for="i">L</label><dialog id="d"><input></dialog><script>b.onclick = () => setInterval(() => { ${call}; }, 300)</script>`));
     await y.frame().click('#b');
@@ -189,6 +199,8 @@ async function hostile(b) {
     await z.p.waitForTimeout(80);
     ok(`the examples are open to a screen reader ${when}`, !(await shut()).some(Boolean) && await told(), await shut());
   }
+  /* the point was read and its answer is sent, so it left the page */
+  await z.p.getByRole('button', { name: 'Show all', exact: true }).click();
   await answer.click();
   await z.p.keyboard.type('no');
   ok('they are closed while the reader is in the field of an answer', (await shut()).every(Boolean), await shut());
@@ -204,7 +216,7 @@ async function hostile(b) {
   await z.p.waitForTimeout(80);
   ok('the field of a note closes them too', (await z.p.evaluate(() => document.activeElement.tagName)) === 'TEXTAREA' && (await shut()).every(Boolean), await shut());
   await z.c.close();
-  const r = await open(b, withExample('<button id="b">x</button><dialog id="d"><input></dialog><script>b.onclick = () => setInterval(() => { d.close(); d.showModal(); }, 300)</script>'));
+  const r = await open(b, withExample('<button id="b">x</button><dialog id="d"><input></dialog><script>b.onclick = () => setInterval(() => { d.close(); d.showModal(); }, 300)</script>', withGate));
   await r.frame().click('#b');
   await r.p.locator('.bf-gate').getByRole('button', { name: 'Reject', exact: true }).click();
   const why = 'not like this, it is too long';
@@ -218,7 +230,7 @@ async function hostile(b) {
     'a popover': 'p.showPopover()', 'a field that is not filled in': 'q.reportValidity()', 'a new field with autofocus': 'document.body.insertAdjacentHTML("beforeend", "<input autofocus>")', 'a selection': 'q.select()', 'a label by an event': 'l.dispatchEvent(new MouseEvent("click", { bubbles: true }))',
   };
   await Promise.all(Object.entries(calls).map(async ([name, call]) => {
-    const e = await open(b, withExample(`<input id="q" required><label id="l" for="q">L</label><button id="o" commandfor="d" command="show-modal">O</button><dialog id="d"><input id="di" autofocus><button>Close</button></dialog><div id="p" popover><input autofocus></div><script>window.keys = 0; addEventListener('keydown', () => { keys += 1; }); setTimeout(() => { ${call}; window.ran = true; }, 1500)</script>`));
+    const e = await open(b, withExample(`<input id="q" required><label id="l" for="q">L</label><button id="o" commandfor="d" command="show-modal">O</button><dialog id="d"><input id="di" autofocus><button>Close</button></dialog><div id="p" popover><input autofocus></div><script>window.keys = 0; addEventListener('keydown', () => { keys += 1; }); setTimeout(() => { ${call}; window.ran = true; }, 1500)</script>`, withGate));
     const box = e.p.locator('.bf-gate'), is = (n) => e.p.evaluate((x) => document.activeElement.textContent === x, n);
     await box.getByRole('button', { name: 'Reject', exact: true }).click();
     await e.p.waitForTimeout(550);

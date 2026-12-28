@@ -58,6 +58,7 @@ words/host.rs
 words/mod.rs
 words/names.rs
 words/refuses.rs
+words/thread.rs
 
 [shell]  # the reader of shell lines; no table, no file
 shell.rs
@@ -178,6 +179,7 @@ state/rulefiles/stands.rs
 state/rulefiles/step.rs
 state/rulefiles/watch.rs
 state/said.rs
+state/said_when.rs
 state/snapshot.rs
 state/way.rs
 state/who.rs
@@ -206,6 +208,7 @@ context/hook_table.rs
 context/open.rs
 context/record.rs
 context/ties.rs
+context/unguarded.rs
 context/used.rs
 events/takein.rs
 guardtable.rs
@@ -474,6 +477,7 @@ oldrun/units.rs
 [hooks]  # answers the harness
 hook/around.rs
 hook/mod.rs
+hook/pressed.rs
 hook/refuse.rs
 hook/turn_end.rs
 hook/unrecorded.rs

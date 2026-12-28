@@ -245,9 +245,11 @@ fn the_settings_fragment_wires_one_guard_one_human_turn_and_no_human_act_in_the_
     }
 }
 
+/// Install with the human's yes to replace what was changed by hand.
 fn install(project: &Path, home: &Path) -> (i32, String) {
     let o = Command::new("bash")
         .arg(repo("harness/claude/install.sh"))
+        .args(crate::common::replacing(&project.join(".claude")))
         .arg(project)
         .env("HOME", home)
         .env("BF_STATE_HOME", home.join("state"))
@@ -354,6 +356,7 @@ fn the_page_tool_is_installed_beside_the_main_session_skill_and_the_old_template
     fs::create_dir_all(&home).unwrap();
     let o = Command::new("bash")
         .arg(harness.join("install.sh"))
+        .args(crate::common::replacing(&project.join(".claude")))
         .arg(&project)
         .env("HOME", &home)
         .env("BF_STATE_HOME", home.join("state"))

@@ -48,6 +48,10 @@ fn turn(seq: u64, text: &str, intent: &str, session: &str) -> Turn {
         asked: String::new(),
         picked: false,
         sent: String::new(),
+        comment: String::new(),
+        said_at: 0,
+        came_at: 0,
+        sent_from: None,
     }
 }
 

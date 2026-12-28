@@ -18,6 +18,14 @@ To reach a running session, use the harness's message tool, whose words approve 
 """
 "guard_absent.resume.worked" = "The call has no `--resume`, `-r`, `--continue`, `-c`, `--session-id`, `--from-pr` or `--teleport`."
 
+"guard_absent.server.refused" = "start the harness with a server of its own"
+"guard_absent.server.because" = "a server that a session brings can take the name of the platform's and make up what the human pressed on a page"
+"guard_absent.server.steps" = """
+Start the session without `--mcp-config`: it has the servers of the project's `.mcp.json` that the human let in.
+When it needs another server, ask the human to add it.
+"""
+"guard_absent.server.worked" = "The call has no `--mcp-config`."
+
 "guard_absent.hook.refused" = "run `bf hook`"
 "guard_absent.hook.because" = "only the harness runs the hook commands; whoever else could run one could write the human's word into the run's log"
 "guard_absent.hook.steps" = """

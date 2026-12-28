@@ -69,6 +69,7 @@ Each one cost the human something once. Use them as advice, and drop one when th
 - A missing legal or threat record is no proof that an audit is empty. Propose a security audit when work changes a part a threat protects, adds a permission, a grant or a guard rule, or handles secrets or input from outside. Never propose a security check off. Propose to leave a legal audit out only when there is no market, no outside code and no personal data, and the human decides.
 - Start the UI/UX verification from the first built part that has screens, not the last.
 - Put the gotchas that the work states into one file for whoever writes the code knowledge.
+- Merge onto the main branch of a code repository only on the human's yes, or by the rule of the project on who reviews the code (`who-reviews.md` of the factory skill): with it a pull request merges when its checks are green, an agent who did not write it has reviewed it, it touches no path that is theirs and nothing that this file excludes, such as a weakened check, a deploy the human's answer did not name or work outside the approved design. Compare the paths by command, and cut the work so that theirs and the others do not share a pull request.
 - When the human goes away, tell the workers that are already running.
 - Propose a rule only from evidence (refusals that cost turns, findings that came back), and one rule for a family of them.
 
@@ -133,7 +134,7 @@ Sessions on several machines talk through git: write your notes on a branch of y
 Skills that hold craft knowledge from earlier work. Nobody is told to follow them: load one when you want it, or point a worker at it.
 
 - Delivery: `ways-to-build`.
-- Design: `design-idea`, `design-requirements`, `design-architecture`, `design-plan`, `design-uiux`, `design-page`, `design-consistency`, `legal-design`.
+- Design: `design-questions`, `design-idea`, `design-requirements`, `design-architecture`, `design-plan`, `design-uiux`, `design-page`, `design-consistency`, `legal-design`.
 - Review and repair: `review-design` (one file for each kind of document), `review-unit`, `fix-design`.
 - Build and verify: `build-unit`, `code-knowledge`, `verify-checks`, `verify-uiux`.
 - Audit: `threat-model`, `audit-security`, `audit-legal`.

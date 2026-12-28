@@ -6,6 +6,7 @@
 //! no log.
 
 pub mod around;
+mod pressed;
 mod refuse;
 mod turn_end;
 mod unrecorded;
@@ -93,6 +94,7 @@ fn answer(
         let said = around::wider(&dir, session, event, payload, make_cx);
         return match event {
             "prompt" => turn_start(&dir, session, payload, said, make_cx),
+            "post-tool" => with_message(said, pressed::taken(&dir, session, payload, make_cx)),
             _ => said,
         };
     }
@@ -133,7 +135,8 @@ fn answer(
     let told = |v: Option<Value>| {
         let harness = behind.as_ref().map(|folder| {
             let folder = crate::remote::shown_dir(folder);
-            t("harness.start", &[("dir", &folder)])
+            let how = t("harness.update", &[("dir", &folder)]);
+            [t("harness.start", &[("dir", &folder)]), how].join(" ")
         });
         let lines = rebuilt
             .iter()
@@ -224,6 +227,7 @@ fn turn_start(
     let lines = changed.into_iter();
     let lines = lines.chain(turn_end::waiting(&p, session)).chain(gone);
     let lines = lines.chain(unrecorded::once(&p, session, prompt, make_cx));
+    let lines = lines.chain(pressed::at_a_notice(&p, prompt, make_cx));
     lines.fold(said, |said, line| {
         Some(around::also_in_context(said, "UserPromptSubmit", &line))
     })

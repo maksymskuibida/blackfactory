@@ -24,6 +24,7 @@ use crate::refusal::{from_key, R};
 use crate::rulefiles::list as rules;
 use crate::state::flow::acts_in;
 use crate::state::fold::Turn;
+use crate::state::said_when::is_newer_no;
 use crate::statecache::Cx;
 use crate::strings::t;
 use crate::words::host::recorded_text_is_host;
@@ -46,6 +47,9 @@ pub(super) fn refuse_older_yes(
     }
     let gate = w.gate.as_ref().map(|(gate, _)| gate);
     let human = cx.project().policy.human.clone();
+    let turns = &cx.state()?.turns;
+    let yes_at = turns.iter().find(|x| x.seq == yes.turn);
+    let yes_at = yes_at.map_or(0, |x| x.said_at);
     let recorded = gate
         .map(|gate| recorded_no(cx, gate, yes.turn))
         .transpose()?;
@@ -84,7 +88,14 @@ pub(super) fn refuse_older_yes(
             None => short(&no.text),
         },
     };
+    // A press can be older than the yes and came after it. Then nobody took back a yes, and it is asked for once more. A typed
+    // message has its second counted up, so one second apart says nothing.
+    let is_unsure = no.is_from_page() && no.new_lines().is_empty() && no.said_at + 1 < yes_at;
     Err(match gate {
+        Some(gate) if is_unsure => from_key(
+            "flowcmd.press.read_after_yes",
+            &[("name", gate), ("words", &words)],
+        ),
         Some(gate) => from_key(
             "flowcmd.word.taken_back",
             &[("name", gate), ("words", &words)],
@@ -185,9 +196,14 @@ fn as_a_no(gate: &str, message: &str) -> WordIn {
 fn recorded_no(cx: &mut Cx, gate: &str, yes: u64) -> R<Option<Turn>> {
     let st = cx.state()?;
     let noes = st.flow_positions.turned_down.iter();
-    let newest = noes.filter(|(at, of)| *at > yes && of == gate).map(|n| n.0);
-    let newest = newest.max();
-    Ok(newest.and_then(|at| st.turns.iter().find(|x| x.seq == at).cloned()))
+    let turn = |at: u64| st.turns.iter().find(|x| x.seq == at);
+    let Some(yes) = turn(yes) else {
+        return Ok(None);
+    };
+    let noes = noes.filter(|(_, of)| of == gate).filter_map(|n| turn(n.0));
+    // The replay takes no yes from before a no that is on record, so none is taken here either.
+    let newer = noes.filter(|no| no.seq > yes.seq || is_newer_no(no, yes));
+    Ok(newer.max_by_key(|no| no.seq).cloned())
 }
 
 /// The newest message after the one with the yes that takes it back. A part of it that names
@@ -202,15 +218,15 @@ fn newest_no(
 ) -> R<Option<Turn>> {
     let p = cx.project().clone();
     let human = &p.policy.human;
-    let turns = &cx.state()?.turns;
+    let st = cx.state()?;
+    let turns = &st.turns;
     let Some(yes) = turns.iter().find(|x| x.seq == yes) else {
         return Ok(None);
     };
     let is_newer = |x: &&Turn| {
-        x.seq > yes.seq
-            && x.session == yes.session
-            && !x.unsealed
-            && !recorded_text_is_host(&x.text)
+        // Any session can read the thread of a page, so a press is not of the session alone that read it.
+        let is_of_session = x.session == yes.session || x.is_from_page() || yes.is_from_page();
+        is_newer_no(x, yes) && is_of_session && !x.unsealed && !recorded_text_is_host(&x.text)
     };
     // A picked answer takes back only what it could have approved.
     let settled = settles(agreed);
@@ -236,7 +252,9 @@ fn newest_no(
         // Answers to questions and entries speak for those, by the same short forms typed and sent with Done.
         if let Some(answers) = answers.as_ref().filter(|_| !x.picked) {
             if x.by_done() {
-                return answers.sent_take_back(&x.text).is_some();
+                // The human can have written a line below what the page sent.
+                return answers.sent_take_back(&x.text).is_some()
+                    || no_beside(&x.new_lines(), all_ids, names, human).is_some();
             }
             match answers.typed(&x.text) {
                 Typed::Stands => return false,
@@ -306,16 +324,24 @@ fn line_of(
     if known_press(no, &asked.lines).is_some_and(|press| press.approves) {
         return no_beside(&no.new_lines(), all_ids, names, human).map(|line| alone(line));
     }
+    // So is one below what Done sent, when its answers say no no.
+    let (around, answers) = (
+        no.new_lines(),
+        Lines {
+            gate,
+            all_ids,
+            names,
+            human,
+        },
+    );
+    let says_none = || no.by_done() && answers.sent_take_back(&no.text).is_none();
+    if let Some(line) = no_beside(&around, all_ids, names, human).filter(|_| says_none()) {
+        return Some(alone(line));
+    }
     let lines = no.text.lines().filter(|l| !l.trim().is_empty());
     if lines.count() < 2 {
         return None;
     }
-    let answers = Lines {
-        gate,
-        all_ids,
-        names,
-        human,
-    };
     if no.by_done() {
         return answers.sent_take_back(&no.text).map(|line| alone(&line));
     }

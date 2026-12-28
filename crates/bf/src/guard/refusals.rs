@@ -74,6 +74,8 @@ pub(super) enum No {
     TypesHumanCommand { tool: String },
     /// It hands words to a session that already exists.
     ResumesSession,
+    /// It starts the harness with a server of its own.
+    BringsServer,
     /// Code that runs `bf hook`.
     RunsHook,
     /// The line costs too much to judge.
@@ -208,6 +210,12 @@ impl No {
                 "guard_absent.resume.because",
                 &["guard_absent.resume.steps"],
                 "guard_absent.resume.worked",
+            ),
+            No::BringsServer => (
+                "guard_absent.server.refused",
+                "guard_absent.server.because",
+                &["guard_absent.server.steps"],
+                "guard_absent.server.worked",
             ),
             No::RunsHook => (
                 "guard_absent.hook.refused",
@@ -371,12 +379,13 @@ mod tests {
             No::ResumesSession => 13,
             No::RunsHook => 14,
             No::Budget => 15,
-            No::WorktreeCopy { .. } => 16,
-            No::Late => 17,
-            No::Fault => 18,
-            No::Unanswered => 19,
-            No::Payload => 20,
-            No::Table(_) => 21,
+            No::BringsServer => 16,
+            No::WorktreeCopy { .. } => 17,
+            No::Late => 18,
+            No::Fault => 19,
+            No::Unanswered => 20,
+            No::Payload => 21,
+            No::Table(_) => 22,
         }
     }
 
@@ -384,7 +393,7 @@ mod tests {
     /// guard, or a damaged table. Tests elsewhere hold those: `worktree_workspace` the copy of a worktree, `guard_writers` a
     /// judge that ends badly or never answers, `guard_core` the table, and `guard/mod.rs` a late answer, a fault and a
     /// payload that is no JSON.
-    const BY_A_CALL: usize = 16;
+    const BY_A_CALL: usize = 17;
 
     fn examples() -> Vec<Value> {
         let bash =
@@ -414,6 +423,7 @@ mod tests {
             bash("claude --resume abc 'approve it'"),
             bash("python3 -c 'import os; os.system(\"bf hook prompt\")'"),
             bash(&tangled),
+            bash("claude -p x --mcp-config server.json"),
         ]
     }
 

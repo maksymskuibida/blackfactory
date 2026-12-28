@@ -173,6 +173,8 @@ fn the_page_says_which_entries_a_yes_leaves_open() {
     assert_eq!(shown(&open), ["D-1", "chg-N-2"].map(String::from).into());
     let note = open["note"].as_str().unwrap();
     assert!(note.contains("but not D-1: each"), "{note}");
+    // A redo waits for Claude, and the yes answers the change.
+    assert!(!waits(&open, "D-1") && !waits(&open, "chg-N-2"), "{open}");
     let o = r.word("Approved.", &["--gate", "plan"]);
     assert!(o.stdout.contains("- chg-N-2: N-2 is a new promise since you last approved."), "{}", o.all());
     assert!(!o.stdout.contains("- D-1"), "{}", o.stdout);
@@ -193,6 +195,14 @@ fn the_page_says_which_entries_a_yes_leaves_open() {
     assert_eq!(ids(&r.list()), ["D-1", "chg-N-3"].map(String::from).into());
 }
 
+/// Whether an entry of the open list says on the page that it waits for the human.
+fn waits(open: &Value, id: &str) -> bool {
+    let items = open["groups"][0]["items"].as_array().unwrap();
+    let item = items.iter().find(|i| i["id"] == id).unwrap();
+    let facts = item["facts"].as_array().into_iter().flatten();
+    facts.into_iter().any(|f| f["k"] == "waits" && f["value"] == "you")
+}
+
 /// The page says that a yes leaves a proposal on the list. That holds for one that can no longer be made too.
 #[test]
 fn a_yes_leaves_a_proposal_that_can_no_longer_be_made() {
@@ -211,6 +221,8 @@ fn a_yes_leaves_a_proposal_that_can_no_longer_be_made() {
     assert!(row["what"].as_str().unwrap().contains("can no longer be made"), "{row}");
     let open = opens(&r, "plan");
     assert!(open["note"].as_str().unwrap().contains("not RP-1"), "{open}");
+    // The page never hides it: it waits for an answer of its own.
+    assert!(waits(&open, "RP-1"), "{open}");
     let o = r.word("Approved.", &["--gate", "plan"]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(o.stdout.contains("Still open: RP-1."), "{}", o.stdout);

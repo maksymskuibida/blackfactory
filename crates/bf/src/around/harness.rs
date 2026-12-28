@@ -2,7 +2,7 @@
 //! engine ships. The check changes nothing; updating the harness is the installer's work. The shipped set
 //! is handed in as data, so the build can embed it and a test can make its own.
 
-use crate::base::shipped::data;
+use crate::base::shipped::{an_earlier_release_had, data};
 use serde_json::Value;
 use std::path::Path;
 
@@ -38,6 +38,12 @@ pub struct Shipped {
 pub struct Report {
     pub missing: Vec<String>,
     pub differs: Vec<String>,
+    /// Those of the lists around this one that somebody changed by hand, so that their content is of no release, or deleted
+    /// after an install.
+    pub by_hand: Vec<String>,
+    /// Files changed by hand that the human wants to keep, by the installer's list, while the shipped file is the one
+    /// they decided about.
+    pub kept: Vec<String>,
     pub retired_present: Vec<String>,
     pub hooks_missing: Vec<HookWant>,
     /// Hooks that are wired with a shorter time limit than wanted, each with the limit it has.
@@ -104,28 +110,46 @@ pub fn denies(fragment: &Value) -> Vec<String> {
         .collect()
 }
 
-/// The paths below `.claude` that the installer's list says it wrote.
-fn listed(claude_dir: &Path) -> Vec<String> {
+/// The entries of the installer's list for the files that it wrote or left.
+fn listed(claude_dir: &Path) -> Vec<Value> {
     let list: Value = std::fs::read_to_string(claude_dir.join(".bf-harness"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default();
-    list["files"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|e| e["sha256"].is_string())
-        .filter_map(|e| e["path"].as_str().map(String::from))
-        .collect()
+    let all = list["files"].as_array().into_iter().flatten();
+    all.filter(|e| e["sha256"].is_string()).cloned().collect()
+}
+
+/// The hash by which the content of a file is known: the model and the effort of an agent file do not count.
+fn known_by(rel: &str, have: &[u8]) -> String {
+    use crate::context::caller::judge::without_settings;
+    match rel.starts_with("agents/") {
+        true => {
+            let text = without_settings(&String::from_utf8_lossy(have));
+            crate::util::sha256_hex(text.as_bytes())
+        }
+        false => crate::util::sha256_hex(have),
+    }
+}
+
+/// Whether a folder on the way from `.claude` to the file is a link. What lies behind it is not the factory's.
+fn behind_a_link(claude_dir: &Path, rel: &str) -> bool {
+    let above = Path::new(rel).ancestors().skip(1);
+    above
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .any(|dir| claude_dir.join(dir).is_symlink())
+}
+
+/// A settings file as JSON. An editor may have put a byte order mark before it, which is no part of the text.
+fn settings_at(file: &Path) -> Option<Value> {
+    let text = std::fs::read_to_string(file).ok()?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
 }
 
 /// Whether the settings of the folder run a hook of `bf`.
 pub fn runs_a_bf_hook(claude_dir: &Path) -> bool {
     ["settings.json", "settings.local.json"].iter().any(|name| {
-        let settings: Value = std::fs::read_to_string(claude_dir.join(name))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
+        let settings = settings_at(&claude_dir.join(name)).unwrap_or_default();
         wants_from_fragment(&settings).0.iter().any(|h| {
             let program = h.command.split_whitespace().next().unwrap_or("");
             Path::new(program).file_name().is_some_and(|n| n == "bf")
@@ -144,30 +168,54 @@ fn only_set_by_the_human(shipped: &Shipped, rel: &str, have: &[u8]) -> bool {
 /// Compares the installed `.claude` folder with the shipped set.
 pub fn check(shipped: &Shipped, claude_dir: &Path) -> Report {
     let mut r = Report::default();
+    let listed = listed(claude_dir);
+    // The human decided to keep this very text in place of this very shipped one.
+    let is_kept = |rel: &str, hash: &str, have: Option<&[u8]>| {
+        let of_role = shipped.agents.iter().find(|(p, _)| p == rel);
+        let hash = of_role.map_or(hash.to_string(), |(_, text)| known_by(rel, text.as_bytes()));
+        let have = have.map_or(String::new(), |have| known_by(rel, have));
+        let mut all = listed.iter().filter(|e| e["path"] == rel);
+        all.any(|e| e["kept"] == hash.as_str() && e["kept_text"] == have.as_str())
+    };
     for (rel, hash) in &shipped.files {
         match std::fs::read(claude_dir.join(rel)) {
             Ok(have) if &crate::util::sha256_hex(&have) == hash => {}
             Ok(have) if only_set_by_the_human(shipped, rel, &have) => {}
-            Ok(_) => r.differs.push(rel.clone()),
-            Err(_) => r.missing.push(rel.clone()),
+            Ok(have) if is_kept(rel, hash, Some(&have)) => r.kept.push(rel.clone()),
+            Ok(have) => {
+                if !an_earlier_release_had(rel, &known_by(rel, &have)) {
+                    r.by_hand.push(rel.clone());
+                }
+                r.differs.push(rel.clone());
+            }
+            Err(_) if is_kept(rel, hash, None) => r.kept.push(rel.clone()),
+            Err(_) => {
+                // The installer put it there, so somebody deleted it.
+                if listed.iter().any(|e| e["path"] == rel.as_str()) {
+                    r.by_hand.push(rel.clone());
+                }
+                r.missing.push(rel.clone());
+            }
         }
     }
     // A file at the path of an older harness is the factory's only when the installer says it wrote it, or its
     // content is one the factory shipped. Any other is the project's own.
-    let listed = listed(claude_dir);
     for (rel, hashes) in &shipped.retired {
         let Ok(have) = std::fs::read(claude_dir.join(rel)) else {
             continue;
         };
-        if listed.contains(rel) || hashes.contains(&crate::util::sha256_hex(&have)) {
+        if behind_a_link(claude_dir, rel) {
+            continue;
+        }
+        let is_shipped = hashes.contains(&crate::util::sha256_hex(&have));
+        if is_shipped || listed.iter().any(|e| e["path"] == rel.as_str()) {
             r.retired_present.push(rel.clone());
+            if !is_shipped {
+                r.by_hand.push(rel.clone());
+            }
         }
     }
-    let read = |name: &str| -> Option<Value> {
-        std::fs::read_to_string(claude_dir.join(name))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-    };
+    let read = |name: &str| settings_at(&claude_dir.join(name));
     let settings = read("settings.json");
     r.settings_readable = settings.is_some();
     // What the project's own `settings.local.json` wires counts as installed too.
@@ -215,6 +263,49 @@ pub fn check(shipped: &Shipped, claude_dir: &Path) -> Report {
         .is_some_and(|want| !have_status.contains(want));
     r.status_line_kept = wanted && !have_status.is_empty();
     r.status_line_missing = wanted && have_status.is_empty();
+    // What the human keeps in the settings is no gap, entry by entry and with the very value they kept.
+    let of_settings = listed.iter().find(|e| e["path"] == "settings.json");
+    let decided: Vec<Vec<&str>> = of_settings
+        .and_then(|e| e["kept_entries"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| Some(e.as_array()?.iter().filter_map(Value::as_str).collect()))
+        .collect();
+    let is_decided = |name: &[&str]| decided.iter().any(|d| d == name);
+    let gaps = |r: &Report| {
+        r.hooks_missing.len()
+            + r.hooks_short.len()
+            + r.allow_missing.len()
+            + r.deny_missing.len()
+            + usize::from(r.status_line_missing)
+    };
+    let before = gaps(&r);
+    r.hooks_missing.retain(|want| {
+        let (event, command) = (want.event.as_str(), want.command.as_str());
+        // A changed matcher or command counts only while the hook is still there as it was kept.
+        let still_there = have_hooks
+            .iter()
+            .filter(|h| h.event == want.event)
+            .any(|h| {
+                let same = h.command == want.command;
+                let matcher = is_decided(&["matcher", event, command, &h.matcher]);
+                let other = is_decided(&["command", event, command, &h.command]);
+                (same && matcher) || (other && (matcher || h.matcher == want.matcher))
+            });
+        !still_there && !is_decided(&["hook", event, command])
+    });
+    r.hooks_short.retain(|(want, have)| {
+        !is_decided(&["timeout", &want.event, &want.command, &have.to_string()])
+    });
+    r.allow_missing.retain(|rule| !is_decided(&["allow", rule]));
+    r.deny_missing.retain(|rule| !is_decided(&["deny", rule]));
+    r.status_line_missing &= !is_decided(&["statusLine"]);
+    if !decided.is_empty() && !claude_dir.join("settings.json").exists() {
+        r.settings_readable = true;
+    }
+    if gaps(&r) < before {
+        r.kept.push("settings.json".into());
+    }
     r
 }
 

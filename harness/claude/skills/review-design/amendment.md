@@ -10,6 +10,7 @@ Read `SKILL.md` of this folder first. This part is the review of a whole change 
 - The size: the change touches at most 12 units, or the project's own number when it names another. A larger one is split, and the split is checked by the agreement part.
 - What the change leaves unproved: a changed behaviour with no check, a changed check that no longer proves its claim, a unit whose files moved.
 - Screens: a change that touches screens is judged here. Each new or changed screen has its full states (empty, loading, error, filled, and partial and success where they apply), what each control does in each state, a keyboard path, a journey that starts from the app's real start, and a board for every new or changed state. A screen with none of these is a finding.
+- Journeys: each way of a person that the change touches is a journey from start to end, with or without a screen, or a line says that nobody can notice the change.
 - Every claim about code is read in the code.
 
 ## Order

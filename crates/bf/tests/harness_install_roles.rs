@@ -62,10 +62,20 @@ struct Out {
 /// Run the shipped installer on the project, with the home folder and the state folder inside the
 /// fixture's own temporary tree.
 fn install(fx: &Fx) -> Out {
+    install_with(fx, &[])
+}
+
+/// The same with the human's yes to replace what was changed by hand.
+fn install_replacing(fx: &Fx) -> Out {
+    install_with(fx, &common::replacing(&fx.root.join(".claude")))
+}
+
+fn install_with(fx: &Fx, answer: &[String]) -> Out {
     let home = fx.state_base.parent().unwrap().join("install-home");
     fs::create_dir_all(&home).unwrap();
     let o = Command::new("bash")
         .arg(repo("harness/claude/install.sh"))
+        .args(answer)
         .arg(&fx.root)
         .env("HOME", &home)
         .env("BF_STATE_HOME", &fx.state_base)
@@ -109,7 +119,7 @@ fn plant_the_old_roles(fx: &Fx) {
 fn a_second_install_changes_nothing_and_leaves_the_backups_as_they_were() {
     let fx = project();
     plant_the_old_roles(&fx);
-    assert_eq!(install(&fx).code, 0);
+    assert_eq!(install_replacing(&fx).code, 0);
     let agents = fx.root.join(".claude/agents");
     let before = names_in(&agents);
     let o = install(&fx);
@@ -145,7 +155,7 @@ fn the_tool_hook_matcher_is_the_star_also_where_the_project_holds_the_old_list()
         ),
     )
     .unwrap();
-    let o = install(&fx);
+    let o = install_replacing(&fx);
     assert_eq!(o.code, 0, "{}\n{}", o.out, o.err);
     let s: Value =
         serde_json::from_str(&fs::read_to_string(fx.root.join(".claude/settings.json")).unwrap())

@@ -1,14 +1,15 @@
 /* Design page: one template and one data file. The data is the JSON in #dp-data, and every word of the page chrome comes
    from its "strings": a word that is missing is empty, and its element is left out.
-   Behaviour: a read mark per item (Unread, Changed, Read), a Read toggle, Mark all read per section, Unread only (on when
-   the page opens, never stored), Like this and Not like this with reasons, a note that is never required, an answer on an
+   Behaviour: a read mark per item (Unread, Changed, Read), a Read toggle, Mark all read per section, Unread only (on until
+   the reader turns it off, and what they chose is kept), Like this and Not like this with reasons, a note that is never required, an answer on an
    item with options, a save status and a theme switch. With Unread only on, an item leaves the list the moment it is
    read, also when Like this or an answer made it read. An item you still work on (Not like this, Something else, a
-   note) stays until you press anywhere outside it.
+   note) stays until you press anywhere outside it. One with an open question, or that waits for an answer of its own, stays.
    Marks are stored with the artifact: collection "marks", one document per item, named by the item id. A mark keeps the
    hash of the text it was made on, so an item whose text changed comes back as unread and an old judgement is shown as
    old. Without the store the marks stay in this browser and are sent when the store answers on a later visit.
-   The page of a gate has Approve and Reject at its end, which send the reader's word to Claude. */
+   The page of a gate has Approve and Reject at its end, which send the reader's word to Claude. That of a design or a look takes no answer to a question:
+   it says that the question is still open. */
 {
   const D = JSON.parse(document.getElementById('dp-data').textContent);
   const STR = D.strings || {};
@@ -66,15 +67,23 @@
   const CHEV = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2.5 9.5 7 5 11.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const FLAG = '<svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true"><path d="M1.6 11V1.3M1.6 1.7h7.3L7.2 4.2l1.7 2.5H1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+  /* ---------------------------------------------------------------- questions
+     How each stands is found by the page tool. The page of a design or a look gate takes no answer, because one could change what the yes is about. */
+  const STANDS = D.stands || {}, ASKS_NOTHING = !!D.press && !/^final gate /.test(D.press.gate);
+  const isOpen = id => { const s = STANDS[id]; return !!s && !!s.open && !answerOf(id) && (ASKS_NOTHING || !!(BY[id].options || []).length || !noteOf(id).trim()); };
+  const openQuestions = () => ITEMS.filter(it => (STANDS[it.id] || {}).asks && isOpen(it.id)).length;
+  /* an entry that needs an answer of its own says so with the part "waits: you" */
+  const isWaiting = id => isOpen(id) || (BY[id].facts || []).some(f => f.k === 'waits' && /^you$/i.test(f.value));
+
   /* ---------------------------------------------------------------- marks */
-  let only = true;
+  const ALL = 'shown', only = () => (view.M[ALL] || {}).all !== true;
   const held = new Set(), off = {}, noteOpen = new Set();
   const now = () => new Date().toISOString();
   const mk = id => M[id] || (M[id] = {});
   const stateOf = id => { const m = M[id]; return !m || m.read !== true ? 'unread' : m.read_h === BY[id].h ? 'read' : 'changed'; };
   /* a judgement or an answer counts while the text is the one it was made on */
   const pickOf = id => { const m = M[id]; return m && m.pick && m.pick_h === BY[id].h ? { value: m.pick, why: Array.isArray(m.why) ? m.why : [] } : { value: '', why: [] }; };
-  const answerOf = id => { const m = M[id]; return m && m.answer && m.answer_h === BY[id].h ? m.answer : ''; };
+  const answerOf = id => { const m = M[id]; return !ASKS_NOTHING && m && m.answer && m.answer_h === BY[id].h ? m.answer : ''; };
   const noteOf = id => { const m = M[id]; return m && typeof m.note === 'string' ? m.note : ''; };
   const readFields = id => ({ read: true, read_h: BY[id].h, read_v: D.version, read_at: now() });
   const unreadFields = () => ({ read: false, read_h: '', read_v: D.version, read_at: now() });
@@ -96,6 +105,7 @@
   const KINDS = { read: ['read', 'read_h', 'read_v', 'read_at'], pick: ['pick', 'why', 'pick_h', 'pick_v', 'pick_at'], note: ['note', 'note_h', 'note_v', 'note_at'], answer: ['answer', 'answer_text', 'answer_h', 'answer_v', 'answer_at'] };
   const store = bfStore({ key: KEY, name: 'marks', known: id => !!BY[id], clean, kinds: KINDS, paint: () => paint(), status: () => paintStatus() });
   const M = store.M, change = store.change;
+  const view = bfStore({ key: KEY + '-view', name: 'view', known: id => id === ALL, clean: v => v && typeof v === 'object' ? Object.assign({}, typeof v.all === 'boolean' ? { all: v.all } : {}, typeof v.all_at === 'string' ? { all_at: v.all_at } : {}) : {}, kinds: { all: ['all', 'all_at'] }, paint: () => paint(), status: () => paintStatus() });
 
   function setRead(id, on, r) {
     const was = stateOf(id), back = readWas(id);
@@ -174,6 +184,8 @@
   function optionsHtml(it) {
     const prop = T('proposed'), yours = T('yourAnswer'), mine = yours ? '<em class="yours">' + esc(yours) + '</em>' : '';
     let h = '<div class="d-opts" role="group"' + (T('options') ? ' aria-label="' + esc(T('options')) + '"' : '') + '>' + lbl('options');
+    /* on a page that takes no answer they stand there to be read */
+    if (ASKS_NOTHING) return h + it.options.map(o => '<div class="d-opt"><b>' + esc(o.key) + '</b><span>' + rich(o.text, it.id) + '</span>' + (o.pick && prop ? '<em class="d-prop">' + esc(prop) + '</em>' : '') + '</div>').join('') + '</div>';
     it.options.forEach(o => {
       h += '<button type="button" class="d-opt' + (o.pick ? ' pick' : '') + '" data-answer="' + esc(o.key) + '" aria-pressed="false"><b>' + esc(o.key) + '</b><span>' + rich(o.text, it.id, true) + '</span>' +
         (o.pick && prop ? '<em class="d-prop">' + esc(prop) + '</em>' : '') + mine + '</button>';
@@ -233,6 +245,7 @@
     if (it.quote) b += '<figure class="d-quote">' + (T('quote') ? '<figcaption class="d-lbl">' + esc(T('quote')) + '</figcaption>' : '') + '<blockquote>' + paras(it.quote, id) + '</blockquote></figure>';
     if (it.problem) b += '<div class="d-part">' + lbl('problem') + paras(it.problem, id) + '</div>';
     if (it.options && it.options.length) b += optionsHtml(it);
+    if (ASKS_NOTHING && (STANDS[id] || {}).asks && STANDS[id].open && T('stillOpen')) b += '<p class="d-open">' + esc(T('stillOpen')) + '</p>';
     if (it.state) b += '<div class="d-line">' + lbl('state') + paras(it.state, id) + '</div>';
     if (it.undo) b += '<div class="d-line">' + lbl('undo') + paras(it.undo, id) + '</div>';
     (it.code || []).forEach(c => { b += '<pre class="d-code"><code>' + esc(c) + '</code></pre>'; });
@@ -325,21 +338,22 @@
   }
   function tally() {
     const g = $('#dp-gate'); if (g.hidden) return;
-    const appr = COUNTED.filter(it => it.approve), qs = ITEMS.filter(it => (it.options || []).length), rd = l => l.filter(it => stateOf(it.id) === 'read').length;
+    const appr = COUNTED.filter(it => it.approve), qs = ITEMS.filter(it => ASKS_NOTHING ? (STANDS[it.id] || {}).asks : (it.options || []).length), rd = l => l.filter(it => stateOf(it.id) === 'read').length;
     const set = (k, text, show) => put($('[data-t="' + k + '"]', g), show ? text : '');
     set('read', T('tallyRead', { read: rd(COUNTED), all: COUNTED.length }), true);
     set('approve', T('tallyApprove', { read: rd(appr), all: appr.length }), appr.length > 0);
-    set('answers', T('tallyAnswers', { n: qs.filter(it => answerOf(it.id)).length, all: qs.length }), qs.length > 0);
+    set('answers', T('tallyAnswers', { n: qs.filter(it => ASKS_NOTHING ? !isOpen(it.id) : answerOf(it.id)).length, all: qs.length }), qs.length > 0);
     set('not', N('tallyNot', ITEMS.filter(it => pickOf(it.id).value === 'not').length), true);
     set('notes', N('tallyNotes', ITEMS.filter(it => noteOf(it.id).trim()).length), true);
   }
   function paintStatus() {
     const sv = $('#savestat'); if (!sv) return;
-    const { failed, busy, mode, synced, late } = store.state();
+    const { failed, busy, mode, synced, late } = store.state(), seen = view.state();
     /* until the store's first full answer the marks of earlier visits may be missing, and the status says so */
     const wait = mode === 'live' && !synced;
-    const k = failed ? 'fail' : busy || wait ? 'busy' : mode === 'live' ? 'ok' : '';
-    const w = failed ? T('saveFailed') : busy ? T('saving') : wait ? T(late ? 'notLoaded' : 'loading') : mode === 'live' ? T('saved') : mode === 'local' ? T('savedLocal') : '';
+    const not = failed || seen.failed;
+    const k = not ? 'fail' : busy || seen.busy || wait ? 'busy' : mode === 'live' ? 'ok' : '';
+    const w = not ? T('saveFailed') : busy || seen.busy ? T('saving') : wait ? T(late ? 'notLoaded' : 'loading') : mode === 'live' ? T('saved') : mode === 'local' ? T('savedLocal') : '';
     sv.className = 'savestat ' + k; $('span', sv).textContent = w; sv.title = w;
   }
   function paint() {
@@ -360,16 +374,19 @@
     tally(); paintStatus(); filter();
   }
 
-  /* ---------------------------------------------------------------- Unread only: on at open, never stored */
+  /* ---------------------------------------------------------------- Unread only: on until the reader turns it off */
   const uo = $('#unreadOnly'), hid = $('#bar-hidden');
   const typingIn = r => { const a = document.activeElement; return !!(a && a.tagName === 'TEXTAREA' && r.contains(a)); };
-  const shown = r => !(only && !off[r.dataset.sec] && stateOf(r.dataset.item) === 'read') || held.has(r.dataset.item) || typingIn(r);
+  const shown = r => !(only() && !off[r.dataset.sec] && stateOf(r.dataset.item) === 'read') || held.has(r.dataset.item) || typingIn(r) || isWaiting(r.dataset.item);
   function filter() {
     rows.forEach(r => { const h = !shown(r); if (r.hidden !== h) r.hidden = h; });
     $$('[data-grp]').forEach(g => { const its = $$('[data-item]', g); g.hidden = its.length > 0 && its.every(r => r.hidden); });
-    uo.setAttribute('aria-pressed', String(only));
+    uo.setAttribute('aria-pressed', String(only()));
     const n = rows.filter(r => r.hidden).length;
     hid.hidden = !n || !N('hidden', n); $('span', hid).textContent = N('hidden', n);
+    /* when all of it is read and gone, the page says so where it stood */
+    const all = n > 0 && COUNTED.every(it => stateOf(it.id) === 'read'), left = COUNTED.filter(it => isWaiting(it.id)).length;
+    put($('#dp-allread'), all ? [T('allReadPage'), left ? N('allReadBut', left) : ''].filter(Boolean).join(' ') : '');
     $$('section.gr-sec').forEach(sec => {
       const c = $('.sx-counts', sec); if (!c) return;
       $$('.sx-hidden', c).forEach(b => b.remove());
@@ -380,12 +397,13 @@
         b.addEventListener('click', () => { act(); filter(); const f = $('.sx-fold', sec); if (f) f.focus({ preventScroll: true }); }); c.appendChild(b);
       };
       if (h) add(N('hidden', h), T('showHidden', { name: ($('.sx-name', sec) || {}).textContent || '' }), () => { off[sec.id] = true; });
-      else if (only && off[sec.id] && its.some(r => stateOf(r.dataset.item) === 'read')) add(T('hideAgain'), '', () => { delete off[sec.id]; held.clear(); });
+      else if (only() && off[sec.id] && its.some(r => stateOf(r.dataset.item) === 'read')) add(T('hideAgain'), '', () => { delete off[sec.id]; held.clear(); });
     });
   }
-  const setOnly = on => { only = on; Object.keys(off).forEach(k => delete off[k]); held.clear(); filter(); };
-  uo.addEventListener('click', () => setOnly(!only));
-  $('#bar-show').addEventListener('click', () => setOnly(false));
+  const setOnly = on => { view.change(ALL, { all: !on, all_at: now() }); Object.keys(off).forEach(k => delete off[k]); held.clear(); filter(); };
+  uo.addEventListener('click', () => setOnly(!only()));
+  /* the button goes with what it showed, so the keyboard goes on at the one that hides it again */
+  $('#bar-show').addEventListener('click', () => { setOnly(false); uo.focus({ preventScroll: true }); });
 
   function markAll(b) {
     if (b.getAttribute('aria-disabled') === 'true') return;
@@ -440,7 +458,8 @@
   /* ---------------------------------------------------------------- Approve and Reject, on the page of a gate that is open
      The engine wrote both sentences for this one page, and takes them only while it is the newest page of the gate. A first press
      says what it does, and a second one sends. The answers on this page that were not sent yet go first, as a message of their
-     own, so that a "no" in one of them is about its own line and not about the gate. */
+     own, so that a "no" in one of them is about its own line and not about the gate. The notes go with those before a yes, and with a no they go in its
+     own message, each with its item. */
   const PRESS = D.press, SENT = KEY + '-sent';
   const sentHere = () => { try { const v = JSON.parse(localStorage.getItem(SENT) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
   const keepSent = v => { try { localStorage.setItem(SENT, JSON.stringify(Object.assign(sentHere(), v))); } catch (e) {} };
@@ -455,28 +474,33 @@
   }
   /* `Q-1: B, A week of history | typed: fine`, or `N-2: Not like this (Wrong) | typed: too small`, for each item with an answer, a
      Not like this or a note on the text as it is now */
-  function answers() {
+  function answers(without) {
     return ITEMS.map(it => {
-      const { clean } = bfSend, id = it.id, m = M[id] || {}, a = answerOf(id), p = pickOf(id), o = (it.options || []).find(x => x.key === a), flat = s => clean(s).trim().replace(/\s*\n\s*/g, ' ');
+      const { clean } = bfSend, alone = answerOf(it.id) !== 'other' && (without || !isNew(noteKey(it.id, noteOf(it.id).trim()))), id = it.id, m = M[id] || {}, a = answerOf(id), p = pickOf(id), o = (it.options || []).find(x => x.key === a), flat = s => clean(s).trim().replace(/\s*\n\s*/g, ' ');
       const said = [o ? o.key.toUpperCase() + ', ' + flat(o.text.replace(/`/g, '')) : a === 'other' ? T('otherOption') : '', p.value === 'not' ? T('notLike') + (p.why.length ? ' (' + p.why.join(', ') + ')' : '') : ''].filter(Boolean).join('; ').replace(/\|/g, '/');
-      const note = !m.note_h || m.note_h === it.h ? flat(noteOf(id)) : '', start = id + ': ' + said;
-      return said || note ? { id, text: start + (note ? (said ? ' | ' : '') + T('sendTyped') + note : ''), picked: said ? start.length : 0 } : null;
+      const note = alone ? '' : !m.note_h || m.note_h === it.h ? flat(noteOf(id)) : '', start = id + ': ' + said;
+      return said || note ? { id, text: start + (note ? (said ? ' | ' : '') + T('sendTyped') + note : ''), picked: said ? start.length : 0, noted: note && noteOf(id).trim(), bare: said && a !== 'other' ? start : '' } : null;
     }).filter(Boolean);
   }
-  const unsent = () => { const was = sentHere().lines || []; return answers().filter(l => !was.includes(l.text)); };
+  const isNew = x => !(sentHere().lines || []).includes(x);
+  const unsent = without => answers(without).filter(l => isNew(l.text));
+  /* What is kept once lines arrived: each by itself and, for one with a note, the line without it and the note, so that a note goes once, with either button. It is
+     what was sent, and not what the page says by then. */
+  const wentOut = (lines, along = []) => keepSent({ lines: [...new Set([...(sentHere().lines || []), ...lines.flatMap(l => l.bare ? [l.text, l.bare] : [l.text]),
+    ...lines.filter(l => l.noted).map(l => noteKey(l.id, l.noted)), ...along.map(x => noteKey(x.id, x.text))])] });
+  /* the notes for a Reject, but not one that is the answer to a question: that goes with its question */
+  const noteKey = (id, text) => 'note ' + id + ': ' + text, notes = () => ITEMS.filter(it => noteOf(it.id).trim() && answerOf(it.id) !== 'other' && isNew(noteKey(it.id, noteOf(it.id).trim())))
+    .map(it => ({ id: it.id, title: cut(it.text.replace(/`/g, '')), text: noteOf(it.id).trim(), old: !!M[it.id].note_h && M[it.id].note_h !== it.h }));
   function wirePress() {
     const post = bfSend.to(() => $('#dp-title')), ask = $('#dp-press-2'), first = $('#dp-press-1'), send = $('[data-press="send"]'), note = $('#dp-press-note');
     let what = '', busy = false;
     const state = (text, hand) => { $('#dp-press-state').textContent = text; $('#dp-press-hand').hidden = !hand; if (hand) $('#dp-press-copy').value = hand; };
     const last = () => { const l = sentHere(); return l.content === PRESS.content && (l.what === 'approve' || l.what === 'reject') ? T(l.what === 'approve' ? 'pressWasApproved' : 'pressWasRejected') : ''; };
-    const sentence = () => {
-      const text = what === 'reject' ? bfSend.clean(note.value).trim() : '';
-      return PRESS[what] + (text ? bfSend.cut('\n' + PRESS.note + ' ' + text, bfSend.HOLDS - bfSend.size8(PRESS[what])) : '');
-    };
+    const said = along => ({ sentence: PRESS[what], mark: PRESS.note, typed: what === 'reject' ? bfSend.clean(note.value).trim() : '', notes: along });
     /* one line on what the yes covers, and what stands against it on this page */
     const covers = () => {
-      const open = ITEMS.filter(it => (it.options || []).length && !answerOf(it.id)).length, not = ITEMS.filter(it => pickOf(it.id).value === 'not').length, go = unsent().length;
-      return [what === 'approve' ? N('pressCovers', PRESS.promises, { gate: PRESS.gate }) + ' ' + N('pressOpen', open) : T('pressRejects', { gate: PRESS.gate }), what === 'approve' && not ? N('pressNot', not) : '', go ? N('pressAnswers', go) : '', what === 'approve' ? T('pressRule') : ''].filter(Boolean).join(' ');
+      const no = what === 'reject', open = openQuestions(), not = ITEMS.filter(it => pickOf(it.id).value === 'not').length, go = unsent(no).length, own = no ? notes().length : 0;
+      return [what === 'approve' ? N('pressCovers', PRESS.promises, { gate: PRESS.gate }) + ' ' + (open ? N('pressOpen', open) : '') : T('pressRejects', { gate: PRESS.gate }), what === 'approve' && not ? N('pressNot', not) : '', go ? N('pressAnswers', go) : '', own ? N('pressNotes', own) : '', what === 'approve' ? T('pressRule') : ''].filter(Boolean).join(' ');
     };
     const show = w => {
       what = w; first.hidden = !!w; ask.hidden = !w; if (!w) return;
@@ -486,12 +510,14 @@
     };
     async function go() {
       if (busy || !what) return;
-      const w = what, says = sentence(), lines = unsent(), before = lines.length ? bfSend.messages(lines, T) : [];
+      const w = what, along = w === 'reject' ? notes() : [], no = said(along), says = bfSend.noes(no, T), lines = unsent(w === 'reject'), before = lines.length ? bfSend.messages(lines, T) : [];
       busy = true; send.setAttribute('aria-disabled', 'true'); state(T('pressSending'));
-      const { sent, code, sure } = await post.send(before.concat(says));
-      if (sent >= before.length && lines.length) keepSent({ lines: (sentHere().lines || []).concat(lines.map(l => l.text)) });
-      if (sent > before.length) { keepSent({ content: PRESS.content, what: w }); show(''); state(T(w === 'approve' ? 'pressSentYes' : 'pressSentNo')); first.querySelector('button').focus({ preventScroll: true }); }
-      else state([T(sure ? 'pressFailed' : 'pressUnsure'), sent && before.length ? T('pressPart') : '', T('press_' + code)].filter(Boolean).join(' '), says);
+      const { sent, code, sure } = await post.send(before.concat(says)), here = sent - before.length;
+      if (sent >= before.length && lines.length) wentOut(lines);
+      if (here > 0) keepSent({ content: PRESS.content, what: w });
+      if (here === says.length) { wentOut([], along); show(''); state([T(w === 'approve' ? 'pressSentYes' : 'pressSentNo'), along.length ? N('pressNotesSent', along.length) : ''].filter(Boolean).join(' ')); first.querySelector('button').focus({ preventScroll: true }); }
+      /* the text to copy holds all of the no, in one piece */
+      else state([here > 0 ? T('pressSentSome', { i: here, n: says.length }) : T(sure ? 'pressFailed' : 'pressUnsure'), here < 1 && sent && before.length ? T('pressPart') : '', T('press_' + code)].filter(Boolean).join(' '), bfSend.noes(no, T, Infinity)[0]);
       busy = false; send.removeAttribute('aria-disabled');
     }
     /* a held key or a second click of a double click is no second press */
@@ -512,6 +538,9 @@
     const sec = el.closest('section.gr-sec');
     if (sec) { const f = $('.sx-fold', sec), body = $('.secbody', sec); if (f && body && body.hidden) { f.setAttribute('aria-expanded', 'true'); body.hidden = false; } }
     for (let d = el.parentElement; d; d = d.parentElement) if (d.tagName === 'DETAILS') d.open = true;
+    /* a section whose items are all hidden comes with them: a heading alone tells nothing */
+    const its = el.matches('section.gr-sec') ? $$('[data-item]', el) : [];
+    if (its.length && its.every(r => r.hidden)) { off[el.id] = true; filter(); }
     if (el.dataset.item) { held.add(el.dataset.item); filter(); }
     else if (el.hidden && sec) { off[sec.id] = true; filter(); }
     /* a long jump lands at once: a glide over many screens helps nobody */
@@ -547,8 +576,8 @@
   /* ---------------------------------------------------------------- start */
   head(); changes(); sections(); tips($('#app'));
   rows = $$('[data-item]'); rows.forEach(wire); if (PRESS) wirePress();
-  store.unsent(); paint(); route();
-  store.start();
+  store.unsent(); view.unsent(); paint(); route();
+  store.start(); view.start();
   window.__dp = { marks: M, unsent: store.dirty, state: stateOf, mode: () => store.state().mode + (store.state().synced ? ' synced' : '') };
   window.__ready = true;
 }

@@ -662,6 +662,69 @@ fn a_style_that_writes_the_answer_to_a_gate_is_refused() {
     assert!(build("<style>p::after { content: 'Approve leave' }</style>", Some(&data)).ok);
 }
 
+/// The data with an answer to its question.
+fn answered(mut d: Value) -> Value {
+    d["sections"][0]["items"][1]["facts"] = json!([{"k": "answer", "value": "a day"}]);
+    sealed(d)
+}
+
+const GATE: &str = "<div data-kit=\"gate\"></div>";
+
+#[test]
+fn an_article_with_the_buttons_of_a_gate_holds_no_open_question() {
+    let with = |items: &[Value]| {
+        let mut d = answered(gate("One slot."));
+        d["sections"][0]["items"].as_array_mut().unwrap().extend(items.iter().cloned());
+        sealed(d)
+    };
+    let page = |ids: &str| format!("{REST}{GATE}<p data-point=\"more\" data-question=\"{ids}\">And this.</p>");
+    let plain = format!("{REST}{GATE}");
+    let b = run(&plain, Some(&answered(gate("One slot."))), &[]);
+    assert_eq!(b.kit()["stands"]["Q-1"], json!({"asks": true, "answer": "a day"}));
+    let open = [
+        json!({"id": "Q-2", "kind": "Question", "text": "What is it called?"}),
+        json!({"id": "C-1", "kind": "choice", "text": "One file.", "options": "a) one | b) many [my pick]"}),
+        json!({"id": "W-1", "kind": "contradiction", "text": "D-1 and D-2 differ."}),
+    ];
+    let said = refused(&page("Q-2 C-1"), Some(&with(&open)), "three open ones");
+    for word in ["3 of its questions", "Q-2 \"What is it called?", "C-1", "W-1 \"D-1 and D-2", "Ask first", "open the gate again"] {
+        assert!(said.contains(word), "{word}: {said}");
+    }
+    // Without the buttons the same page is an explanation, and it may ask.
+    let b = run(&page("Q-2 C-1").replace(GATE, ""), Some(&with(&open)), &[]);
+    assert!(b.ok, "{}", b.said);
+    let draft = run(&page("Q-2 C-1"), Some(&with(&open)), &["--draft"]);
+    assert!(draft.ok && draft.said.contains("open: Q-2"), "{}", draft.said);
+    let settled = [
+        json!({"id": "Q-2", "kind": "question", "text": "What is it called?", "facts": [{"k": "answer", "value": "Slots"}]}),
+        json!({"id": "W-1", "kind": "contradiction", "text": "D-1 and D-2 differ.", "facts": [{"k": "picked", "value": "D-1"}]}),
+    ];
+    let b = run(&page("Q-2"), Some(&with(&settled)), &[]);
+    assert!(b.ok, "{}", b.said);
+    // What the engine folds away is settled, and its own list is no question.
+    let mut d = answered(gate("One slot."));
+    let list = d["sections"].as_array_mut().unwrap();
+    list.insert(0, json!({"name": bf::strings::t("flowcmd.page.open.title", &[]), "items": [{"id": "RP-1", "kind": "rule", "text": "Every list ends.", "options": "a) keep | b) drop"}]}));
+    // So is a contradiction of a moved run: the engine shows it before its list, with the proposal that a yes takes.
+    list.insert(0, json!({"name": bf::strings::t("oldrun.gate.pairs.title", &[]), "items": [{"id": "W-2", "kind": "contradiction", "text": "D-1 and D-2 differ. Proposed: D-2."}]}));
+    list.push(json!({"name": "The later text holds (1)", "folded": true, "items": [open[2]]}));
+    let b = run(&plain, Some(&sealed(d)), &[]);
+    assert_eq!(b.kit()["stands"]["W-2"], json!({"taken": true}));
+    let place = asking(GATE);
+    for data in [gate("One slot."), answered(gate("One slot."))] {
+        assert!(refused(&place, Some(&data), "a place for an answer").contains("data-kit=\"answer\""));
+    }
+}
+
+#[test]
+fn an_article_can_turn_only_unread_off_and_not_on() {
+    let bar = |more: &str| format!("<p data-point=\"a\">x</p><div data-kit=\"bar\" {more}></div>");
+    for more in ["", "data-unread-only", "data-unread-only=\"off\""] {
+        assert!(run(&bar(more), None, &[]).ok, "{more}");
+    }
+    assert!(refused(&bar("data-unread-only=\"on\""), None, "on").contains("can only turn that off"));
+}
+
 const TRY: &str = "<div data-point=\"try\"><div data-kit=\"example\" data-file=\"try.html\" title=\"Two take one slot\"></div></div>";
 
 /// An example runs in a frame that the kit makes, so the page that takes answers still holds no script of the article.
@@ -680,8 +743,8 @@ fn an_example_to_try_stands_beside_answers_in_a_frame_of_its_own() {
     let js = fs::read_to_string(tool("template/kit.js")).unwrap();
     let sandbox: Vec<&str> = js.split("'sandbox', ").skip(1).map(|x| x.split(')').next().unwrap()).collect();
     assert_eq!(sandbox, ["'allow-scripts'"]);
-    let with_buttons = asking(&format!("{TRY}<div data-kit=\"gate\"></div>"));
-    let b_gate = run_beside(&[("try.html", example)], &with_buttons, Some(&data), &[]);
+    let with_buttons = format!("{REST}{TRY}<div data-kit=\"gate\"></div>");
+    let b_gate = run_beside(&[("try.html", example)], &with_buttons, Some(&answered(data.clone())), &[]);
     assert!(b_gate.ok, "the buttons of the gate stand beside it too: {}", b_gate.said);
     // A change of the example brings its point back, and no other.
     let other = make(&example.replace("Take", "Keep")).kit();

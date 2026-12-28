@@ -14,7 +14,8 @@
      data-live                  on an element that a script of the page writes into: its words are not compared with those of an earlier visit
      <a href="#id" data-marks>  gets what waits behind it: unread, changed, waiting for an answer. aria-current stands on the one being read
    Where something of the kit stands, each on an empty element, anywhere, as often as wanted
-     data-kit="bar"             all of the next eight in one bar that stays in sight, and Done where questions are answered
+     data-kit="bar"             all of the next eight in one bar that stays in sight, and Done where questions are answered. How many read points are hidden,
+                                Show all and the way to take a read mark back always stand in it. Without a bar these three stand at the lower edge of the screen
      data-kit="progress" "next" "unread" "changes" "parts" "back" "undo" "saved"
      data-kit="news"            what changed since the last yes and since the reader last looked, with links, and what is gone. Without it a line below the
                                 first heading names the points that are gone since the last yes
@@ -29,15 +30,17 @@
      data-kit="report"          a fold with what a reader found who did not write the page, as plain text
    Inside a point data-kit="state", "read" and "note" place these three. A point with none of them gets all three at its end. A point takes
    the attribute data-only-read when it wants no note.
-   data-unread-only on any element of the kit: the page opens with only what is unread.
+   The page opens with only what is unread or changed. A point with an unfinished note, an open question or an entry that waits for an answer is never hidden, nor
+   is one that holds the buttons of the gate, Done or everything. data-unread-only="off" on any element of the kit: the page opens with all of it. What the reader
+   chose last is kept and comes before that.
 
    To restyle: everything of the kit stands in the layer "bf-kit", so any rule of the page wins. A point has data-state="unread", "changed" or "read",
    the page has data-changes="on" or "off", and the parts have the classes of kit.css. Words: see kit.json and article.py.
    For a script of the page: bfKit.go(id or element) leads there and opens what hides it, bfKit.state(id) gives the state, and the document
    gets the event "bf-kit" after each change.
 
-   Stored in the database of the page, one document for each point: "marks" (read, read_h, read_text, note, note_done and their times) and "opened"
-   (the words of the version that was opened last and of the one before). "picks" holds one document for each question that is answered here. A point that changed is unread again, and what changed is coloured
+   Stored in the database of the page, one document for each point: "marks" (read, read_h, read_text, note, note_done, note_sent and their times) and "opened"
+   (the words of the version that was opened last and of the one before). "picks" holds one document for each question that is answered here, and "view" what the reader chose to see. A point that changed is unread again, and what changed is coloured
    against the words the reader last marked as read, else against the version they opened before this one. */
 {
   /* The data is the script right before this one, where article.py put it. Looked up by its id, an element of the page could stand for it. */
@@ -277,10 +280,12 @@
 
   /* What the store holds is data from outside: only known fields of the known kinds are taken. */
   const taken = (texts, flags) => v => { const o = {}; if (v && typeof v === 'object') { texts.forEach(k => { if (typeof v[k] === 'string') o[k] = v[k]; }); flags.forEach(k => { if (typeof v[k] === 'boolean') o[k] = v[k]; }); } return o; };
-  const READ = ['read_h', 'read_text', 'read_of', 'was_h', 'was_text', 'was_of', 'read_at'], NOTE = ['note', 'note_h', 'note_at'], SEEN = ['h', 'text', 'of', 'was_h', 'was_text', 'was_of', 'title', 'build', 'was_build', 'seen_at'];
+  const READ = ['read_h', 'read_text', 'read_of', 'was_h', 'was_text', 'was_of', 'read_at'], NOTE = ['note', 'note_h', 'note_sent', 'note_at'], SEEN = ['h', 'text', 'of', 'was_h', 'was_text', 'was_of', 'title', 'build', 'was_build', 'seen_at'];
   let ready = false; const known = id => id in P;
   const marks = bfStore({ key: 'bf-article-' + D.key, name: 'marks', known, clean: taken(READ.concat(NOTE, 'title'), ['read', 'note_done']), kinds: { read: ['read', ...READ], note: ['note_done', ...NOTE] }, paint: () => ready && paint(), status: () => ready && status() });
   const opened = bfStore({ key: 'bf-article-' + D.key + '-opened', name: 'opened', known, clean: taken(SEEN, ['fresh']), kinds: { seen: ['fresh', ...SEEN] }, paint: () => ready && visit(), status: () => ready && status() });
+  /* What the reader chose to see is kept for them on this page, one document for all of it. */
+  const ALL = 'shown', view = bfStore({ key: 'bf-article-' + D.key + '-view', name: 'view', known: id => id === ALL, clean: taken(['all_at'], ['all']), kinds: { all: ['all', 'all_at'] }, paint: () => ready && paint(), status: () => ready && status() });
   const settled = s => s.synced || s.mode === 'local';
 
   /* Once for each version: what the point said in the version opened before this one goes to was_*, and what it says now takes its place. */
@@ -307,17 +312,37 @@
     const p = P[id], s = saw(p), l = last(id), w = l && l.h !== p.h ? l : { h: '', text: '', of: '' };
     marks.change(id, on ? { read: true, read_h: s.h, read_text: s.text, read_of: s.of, was_h: w.h, was_text: w.text, was_of: w.of, title: p.title, read_at: now() } : { read: false, read_at: now() });
   }
+  /* the notes that no Reject took along yet, and what is kept once one did */
+  const unsentNotes = () => IDS.filter(id => noteOf(id).trim() && marks.M[id].note_sent !== noteOf(id).trim()).map(id => ({ id, title: P[id].title, text: noteOf(id).trim(), old: !!marks.M[id].note_h && marks.M[id].note_h !== P[id].h }));
+  function notesSent(l) {
+    l.filter(({ id, text }) => noteOf(id).trim() === text).forEach(({ id, text }) => { writing.delete(id); marks.change(id, { note: noteOf(id), note_h: marks.M[id].note_h || P[id].h, note_done: true, note_sent: text, title: P[id].title, note_at: now() }); });
+    paint();
+  }
   const noteOf = id => (marks.M[id] || {}).note || '', unfinished = id => !!noteOf(id).trim() && marks.M[id].note_done !== true;
 
   /* ---------------------------------------------------------------- what is shown */
-  let only = !!document.querySelector('[data-kit][data-unread-only]'), undo = '';
+  let undo = '';
+  /* until it is known what the reader chose last, nothing leaves the page */
+  const byItself = !document.querySelector('[data-kit][data-unread-only="off"]'), chosen = () => (view.M[ALL] || {}).all;
+  const only = () => typeof chosen() === 'boolean' ? !chosen() : byItself && (settled(view.state()) || view.state().late);
+  const seeAll = all => { stay.clear(); view.change(ALL, { all, all_at: now() }); paint(); };
   const stay = new Set(), writing = new Set();
   /* an answer that is being typed does not leave the page under the reader */
   const typing = id => { const a = document.activeElement; return !!a && a.matches('.bf-answer textarea') && P[id].el.contains(a); };
-  const hides = id => only && stateOf(id) === 'read' && !stay.has(id) && !unfinished(id) && !writing.has(id) && !typing(id);
+  /* What waits for the reader in a point: a question of it that is not answered, also one that only its entry shows and that the page asks nowhere else, an entry
+     that needs an answer of its own (the part "waits: you"), and what the page ends with. */
+  const ENDS = '[data-kit="gate"], [data-kit="done"], [data-kit="everything"], [data-kit="bar"]';
+  const stand = id => (D.stands || {})[id] || {}, forYou = id => (ITEMS[id].facts || []).some(f => f.k === 'waits' && /^you$/i.test(f.value));
+  const waiting = id => openQs().some(q => P[id].el.contains(q.el)) || P[id].ties.some(i => forYou(i) || (stand(i).open && !ASKED.has(i))) || holdsEnd(P[id].el);
+  const holdsEnd = e => e.matches(ENDS) || !!e.querySelector(ENDS);
+  const hides = id => only() && stateOf(id) === 'read' && !stay.has(id) && !unfinished(id) && !writing.has(id) && !typing(id) && !waiting(id);
   const parts = $$('[data-part]').map((e, i) => { if (!e.id) e.id = 'part-' + (i + 1); return { el: e, ids: IDS.filter(id => e.contains(P[id].el)) }; });
-  /* a part goes with its points, unless it holds an open question of its own */
-  const emptied = p => p.ids.length > 0 && p.ids.every(id => P[id].el.hidden) && !openQs().some(q => p.el.contains(q.el) && !IDS.some(id => P[id].el.contains(q.el)));
+  /* A part goes with its points when nothing but headings stands beside them. A question beside them that was answered goes too, and a
+     contradiction whose proposal a yes takes does not. */
+  const HEADS = 'h1, h2, h3, h4, h5, h6, th, caption, summary', THINGS = 'img, svg, picture, video, audio, canvas, iframe, input, select, textarea, button, [data-kit], [data-item]';
+  const beside = n => [...n.childNodes].some(k => k.nodeType === 3 ? !!k.nodeValue.trim() : k.nodeType === 1 && !k.matches('[data-point], [data-bf], script, style, template, noscript, ' + HEADS)
+    && !Q.some(q => q.el === k && standing(q) === 'sent' && !idsOf(q.el).some(i => stand(i).taken)) && (k.matches(THINGS) || beside(k)));
+  const emptied = p => p.ids.length > 0 && !p.el.matches('[data-kit]') && p.ids.every(id => P[id].el.hidden) && !beside(p.el);
 
   /* ---- the controls of a point */
   function controls(id) {
@@ -338,13 +363,13 @@
     if (on && P[id].el.hidden && b) { const n = IDS.slice(IDS.indexOf(id) + 1).concat(IDS).find(x => !P[x].el.hidden && P[x].reads[0]); if (n) P[n].reads[0].focus({ preventScroll: true }); }
   }
   function note(id, slot) {
-    const area = el('textarea'), text = el('p'), state = el('span'), hint = el('span', '', T('noteHint')), box = own('div', 'bf-note');
+    const area = el('textarea'), text = el('p'), state = el('span'), hint = el('span', '', T(D.press ? 'noteHintGate' : 'noteHint')), gone = el('span', '', T('noteSent')), box = own('div', 'bf-note');
     const open = button(T('note'), () => { const on = box.hidden || !area.parentElement; if (on) { writing.add(id); edit(true); area.focus(); } else { writing.delete(id); box.hidden = !noteOf(id).trim(); if (!box.hidden) edit(false); } open.setAttribute('aria-expanded', String(!box.hidden)); filter(); });
     const finish = button(T('noteFinish'), () => { clearTimeout(timer); writing.delete(id); save(true); edit(false); box.hidden = !noteOf(id).trim(); open.setAttribute('aria-expanded', String(!box.hidden)); open.focus({ preventScroll: true }); paint(); });
     const again = button(T('noteEdit'), () => { writing.add(id); edit(true); area.focus(); });
     let timer = 0; area.rows = 3; area.setAttribute('aria-label', T('noteLabel') + ': ' + P[id].title); state.setAttribute('aria-live', 'polite'); open.setAttribute('aria-expanded', 'false');
     const save = done => marks.change(id, { note: area.value, note_h: P[id].h, note_done: done, title: P[id].title, note_at: now() });
-    const edit = on => { box.hidden = false; if (on) { area.value = noteOf(id); box.replaceChildren(area, el('span', '', finish, ' ', state), hint); } else { say(text, noteOf(id)); box.replaceChildren(text, again); } };
+    const edit = on => { box.hidden = false; if (on) { area.value = noteOf(id); box.replaceChildren(area, el('span', '', finish, ' ', state), hint); } else { say(text, noteOf(id)); box.replaceChildren(text, again, ...(marks.M[id].note_sent === noteOf(id).trim() ? [gone] : [])); } };
     area.addEventListener('input', () => { say(state, T('noteOpen')); clearTimeout(timer); timer = setTimeout(() => save(false), 700); });
     area.addEventListener('blur', () => { if (area.value !== noteOf(id)) { clearTimeout(timer); save(false); } });
     addEventListener('pagehide', () => { if (writing.has(id) && area.value !== noteOf(id)) save(false); });
@@ -392,7 +417,7 @@
     s.append(said, area);
   }
   /* a question that is answered here says itself how it stands */
-  function stand() {
+  function standAll() {
     if (!A) return;
     asked.forEach(q => A.show(q));
     $$('[data-question]').forEach(e => {
@@ -423,7 +448,12 @@
 
   /* ---------------------------------------------------------------- questions: the page says how each stands */
   const Q = $$('[data-question]').map(e => { const tag = own('span', 'bf-tag'); return { el: e, tag }; });
-  const standing = q => q.el.dataset.answer === 'sent' ? 'sent' : q.el.dataset.answer === 'picked' ? 'picked' : 'open';
+  /* every id that the page asks at a place of its own */
+  const ASKED = new Set($$('[data-question]').flatMap(idsOf));
+  /* one that the data file holds an answer to is asked no more, and its answer stands below it */
+  const settledBy = e => { const l = idsOf(e); return l.length && l.every(i => !canAnswer[i] && (stand(i).answer || stand(i).taken)) ? l : null; };
+  Q.forEach(q => { (settledBy(q.el) || []).filter(i => !q.el.querySelector('[data-entry="' + CSS.escape(i) + '"]')).forEach(i => q.el.append(own('span', 'bf-answered', stand(i).taken ? ITEMS[i].text : T('answerIs', { answer: stand(i).answer })))); });
+  const standing = q => q.el.dataset.answer === 'sent' || settledBy(q.el) ? 'sent' : q.el.dataset.answer === 'picked' ? 'picked' : 'open';
   const openQs = () => Q.filter(q => standing(q) !== 'sent');
   let at = null;
   /* the heading above a question, where both fit on the screen: the question is read with it */
@@ -481,19 +511,27 @@
   const shut = () => tops.forEach(f => f());
   slots('bar').forEach(b => {
     if (b.children.length) return;
-    const part = k => { const s = el('span'); s.dataset.kit = k; return s; }, more = own('div', 'bf-more', ...['unread', 'changes', 'parts', 'undo', 'back'].map(part));
+    const part = k => { const s = el('span'); s.dataset.kit = k; return s; }, more = own('div', 'bf-more', ...['unread', 'changes', 'parts', 'back'].map(part));
     const turn = button(T('more'), () => { more.classList.toggle('open'); turn.setAttribute('aria-expanded', String(more.classList.contains('open'))); }, 'bf-more-btn'); turn.setAttribute('aria-expanded', 'false');
     tops.push(() => { more.classList.remove('open'); turn.setAttribute('aria-expanded', 'false'); $$('.bf-parts', b).forEach(d => { d.open = false; }); });
-    b.append(part('progress'), ...(Q.length ? [part('next')] : []), ...(A ? [part('done')] : []), part('saved'), turn, more);
+    b.append(part('progress'), ...(Q.length ? [part('next')] : []), ...(A ? [part('done')] : []), part('saved'), turn, more, own('div', 'bf-sight', part('hidden'), part('undo')));
   });
+  /* A page without a bar of the kit has these three at the lower edge, with as much room below its end. */
+  const strip = !document.querySelector('.bf-sight') && IDS.length ? own('div', 'bf-strip', ...['hidden', 'undo'].map(k => { const s = el('span'); s.dataset.kit = k; return s; })) : null, room = own('div');
+  if (strip) { strip.setAttribute('role', 'region'); strip.setAttribute('aria-label', T('sight')); document.body.append(room, strip); }
   place('progress', s => { const m = own('progress'), t = own('span'); s.classList.add('bf-progress'); s.append(m, t); m.max = IDS.length || 1; return () => { const read = IDS.filter(id => stateOf(id) === 'read').length; m.value = read; say(t, T('progress', { read, all: IDS.length })); m.setAttribute('aria-label', t.textContent); }; });
   place('next', s => { const b = button('', next); s.append(b); return () => { const l = openQs(), p = l.filter(q => standing(q) === 'picked').length; say(b, !l.length ? T('nextNone') : N('next', l.length) + (p ? ', ' + N('nextPicked', p) : '')); b.setAttribute('aria-disabled', String(!l.length)); }; });
   place('done', s => { if (A) doneIn(s); });
-  place('unread', s => { const b = button(T('unreadOnly'), () => { only = !only; stay.clear(); paint(); }), h = own('span', 'bf-hid'); s.append(b, ' ', h); return () => { b.setAttribute('aria-pressed', String(only)); const n = IDS.filter(id => P[id].el.hidden).length; say(h, n ? N('hidden', n) : ''); }; });
+  place('unread', s => { const b = button(T('unreadOnly'), () => seeAll(only())); s.append(b); return () => b.setAttribute('aria-pressed', String(only())); });
+  /* how many are hidden, and one button that shows them and hides them again, so that the keyboard stays on it */
+  const hidden = () => IDS.filter(id => P[id].el.hidden).length;
+  place('hidden', s => { const h = own('span', 'bf-hid'), b = button('', () => seeAll(only())); h.setAttribute('role', 'status'); s.append(h, ' ', b); return () => {
+    const n = hidden(), back = !only() && chosen() === true && IDS.some(id => stateOf(id) === 'read'); show(s, n || back); say(h, n ? N('hidden', n) : ''); say(b, T(back ? 'hideRead' : 'showAll'));
+  }; });
   const changed = () => !!document.querySelector(MARKS);
   place('changes', s => { const b = button(T('changes'), () => { ROOT.dataset.changes = ROOT.dataset.changes === 'off' ? 'on' : 'off'; bars(); }); s.append(b); return () => { show(b, changed()); b.setAttribute('aria-pressed', String(ROOT.dataset.changes !== 'off')); }; });
   place('back', s => { const b = button(T('back'), back); s.append(b); return () => show(b, trail.length); });
-  place('undo', s => { const b = button('', () => { const id = undo; undo = ''; setRead(id, false); stay.add(id); paint(); go(P[id].el); }); s.append(b); return () => { show(b, undo && stateOf(undo) === 'read'); if (undo) say(b, T('undo', { title: P[undo].title })); }; });
+  place('undo', s => { const b = button('', () => { const id = undo; undo = ''; setRead(id, false); stay.add(id); paint(); go(P[id].el); }); s.append(b); return () => { show(b, undo && stateOf(undo) === 'read'); if (undo) { say(b, T('undo', { title: P[undo].title })); b.title = T('undoSay', { title: P[undo].title }); } }; });
   place('saved', s => { s.classList.add('bf-saved'); s.setAttribute('role', 'status'); });
   place('parts', s => {
     if (!parts.length) return null;
@@ -553,12 +591,19 @@
 
   place('report', s => { s.append(D.report ? late(T('report'), () => [el('p', '', T('reportNote')), el('div', 'bf-report', D.report)], 'bf-all') : own('p', '', T('reportNone'))); s.firstChild.dataset.bf = ''; });
 
+  /* ---- where the points stood, when all of them are read and gone */
+  if (IDS.length) {
+    const told = own('p'), also = own('p'), n = own('div', 'bf-allread', told, also), end = document.querySelector('[data-kit="gate"]');
+    say(told, T('allRead')); if (end) n.append(button(T('allReadGate'), () => go(end)));
+    let up = P[IDS[0]].el; for (let e = up.parentElement; e; e = e.parentElement) if (e.matches('[data-part], table, ul, ol, dl, details, p')) up = e;
+    up.before(n); n.setAttribute('role', 'status');
+    ups.push(() => { const all = IDS.every(id => stateOf(id) === 'read') && hidden() > 0, left = IDS.filter(id => !P[id].el.hidden && (unfinished(id) || (waiting(id) && !holdsEnd(P[id].el)))).length; show(n, all); show(also, left); say(also, left ? N('allReadBut', left) : ''); });
+  }
+
   /* ---- Approve and Reject are made by gate.js, which only a page with a checked gate has. A draft has none. */
   place('gate', s => {
     if (!D.press) { s.append(own('p', '', T('gateDraft'))); return null; }
-    bfGate({ slot: s, key: 'bf-article-' + D.key + '-gate', press: D.press, own, button, say, show, open: () => openQs().length,
-      unsent: () => { const n = asked.filter(q => A.answer(q).done && !A.sent(q)).length; return n ? N('gateAnswers', n) : ''; } });
-    return null;
+    return bfGate({ slot: s, key: 'bf-article-' + D.key + '-gate', press: D.press, own, button, say, show, notes: unsentNotes, sent: notesSent });
   });
 
   /* ---- what waits behind a link, and which part is being read */
@@ -580,9 +625,10 @@
     IDS.forEach(id => { const h = hides(id); show(P[id].el, !h); if (P[id].box) show(P[id].box, !h); P[id].below.concat(P[id].yes).forEach(n => show(n, !h)); if (h) P[id].shut.forEach(f => f()); });
     parts.forEach(p => show(p.el, !emptied(p)));
     bars();
+    if (strip) { show(strip, [...strip.children].some(s => !s.hidden && [...s.querySelectorAll('button')].some(b => !b.hidden))); room.style.height = strip.offsetHeight + 'px'; }
   }
   function status() {
-    const all = [marks.state(), opened.state()], s = all[0], wait = s.mode === 'live' && !s.synced;
+    const all = [marks.state(), opened.state(), view.state()], s = all[0], wait = s.mode === 'live' && !s.synced;
     const k = all.some(x => x.failed) || how === 'not' || how === 'none' ? 'saveFailed' : all.some(x => x.busy) || how === 'saving' ? 'saving' : wait ? (s.late ? 'notLoaded' : 'loading') : s.mode === 'live' ? 'saved' : s.mode === 'local' ? 'savedLocal' : 'loading';
     slots('saved').forEach(e => { e.dataset.saved = k; say(e, T(k)); });
   }
@@ -597,7 +643,7 @@
   const bars = () => ups.forEach(f => f());
   const drawn = Object.create(null);
   function paint() {
-    stand();
+    standAll();
     IDS.forEach(id => {
       const p = P[id], st = stateOf(id), l = st === 'changed' ? last(id) : null, k = l ? l.h : '';
       if (p.el.dataset.state !== st) p.el.dataset.state = st;
@@ -606,22 +652,22 @@
       p.reads.forEach(b => b.setAttribute('aria-pressed', String(st === 'read'))); p.notes.forEach(f => f());
       if (drawn[id] !== k) { if (drawn[id]) { p.below.splice(0).forEach(n => n.remove()); plain(p.el); } drawn[id] = k; if (l) mark(p, l); }
     });
-    Q.forEach(q => { const st = standing(q); q.tag.className = 'bf-tag ' + (st === 'open' ? 'waits' : st); say(q.tag, T(st === 'open' ? 'waits' : st === 'picked' ? 'picked' : 'answered')); if (!q.tag.isConnected) (q.el.querySelector('.bf-asked') || q.el).append(q.tag); });
+    Q.forEach(q => { const st = standing(q); q.tag.className = 'bf-tag ' + (st === 'open' ? 'waits' : st); say(q.tag, T(st === 'sent' && (settledBy(q.el) || []).some(i => stand(i).taken) ? 'taken' : st === 'open' ? 'waits' : st === 'picked' ? 'picked' : 'answered')); if (!q.tag.isConnected) (q.el.querySelector('.bf-asked') || q.el).append(q.tag); });
     openers.forEach(f => f()); ways.forEach(count); folds(); filter(); status();
     document.dispatchEvent(new CustomEvent('bf-kit'));
   }
   /* the ground of the page behind a bar that stays in sight, so that no text shines through it */
   function ground() {
-    slots('bar').forEach(b => { let e = b.parentElement, c = ''; for (; e; e = e.parentElement) { const x = getComputedStyle(e).backgroundColor; if (x && !/^(transparent|rgba\(.*, 0\))$/.test(x)) { c = x; break; } } if (c) b.style.setProperty('--kit-behind', c); else b.style.removeProperty('--kit-behind'); });
+    [...slots('bar'), ...(strip ? [strip] : [])].forEach(b => { let e = b.parentElement, c = ''; for (; e; e = e.parentElement) { const x = getComputedStyle(e).backgroundColor; if (x && !/^(transparent|rgba\(.*, 0\))$/.test(x)) { c = x; break; } } if (c) b.style.setProperty('--kit-behind', c); else b.style.removeProperty('--kit-behind'); });
   }
 
   ROOT.dataset.changes = 'on'; ready = true;
-  marks.unsent(); opened.unsent(); paint(); ground(); here();
+  marks.unsent(); opened.unsent(); view.unsent(); paint(); ground(); here();
   new MutationObserver(() => paint()).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-answer'] });
   new MutationObserver(ground).observe(ROOT, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ground);
   addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h) go(h); });
   if (location.hash.length > 1 && go(location.hash.slice(1))) { trail.length = 0; bars(); }
-  marks.start(); opened.start(); if (A) A.start();
+  marks.start(); opened.start(); view.start(); if (A) A.start();
   window.bfKit = Object.freeze({ go, state: id => id in P ? stateOf(id) : '' });
 }

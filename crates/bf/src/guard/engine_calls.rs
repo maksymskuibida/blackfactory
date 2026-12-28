@@ -250,7 +250,11 @@ pub(super) fn posing_denial(cmd: &str, parsed: &[Parsed]) -> Option<No> {
         };
         let renamed = match said.first().map(String::as_str) {
             Some("human-turn") => true,
-            Some("hook") => said.get(1).is_some_and(|e| e == "ask-answer"),
+            Some("hook") => {
+                // These two write what the human picked, or pressed on a page.
+                said.get(1)
+                    .is_some_and(|e| ["ask-answer", "post-tool"].contains(&e.as_str()))
+            }
             _ => false,
         };
         if behind || renamed || (cargo && hook_words(w)) {

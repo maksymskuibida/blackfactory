@@ -21,7 +21,7 @@ approve: decision
 - A **title** (`# ...`), then **head lines** (`key: value`), then `## section`, `### group` and **items**.
 - An item is `- ID | kind | One sentence.` with indented **parts** below it (`name: text`). Sections, groups, kinds and parts are free. A part the engine does not know is kept as text. Part names are lower case.
 - An item is a **promise** when its kind is `promise` or a kind that the head line `approve:` names.
-- The part `options:` gives the answers to a question: `options: a) five minutes | b) ten minutes [my pick]`. A `|` stands between two of them, each starts with its letter, and `[my pick]` marks the one that Claude proposes. Options can also stand one on each line below the part. When the page is built, its tool refuses `(my pick)` and words such as `[recommended]` at the end of an option, a `|` right behind `options:` or behind the last option, `a.` for `a)`, and options parted by commas.
+- The part `options:` gives the answers to a question: `options: a) five minutes | b) ten minutes [my pick]`. A `|` stands between two of them, each starts with its letter, and `[my pick]` marks the one that Claude proposes. Options can also stand one on each line below the part. When the page is built, its tool refuses `(my pick)` and words such as `[recommended]` at the end of an option, a `|` right behind `options:` or behind the last option, `a.` for `a)`, and options parted by commas. The part `answer:` says how a question was settled, and `picked:` a contradiction. Without it the question is open, and an article with the buttons of a gate is refused.
 - An item of kind `rule` that is no promise is a rule the lead set for this intent. It holds at once and shows on the list for the human. One with a part `from:` is history of an earlier run.
 - A promise is known by its **id**, and an id is unique in the intent, across all its records. So a promise may move to another file, and a file may be renamed or split, with no effect.
 - The **fingerprint** of a promise is a SHA-256 over its id, kind, sentence and all of its parts except `state`, after trimming and collapsing white space. Reordering items or parts does not change a fingerprint.
@@ -149,7 +149,7 @@ The head of the log (its length and last hash) is kept in the state folder, outs
 | `job.handback` | the job, the lines on its duties as they were written, the firm duties with a reason in place of a proof, the version of the job it answers, and who handed it back |
 | `absent.set`, `absent.stay`, `absent.release` | the session, and the human turn that set the absent flag through the hook, kept it on or ended it |
 | `absent.refused` | the session, the human turn and why the command of the flag set nothing |
-| `human.turn`, `message.used` | the human's message as the hook recorded it, and its use |
+| `human.turn`, `message.used` | the human's message as the hook recorded it, and its use. A press that was read in the thread of a page has `from_page_thread`: the id of the comment, its thread, the page, and in seconds when it was written and sent. `link_recorded_later` says that the page of the gate was recorded only after the press. Its `typed_at` is the time of the comment, and `put_before` names the lines above it that are younger |
 | `human.turn.rejected` | a message that did not count as the human's, and why. |
 | `session.switched` | the session that moved, and the space and intent it left and went to |
 | `head.accept` | the human turn and quote that took a log as it stands, what was wrong with it, and in `unsealed` what the lines said that the taking took out |
@@ -166,7 +166,7 @@ The workspace log, `factory/spaces/log/events.jsonl`, holds the events that belo
 
 | Event | What it holds |
 |---|---|
-| `project.init` | the name of the project that `bf init` set up |
+| `project.init` | the name of the project that `bf init` set up, and in `wrote` the policy files that it wrote, each with the hash of its text |
 | `space.created`, `space.archived`, `space.unarchived` | the space, and the human's words |
 | `intent.created`, `intent.archived`, `intent.unarchived`, `intent.current.set` | the intent and its space, and the human's words |
 | `repo.synced`, `repo.sync.allowed` | the repository that `bf repo sync` updated and where its main branch stood before and after, or the human's words that allow it |

@@ -11,7 +11,7 @@ use super::turn::{outside, watch_of};
 use super::watch::{shown, Watch};
 use super::{accepted_line, sha_of};
 use crate::context::record::append_many_at;
-use crate::events::{Place, RULEFILE_ACCEPTED, RULEFILE_CLOSED, RULEFILE_PROPOSED};
+use crate::events::{Place, FIRST_SEAL, RULEFILE_ACCEPTED, RULEFILE_CLOSED, RULEFILE_PROPOSED};
 use crate::flow::decide::{Open, Standing};
 use crate::flowcmd::events::EntryText;
 use crate::flowcmd::gather::Gathered;
@@ -24,6 +24,7 @@ use crate::state::rulefiles::PROPOSAL;
 use crate::store::Project;
 use crate::strings::t;
 use crate::util;
+use crate::words::thread::FROM_THREAD;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -437,7 +438,9 @@ pub fn kept_by_name(id: &str, said: &Value, workspace: &[Value]) -> bool {
     }
     let at = quick::said_at(said);
     let mut lines = workspace.iter();
-    crate::flowcmd::events::put_before(said).is_empty()
+    // A press from the thread of a page names its younger lines too, and they came from no other machine.
+    let is_of_here = said[FROM_THREAD].is_object() && said[FIRST_SEAL].is_null();
+    (is_of_here || crate::flowcmd::events::put_before(said).is_empty())
         && lines.any(|l| {
             l["kind"] == RULEFILE_PROPOSED
                 && l["id"] == id

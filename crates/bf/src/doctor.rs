@@ -133,6 +133,9 @@ fn machine(rows: &mut Rows, cx: &mut Cx) {
     if let Some(line) = session.and_then(|id| Transcripts::doctor_line(p, id)) {
         rows.add(&t("doctor.transcripts.name"), true, line, false);
     }
+    if let Some(line) = crate::context::unguarded::line(p, session) {
+        rows.add(&t("unguarded.name"), false, line, false);
+    }
     // The look at the space's files adds its lines.
     for (good, line) in crate::spacefiles::look_cx(cx).checks() {
         rows.add(&t("spacefiles.doctor.name"), good, line, false);
@@ -283,13 +286,10 @@ fn log(rows: &mut Rows, cx: &mut Cx) -> R<()> {
 
 /// The table of the guard, the hooks that were never reached, and the ignore file.
 fn hooks(rows: &mut Rows, p: &Project) {
-    let table = std::fs::read_to_string(p.guard_path())
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
     rows.add(
         &t("sweep_core.doctor.doctor.29"),
-        table.is_some(),
-        t("sweep_core.doctor.doctor.guard_json_readable"),
+        p.last_table().is_some(),
+        t("sweep_core.doctor.doctor.guard_json_signed"),
         true,
     );
     let never = crate::hooks::unreached_list(p);

@@ -1874,6 +1874,27 @@ pub fn empty_fields(state: &serde_json::Value) -> Vec<String> {
     out
 }
 
+/// The human's answer that every file of the harness changed by hand below this `.claude` is replaced, as the installer
+/// takes it. A text that a test makes up is of no release.
+pub fn replacing(claude: &std::path::Path) -> Vec<String> {
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../harness/claude/released.py"
+    );
+    let o = Command::new("python3")
+        .args(["-B", script, "--judge"])
+        .arg(claude)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let said = String::from_utf8(o.stdout).unwrap();
+    let by_hand = said.lines().filter_map(|l| l.strip_prefix("hand "));
+    let paths = by_hand.map(|l| l.split_once(' ').unwrap().1.to_string());
+    let paths = paths.chain(["settings.json".to_string()]);
+    paths.flat_map(|p| ["--replace".into(), p]).collect()
+}
+
 /// The installer's list in `claude` as an earlier install would have left it: it says the factory wrote these.
 pub fn list_as_written(claude: &std::path::Path, paths: &[String]) {
     let files: Vec<serde_json::Value> = paths

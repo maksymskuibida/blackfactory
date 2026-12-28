@@ -11,7 +11,7 @@ A piece is small when it has one clear outcome, changes no approved promise, sta
 3. **Test it.** Run the test that shows the defect and the tests around it. Write that test when there is none.
 4. **Have it read.** Someone who did not write it reads the difference with the human's words beside it, such as the `reviewer` agent. Ask in the same prompt for a look at security: input from outside, secrets, rights, and what a stranger could do now. In an intent, record that look: `bf check security clean --saw ".."`, or `open` with what was found.
 5. **Note it.** In an intent: `bf decision add --note --what ".." --why ".."`, with `--intent NAME` when the session works on none. Without an intent the commit message is enough.
-6. **Tell them** in one message what changed, who read it and what nobody checked. After an approved final gate, say that the change came after what they approved. Ask for the merge there, once, unless they asked for it already.
+6. **Tell them** in one message what changed, who read it and what nobody checked. After an approved final gate, say that the change came after what they approved. Ask for the merge there, once, unless they asked for it already or a rule of the project gives their standing yes, which covers a small fix that changes nothing an approved design decided (`who-reviews.md`). Do not ask here who reviews the code.
 
 No page, gate, verification, conductor or ledger is due. When they want proof, `bf verify start` and the final gate opened again give it in the same intent, with no new design gate. While a final gate waits for its yes, any change makes its page old: verify and open it again.
 

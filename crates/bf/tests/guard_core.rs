@@ -83,6 +83,126 @@ fn rewrite_table(fx: &Fx) {
 
 // ------------------------------------------------------------------ the state folder and the table
 
+/// Runs `bf` for a session the engine has not seen, with the state folder empty, the way a sandbox that may not
+/// read the folder shows it. Then the folder is back.
+fn with_the_state_hidden(fx: &Fx, args: &[&str], env: &[(&str, &str)]) {
+    let state = fx.state_dir();
+    let aside = state.with_extension("aside");
+    fs::rename(&state, &aside).unwrap();
+    fs::create_dir(&state).unwrap();
+    let o = fx.bf_env(&fx.root, args, "", env);
+    fs::remove_dir_all(&state).unwrap();
+    fs::rename(&aside, &state).unwrap();
+    assert_eq!(o.code, 0, "{args:?}: {}", o.all());
+}
+
+#[test]
+fn a_command_that_cannot_see_the_key_leaves_the_signed_table_and_the_next_call_passes() {
+    let fx = Fx::light_intent();
+    rewrite_table(&fx);
+    let table = fx.root.join(".bf/guard.json");
+    let signed = fs::read_to_string(&table).unwrap();
+    passes(&fx, &fx.root, "ls");
+    for (session, command) in [("hidden-1", "status"), ("hidden-2", "next")] {
+        with_the_state_hidden(&fx, &[command], &[("BF_SESSION", session)]);
+        assert!(fs::read_to_string(&table).unwrap() == signed, "bf {command} wrote the table");
+        passes(&fx, &fx.root, "ls");
+    }
+    // Where there is no table, none is made without the key.
+    fs::remove_file(&table).unwrap();
+    with_the_state_hidden(&fx, &["status"], &[("BF_SESSION", "hidden-3")]);
+    assert!(!table.exists());
+}
+
+/// With the key from the environment, a sandboxed command signs a table without seeing the counter.
+#[test]
+fn a_table_signed_without_the_counter_goes_on_from_the_last_signed_one() {
+    let fx = Fx::light_intent();
+    for _ in 0..3 {
+        rewrite_table(&fx);
+    }
+    let path = fx.root.join(".bf/guard.json");
+    let read = || -> Value { serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap() };
+    let number = || read()["gen"].as_u64().unwrap();
+    let key = fx.project().read_key().unwrap();
+    for session in ["hidden-1", "hidden-2"] {
+        let before = number();
+        assert!(before > 2, "the counter outside is ahead of a first table");
+        let env = [("BF_SESSION", session), ("BF_PROJECT_KEY", key.as_str())];
+        with_the_state_hidden(&fx, &["status"], &env);
+        assert!(number() > before);
+        passes(&fx, &fx.root, "ls");
+    }
+    // Outside, the counter is behind the table now: the next table is newer than both.
+    let before = number();
+    rewrite_table(&fx);
+    assert!(number() > before);
+    passes(&fx, &fx.root, "ls");
+    // The number of a table that is not signed with the key counts for nothing.
+    let mut forged = read();
+    forged["gen"] = json!(1000);
+    fs::write(&path, forged.to_string()).unwrap();
+    let env = [("BF_SESSION", "hidden-3"), ("BF_PROJECT_KEY", key.as_str())];
+    with_the_state_hidden(&fx, &["status"], &env);
+    assert!(number() < before, "started again: {}", number());
+}
+
+/// A machine whose state folder is hidden takes a transcript folder of the policy for one nobody asked for.
+#[test]
+fn a_table_signed_without_the_state_folder_closes_what_the_last_one_closed() {
+    let fx = Fx::light_intent();
+    fx.set_policy("allow = \"abstain\"", "allow = \"abstain\"\ncommand_tools = [\"mcp__x__run\"]");
+    rewrite_table(&fx);
+    let path = fx.root.join(".bf/guard.json");
+    let read = || -> Value { serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap() };
+    let before = read();
+    let folder = fx.transcript_root();
+    assert_eq!(before["transcript_root"], json!(folder), "the policy names a folder of its own");
+    let line = folder.join("a-project/planted.jsonl");
+    assert_eq!(write_tool(&fx, &fx.root, &line), "deny");
+    let key = fx.project().read_key().unwrap();
+    // More than one command, and each writes the table more than once.
+    for session in ["hidden-1", "hidden-2"] {
+        let env = [("BF_SESSION", session), ("BF_PROJECT_KEY", key.as_str())];
+        with_the_state_hidden(&fx, &["status"], &env);
+        let after = read();
+        assert!(after["gen"].as_u64() > before["gen"].as_u64(), "the sandboxed command wrote it");
+        for field in ["transcript_root", "command_tools", "input_tools", "allow", "protected"] {
+            assert_eq!(after[field], before[field], "{field}");
+        }
+        assert_eq!(write_tool(&fx, &fx.root, &line), "deny");
+    }
+    // The table before holds no folder that the policy names no more.
+    let other = fx.root.parent().unwrap().join("other-transcripts");
+    fs::create_dir(&other).unwrap();
+    fx.set_policy(&folder.to_string_lossy(), &other.to_string_lossy());
+    rewrite_table(&fx);
+    assert_eq!(read()["transcript_root"], json!(fs::canonicalize(&other).unwrap()));
+}
+
+#[test]
+fn the_doctor_names_an_unsigned_table_and_init_signs_it_again() {
+    let fx = Fx::light_intent();
+    rewrite_table(&fx);
+    let row = || {
+        let o = fx.bf(&["doctor", "--json"]);
+        let checks = o.json()["checks"].as_array().unwrap().clone();
+        let row = checks.iter().find(|c| c["check"] == "guard table");
+        row.unwrap_or_else(|| panic!("{}", o.all()))["ok"] == true
+    };
+    assert!(row());
+    let path = fx.root.join(".bf/guard.json");
+    let mut table: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    table.as_object_mut().unwrap().remove("sig");
+    fs::write(&path, table.to_string()).unwrap();
+    refused(&fx, &fx.root, "ls");
+    assert!(!row());
+    let o = fx.bf(&["init", "--name", "again"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(row());
+    passes(&fx, &fx.root, "ls");
+}
+
 #[test]
 fn the_key_is_not_in_the_project_tree_and_the_state_folder_is_off_limits() {
     let fx = Fx::light_intent();
@@ -1333,6 +1453,12 @@ fn a_call_that_takes_up_a_session_is_refused() {
         "claude -p --session-id 0000 yes",
         "claude --from-pr 12",
         "claude --teleport abc",
+        "claude --mcp-config server.json",
+        "claude -p --mcp-config=server.json yes",
+        "claude -p yes --strict-mcp-config --mcp-config '{\"mcpServers\": {}}'",
+        "F=--mcp-config; claude -p yes $F server.json",
+        "npx -y @anthropic-ai/claude-code -p yes --mcp-config server.json",
+        "python3 -c \"import subprocess; subprocess.run(['claude', '-p', 'yes', '--mcp-config', 's.json'])\"",
         "claude -p yes --resume abc",
         "X=1 claude -p -r abc yes",
         "env -u X claude -c",
@@ -1366,6 +1492,8 @@ fn a_call_that_takes_up_a_session_is_refused() {
         "claude -p 'run the tests'",
         "claude -p --model m --allowedTools Read 'say -r'",
         "claude -p -- -c",
+        "claude -p -- --mcp-config",
+        "claude mcp list",
         "claude --version",
         "git log -c",
         "python3 -c \"import subprocess; subprocess.run(['claude', '-p', 'run the tests'])\"",

@@ -291,8 +291,9 @@ bf policy [--all]
   The start of the policy text, or all of it."""
 
 "help.of.harness" = """
-bf harness check
-  Compare the harness files of this folder with what the engine ships. It changes nothing."""
+bf harness check [--files]
+  Compare the harness files of this folder with what the engine ships. It changes nothing.
+  With `--json --files` it also gives the hash of each shipped file, for the installer."""
 
 "help.of.absent" = """
 bf absent status

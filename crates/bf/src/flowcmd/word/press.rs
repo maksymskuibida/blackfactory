@@ -17,6 +17,7 @@ use crate::statecache::Cx;
 use crate::strings::t;
 use crate::util;
 use crate::words::done::{contents_in, said_parts, Sent};
+use crate::words::thread::FROM_THREAD;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -131,7 +132,13 @@ fn press_of(message: &str, lines: &[Value], turn: u64) -> Option<Press> {
             let is_link = |l: &&Value| l["kind"] == PAGE_PUBLISHED && gate_of(l) == Some(gate);
             let mut links = lines[newest..].iter().rev().filter(is_link);
             let now = links.clone().next();
-            let then = links.find(|l| l["seq"].as_u64().is_some_and(|seq| seq < turn));
+            // A press that was read later than it was made names the links that came in between. One that a sync moved names an
+            // article all the same, wherever its link came from.
+            let message = lines.iter().rfind(|l| l["seq"].as_u64() == Some(turn));
+            let is_read_late = message.is_some_and(|l| l[FROM_THREAD].is_object());
+            let is_known = kept_page::known_at(lines, turn);
+            let is_before = |l: &Value| l["seq"].as_u64().is_some_and(|seq| seq < turn);
+            let then = links.find(|l| is_before(l) && (!is_read_late || is_known(l)));
             now.is_some_and(sends) && then.is_some_and(sends)
         }
     };
@@ -165,6 +172,21 @@ pub(super) fn press_in(m: &Message, lines: &[Value]) -> Option<Press> {
 /// The press that a message of the log is.
 pub(super) fn known_press(x: &Turn, lines: &[Value]) -> Option<Press> {
     press_of(&x.text, lines, x.seq).filter(|_| x.is_press())
+}
+
+/// Whether the human pressed Approve on the open page after this Reject, whichever way both came. Then the no is not
+/// their last word, whichever was read first, and to record it would stand against the yes.
+pub(super) fn has_younger_yes(cx: &mut Cx, no: &Message, gate: &str, lines: &[Value]) -> R<bool> {
+    let turns = &cx.state()?.turns;
+    let Some(no) = turns.iter().find(|x| x.seq == no.turn) else {
+        return Ok(false);
+    };
+    let is_yes = |x: &Turn| {
+        let press = known_press(x, lines);
+        press.is_some_and(|press| press.approves && press.is_open && press.gate == gate)
+    };
+    let mut threads = turns.iter().filter(|x| x.is_from_page() && !x.used);
+    Ok(no.is_from_page() && threads.any(|x| x.said_at > no.said_at && is_yes(x)))
 }
 
 /// Hold the message that the command takes against the page of the gate that is open now. A press on another page is refused, and
@@ -227,6 +249,22 @@ pub(super) fn said_of_page(cx: &mut Cx, w: &WordIn, lines: &[Value]) -> R<Option
     let other = newest.filter(is_typed);
     let other = other.filter(|x| !known_press(x, lines).as_ref().is_some_and(is_open));
     Ok(other.map(|_| from_key("flowcmd.press.other_page", &[("name", gate)])))
+}
+
+/// The gate that a sentence of a button names, as this log knows it.
+pub fn gate_named(message: &str, lines: &[Value]) -> Option<String> {
+    press_of(message, lines, u64::MAX).map(|press| press.gate)
+}
+
+/// What the session is told of a press that it took from the thread of a page. `turn` is the place of its line.
+pub fn taken_text(message: &str, lines: &[Value], turn: u64) -> String {
+    match press_of(message, lines, turn).filter(|press| press.is_open) {
+        Some(press) => {
+            let of = [("words", press.said.as_str()), ("name", &press.gate)];
+            t("flowcmd.press.taken", &of)
+        }
+        None => t("flowcmd.press.came_from_elsewhere", &[]),
+    }
 }
 
 /// What the session is told when a press comes. A command is shown only for a sentence that the log holds, and in the words of the

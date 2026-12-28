@@ -69,6 +69,18 @@ comment_after = [
 comment_begin = "=== BEGIN ARTIFACT COMMENT "
 comment_end = "=== END ARTIFACT COMMENT "
 
+# The tool that reads the comments on a page, and the server that brings it. The hook after a tool is told the name of the
+# server and where it comes from: `dynamic` is the platform's, and one that a project or a person set up under the same name has
+# another source and never counts. `comment_tag` begins the name of the tag around each text; its end is new in each answer.
+comments_tool = "mcp__claude-artifacts__read_comments"
+comments_server = "claude-artifacts"
+comments_source = "dynamic"
+comment_tag = "untrusted-comment-"
+
+# What marks the notice that a session in the cloud is given in place of what waits for it. It is the same for a press, a timer
+# and a message of a session. When it changes, the hook says one line less and nothing else is lost.
+queue_notice = "<task-type>queued-remote-notifications</task-type>"
+
 # The permission modes of the harness in which a tool asks the human before it runs.
 ask_modes = ["default", "plan", "acceptEdits"]
 

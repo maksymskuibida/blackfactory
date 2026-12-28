@@ -162,6 +162,9 @@ pub(super) fn refuse_no_to_gate(cx: &mut Cx, w: &WordIn) -> R<()> {
     match press_in(&m, &asked.lines) {
         Some(press) if press.approves => return Ok(()),
         Some(_) => {
+            if press::has_younger_yes(cx, &m, gate, &asked.lines)? {
+                return Err(from_key("flowcmd.press.older_no", &[("name", gate)]));
+            }
             let done = record(cx, &of(NoWhy::HeldBack))?;
             let no = from_key("flowcmd.press.rejected", &[("name", gate)]);
             return Err(refused_beside(no, &done.closed));

@@ -29,6 +29,7 @@
 "flowcmd.page.fact.why" = "Why"
 "flowcmd.page.fact.who" = "Who"
 "flowcmd.page.fact.cost" = "Cost of a redo"
+"flowcmd.page.fact.waits" = "Waits for"
 "flowcmd.page.records.title" = "Records"
 
 # A "no" of the deciding function, in words: what is the case, and what to do about it.

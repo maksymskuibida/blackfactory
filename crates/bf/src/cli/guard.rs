@@ -17,6 +17,14 @@ pub(crate) fn cmd_guard(args: &Args, make_cx: &MakeCx) -> R<()> {
         .or_else(|| std::env::var("BF_ROOT").ok());
     if !args.has(&guard::JUDGE_ARG[2..]) {
         let input = read_stdin();
+        let payload: serde_json::Value = serde_json::from_str(&input).unwrap_or_default();
+        let session = crate::gates::payload_session(&payload);
+        for dir in [payload["cwd"].as_str(), root.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            crate::context::unguarded::mark(std::path::Path::new(dir), session);
+        }
         let o = guard::run_hook_isolated(&input, root.as_deref());
         crate::shell::keep_readings();
         // A notice rides on an allowed call: it is said, and it never refuses.

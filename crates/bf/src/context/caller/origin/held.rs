@@ -365,6 +365,7 @@ mod tests {
             prompt,
             text,
             is_picked: false,
+            is_from_thread: false,
         }
     }
 

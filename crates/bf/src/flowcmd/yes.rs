@@ -9,6 +9,7 @@ use crate::flow::decide::{Act, Open, Standing};
 use crate::refusal::Fail;
 use crate::rulefiles::list::{is_outside, joins, proposed};
 use crate::standing::openlist::CHANGE_PREFIX;
+use crate::standing::waiting::waits_for_you;
 use crate::store::Project;
 use crate::strings::t;
 
@@ -22,6 +23,8 @@ enum Row {
     NotAccepted,
     /// It needs an answer of its own.
     Stays,
+    /// The human asked for a redo, so it stays and waits for Claude.
+    Redo,
     /// An edit of the policy whose text the page cannot show. It needs an answer of its own too.
     WithoutText,
     /// A line of the engine's own that asks nothing.
@@ -48,6 +51,7 @@ impl Closes {
             });
             match found {
                 None => Row::AsksNothing,
+                Some(Open::Redo(_)) => Row::Redo,
                 Some(Open::Change(id)) if is_on_page(id) => Row::Closed,
                 Some(Open::Entry(id)) if is_outside(id) => Row::NotAccepted,
                 Some(Open::Entry(id)) if lists.without_text.contains(id) => Row::WithoutText,
@@ -56,6 +60,15 @@ impl Closes {
             }
         };
         Closes(lists.open.iter().map(row).collect())
+    }
+
+    /// Say on each row that needs an answer of its own that it waits for the human. A page never hides such a row.
+    pub(super) fn mark(&self, open: &mut [Entry]) {
+        for (e, row) in open.iter_mut().zip(&self.0) {
+            if matches!(row, Row::Stays | Row::WithoutText | Row::NotAccepted) {
+                mark_waiting(e);
+            }
+        }
     }
 
     /// The note of the open list. `open` holds the same rows with the ids that the page shows.
@@ -67,7 +80,7 @@ impl Closes {
         };
         let rows = || open.iter().zip(&self.0);
         let stay = rows().filter_map(|(e, row)| match row {
-            Row::Stays => Some(e.id.clone()),
+            Row::Stays | Row::Redo => Some(e.id.clone()),
             Row::WithoutText => {
                 let ids = [("id", e.id.as_str()), ("filed", &filed(e))];
                 Some(t("flowcmd.page.open.without_text", &ids))
@@ -91,6 +104,13 @@ impl Closes {
             note = [note, by_hand].join(" ");
         }
         note
+    }
+}
+
+/// Give an entry the part `waits: you`, as an item of a record says it.
+pub(super) fn mark_waiting(e: &mut Entry) {
+    if !waits_for_you(&e.parts) {
+        e.parts.push(("waits".into(), "you".into()));
     }
 }
 

@@ -95,6 +95,11 @@ pub fn replay_turn(st: &mut State, seq: u64) {
     if is_command(&turn.text) {
         return;
     }
+    // A press that was made before they left, and came since, does not say that they are back.
+    let since = crate::util::secs_of(&st.absent.since);
+    if turn.is_from_page() && since.is_some_and(|since| since >= turn.said_at) {
+        return;
+    }
     let session = turn.session.clone();
     st.absent.returning.entry(session).or_insert(seq);
 }

@@ -7,6 +7,7 @@
 //! builds the section of the intent in hand again, carries every other section over only while its
 //! count and hash equal that intent's head, signs the whole file and gives it the next number under the
 //! same hold. A table that does not verify is built from the logs, section by section.
+//! Without the key nothing is written: the table that is there stays as it is.
 
 use crate::lock::guards;
 use crate::refusal::R;
@@ -44,7 +45,7 @@ impl Project {
 
     /// The last table, when it is whole, signed with the key and not older than the counter. `None` for
     /// any other table, which is then built again from the logs.
-    fn last_table(&self) -> Option<Value> {
+    pub(crate) fn last_table(&self) -> Option<Value> {
         let text = fs::read_to_string(self.guard_path()).ok()?;
         let mut table: Value = serde_json::from_str(&text).ok()?;
         if table["v"].as_u64() != Some(TABLE_VERSION) {
@@ -188,8 +189,25 @@ impl Project {
         write(&mut Cx::uncached(self))
     }
 
-    /// The table, with the workspace lock held by the caller's context.
-    fn write_table(&self, cx: &mut Cx) -> R<()> {
+    /// The transcript folder that the table closes. Where the state folder is hidden or lost, a folder that the
+    /// policy names counts no more until somebody asks for it (`store::programs`). It stays closed while the last
+    /// signed table closes it and the policy still names it. The harness's own folders are closed beside it.
+    fn transcript_root_after(&self, last: Option<&Value>) -> String {
+        let now = self.transcript_root();
+        let before = last.and_then(|l| l["transcript_root"].as_str());
+        let Some(before) = before.filter(|b| !b.is_empty() && *b != now) else {
+            return now;
+        };
+        let named = Self::transcript_root_of(&crate::policy::space::load_space(self));
+        if named == before {
+            named
+        } else {
+            now
+        }
+    }
+
+    /// The table, signed with `key`, with the workspace lock held by the caller's context.
+    fn write_table(&self, cx: &mut Cx, key: &str) -> R<()> {
         let last = self.last_table();
         let acting: Option<(String, String)> = self
             .layout
@@ -245,12 +263,15 @@ impl Project {
             }));
         }
         // Each table is newer than the last: the guard refuses a signed table older than the counter
-        // kept next to the key, so putting an old table back loosens nothing.
+        // kept next to the key, so putting an old table back loosens nothing. The counter may be missing or
+        // behind: a sandbox that hides the state folder shows none. The last table then says where to go on.
+        let of_last = last.as_ref().and_then(|l| l["gen"].as_u64()).unwrap_or(0);
         let gen_path = self.guard_gen_path();
         let gen = fs::read_to_string(&gen_path)
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok())
             .unwrap_or(0)
+            .max(of_last)
             + 1;
         let mut table = json!({
             "v": TABLE_VERSION,
@@ -262,7 +283,7 @@ impl Project {
             "deny_commands": deny_commands(),
             "command_tools": self.policy.guard.command_tools,
             "input_tools": self.policy.guard.input_tools,
-            "transcript_root": self.transcript_root(),
+            "transcript_root": self.transcript_root_after(last.as_ref()),
             "harness": harness_folders(),
             "gen": gen,
             "state_dir": self.state_dir().to_string_lossy(),
@@ -276,11 +297,8 @@ impl Project {
             "branch_prefix": self.config.branch_prefix,
         });
         // Sign the table with the key, so a table planted or emptied by hand does not pass.
-        if let Some(key) = self.read_key() {
-            let sig =
-                util::hmac_sha256_hex(key.as_bytes(), serde_json::to_string(&table)?.as_bytes());
-            table["sig"] = json!(sig);
-        }
+        let sig = util::hmac_sha256_hex(key.as_bytes(), serde_json::to_string(&table)?.as_bytes());
+        table["sig"] = json!(sig);
         util::atomic_write(
             &self.guard_path(),
             serde_json::to_string_pretty(&table)?.as_bytes(),
@@ -291,10 +309,15 @@ impl Project {
 }
 
 /// `Project::write_guard` for a command that has its context: the state of the intent in hand is not read again.
+/// Without the key it writes nothing. The guard refuses every call over an unsigned table, and a sandbox can hide
+/// the key from one command of a machine that holds it. The next command with the key writes the table.
 pub fn write(cx: &mut Cx) -> R<()> {
     let p = cx.project().clone();
+    let Some(key) = p.read_key() else {
+        return Ok(());
+    };
     let mut hold = guards::workspace(cx, &t("guard_intents.table.lock_step", &[]))?;
-    p.write_table(hold.cx())
+    p.write_table(hold.cx(), &key)
 }
 
 /// The harness's session folder and transcript folder as the signed table carries them: each

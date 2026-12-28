@@ -45,6 +45,8 @@ A refusal says what is wrong, why it matters and how to fix it. Nothing is writt
   - a place for answers with no question, with more than one, or with one of another kind, a second place for one question, and answers with no Done
   - a question that names a gate, or an option that says what the buttons of a gate say
   - the two buttons at more than one place, without the data file, for a final gate, and beside anything that runs in the page itself
+  - beside the two buttons: a place for an answer, an open question of the data file, and a contradiction in a record that nobody decided. An answered one is shown with its answer, and one of a moved run with the proposal that a yes takes
+  - data-unread-only with another word than "off"
   - a report with no place, a place with no report, and a report that holds the answer to a gate
 An example to try, data-kit="example" data-file="try.html" title="...", is a page of its own from a file beside the article. The kit shows it in a frame with
 sandbox="allow-scripts" alone and under a policy that loads nothing, so its scripts run and reach nothing of the page. In such a file is refused what is
@@ -67,7 +69,7 @@ from urllib.parse import unquote
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build import GATE, ID, SENTENCE, SKELETON, TEMPLATE, Refusal, gate_named, glossary_of, json_file, name_of, one_line, press_of, refuse, shape, whole_letters  # noqa: E402
+from build import ASK_FIRST, GATE, ID, OPEN_LIST, SENTENCE, SKELETON, TEMPLATE, Refusal, gate_named, glossary_of, json_file, name_of, one_line, open_ones, press_of, refuse, shape, stands_of, whole_letters  # noqa: E402
 from ids import VOID, before_end, listed, look, used, with_block  # noqa: E402
 
 # What an open tag of these ends, as a browser does it when the closing tag is left out, and the tags it cannot reach out of.
@@ -84,8 +86,6 @@ UNSEEN = {'script', 'style', 'template', 'noscript'}
 TIES = ('data-promise', 'data-question', 'data-item')
 # The words of template/strings.json that the kit shows with an entry of the data file.
 LABELS = ('quote', 'problem', 'options', 'proposed', 'state', 'undo', 'beside')
-# The section of the data file that holds what a yes closes, as the engine names it. The sections before it are the engine's own too.
-OPEN_LIST = 'Open list'
 # Words from which on a sentence of a promise is taken as copied, and promises from which on a point is named as crowded.
 COPIED, CROWDED = 5, 4
 # The attributes whose words a reader meets.
@@ -659,6 +659,18 @@ def answers_of(tree, items, ids, press):
     return list(found)
 
 
+def asks_nothing(data, stands, tree, draft):
+    """Refuses an open question on an article with the buttons of its gate: the answer could change the design that the yes is about. Gives the open ones for a draft."""
+    why = 'A yes is about the design as the page shows it, and an answer that comes beside it could change that design.'
+    place = next((n for n in tree.top.seen() if n.get('data-kit') == 'answer'), None)
+    if place:
+        refuse('The article has the buttons of a gate and a place that takes an answer, data-kit="answer".', why, 'Take the place out. ' + ASK_FIRST, place.line)
+    waits = open_ones(data, stands)
+    if waits and not draft:
+        refuse(f'The article has the buttons of a gate, and {len(waits)} of its questions and contradictions {"is" if len(waits) == 1 else "are"} not settled: {"; ".join(waits)}', why, ASK_FIRST)
+    return waits
+
+
 def gate_buttons(tree, press, page):
     """Whether the page has the two buttons of its gate, at one place that can hold them."""
     found, left = [], [(tree.top, None)]
@@ -779,7 +791,7 @@ def counted(node):
     return {a: list(dict.fromkeys(i for n in nodes if a == 'data-item' or n.get('data-item') or shows_something(n) for i in (n.get(a) or '').split())) for a in TIES}
 
 
-def missing(data, points, tree):
+def missing(data, stands, points, tree):
     """What of the data file the page does not show, one line for each kind."""
     tied = {a: {i for p in points.values() for i in p['shown'][a]} for a in TIES}
     whole = any(n.get('data-kit') == 'everything' for n in tree.top.seen())
@@ -792,7 +804,7 @@ def missing(data, points, tree):
         for it in (it for g in s['groups'] for it in g['items']):
             if it.get('approve'):
                 promises += [it['id']] if it['id'] not in tied['data-promise'] | tied['data-item'] else []
-            elif (at >= own or OPEN_LIST not in names) and (it.get('options') or it['kind'].lower() == 'question'):
+            elif stands.get(it['id'], {}).get('asks'):
                 questions += [it['id']] if it['id'] not in tied['data-question'] | tied['data-item'] else []
             elif at < own and not whole:
                 entries += [it['id']] if it['id'] not in shown else []
@@ -921,19 +933,24 @@ def build(argv):
         kind = n.get('data-kit')
         if kind is not None and kind not in SLOTS:
             refuse(f'The kit has nothing named "{kind}".', 'The place would stay empty.', 'Use one of: ' + ', '.join(SLOTS) + '.', n.line)
+        if n.get('data-unread-only') not in (None, '', 'off'):
+            refuse(f'data-unread-only="{n.get("data-unread-only")}" says nothing that the kit knows.', 'The page opens with only what is unread, and an article can only turn that off.', 'Write data-unread-only="off", or take it out.', n.line)
         if kind == 'everything' and not got.gate:
             refuse('The article shows everything of the data file, and no data file was given.', 'The fold would open empty.', 'Give the data file that `bf gate open` names, or take data-kit="everything" out.', n.line)
 
+    stands = stands_of(data)
+    buttons = gate_buttons(tree, press, page)
+    waits = asks_nothing(data, stands, tree, got.draft) if buttons else []
     answered = answers_of(tree, items, ids, press)
     if answered:
         nothing_runs(page)
         own = next((n for n in tree.top.all() if is_control(n) and plain(text_of(n) or n.get('value') or n.get('aria-label') or '') in {plain(words[k]) for k in ('askDone', 'askCopy')}), None)
         if own:
             refuse(f'A control of the article has the words of the kit: "{text_of(own)[:40]}".', 'The reader would press it and believe that the answers are sent.', 'Take it out. data-kit="done" is that button.', own.line)
-    buttons, report = gate_buttons(tree, press, page), report_of(got.report, tree, press, got.draft)
+    report = report_of(got.report, tree, press, got.draft)
     links_lead(tree, points)
     near = none_copied(tree, items)
-    lack = missing(data, points, tree) if got.gate else []
+    lack = missing(data, stands, points, tree) if got.gate else []
     if lack and not got.draft:
         refuse('The page leaves something out: ' + '; '.join(f'{len(i)} {what} ({", ".join(i[:20])}{" ..." if len(i) > 20 else ""})' for what, i, _ in lack),
                'The reader would approve or close what the page never showed them.', ' '.join(how for _, _, how in lack) + ' For a look at an unfinished page add --draft.')
@@ -941,7 +958,7 @@ def build(argv):
     labels = {k[4:].lower(): v for k, v in json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8')).items() if re.match(r'^fact[A-Z]', k)}
     kit = {'key': key, 'build': hash_of({i: p['h'] for i, p in points.items()}), 'points': {i: p['h'] for i, p in points.items()},
            'head': {'title': data.get('title', ''), 'intro': data.get('intro', ''), 'facts': [{'label': f['label'] or labels.get(f['k'], f['k']), 'value': f['value']} for f in data.get('facts', [])]},
-           'sections': data['sections'], 'texts': data.get('texts') or {}, 'words': words if answered else {k: v for k, v in words.items() if not re.match(r'ask[A-Z]', k)}}
+           'sections': data['sections'], 'stands': stands, 'texts': data.get('texts') or {}, 'words': words if answered else {k: v for k, v in words.items() if not re.match(r'ask[A-Z]', k)}}
     if answered:
         kit['send'] = {k: v for k, v in question_words().items() if SENDS.match(k)}
     if examples:
@@ -950,7 +967,7 @@ def build(argv):
     if buttons and not got.draft:
         said = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
         kit['press'] = {'gate': press['gate'], 'promises': press['promises'], 'note': press['note'], **{k: sentence_on(press, k, NO_PAGE) for k in ('approve', 'reject')},
-                        'words': {k: v for k, v in said.items() if PRESSES.match(k)}}
+                        'words': {**{k: v for k, v in said.items() if PRESSES.match(k)}, 'sendTyped': question_words()['sendTyped']}}
     if report:
         kit['report'] = report
     if why:
@@ -1022,6 +1039,8 @@ def build(argv):
     if unknown:
         print(f'note: these look like ids and have no tooltip, so add --glossary or write what each is: {listed(unknown)}')
     if got.draft:
+        if waits:
+            print(f'open: {"; ".join(waits)}. {ASK_FIRST}')
         for what, i, how in lack:
             print(f'missing: {len(i)} {what}: {listed(i)}. {how}')
         print(f'draft: {out / "preview.html"}. It is not checked and not to be published')

@@ -62,6 +62,14 @@ pub struct Data {
     /// The lines before and after what the comment says, without the token that ends them.
     pub comment_begin: &'static str,
     pub comment_end: &'static str,
+    /// The start of the name of the tag around the text of a comment, as the tool that reads comments gives it.
+    pub comment_tag: &'static str,
+    /// The tool that reads the comments of a page, and the server of the platform that brings it: its name, and where it comes from.
+    pub comments_tool: &'static str,
+    pub comments_server: &'static str,
+    pub comments_source: &'static str,
+    /// What stands in the notice that something waits for the session.
+    pub queue_notice: &'static str,
     /// The permission modes in which a tool asks before it runs.
     pub ask_modes: &'static [&'static str],
     /// The tools that plan mode is entered or left with.

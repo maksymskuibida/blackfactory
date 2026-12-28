@@ -11,6 +11,7 @@ use super::watch;
 use crate::events::{load_whole, Place, FIRST_SEAL};
 use crate::log::kinds::{Name, RuleFiles, Spaces};
 use crate::refusal::R;
+use crate::store::accepted::INIT_WROTE;
 pub use crate::store::accepted::{
     dir, dir_of_root, read, version_in, Ask, Held, Message, NotAsked, Pair, Proposal, Quick, Told,
 };
@@ -168,6 +169,17 @@ struct Reading<'a> {
     closed: BTreeMap<&'a str, &'a Value>,
     /// The ask of each answer, by the number of the answer's line.
     answered: BTreeMap<u64, usize>,
+    /// The files below `factory/` that `bf init` wrote, each with the hash of its text.
+    written: Vec<(String, String)>,
+}
+
+/// What the lines of `bf init` say that it wrote.
+fn written_by_init(events: &[Value], prefix: &str) -> Vec<(String, String)> {
+    let lines = events.iter().filter(|e| e["kind"] == "project.init");
+    let files = lines.filter_map(|e| e[INIT_WROTE].as_object()).flatten();
+    files
+        .filter_map(|(name, sha)| Some((format!("{prefix}factory/{name}"), sha.as_str()?.into())))
+        .collect()
 }
 
 /// Everything the lines say, in their order. `prefix` is the factory's folder below the top of the repository, by which
@@ -181,6 +193,7 @@ pub(crate) fn fold(events: &[Value], prefix: &str) -> Quick {
         in_force: InForce::reading(events),
         closed: BTreeMap::new(),
         answered: BTreeMap::new(),
+        written: written_by_init(events, prefix),
     };
     for e in events {
         match Name::of(e["kind"].as_str().unwrap_or("")) {
@@ -209,7 +222,8 @@ impl<'a> Reading<'a> {
             let asked = self.in_force.asked(e["path"].as_str().unwrap_or(""));
             let (path, text) = (text(e, "path"), e["text"].as_str().unwrap_or(""));
             let before = self.q.accepted(&path).unwrap_or_default();
-            accept(&mut self.q, e, &self.answered, asked.map(message_of));
+            let rests_on = asked.map(message_of);
+            accept(&mut self.q, e, &self.answered, &self.written, rests_on);
             let ask = e["judged"].as_u64().and_then(|n| self.answered.get(&n));
             let pairs = ask.map_or(&[][..], |i| &self.q.asks[*i].pairs);
             for x in self.q.proposals.iter_mut().filter(|x| x.path == path) {
@@ -353,7 +367,13 @@ impl<'a> Reading<'a> {
     }
 }
 
-fn accept(q: &mut Quick, e: &Value, answered: &BTreeMap<u64, usize>, rests_on: Option<Message>) {
+fn accept(
+    q: &mut Quick,
+    e: &Value,
+    answered: &BTreeMap<u64, usize>,
+    written: &[(String, String)],
+    rests_on: Option<Message>,
+) {
     let path = text(e, "path");
     let from = text(e, "from");
     let ask = e["judged"]
@@ -388,10 +408,19 @@ fn accept(q: &mut Quick, e: &Value, answered: &BTreeMap<u64, usize>, rests_on: O
                 let id = format!("RF-{sight}");
                 // A line for a folder or a file that is not there names no file, but for one that a taken log deletes.
                 let gone = (e[super::in_force::GONE] == true).then(|| path.clone());
-                let is_named = !e["text"].is_null() || gone.is_some();
+                // A file of the product's own is no news for the human. The hash that `bf init` wrote proves nothing in a
+                // log that they took as it stood.
+                let taken = e[crate::events::TAKEN] == true;
+                let is_own = |text: &str| {
+                    let sha = super::sha_of(Some(text));
+                    super::first::is_the_products(&q.prefix, &path, text)
+                        || (!taken && written.iter().any(|(at, of)| *at == path && *of == sha))
+                };
+                let products = gone.is_none() && e["text"].as_str().is_some_and(is_own);
+                let is_named = !products && (!e["text"].is_null() || gone.is_some());
                 let named = is_named.then(|| path.clone());
                 let unread = watch::stands_for_other(e["text"].as_str()).then(|| path.clone());
-                let changed = (e["changed"] == true).then(|| path.clone());
+                let changed = (e["changed"] == true && !products).then(|| path.clone());
                 match q.first_sights.iter_mut().find(|s| s.id == id) {
                     Some(s) => {
                         s.paths.extend(named);
@@ -404,7 +433,7 @@ fn accept(q: &mut Quick, e: &Value, answered: &BTreeMap<u64, usize>, rests_on: O
                         paths: named.into_iter().collect(),
                         changed: changed.into_iter().collect(),
                         unread: unread.into_iter().collect(),
-                        taken: e[crate::events::TAKEN] == true,
+                        taken,
                         gone: gone.into_iter().collect(),
                         texts: None,
                     }),
@@ -451,6 +480,48 @@ mod tests {
         v["seq"] = json!(seq);
         v["h"] = json!(format!("seal {seq}"));
         v
+    }
+
+    /// The hash that `bf init` sealed is what counts: one byte more, no hash, or a log that the human took as it stood
+    /// puts the file in front of them.
+    #[test]
+    fn a_policy_file_as_init_wrote_it_is_no_news_and_any_other_is() {
+        let settings = "[repo]\nsync = \"auto\"\n";
+        let init = json!({"kind": "project.init", "seq": 1, "project": "x",
+            (INIT_WROTE): {"policy.toml": super::super::sha_of(Some(settings))}});
+        let listed = |init: &Value, path: &str, text: &str, taken: bool| {
+            let mut line = accepted(2, path, text, "first");
+            line["sight"] = json!("s");
+            line["changed"] = json!(true);
+            line[crate::events::TAKEN] = json!(taken);
+            let q = fold(&[init.clone(), line], "");
+            let of = |s: &Told| !s.paths.is_empty() || !s.changed.is_empty();
+            q.first_sights.iter().any(of)
+        };
+        let toml = "factory/policy.toml";
+        assert!(!listed(&init, toml, settings, false));
+        assert!(listed(&init, toml, &format!("{settings}\n"), false));
+        assert!(listed(
+            &init,
+            "factory/spaces/a/policy.toml",
+            settings,
+            false
+        ));
+        assert!(listed(&init, toml, settings, true));
+        assert!(listed(
+            &json!({"kind": "project.init"}),
+            toml,
+            settings,
+            false
+        ));
+        let none = json!({});
+        assert!(!listed(&none, "factory/policy.md", "# Policy\n", false));
+        assert!(listed(
+            &none,
+            "factory/policy.md",
+            "# Policy\n\nShip it.\n",
+            false
+        ));
     }
 
     /// The factory may lie below the top of its repository.

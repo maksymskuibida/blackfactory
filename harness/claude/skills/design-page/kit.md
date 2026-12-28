@@ -17,12 +17,12 @@ It writes `.bf/pages/NAME/index.html` to publish, `preview.html` for a look on t
 | `data-only-read` on a point | A read mark and no note |
 | `data-promise="P-1 P-2"` on a sentence, a row or your own `<button>` | A button that opens the exact words, taken from the data file. On your button it is that button |
 | `data-item="D-4"` on an empty element | The entry of the data file, shown there |
-| `data-question="Q-3"` on the element of a question of the data file | A sign that it waits for them, and a stop of "next question" |
+| `data-question="Q-3"` on the element of a question of the data file | Without a gate: a sign that it waits for them, and a stop of "next question" |
 | `data-answer="picked"` or `"sent"` on that element | How the question stands, where it is answered elsewhere. Without it the question is open. For a question that is answered here the kit sets it |
-| `data-part="Prices"` on a part of the page | A line in the list of parts. The part is hidden while all its points are, unless it holds an open question beside them |
+| `data-part="Prices"` on a part of the page | A line in the list of parts. The part is hidden while all its points are, unless something else than a heading stands beside them |
 | `<ins>`, `<del>`, or `data-was="an hour"` on the new words | New and gone since their last yes, where you mark it yourself. The kit marks the rest, see "Since their last yes" |
 | `data-live` on an element that your script fills | Its words are left out when the kit colours what changed |
-| `data-marks` on a link such as `<a href="#prices">` | What waits behind the link: unread, changed, waiting for an answer |
+| `data-marks` on a link such as `<a href="#prices">` | What waits behind the link: unread or changed |
 
 Points stand beside each other and never inside one another. A drawing is no point: put the `<svg>` inside an element, such as `<figure>`, and mark that. `data-item="Q-3"` on the element of a question shows its words and options from the data file, without anything to press.
 
@@ -30,7 +30,7 @@ Points stand beside each other and never inside one another. A drawing is no poi
 
 Put `data-kit="..."` on an empty element wherever you want the thing, as often as you want.
 
-- `bar`: the progress, the next question, what is not saved, only unread, the switch for changes, the parts, undo and back, in one bar that stays in sight, and Done where questions are answered. On a phone the last five are one press away.
+- `bar`: the progress, what is not saved, only unread, the switch for changes, the parts, undo and back, in one bar that stays in sight, and on a page with questions also the next one and Done. On a phone the last five are one press away.
 - `progress`, `next`, `saved`, `unread`, `changes`, `parts`, `undo`, `back`: each of these alone, to build a bar, a side column or something else of your own.
 - `news`: what changed since their last yes and since they last looked, with links, and which points are gone since they last looked. It is empty when there is nothing. So is what is new, changed or gone since their last yes. Put it near the top. On a page without it, a line below the first heading names what is gone since that yes.
 - `key`: what the signs of a change mean. `news` holds it already.
@@ -38,9 +38,18 @@ Put `data-kit="..."` on an empty element wherever you want the thing, as often a
 - `everything`: a closed fold with the promises, questions and entries of the data file, word for word. With a data file the tool demands it.
 - Inside a point `state`, `read` and `note`: where these stand. A point with none of the three gets them at its end.
 
-`data-unread-only` on one of these lets the page open with only what is unread.
+**Only what is unread.** The page opens with what is unread or changed, so on the first visit everything is there. A point that is marked as read leaves at once.
+
+- How many are hidden, Show all and the way to take a mark back stay in sight: in the bar, or at the lower edge of the screen on a page without one.
+- Never hidden is a point with an unfinished note, an open question, or an entry with `waits: you`, which the engine writes on each entry that a yes does not answer. The same holds for a point that has `gate`, `done`, `everything` or `bar` in it. So put your sentences on what a yes covers beside `gate`.
+- When everything is read, the page says so and leads to the buttons. A link or the list of parts opens what it leads to.
+- `data-unread-only="off"` on one of the places lets the page open with everything. What the reader chose last comes before that.
 
 ## Answers and Done
+
+This is for an article without a gate, such as an explanation. Beside `gate` the tool refuses `answer`, and it refuses the page while a question or a contradiction of the data file is open, and names each. Ask first, on a question page or in the question box, change the design and open the gate again.
+
+The questions stand in a data file of your own, in the shape of the gate's: `{"title": "How sync works", "sections": [{"name": "Open", "items": [{"id": "Q-3", "kind": "question", "text": "How long is a slot held?", "options": "a) five minutes | b) ten minutes [my pick]"}]}]}`.
 
 ```
 <div data-question="Q-3"><p>Your words about it.</p><div data-kit="answer"></div></div>
@@ -80,8 +89,10 @@ Write the example as a page of its own, with its styles and scripts in it, in a 
 
 `<div data-kit="gate"></div>`, once, on a page that the tool checked against the data file.
 
-- The first press says what the yes covers, the second sends. Reject takes a note. A picked answer that was not sent holds the yes back until Done.
-- The sentence names the round, the content of the data file and this built page. The engine takes it only while this page is the one that `bf page set gate-NAME <url> --built .bf/pages/NAME` recorded last, and only for a press after that. So publish and record again after each build.
+- The first press says what the yes covers, the second sends. Reject takes a note of its own, and the notes on the points go along, word for word: `Note: reminders (A visit is not forgotten) | typed: too late for me`. Only what follows `typed:` is theirs, and a line end in it becomes a blank. A note on a text that changed since says so, and one that a Reject took along already is not sent again.
+- What one comment does not hold goes on in the next, each a Reject by itself with `Note: part 1 of 2`. Read all parts.
+- A yes takes no note along, because the engine takes its sentence only alone. The page says how many notes stay.
+- The sentence names the round, the content of the data file and this built page. The engine takes it only while this page is the one that `bf page set gate-NAME <url> --built .bf/pages/NAME` recorded last, and only for a press after that. One exception: when the gate had no link yet since it was opened, its first link also takes an older press that was read in the thread of that very page. So publish and record again after each build.
 - Publish the page under the article's own title, the one in its `<title>`. When another is named, the artifact service writes that one into the page, and then the page is not the built file.
 - The page runs nothing of yours but an example to try, as with answers, and it needs `{"db": {}, "comments": {}}` and the same care about who can edit it. A draft has no buttons, and a final gate has them only on its own page.
 - It guards against an old article and one that was edited and built again. A file that somebody changes at its link after you recorded it still sends the old sentence, and the engine does not see that.
@@ -119,9 +130,11 @@ The engine keeps in git, beside the data file, the manifest of the article that 
 
 In the database of the page, one document for each point, by its id:
 
-- `marks`: `read`, `read_h`, `read_text` and `read_at`, and `note`, `note_done` and `note_at`. List the collection before you ask the human anything. A note without `note_done` is unfinished. Notes are not sent to you, and neither a mark nor a note is their word.
+- `marks`: `read`, `read_h`, `read_text` and `read_at`, and `note`, `note_done`, `note_sent` and `note_at`. List the collection before you ask the human anything. A note without `note_done` is unfinished. `note_sent` holds the words that a Reject took along. Only Reject sends notes, and neither a mark nor a note is their yes.
 - `opened`: the words of the version they opened last and of the one before.
 - `picks`: one document for each question that is answered here, as on a question page. `sent` holds the line that Done sent last. Before that a pick is work in progress.
+
+- `view`: whether they chose to see everything.
 
 Keep collections of your own under other names.
 
@@ -129,7 +142,7 @@ Keep collections of your own under other names.
 
 With the data file of the gate it refuses a page that leaves out what a yes covers or closes:
 
-- Each promise is tied to a point by `data-promise` or `data-item`. So is each question by `data-question` or `data-item`: an item of the kind `question`, or one with options. The fold with everything does not stand in for that.
+- Each promise is tied to a point by `data-promise` or `data-item`. So is each question by `data-question` or `data-item`: an item of the kind `question`, or one with options. The fold with everything does not stand in for that. With the buttons of the gate it also has to be answered: say it in the item with `answer: ten minutes`, or `picked:` for a contradiction, and the page shows it, or turn the item into the choice it became, with `other:` and no `options:`. A contradiction of a moved run, which the engine shows with its proposal, is not open: a yes takes the proposal. Proposed rules and other entries of the open list stay as they are.
 - `data-kit="everything"` is on the page. Each entry of the open list stands there, and with `data-item` also where you want it.
 - What stands in `<template>`, `<noscript>` or `<del>` does not count, nor does a promise or a question tied to an element with nothing in it. When your script fills that element, add `data-item` or a sentence.
 

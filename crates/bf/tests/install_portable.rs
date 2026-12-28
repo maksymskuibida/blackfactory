@@ -16,13 +16,26 @@ fn repo(rel: &str) -> PathBuf {
 /// Install into a new project below `machine`, which holds the home folder too. `state` is a state folder of this
 /// machine's own, or none. Returns the project and what the installer said.
 fn install(machine: &Path, state: Option<&str>) -> (PathBuf, String) {
-    let o = install_output(machine, state);
+    said_by(machine, install_output(machine, state))
+}
+
+/// The same with the human's yes to replace what was changed by hand.
+fn install_replacing(machine: &Path) -> (PathBuf, String) {
+    let answer = crate::common::replacing(&machine.join("project/.claude"));
+    said_by(machine, install_with(machine, None, &answer))
+}
+
+fn said_by(machine: &Path, o: std::process::Output) -> (PathBuf, String) {
     let said = String::from_utf8_lossy(&o.stdout).to_string();
     (machine.join("project"), said)
 }
 
 /// The same, with everything the installer said.
 fn install_output(machine: &Path, state: Option<&str>) -> std::process::Output {
+    install_with(machine, state, &[])
+}
+
+fn install_with(machine: &Path, state: Option<&str>, answer: &[String]) -> std::process::Output {
     let project = machine.join("project");
     let home = machine.join("home");
     fs::create_dir_all(&project).unwrap();
@@ -37,6 +50,7 @@ fn install_output(machine: &Path, state: Option<&str>) -> std::process::Output {
     }
     let mut cmd = Command::new("bash");
     cmd.arg(repo("harness/claude/install.sh"))
+        .args(answer)
         .arg(&project)
         .env("HOME", &home)
         .env_remove("BF_STATE_HOME")
@@ -195,7 +209,7 @@ fn a_retired_file_the_installer_takes_out_stays_on_the_list_as_removed() {
     fs::write(claude.join("agents/designer.md"), "old\n").unwrap();
     crate::common::list_as_written(&claude, &["agents/designer.md".into()]);
     for _ in 0..2 {
-        install(machine.path(), None);
+        install_replacing(machine.path());
         assert!(!claude.join("agents/designer.md").exists());
         let text = fs::read_to_string(claude.join(".bf-harness")).unwrap();
         let list: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -232,49 +246,6 @@ fn a_file_of_your_own_with_the_name_of_an_old_one_stays_and_is_named() {
 }
 
 #[test]
-fn an_old_file_with_a_content_the_factory_shipped_is_taken_out() {
-    let machine = tempfile::tempdir().unwrap();
-    let harness = machine.path().join("harness");
-    assert!(Command::new("cp")
-        .arg("-R")
-        .arg(repo("harness/claude"))
-        .arg(&harness)
-        .status()
-        .unwrap()
-        .success());
-    // The content of the test stands for one the factory shipped.
-    let shipped = "an old role file\n";
-    let hash: String = Sha256::digest(shipped)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let retired = fs::read_to_string(harness.join("retired.txt")).unwrap();
-    let retired = retired.replace("\nagents/designer.md ", &format!("\nagents/designer.md {hash} "));
-    fs::write(harness.join("retired.txt"), retired).unwrap();
-    let project = machine.path().join("project");
-    fs::create_dir_all(project.join(".claude/agents")).unwrap();
-    fs::write(project.join(".claude/agents/designer.md"), shipped).unwrap();
-    assert!(Command::new("git")
-        .args(["init", "-q", "-b", "main"])
-        .current_dir(&project)
-        .status()
-        .unwrap()
-        .success());
-    let o = Command::new("bash")
-        .arg(harness.join("install.sh"))
-        .arg(&project)
-        .env("HOME", machine.path())
-        .env_remove("BF_STATE_HOME")
-        .env_remove("XDG_STATE_HOME")
-        .env("BF_INSTALL_BUILD_COMMAND", "true")
-        .env("BF_INSTALL_BIN", repo("crates/bf/tests/fixtures/standin_bf_release.sh"))
-        .output()
-        .unwrap();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(!project.join(".claude/agents/designer.md").exists());
-}
-
-#[test]
 fn a_second_update_writes_over_no_earlier_copy() {
     let machine = tempfile::tempdir().unwrap();
     let claude = machine.path().join("project/.claude");
@@ -282,7 +253,7 @@ fn a_second_update_writes_over_no_earlier_copy() {
     let file = claude.join("agents/judge.md");
     for (mine, copy) in [("the first edit\n", "bak"), ("the second edit\n", "bak.1"), ("the first edit\n", "bak")] {
         fs::write(&file, mine).unwrap();
-        let (_, said) = install(machine.path(), None);
+        let (_, said) = install_replacing(machine.path());
         let named = format!("(old copy: .claude/agents/judge.md.{copy})");
         assert!(said.contains(&named), "{said}");
     }
@@ -313,7 +284,7 @@ fn old_copies_that_a_commit_would_take_are_named_until_git_ignores_them() {
     for text in ["the first edit\n", "the second edit\n"] {
         fs::write(claude.join("agents/judge.md"), text).unwrap();
         fs::write(claude.join("settings.json"), "{}").unwrap();
-        install(machine.path(), None);
+        install_replacing(machine.path());
     }
     // Two copies of each file: `.bak` and `.bak.1`. A run that changes nothing still says that they are there.
     let said = warns(4);
@@ -338,7 +309,7 @@ fn a_hook_of_your_own_keeps_its_matcher_when_the_installer_changes_its_own() {
         {"type": "command", "command": "my-check"}
     ]}]}});
     fs::write(claude.join("settings.json"), before.to_string()).unwrap();
-    install(machine.path(), None);
+    install_replacing(machine.path());
     let text = fs::read_to_string(claude.join("settings.json")).unwrap();
     let after: serde_json::Value = serde_json::from_str(&text).unwrap();
     let groups = after["hooks"]["PreToolUse"].as_array().unwrap();
@@ -422,4 +393,17 @@ fn the_temporary_files_lie_in_the_folder_that_tmpdir_names() {
         assert!(Path::new(file).starts_with(&own), "{file}");
         assert!(!Path::new(file).exists(), "{file} was left behind");
     }
+}
+
+#[test]
+fn settings_with_a_byte_order_mark_before_them_are_read_and_kept() {
+    let machine = tempfile::tempdir().unwrap();
+    let claude = machine.path().join("project/.claude");
+    fs::create_dir_all(&claude).unwrap();
+    fs::write(claude.join("settings.json"), "\u{feff}{\"model\": \"mine\"}").unwrap();
+    install(machine.path(), None);
+    let text = fs::read_to_string(claude.join("settings.json")).unwrap();
+    let settings: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(settings["model"], "mine");
+    assert!(settings["hooks"]["PreToolUse"].is_array());
 }

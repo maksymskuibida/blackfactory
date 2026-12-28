@@ -5,7 +5,7 @@ description: Questions to answer before a build starts, with the usual options a
 
 # Ways to build
 
-Nobody has to follow this. It lists questions and the usual answers so that you can think about them. You decide which ones matter for this project and this person, and the options below are examples, not a menu.
+Nobody has to follow this. It lists questions and the usual answers so that you can think about them. You decide which ones matter for this project and this person, and the options below are examples, not a menu. What to ask about the product itself, its code and how it runs is in `design-questions`.
 
 ## The point
 
@@ -19,6 +19,7 @@ Before a build starts, think about how the work will be delivered. Weigh the way
   - Where several workers share a trunk, build the joined result first and move the trunk only when that compiles. Git can merge two changes without a conflict and still leave code that does not build.
   - One full check on the exact commit that becomes the trunk can replace a check on every branch and another one after landing. The reading of a hard-core part on its branch stays.
   - Shortly before a release, a branch for fixes alone keeps the release calm while new work carries on elsewhere. Whatever is fixed there also goes back to the trunk.
+  - Whether a merge onto the main branch waits for the person is a rule of the project and no part of the way of building: `who-reviews.md` of the `factory` skill.
   - While the person is still choosing what to fix in a piece, it does not move towards landing: no push for that and no pull request. Passed checks do not speak for them. Saving the work on a private branch is still fine.
 - **What is checked, and when?** On each change, at each landing, at a gate, at the end. Is a check on a remote machine a gate that work waits for, or a reading that nobody waits for? A check of twenty minutes that fails four times in ten, put in front of every piece, costs more than the work. What to decide on how heavy the checks are, with the usual pick, is in the `factory` skill.
   - Ask of each check which step it guards. Trying the result on a copy can begin before the checks are through; publishing, installing or moving data cannot be taken back and needs every one of them.
@@ -31,7 +32,7 @@ Before a build starts, think about how the work will be delivered. Weigh the way
 - **Public or private?** Text that must stay private is checked before it reaches a public place. How often does the work go there?
   - Whatever goes to a public place is first checked for leaks by someone who did not write it. That goes for a merge and a one-line fix too, and it takes in the commit messages and the history. The author's own search is not that check.
 
-- **What comes first?** The default order is quality, then speed, then tokens. Quality means the result matches what the person asked for and what they approved, or does better where they have real gaps. Speed does not buy lower quality unless the person says so, as for a first version that tries an idea. Tokens move up only on the person's word. Do not ask when the job is small or the request already says.
+- **What comes first?** Quality, speed or tokens. The default order is quality, then speed, then tokens. Quality means the result matches what the person asked for and what they approved, or does better where they have real gaps. Speed does not buy lower quality unless the person says so, as for a first version that tries an idea. Tokens move up only on the person's word. Do not ask when the job is small or the request already says.
 - **How much usage may the build spend, and how wide may it run?** A small share with one worker at a time, a set cap with a few at once, or as much as speeds the work. More width costs more usage and needs more looking after. Do not ask when the job is small or the request already says.
 - **What does a check on a remote machine cost?** Look it up before you ask: is the repository public or private, are minutes paid, does the person have runners of their own. With free minutes, lean on the remote check and push as often as it tells you something. With paid minutes, push less and check once more locally. With runners of their own, ask. In a public repository each push first passes the check for leaks above.
 - **When is a whole suite worth its time?** Where catching a mistake now is cheaper than catching it later. Usual places are before a pull request and before a push to one. This is not a rule: when a remote check runs the same suite right after, an extra local run needs a reason.

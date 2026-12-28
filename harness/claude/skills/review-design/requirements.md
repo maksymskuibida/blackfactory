@@ -10,6 +10,8 @@ Read `SKILL.md` of this folder first. This part judges the requirement records o
 - The requirements cover the idea and what it keeps in scope. Each requirement serves a goal and names the goal.
 - A requirement names the user-visible effect of a build-order option the human chose, where an option was chosen.
 - Every answer of the human to a question of the stage is carried by a requirement or a decision, and none is read against what the human said.
+- Each kind of person who uses or runs the thing has a journey from start to end, also without a screen and also when something goes wrong. A set without one is a finding, unless a line says that nobody can notice the change.
+- A journey step marked `by hand` that a capture could show, such as a mail or a changed file, is a finding.
 - Each requirement that handles data, money, identity or the network has a threat in the architecture stage, and each that a market makes binding has a legal record.
 
 ## Order

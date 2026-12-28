@@ -181,6 +181,14 @@ fn an_update_keeps_the_model_and_the_effort_the_human_set() {
     assert!(said.contains("unchanged  .claude/agents/judge.md"), "{said}");
     assert!(said.contains("kept       .claude/agents/judge.md  (model: sonnet, effort: low, as it stood)"), "{said}");
     assert_eq!(fs::read_to_string(&judge).unwrap(), mine);
+    // The version so far is released, and the next one knows its files.
+    let released = Command::new("python3")
+        .args(["-B"])
+        .arg(harness.join("released.py"))
+        .arg("9.9.9")
+        .arg(&harness)
+        .status();
+    assert!(released.unwrap().success());
     // A newer harness has other instructions and another model for every role.
     for name in role_files() {
         let file = harness.join("agents").join(&name);

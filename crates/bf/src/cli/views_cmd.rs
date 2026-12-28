@@ -20,6 +20,12 @@ use crate::store::Project;
 use crate::strings::t;
 use serde_json::{json, Value};
 
+/// The line for a session that runs without the guard.
+pub(crate) fn without_guard(args: &Args, p: &Project) -> Option<String> {
+    let session = args.ctx.as_ref().and_then(|c| c.session_id.as_deref());
+    crate::context::unguarded::line(p, session)
+}
+
 /// The caller of a command that needs no pass: its session, where the command found it.
 pub(crate) fn who_runs(args: &Args) -> Who {
     Who::session(args.ctx.as_ref().and_then(|c| c.session_id.as_deref()))
@@ -148,10 +154,12 @@ pub(crate) fn cmd_next(args: &Args, cx: &mut Cx) -> R<()> {
         false => policy::advisor(&rest),
     });
     let space_rules = space_rules::text(cx);
+    let no_guard = without_guard(args, &p);
     let value = json!({
         "checklist": v.checklist,
         "open": v.data["open"],
         "notes": v.data["notes"],
+        "guard": no_guard,
         "policy": shown.as_ref().map(|(t, _)| t),
         "way": way,
         "space_rules": space_rules,
@@ -163,6 +171,7 @@ pub(crate) fn cmd_next(args: &Args, cx: &mut Cx) -> R<()> {
     });
     out(args, &value, || {
         let mut all = said.all();
+        all.extend(no_guard.clone());
         all.push(lines_or(&v.checklist, "around.check.clear"));
         all.extend(watches.then(|| wake::tell(&p, &who)).flatten());
         all.extend(v.texts.iter().cloned());
@@ -209,9 +218,11 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
     let trunk = trunk.unwrap_or_default();
     let line = crate::reader::mark(&p, &progress::progress(&v.standing));
     let bad_log = crate::upkeep::take::workspace_line(&p);
+    let no_guard = without_guard(args, &p);
     let value = json!({
         "progress": line,
         "workspace_log": bad_log,
+        "guard": no_guard,
         "waiting": v.waiting,
         "checklist": v.checklist,
         "open": v.data["open"],
@@ -232,6 +243,7 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
     out(args, &value, || {
         let mut all = vec![line.clone()];
         all.extend(bad_log.clone());
+        all.extend(no_guard.clone());
         let commits = commit_lines(&v.data);
         let commits = commits.iter().chain(&trunk);
         all.extend(commits.map(|l| crate::reader::mark(&p, l)));

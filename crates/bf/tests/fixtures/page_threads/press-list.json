@@ -1,0 +1,27 @@
+{
+ "session_id": "11111111-2222-4333-8444-555555555555",
+ "transcript_path": "/invented/projects/example/11111111-2222-4333-8444-555555555555.jsonl",
+ "cwd": "/invented/example",
+ "scratchpad_dir": "/invented/scratchpad",
+ "prompt_id": "22222222-3333-4444-8555-666666666666",
+ "permission_mode": "auto",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "example-model",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "PostToolUse",
+ "tool_name": "mcp__claude-artifacts__read_comments",
+ "tool_input": {
+  "slug": "33333333-4444-4555-8666-777777777777"
+ },
+ "tool_response": "{\"authorship_notice\": \"<artifact-content-authored-by-others/>\\nFixed words of the platform, shortened here.\", \"notice\": \"Fixed words of the platform, shortened here.\", \"threads\": [{\"id\": \"44444444-5555-4666-8777-888888888888\", \"created_at\": \"2026-12-28T09:17:21Z\", \"sent_by_user\": false, \"anchor\": {\"file\": \"<untrusted-comment-aaaabbbbcccc>index.html</untrusted-comment-aaaabbbbcccc>\", \"path\": \"<untrusted-comment-aaaabbbbcccc>body:nth-of-type(1) > header:nth-of-type(1) > div:nth-of-type(1) > h1:nth-of-type(1)</untrusted-comment-aaaabbbbcccc>\"}, \"comment_count\": 1, \"last_comment_at\": \"2026-12-28T09:17:21Z\", \"first_comment\": {\"id\": \"55555555-6666-4777-8888-999999999999\", \"author_id\": \"u_EXAMPLEexampleEXAMPLE1\", \"author_name\": \"<untrusted-comment-aaaabbbbcccc>Example Person</untrusted-comment-aaaabbbbcccc>\", \"author_access\": \"owner\", \"source\": \"page\", \"text\": \"<untrusted-comment-aaaabbbbcccc>I approve the design gate plan of shop, round 1, page 0a1b2c3d, content 01234567.</untrusted-comment-aaaabbbbcccc>\", \"created_at\": \"2026-12-28T09:17:21Z\", \"to_claude_at\": \"2026-12-28T09:17:21Z\"}}], \"when_acting\": \"Fixed words of the platform, shortened here.\"}",
+ "tool_use_id": "toolu_01EXAMPLEexampleEXAMPLE01",
+ "duration_ms": 331,
+ "mcp_server": {
+  "name": "claude-artifacts",
+  "source": "dynamic"
+ }
+}

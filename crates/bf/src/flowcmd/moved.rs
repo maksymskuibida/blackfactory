@@ -31,8 +31,9 @@ pub type Arrange<'a> = &'a dyn Fn(&[Page]) -> Moved;
 /// them on the list, so they are answered first.
 pub fn proposed_rules(open: &mut Vec<Entry>) -> Option<Section> {
     let is_one = |e: &Entry| crate::rulefiles::list::is_proposal(&e.id);
-    let (rules, rest): (Vec<Entry>, Vec<Entry>) = open.drain(..).partition(is_one);
+    let (mut rules, rest): (Vec<Entry>, Vec<Entry>) = open.drain(..).partition(is_one);
     *open = rest;
+    rules.iter_mut().for_each(super::yes::mark_waiting);
     (!rules.is_empty()).then(|| Section {
         name: t("flowcmd.page.rules.title", &[]),
         note: t("flowcmd.page.rules.note", &[]),

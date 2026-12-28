@@ -42,7 +42,7 @@ fn install_with(bin: &Path) -> Run {
 /// refusal that echoed the variable would be seen.
 const MARKER_BUILD: &str = "true # marker-build-command-word";
 
-/// Run the installer on a new project that `setup` prepares first, with `path_front` (a folder) first on PATH.
+/// Run the installer, with the human's yes to replace what was changed by hand, on a new project that `setup` prepares first, with `path_front` (a folder) first on PATH.
 fn install_opts(bin: &Path, setup: impl Fn(&Path), path_front: Option<&Path>) -> Run {
     let tmp = tempfile::TempDir::new().unwrap();
     let proj = fs::canonicalize(tmp.path()).unwrap().join("proj");
@@ -56,6 +56,7 @@ fn install_opts(bin: &Path, setup: impl Fn(&Path), path_front: Option<&Path>) ->
     setup(&proj);
     let mut cmd = Command::new("bash");
     cmd.arg(repo("harness/claude/install.sh"))
+        .args(crate::common::replacing(&proj.join(".claude")))
         .arg(&proj)
         .env("BF_STATE_HOME", tmp.path().join("state-home"))
         .env("BF_INSTALL_BUILD_COMMAND", MARKER_BUILD)
@@ -109,6 +110,7 @@ fn install_isolated(bin: &Path, setup: impl Fn(&Path)) -> Run {
     let old = std::env::var("PATH").unwrap_or_default();
     let o = Command::new("bash")
         .arg(repo("harness/claude/install.sh"))
+        .args(crate::common::replacing(&proj.join(".claude")))
         .arg(&proj)
         .env("HOME", &home)
         .env("BF_STATE_HOME", &state)

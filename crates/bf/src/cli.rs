@@ -850,11 +850,14 @@ fn no_intent_answer(args: &Args, make_cx: &MakeCx) -> R<()> {
     }
     let worker = crate::context::caller::who::under_another(&mut cx, &who);
     v["checklist"] = json!(told);
+    let no_guard = views_cmd::without_guard(args, &p);
+    v["guard"] = json!(no_guard);
     if !args.has("json") {
         crate::around::limits::seen(&p, &who, &off);
     }
     let with_told = |text: String| {
         let all = std::iter::once(text).chain(bad_log.clone());
+        let all = all.chain(no_guard.clone());
         let all = all.chain(told.iter().cloned());
         all.collect::<Vec<_>>().join("\n")
     };

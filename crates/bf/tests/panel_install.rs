@@ -125,13 +125,18 @@ fn installs_into(h: &Harness, root: &Path, args: &[&str]) {
         assert!(l.contains("unchanged"), "not unchanged: {l}");
     }
 
-    // A changed file is replaced and the old copy kept beside it.
+    // A changed file stays until the human says so. Then it is replaced and the old copy kept beside it.
     let f = panel_dir(root).join("hooks/hooks.json");
     let original = fs::read_to_string(&f).unwrap();
     fs::write(&f, "changed\n").unwrap();
     // A file the panel no longer has is named and left.
     fs::write(panel_dir(root).join("old.txt"), "x").unwrap();
-    let o3 = install(h, args, root);
+    let left = install(h, args, root);
+    assert_eq!(left.code, 0, "{}", left.all());
+    assert_eq!(fs::read_to_string(&f).unwrap(), "changed\n");
+    let mut answer = args.to_vec();
+    answer.extend(["--replace", "skills/factory-panel/hooks/hooks.json"]);
+    let o3 = install(h, &answer, root);
     assert_eq!(o3.code, 0, "{}", o3.all());
     assert!(o3
         .stdout
@@ -193,7 +198,7 @@ fn a_symbolic_link_at_a_backup_path_is_refused_and_writes_nothing() {
     let f = panel_dir(&p).join("hooks/hooks.json");
     fs::write(&f, "changed\n").unwrap();
     std::os::unix::fs::symlink(&outside, panel_dir(&p).join("hooks/hooks.json.bak")).unwrap();
-    let o = install(&h, &[], &p);
+    let o = install(&h, &["--replace", "skills/factory-panel/hooks/hooks.json"], &p);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stderr.contains("symbolic link"), "{}", o.all());
     assert!(!outside.exists());

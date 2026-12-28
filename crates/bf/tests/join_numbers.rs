@@ -338,6 +338,9 @@ fn kinds_named(text: &str) -> BTreeSet<String> {
 const NO_LINE: &[(&str, &str)] = &[
     // The moment at which the prompt hook began.
     ("human.turn", "told_at_ms"),
+    // The seconds at which a comment on a page was written and sent.
+    ("human.turn", "from_page_thread.at"),
+    ("human.turn", "from_page_thread.sent_at"),
     // The highest numbers of an old run that moved here.
     ("numbers.start", "above.*"),
     // How many items there were to read.

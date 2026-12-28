@@ -167,8 +167,7 @@ pub fn open_with(
         set_apart(&mut used, "row", &mut s.entries);
     }
     let closes = yes::Closes::of(cx.project(), &lists, &standing, &snapshot);
-    set_apart(&mut used, "list", &mut lists.open);
-    let open_note = closes.note(&lists.open);
+    let open_note = open_list(&closes, &mut used, &mut lists.open);
     for s in &mut extra {
         set_apart(&mut used, "row", &mut s.entries);
     }
@@ -236,6 +235,15 @@ pub fn open_with(
         records: cx.project().records_dir(),
         about: [about.trunk, about.jobs, reminder, no_page].concat(),
     })
+}
+
+/// The open list as the page shows it: each row under an id of its own, and those that a yes does not answer marked as waiting for
+/// the human. Gives the note above it.
+fn open_list(closes: &yes::Closes, used: &mut BTreeSet<String>, open: &mut [Entry]) -> String {
+    set_apart(used, "list", open);
+    let note = closes.note(open);
+    closes.mark(open);
+    note
 }
 
 /// The lines that the opening writes. As a list does: a change that was shown and is gone is not covered by older words when it

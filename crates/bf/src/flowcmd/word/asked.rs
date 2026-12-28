@@ -159,7 +159,15 @@ impl Asked {
             decide_turn_in(cx, &st, after, kind, what, &w.quote, judging)
         };
         let acts = &self.acts;
-        let (turn, text) = match pick(acts, self.after) {
+        // A press that was read late comes too late for a setting that was made after it.
+        let found = pick(acts, self.after).and_then(|(turn, text)| {
+            let is_late = |a: &Act| st.is_set_since(a, turn) || st.too_late(a, turn, &[]);
+            match acts.iter().any(is_late) {
+                true => Err(from_key("flowcmd.press.setting_newer", &[])),
+                false => Ok((turn, text)),
+            }
+        });
+        let (turn, text) = match found {
             Ok(found) => found,
             Err(no) => {
                 // The message may be too old for one act alone. Then the way out is to leave that one out.
@@ -170,7 +178,7 @@ impl Asked {
                     let late = |a: &&Act| !rest.contains(a);
                     pick(rest, after).is_ok_and(|(turn, _)| {
                         let mut left_out = acts.iter().filter(late);
-                        left_out.all(|a| st.too_late(a, turn, &[]))
+                        left_out.all(|a| st.is_set_since(a, turn) || st.too_late(a, turn, &[]))
                     })
                 });
                 return Err(match without_late {
@@ -348,10 +356,14 @@ impl Asked {
         let elsewhere =
             |g: &&str| !unknown.is_empty() && !self.positions.answers(g, turn, &unknown);
         match gate.filter(elsewhere) {
-            Some(name) => Err(from_key(
-                "flowcmd.word.gate_from_elsewhere",
-                &[("name", name)],
-            )),
+            Some(name) => {
+                let is_it = |x: &crate::state::fold::Turn| x.seq == turn && x.is_from_thread();
+                let key = match cx.state()?.turns.iter().any(is_it) {
+                    true => "flowcmd.press.too_early",
+                    false => "flowcmd.word.gate_from_elsewhere",
+                };
+                Err(from_key(key, &[("name", name)]))
+            }
             None => Ok(()),
         }
     }

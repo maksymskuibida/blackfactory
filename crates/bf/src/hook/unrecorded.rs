@@ -11,6 +11,7 @@ use crate::store::{layout, Project};
 use crate::strings::t;
 use crate::util;
 use crate::words::done::SENT_WITH_DONE;
+use crate::words::thread::FROM_THREAD;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -49,9 +50,9 @@ struct Held {
 impl Held {
     fn of(e: &Value) -> Option<Held> {
         let text = |k: &str| e[k].as_str().unwrap_or("");
-        // What was picked in a question box has no row of its own.
+        // What was picked in a question box, or read in the thread of a page, has no row of its own.
         let is_message = matches!(text("kind"), "human.turn" | "human.turn.rejected");
-        if !is_message || e["picked"].is_array() {
+        if !is_message || e["picked"].is_array() || e[FROM_THREAD].is_object() {
             return None;
         }
         let at = [text("typed_at"), text("at")];
