@@ -183,7 +183,7 @@
 "decisions.turn.press.do_this.2" = "For anything else quote another message of the human, or ask them in the chat."
 "decisions.turn.press.worked_when" = "The command prints what the human's words decided."
 "decisions.turn.sent_with_done.refused" = "approve a gate with this message"
-"decisions.turn.sent_with_done.because" = "the human sent it with Done from a question page, and a gate is approved only in the chat, in a question box or with the button on its own page"
+"decisions.turn.sent_with_done.because" = "the human sent it with Done from a page, and a gate is approved only in the chat, in a question box or with the button on its own page"
 "decisions.turn.sent_with_done.do_this.1" = "Ask the human for the yes to the gate in the chat of this session, and quote what they answer."
 "decisions.turn.sent_with_done.do_this.2" = "Record what else the message decides in a command of its own, without the gate."
 "decisions.turn.sent_with_done.worked_when" = "The command prints what the human's words decided."

@@ -164,21 +164,24 @@ def block_of(ids):
     return f'{START}\n<style>\n{css}</style>\n<script type="application/json" id="bf-ids">{data}</script>\n<script>\n{js}{run}\n</script>\n{END}\n'
 
 
-def with_block(page, ids):
-    """The page with the block of these ids in place of the one it has, before the end of the body where it has one."""
-    bare = BLOCK.sub('', page)
-    if not ids:
-        return bare
+def before_end(page, block):
+    """The page with a block before the end of its body, or at its end where it does not close the body."""
     p = Text()
-    p.feed(bare)
+    p.feed(page)
     p.close()
     if not p.body_end:
-        return bare.rstrip('\n') + '\n' + block_of(ids)
+        return page.rstrip('\n') + '\n' + block
     # the place of the tag itself: a script may hold the same letters as text
     line, column = p.body_end
-    at = sum(len(x) + 1 for x in bare.split('\n')[:line - 1]) + column
-    head = bare[:at]
-    return head + ('' if head.endswith('\n') else '\n') + block_of(ids) + bare[at:]
+    at = sum(len(x) + 1 for x in page.split('\n')[:line - 1]) + column
+    head = page[:at]
+    return head + ('' if head.endswith('\n') else '\n') + block + page[at:]
+
+
+def with_block(page, ids):
+    """The page with the block of these ids in place of the one it has."""
+    bare = BLOCK.sub('', page)
+    return before_end(bare, block_of(ids)) if ids else bare
 
 
 def used(page, ids):

@@ -21,6 +21,7 @@ approve: decision
 - A **title** (`# ...`), then **head lines** (`key: value`), then `## section`, `### group` and **items**.
 - An item is `- ID | kind | One sentence.` with indented **parts** below it (`name: text`). Sections, groups, kinds and parts are free. A part the engine does not know is kept as text. Part names are lower case.
 - An item is a **promise** when its kind is `promise` or a kind that the head line `approve:` names.
+- The part `options:` gives the answers to a question: `options: a) five minutes | b) ten minutes [my pick]`. A `|` stands between two of them, each starts with its letter, and `[my pick]` marks the one that Claude proposes. Options can also stand one on each line below the part. When the page is built, its tool refuses `(my pick)` and words such as `[recommended]` at the end of an option, a `|` right behind `options:` or behind the last option, `a.` for `a)`, and options parted by commas.
 - An item of kind `rule` that is no promise is a rule the lead set for this intent. It holds at once and shows on the list for the human. One with a part `from:` is history of an earlier run.
 - A promise is known by its **id**, and an id is unique in the intent, across all its records. So a promise may move to another file, and a file may be renamed or split, with no effect.
 - The **fingerprint** of a promise is a SHA-256 over its id, kind, sentence and all of its parts except `state`, after trimming and collapsing white space. Reordering items or parts does not change a fingerprint.
@@ -40,7 +41,7 @@ approve: decision
 | `<I>/jobs/NAME`, `<I>/handbacks/NAME` | A job for another session, and what came back | Claude, and `bf job handback` its own lines |
 | `<I>/evidence/` | The copies of the files that `bf duty prove` attached | The engine |
 | `<I>/from/` | Decisions, cleanup entries and security passes without a seal, from machines without the key | The engine |
-| `<I>/data/` | Page data of each gate (`gate-NAME.md`), the final page data, `ledger.json` | The engine |
+| `<I>/data/` | Page data of each gate (`gate-NAME.md`), the final page data, `ledger.json`, and for a gate with a checked article the manifest of the one that is linked, with those of the round that a message can still be about (`linked-gate-NAME.json`), and that of the one the last yes was about (`approved-gate-NAME.json`) | The engine |
 | `<I>/log/events.jsonl` | The intent's log | The engine |
 | `factory/policy.md` | The project's policy: the advisor's text | `bf init` its title, Claude the rest |
 | `factory/slowness.md` | The list of what costs time in the build, when there is one | Claude |
@@ -124,8 +125,8 @@ The head of the log (its length and last hash) is kept in the state folder, outs
 | `check.dropped` | the name of a check that was taken off, why and who. It is about every line of that name before it, but for one of another machine that it did not know |
 | `check.asked` | a check that a verifier asked for: the number of its verification, the name, the repository, the command, why and who |
 | `check.declined` | the name of a check that was asked for and refused, why and who |
-| `page.published` | the name of the page (`gate-NAME` for a gate) and its link |
-| `word.recorded` | the human turn and every act it carried: gate approval (with the ids left out), changes approved by id (with their text), a no to the page of a gate with why it is one, changes to take back, entries to keep or to redo, seen, judge mode, absent flag. `not_counted` says why the final gate of the word did not count |
+| `page.published` | the name of the page (`gate-NAME` for a gate) and its link, and for an article recorded with `--built` the hash of the data it was built from (`shows`), of the built page (`page_hash`) of the reader's report (`report`) and of its manifest (`manifest`), and the two sentences of its buttons (`press`) |
+| `word.recorded` | the human turn and every act it carried: gate approval (with the ids left out), changes approved by id (with their text), a no to the page of a gate with why it is one, changes to take back, entries to keep or to redo, seen, judge mode, absent flag. `not_counted` says why the final gate of the word did not count. A yes to a gate whose page was a checked article has the hash of that page (`page_hash`). A yes in a round for which an article was recorded has the hash of the manifest that was kept with it (`manifest`), wherever it was given, and that is empty when it could not be kept |
 | `verdict.asked` | who asked, and for each edited promise the id and both fingerprints |
 | `verdict.given` | the id, both fingerprints, `fix` or `change`, who gave it, one sentence of why |
 | `verdict.refused` | the ask it belongs to and why the judge's answer was refused. It uses the token up |

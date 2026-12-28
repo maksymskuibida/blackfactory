@@ -11,15 +11,16 @@ This is knowledge and no form. Invent the structure, the order, the look and the
 
 ## What a yes stands on
 
-The engine has no checked article. It knows nothing of a page you write: it does not check it, keep it or compare it.
+The page tool checks an article against the data of its gate, and `bf page set gate-NAME <url> --built .bf/pages/NAME` tells the engine which built page that was. Then the article is the page of the gate.
 
-- Until it does, the article is what the human reads, and the engine's own gate page is what their yes stands on.
-- Build and publish the gate page first, from the file that `bf gate open` names, and record its link with `bf page set gate-NAME <url>`. The link you record there is the gate page's, never the article's.
-- Link the gate page at the top and at the bottom of the article, and say there that a yes covers that page and not the article.
-- Never ask for a yes on the article alone. A gate has its two buttons, Approve and Reject, on the engine's own gate page until the page tool brings them to the article. Say so on the article where it links that page, or ask in the chat and name the gate.
-- A yes also closes the entries of the open list on the gate page, but for those that the note there names, such as a proposed rule or an entry that waits for a redo. A rule file changed by hand has its question closed, and the change is still not in force. Copy that note to the article and tell the reader about each entry, so that nothing is closed unseen.
-- Where the article and the gate page differ, the gate page counts. Say so on the article.
-- When an answer or a change alters the records after the gate was opened, open the gate again, build and publish its page, and record its link again with `bf page set`. Only then update the article and ask. The old page does not hold the changed design, and a yes on it would approve what it shows.
+- Build it from the data file that `bf gate open` names, with `data-kit="everything"` on it, publish `index.html`, and record it with `--built`. After every new build publish and record it again: the engine refuses an article built from other data than the gate's, or changed after the build.
+- `data-kit="gate"` puts Approve and Reject on it. A press names the round, the data and the built page, so one on an old article, on one that was changed and built again, or on one that was never recorded answers nothing. Such a page runs no script of yours.
+- It claims no more than that. A file that is changed at its link after you recorded it still sends its sentence, and whoever writes the code of a page can send any message from it.
+- Without `--built` the engine knows nothing of the article. Then the gate's own page is what a yes stands on: build and publish that one too, record its link and never the article's, link it at the top and at the bottom, and say there that a yes covers it and not the article. So it is for a page without the kit.
+- A final gate has its own page only. An article about it links that page.
+- The yes covers the exact words of the promises, not your sentences. Say so on the article.
+- A yes also closes the entries of the open list, but for those that the note with the list names, such as a proposed rule or an entry that waits for a redo. A rule file changed by hand has its question closed, and the change is still not in force. Copy that note to the article and tell the reader about each entry, so that nothing is closed unseen.
+- When an answer or a change alters the records after the gate was opened, open the gate again, build the page from the new data file, publish it and record it again. Only then ask. The old page does not hold the changed design, and a yes on it would approve what it shows.
 - Ask for no yes while a question that can change the design is open.
 
 Where no page can be published, there is no article to read: show the gate's text in the chat, as the main session's skill says.
@@ -111,29 +112,32 @@ A design changes after it was read and after it was approved. This is where trus
 - Do not polish the wording of points that did not change, because the reader would have to check them again.
 - An answer they gave stays visible with what it led to.
 
-## What you build yourself
+## The kit, and what you build yourself
 
-The page tool builds the gate page and does not yet give an article any of the three parts above. So you write them, keep them small, and test them before you hand the page over.
+`python3 .claude/skills/factory/page/article.py ARTICLE.html GATE.json --name NAME --out .bf/pages` puts a kit into a copy of your page. GATE.json is the file that `bf gate open` names. Without it you get the marks and notes, and no words of a promise.
 
-- **Read marks and notes.** Publish the article with the capability `{"db": {}}` and keep them in the artifact's database. A mark keeps the text of its point as the reader saw it, with the words of the promises in it, so that a change of either brings the point back and what changed can be coloured. Keep the same for the version they last opened. Publish every version to the same link, or the marks are left behind.
-- **Saving.** Keep a copy in the browser, never save before the database has answered, let the newer value win, never replace a field that is being typed in, and say on the page what is not saved.
-- **Answers.** They answer where the question stands, with the thing in question in front of them, and what they picked and typed is kept at once. One press sends all of it, says what is still open and does not refuse because of that. It needs `{"db": {}, "comments": {}}` and follows what `questions.md` of the factory skill says for a page of your own. What they send counts like their words in the chat, but for a gate. Never show your pick as already chosen, and never send an answer they did not give.
-- **Changes since their last yes.** Nothing keeps an article for you. Keep the text you showed for each yes beside the records, outside the folder `records`, and compare with it.
-- **Tooltips.** `bf glossary --json | python3 .claude/skills/factory/page/ids.py PAGE.html -` after your last edit, then the same with `--check`.
+The kit is behaviour and no form. It has no layout, asks for no order and changes nothing that you do not mark. Use all of it, some or none, give every part of it your own look, and build your own where yours is better for this reader. [kit.md](kit.md) lists the marks, the places, what is stored and how to restyle.
+
+- **It gives you, where you ask for it:** read marks and notes, only what is unread, a bar with the progress and the next open question, answers with Done, the buttons of the gate, a place for the reader's report, the parts with what waits in each, the way back, both kinds of change marks with one switch, promises that open in their exact words, a fold with everything the data file holds, and tooltips. It saves as this skill asks, and says what is not saved.
+- **Publish** with the capability `{"db": {}}`, and every version to the same link and with the same `--name`, or the marks are left behind.
+- **Answers.** Put `data-kit="answer"` where a question stands, with the thing in question in front of them. What they pick and type is kept at once, and one press on Done sends all of it and says what is still open. Publish with `{"db": {}, "comments": {}}` then. What they send counts like their words in the chat, but for a gate. Such a page takes no script of yours: [kit.md](kit.md) says why and what else is refused.
+- **Changes** since they last looked the kit finds by itself, and those since their last yes too, when an article was recorded with `--built` for the round of that yes, also when they typed it in the chat: the engine keeps what stood on it. Mark by hand what it cannot see, with `<ins>`, `<del>` or `data-was`. After any other yes all of it is yours to mark, so keep the text you showed beside the records, outside the folder `records`.
+- **Tooltips.** The kit takes them from the gate's data file. For other ids add `--glossary FILE` with what `bf glossary --json` prints. For a page without the kit: `bf glossary --json | python3 .claude/skills/factory/page/ids.py PAGE.html -` after your last edit. For both: the same with `--check`.
+- **Without the kit** you owe the reader the three parts above by your own hand. Then keep the marks in the page's database, never save before it has answered, keep a copy in the browser, let the newer value win and never replace a field that is being typed in.
 - **The project's look.** When the project has one, take colours, type and logo from its own files. Never guess or redraw a brand. Changed, needs you and risk each keep a colour of their own and a word beside it. Text has a contrast of at least 4.5 to 1, light and dark. The page loads nothing from outside.
 
 What your page cannot do, and says where it matters:
 
-- No control on it approves or rejects a gate. The page tool's buttons on the gate page do, and yours must never look like them or send their sentence.
-- Some questions are not answered on a page: those that `questions.md` keeps off it, such as a change approved by id or two texts that contradict each other. Show them here and ask them in the chat.
+- No control of yours approves or rejects a gate. Only the buttons that the page tool makes do, and yours must never look like them, look like a part of the app, or send their sentence. The kit's tool refuses what it recognises of this, and it does not see what a script puts together.
+- The yes to a gate is not among the answers of a page. `questions.md` of the factory skill says how options are worded, so that no answer takes a yes back.
 - A read mark or a note is never their word, and a stored pick is no answer until they send it. Read them from the database yourself before you ask.
-- Where the database cannot be reached, marks stay in that one browser.
+- Where the database cannot be reached, marks stay in that one browser. The kit says so where you place `saved` or the bar.
 
 ## Before you hand it over
 
 - Look at it on a narrow and on a wide screen, in light and dark, with every fold open once. Nothing scrolls sideways, and every control works by touch and by keyboard.
 - Can each question be answered from what stands beside it?
-- Count by script, against the gate's data file, that every promise, question and open entry is on the page. The engine does not check this for you.
+- Every promise, question and open entry of the gate's data file has to be on the page. The kit's tool refuses a page that lacks one, when you give it that file. Without the kit, count by script: nobody checks it for you then.
 - Have someone read it who wrote neither the page nor the records, because you will believe your own sentences. Give them this brief:
   1. You get the page, the gate page, the promises, the records and the human's messages. Change nothing.
   2. For each statement, also in tables, pictures, options and folds, find the words it rests on. Look hardest at "all", "none", "only", "every", "still" and at numbers.
@@ -143,3 +147,4 @@ What your page cannot do, and says where it matters:
   6. Look for what is missing, and for each thing mentioned and not shown.
   7. Give for each finding the place, the sentence, the record and its words. Say what you did not check.
 - Check each finding against its record, mend what is right, say why you refuse the rest, and have the mended points read again. Tell the human what nobody checked.
+- Put the last report on the page as the reader wrote it, in a text file: `--report FILE`, shown at `data-kit="report"`. Without one `bf page set --built` and `bf gate show` warn. Never write it yourself: neither the tool nor the engine can tell who did.

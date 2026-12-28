@@ -224,6 +224,7 @@ turn_spool.rs
 facts/mod.rs
 facts/own_lines.rs
 facts/gather.rs
+flowcmd/kept_page.rs
 facts/numbered.rs
 facts/reasons.rs
 facts/renamed.rs
@@ -317,6 +318,7 @@ flowcmd/declined.rs
 flowcmd/decision.rs
 flowcmd/gate.rs
 flowcmd/moved.rs
+flowcmd/built.rs
 flowcmd/in_chat.rs
 flowcmd/listing.rs
 flowcmd/mod.rs

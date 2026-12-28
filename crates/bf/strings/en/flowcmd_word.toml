@@ -390,6 +390,8 @@
 "flowcmd.word.done.new_lines" = "These lines around the answers are new to the engine. If the human added them, read them before you go on.\n{lines}"
 "flowcmd.press.gate" = "{kind} gate {name} of {intent}, round {round}"
 "flowcmd.press.gate_of_kind" = "{kind} gate of {intent}, round {round}"
+# What stands for the gate in the sentence of a button on an article. `page/article.py` writes the same.
+"flowcmd.press.article" = "{gate}, page {page}"
 # `words/done.rs` knows a press by how these two sentences begin and end.
 "flowcmd.press.approve" = "I approve the {gate}, content {content}."
 "flowcmd.press.reject" = "I reject the {gate}, content {content}."

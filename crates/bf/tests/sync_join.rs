@@ -1594,6 +1594,116 @@ fn a_flag_line_after_the_join_for_a_moved_message_moves_nothing() {
     assert!(bf::state::fold::replay(&p).unwrap().absent.on);
 }
 
+/// The article that this machine builds with this sentence and records. Gives its manifest.
+fn article(m: &Machine, sentence: &str) -> String {
+    let (page, out) = (m.state.join("article.html"), m.state.join("out"));
+    let html = format!(
+        "<title>Fast</title><h1>Fast</h1><p data-point=\"speed\" data-promise=\"N-1\">{sentence}</p><div data-kit=\"everything\"></div>"
+    );
+    fs::write(&page, html).unwrap();
+    let data = m.project().layout.intent_git().join("data/gate-plan.json");
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page/article.py");
+    let mut run = std::process::Command::new("python3");
+    run.arg("-I").arg(tool).args([&page, &data]).args(["--name", "fast", "--out"]).arg(&out);
+    let o = run.output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let built = out.join("fast");
+    m.must(&["page", "set", "gate-plan", "https://example.com/x", "--built", built.to_str().unwrap()]);
+    fs::read_to_string(built.join("manifest.json")).unwrap()
+}
+
+/// An article that another machine recorded after the human had spoken is not the one of their yes, though a sync puts it before.
+#[test]
+fn a_yes_keeps_no_article_that_came_from_elsewhere_after_it() {
+    let quote = "I approve the plan";
+    // The first article is known where the yes is typed, or none is.
+    for knows_one in [true, false] {
+        let n = net();
+        let a = n.first();
+        a.gate("plan", "design");
+        let first = knows_one.then(|| article(&a, "You do not wait."));
+        a.sync();
+        let b = n.machine("b");
+        b.human("Yes, I approve the plan.");
+        let second = article(&a, "Nobody waits.");
+        a.sync();
+        b.sync();
+        let o = b.must(&["gate", "approve", "plan", "--quote", quote]);
+        let word = find(&b.lines(), "word.recorded", "approve_gate").clone();
+        let kept = fs::read_to_string(b.project().layout.intent_git().join("data/approved-gate-plan.json"));
+        assert!(kept.is_err(), "{kept:?}");
+        // The files of the other machine hold the second article alone, so the first one is lost, and that is said.
+        assert_eq!(o.all().contains("could not be kept"), knows_one, "{}", o.all());
+        assert_eq!(word.get("manifest"), knows_one.then(|| json!("")).as_ref());
+        // Nor does the word name the page of the second.
+        let page = |text: &str| serde_json::from_str::<Value>(text).unwrap()["page_hash"].clone();
+        assert_ne!(word["page_hash"], page(&second));
+        if let Some(first) = &first {
+            assert_eq!(word["page_hash"], page(first));
+        }
+        b.must(&["gate", "open", "plan", "--kind", "design"]);
+        let data: Value = serde_json::from_str(&b.page_of("plan")).unwrap();
+        let why = if knows_one { "lost" } else { "no_article" };
+        assert_eq!(data["approved_page"], json!({"none": why}));
+        b.sync();
+        b.verifies();
+    }
+}
+
+/// A press names its article, so that one is kept also when its link comes from the other machine after the press.
+#[test]
+fn a_press_keeps_its_article_when_the_link_came_from_elsewhere_after_it() {
+    for pressed in [true, false] {
+        let n = net();
+        let a = n.first();
+        a.gate("plan", "design");
+        a.sync();
+        let b = n.machine("b");
+        let manifest = article(&a, "You do not wait.</p><div data-kit=\"gate\"></div><p>");
+        let sentence = match pressed {
+            true => find(&a.lines(), "page.published", "shows")["press"]["approve"].as_str().unwrap().to_string(),
+            // The buttons of the gate's own page name no article, so the rule for words holds.
+            false => serde_json::from_str::<Value>(&b.page_of("plan")).unwrap()["press"]["approve"].as_str().unwrap().to_string(),
+        };
+        b.human(&crate::checked_article::framed(&sentence));
+        a.sync();
+        b.sync();
+        let o = b.must(&["gate", "approve", "plan", "--quote", &sentence]);
+        assert!(b.standing().design_approved && !o.all().contains("could not be kept"), "{}", o.all());
+        let kept = fs::read_to_string(b.project().layout.intent_git().join("data/approved-gate-plan.json"));
+        assert_eq!(kept.ok(), pressed.then(|| manifest.clone()));
+        let word = find(&b.lines(), "word.recorded", "approve_gate").clone();
+        let page = serde_json::from_str::<Value>(&manifest).unwrap()["page_hash"].clone();
+        assert_eq!(word.get("page_hash"), pressed.then_some(&page));
+        b.must(&["gate", "open", "plan", "--kind", "design"]);
+        let data: Value = serde_json::from_str(&b.page_of("plan")).unwrap();
+        assert_eq!(data["approved_page"]["file"].is_string(), pressed, "{}", data["approved_page"]);
+        b.sync();
+        b.verifies();
+    }
+}
+
+/// The machine that records the second article has the message already, so it keeps the first one for it.
+#[test]
+fn an_article_that_a_message_from_elsewhere_waits_on_is_kept() {
+    let n = net();
+    let a = n.first();
+    a.gate("plan", "design");
+    let first = article(&a, "You do not wait.");
+    a.sync();
+    let b = n.machine("b");
+    b.human("Yes, I approve the plan.");
+    b.sync();
+    a.sync();
+    article(&a, "Nobody waits.");
+    a.sync();
+    b.sync();
+    let o = b.must(&["gate", "approve", "plan", "--quote", "I approve the plan"]);
+    assert!(!o.all().contains("could not be kept"), "{}", o.all());
+    let kept = fs::read_to_string(b.project().layout.intent_git().join("data/approved-gate-plan.json"));
+    assert_eq!(kept.unwrap(), first);
+}
+
 #[test]
 fn a_page_that_both_machines_linked_is_approved_by_whoever_saw_it() {
     let n = net();

@@ -4,8 +4,8 @@
 
 use super::flow::{
     acts_in, approved_texts, changes_of, content_from_json, decision_text, gate_kind_of, mode_of,
-    put_before, s, strings_of, Asked, Decoded, EntryText, Filed, Opened, Pair, VerdictText,
-    UNSEALED,
+    put_before, s, strings_of, Asked, Built, Decoded, EntryText, Filed, LastYes, Opened, Pair,
+    VerdictText, MANIFEST, PAGE_HASH, REPORT, SHOWS, UNSEALED,
 };
 use super::said::{Again, Said};
 use super::snapshot::from_json;
@@ -101,6 +101,8 @@ struct Reader<'a> {
     policy: String,
     /// The position of the newest opening of each gate.
     opened_at: BTreeMap<String, u64>,
+    /// The lines of the articles of the newest opening of each gate.
+    articles: BTreeMap<String, Vec<u64>>,
     /// The messages that a sync moved, each with the lines it did not know.
     moved: BTreeMap<u64, Vec<(u64, u64)>>,
     /// The lines that the line in hand did not know.
@@ -124,6 +126,7 @@ impl<'a> Reader<'a> {
             messages: BTreeMap::new(),
             on_page: BTreeMap::new(),
             opened_at: BTreeMap::new(),
+            articles: BTreeMap::new(),
             moved: BTreeMap::new(),
             hides: Vec::new(),
             old_records: Vec::new(),
@@ -312,6 +315,8 @@ impl<'a> Reader<'a> {
         let snapshot = ev.get("snapshot").map(from_json).unwrap_or_default();
         let gate = s(ev, "gate").to_string();
         self.out.said.remove(&gate);
+        self.out.approved_on.remove(&gate);
+        self.articles.remove(&gate);
         self.opened_at.insert(gate.clone(), seq);
         let texts = snapshot.iter().map(|x| (x.id.clone(), x.fp.clone()));
         self.out.events.push(Ev::GateOpened {
@@ -335,10 +340,26 @@ impl<'a> Reader<'a> {
         let Some(gate) = s(ev, "name").strip_prefix("gate-") else {
             return;
         };
+        let opened = self.out.opened.iter().rev().find(|o| o.gate == gate);
+        let is_of_round = opened.is_some_and(|o| o.page_data_hash == s(ev, SHOWS));
+        if let Some(seq) = number(ev, "seq").filter(|_| is_of_round && !s(ev, PAGE_HASH).is_empty())
+        {
+            self.articles.entry(gate.to_string()).or_default().push(seq);
+        }
         // The page of an opening that a sync put before this line is another one.
         if self.is_known(&self.hides, gate) {
             let url = s(ev, "url").to_string();
             self.out.urls.insert(gate.to_string(), url);
+            match s(ev, PAGE_HASH) {
+                "" => self.out.built.remove(gate),
+                hash => {
+                    let built = Built {
+                        page_hash: hash.to_string(),
+                        has_report: !s(ev, REPORT).is_empty(),
+                    };
+                    self.out.built.insert(gate.to_string(), built)
+                }
+            };
             let changes = self.on_page.remove(gate).unwrap_or_default();
             if !changes.is_empty() {
                 // The entries of the page are in the event of its opening.
@@ -398,6 +419,24 @@ impl<'a> Reader<'a> {
                 caution: s(ev, "caution").to_string(),
             };
             self.out.said.insert(gate.clone(), said);
+            match s(ev, PAGE_HASH) {
+                "" => self.out.approved_on.remove(gate),
+                hash => {
+                    let hash = hash.to_string();
+                    self.out.approved_on.insert(gate.clone(), hash)
+                }
+            };
+            let of_round = self.articles.get(gate).into_iter().flatten();
+            let had_article = of_round
+                .copied()
+                .any(|a| a < turn && !in_ranges(&unknown, a));
+            let kept = match (s(ev, MANIFEST), s(ev, PAGE_HASH)) {
+                // The word of an engine from before names no manifest, also when the round had an article.
+                ("", "") if ev.get(MANIFEST).is_none() && !had_article => LastYes::NoArticle,
+                ("", _) => LastYes::Lost,
+                (hash, _) => LastYes::Kept(hash.to_string()),
+            };
+            self.out.last_yes.insert(gate.clone(), kept);
             let is_final = |o: &Opened| o.gate == *gate && o.kind == GateKind::Final;
             if self.out.opened.iter().any(is_final) {
                 self.final_yes = self.out.events.len();

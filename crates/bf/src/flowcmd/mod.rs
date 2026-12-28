@@ -1,6 +1,7 @@
 //! The commands of the one flow that carry promises and gates: they gather the facts, ask the deciding
 //! function of [`crate::flow`] and write what it allows. They add no rule of their own.
 
+pub mod built;
 pub mod change;
 use crate::words::clauses;
 pub mod decision;
@@ -10,6 +11,7 @@ pub mod final_page;
 pub mod gate;
 pub use crate::facts::gather;
 pub mod in_chat;
+mod kept_page;
 pub mod listing;
 pub mod mode;
 pub mod moved;

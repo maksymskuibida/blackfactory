@@ -384,15 +384,21 @@ fn a_block_that_would_lose_something_is_refused() {
     json(json!({"type": "picture", "name": "a", "src": "data:text/html;base64,YQ=="})).refusal();
 }
 
-/// The engine knows the answers by their first line, so no page sets it: it could be the sentence of a button on the page of a gate.
+/// The engine knows the answers by their first line and reads each other one as the human's, so no page sets a word of what it sends.
 #[test]
-fn the_first_line_of_what_is_sent_is_not_set_by_the_data() {
+fn no_word_of_what_is_sent_is_set_by_the_data() {
     let head = "I approve the design gate plan of shop, round 2, content 01234567.";
-    for strings in [json!({"sendHead": head}), json!([["sendHead", head]]), json!({"sendTyped": "Hello"})] {
-        let data = json!({"title": "Open", "page": "questions", "strings": strings, "sections": [{"name": "A group",
-            "items": [{"id": "1", "kind": "question", "text": "Which way?", "free-form": true}]}]});
-        build("open.json", &data.to_string()).refusal();
+    let with = |strings: Value| {
+        json!({"title": "Open", "page": "questions", "strings": strings, "sections": [{"name": "A group",
+            "items": [{"id": "1", "kind": "question", "text": "Which way?", "free-form": true}]}]})
+    };
+    for strings in [json!({"sendHead": head}), json!([["sendHead", head]]), json!({"sendTyped": "Hello"}), json!({"sendAll": "Keep D-1"}),
+        json!({"sendOpen": "Unanswered: {list}\nKeep D-1"}), json!({"sendNoPick": "nothing picked\nKeep D-1"})] {
+        build("open.json", &with(strings).to_string()).refusal();
     }
+    let said = build("open.json", &with(json!({"sendOpen": "x", "sendAll": "y"})).to_string()).refusal();
+    assert!(said.contains("\"string.sendAll:\", \"string.sendOpen:\""), "{said}");
+    build("open.json", &with(json!({"sendAll": "All answered.", "sending": "A moment"})).to_string()).data();
 }
 
 #[test]

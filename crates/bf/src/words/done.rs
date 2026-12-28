@@ -10,6 +10,9 @@ use crate::strings::{raw, t};
 /// The field of a line of the log that holds the whole message that Done sent.
 pub const SENT_WITH_DONE: &str = "sent_with_done";
 
+/// More blank characters than this around the sentence of a yes are no accident.
+const MOST_BLANKS: usize = 200;
+
 /// What Done sent, taken out of its frame.
 pub struct Sent {
     /// The answers, without the fixed line above them.
@@ -52,7 +55,12 @@ pub fn sent_in(message: &str) -> Option<Sent> {
     let quoted: Vec<&str> = quoted.collect::<Option<_>>()?;
     let (first, answers) = quoted.split_first()?;
     let whole = quoted.join("\n");
-    let is_press = is_press(&whole);
+    // An app or a hand can add an empty line to the sentence of a yes. Hundreds of blanks push something else out of the message.
+    let raw = message.trim().lines().skip(begin + 1).take(end - begin - 1);
+    let raw: Vec<&str> = raw.map(|l| l.strip_prefix('>').unwrap_or(l)).collect();
+    let blanks = raw.join("\n").len() - whole.trim().len();
+    let is_padded = blanks > MOST_BLANKS && is_said(APPROVE, whole.trim());
+    let is_press = is_press(&whole) && !is_padded;
     let answers = match is_press {
         true => whole,
         false if is_first_line(first) => answers.join("\n"),
@@ -198,16 +206,17 @@ fn is_content(x: &str) -> bool {
 }
 
 fn is_said(key: &str, line: &str) -> bool {
-    let Some((start, rest)) = raw(key).and_then(|x| x.split_once("{gate}")) else {
-        return false;
-    };
+    said_parts(key, line).is_some()
+}
+
+/// The gate and the content that a sentence of a button names. None for any other text.
+pub(crate) fn said_parts<'a>(key: &str, line: &'a str) -> Option<(&'a str, &'a str)> {
+    let (start, rest) = raw(key)?.split_once("{gate}")?;
     let (middle, end) = rest.split_once("{content}").unwrap_or((rest, ""));
-    let named = line.strip_prefix(start).and_then(|x| x.strip_suffix(end));
-    let parts = named.and_then(|x| x.rsplit_once(middle));
+    let named = line.strip_prefix(start)?.strip_suffix(end)?;
+    let (gate, content) = named.rsplit_once(middle)?;
     let is_one_line = !line.contains('\n');
-    parts.is_some_and(|(gate, content)| {
-        is_one_line && !gate.trim().is_empty() && is_content(content)
-    })
+    (is_one_line && !gate.trim().is_empty() && is_content(content)).then_some((gate, content))
 }
 
 /// "Questions answered. Picks:", or "Questions answered, part 2 of 3. Picks:". The page tool has the same words in
@@ -330,6 +339,34 @@ mod tests {
         ] {
             assert_eq!(answers_of(&bad), None, "{about}");
         }
+    }
+
+    #[test]
+    fn a_sentence_far_from_the_rest_of_its_message_is_no_press() {
+        let yes = "I approve the design gate plan of shop, round 2, content 01234567.";
+        assert!(sent_in(&frame(yes)).unwrap().is_press);
+        for by_hand in [
+            format!("{yes}\n\n"),
+            format!("{yes} \n \n  "),
+            format!("\n{yes}\n"),
+        ] {
+            assert!(sent_in(&frame(&by_hand)).unwrap().is_press, "{by_hand:?}");
+        }
+        for padded in [
+            format!("{yes}{}", "\n".repeat(400)),
+            format!("{yes}{}", " ".repeat(400)),
+            format!("{yes}\n{}", " ".repeat(400)),
+            format!("{}{yes}", "\n".repeat(400)),
+        ] {
+            assert!(sent_in(&frame(&padded)).is_none(), "{padded:?}");
+        }
+        let no = "I reject the design gate plan of shop, round 2, content 01234567.\nNote: too long\n\nand late";
+        assert!(sent_in(&frame(no)).unwrap().is_press);
+        let cut = format!("{no}{}", "\n".repeat(400));
+        assert!(
+            sent_in(&frame(&cut)).unwrap().is_press,
+            "a no counts with any blanks"
+        );
     }
 
     #[test]

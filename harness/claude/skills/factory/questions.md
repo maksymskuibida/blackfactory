@@ -19,7 +19,7 @@ Write the data file in a scratch folder, not among the records, and run the page
 - Every id that the page names must have a tooltip with its kind and title: write `bf glossary --json` to a file and build with `--glossary FILE`. Write the kind and the title beside an id that the build says has none. Only you keep this, the engine does not.
 - Publish `.bf/pages/questions/index.html` with the capabilities `{"db": {}, "comments": {}}`: the first stores every pick, and the second lets Done wake you. A page that is up without them needs them declared before you publish again.
 - A later version keeps the name, the link and the numbers. Other questions take a new name and a new link.
-- A page of your own with choices declares both too. It stores each choice as it is made, but never before the store has answered, keeps a copy in the browser, lets the newer one win, never replaces a field being typed in, says what is not saved, and its Done saves first.
+- An article takes answers with the kit of `design-page`, by the same code. Any other page of your own with choices declares both too. It stores each choice as it is made, but never before the store has answered, keeps a copy in the browser, lets the newer one win, never replaces a field being typed in, says what is not saved, and its Done saves first.
 
 If you cannot publish a page, ask in the chat as one numbered list, with lettered options, the advised one first and marked, then Other.
 
@@ -38,7 +38,7 @@ What they send counts as typed, so write each option so that it takes no yes bac
 
 ## Before you send it
 
-The engine reads the whole of each message they type as theirs, and what Done sent the same way. A "no", a "not" or a word that asks for a change, also in a picked option, can read as taking back a yes you have not recorded yet, though a message of nothing but short answers ("2: no", "Redo D-1") leaves a yes to a gate alone. So record every waiting yes of theirs first.
+The engine reads the whole of each message they type as theirs, and what Done sent the same way. A "no", a "not" or a word that asks for a change, also in a picked option, can read as taking back a yes you have not recorded yet, though a message of nothing but short answers ("2: no", "Redo D-1") leaves a yes to a gate alone. In the lines of an article, which start with an id (`Q-3: no`), any no does, also one in the text of a picked option. So record every waiting yes of theirs first.
 
 ## A press on the page of a gate
 
@@ -53,7 +53,7 @@ The engine reads the whole of each message they type as theirs, and what Done se
 
 ## Their answer
 
-- Done wakes you with a comment: `Questions answered. Picks:`, then lines such as `2: B, A week of history | typed: fine`, `3: typed: blue`, `4: nothing picked | typed: hm` or `Keep D-12 (5: A)`, then the unanswered ones. Only what follows `typed:` is in their words. Read the whole thread (`ArtifactComments`), wait for the last part, take the newest set, and check who wrote it: others who can edit the page can press Done too.
+- Done wakes you with a comment: `Questions answered. Picks:`, then lines such as `2: B, A week of history | typed: fine`, `3: typed: blue`, `4: nothing picked | typed: hm` or `Keep D-12 (5: A)`, then the unanswered ones. An article sends the id for the number, `Q-3: B, ten minutes`. Only what follows `typed:` is in their words. Read the whole thread (`ArtifactComments`), wait for the last part, take the newest set, and check who wrote it: others who can edit the page can press Done too.
 - Add the answers to `request.md` as they stand, each beside its question, and say that they came from the page. Then answer in the thread in one line.
 - Where sending fails they paste a copy into the chat (`2: B, A week of history. Note: fine`). Treat it the same way.
 - You can read the picks at any time: list the collection `picks` (`ArtifactData`, action `list`, with `out_dir`), one document for each question. Read `option` and `text`, not `letter`, which can be of an earlier order. When `asked` or `options` differ from the page of today, the question is open again. A stored pick is work in progress until they press Done or say so in the chat.

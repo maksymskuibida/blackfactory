@@ -1,7 +1,7 @@
 //! `bf page set|list`.
 
 use super::{checked, out, Args};
-use crate::flowcmd::in_chat;
+use crate::flowcmd::{built, in_chat};
 use crate::hook::MakeCx;
 use crate::refusal::R;
 use crate::run;
@@ -13,7 +13,7 @@ pub(crate) fn cmd_page(args: &Args, make_cx: &MakeCx) -> R<()> {
     let p = cx.project().clone();
     match args.pos_at(1, &super::what("page_sub"))? {
         "set" if args.has("chat") => {
-            if args.pos.len() > 3 {
+            if args.pos.len() > 3 || args.flag("built").is_some() || args.has("built") {
                 return Err(crate::refusal::from_key("cli.page.usage", &[]));
             }
             let page = args.pos_at(2, &super::what("page_name"))?;
@@ -25,6 +25,20 @@ pub(crate) fn cmd_page(args: &Args, make_cx: &MakeCx) -> R<()> {
                     .chain(warning)
                     .collect::<Vec<_>>()
                     .join("\n")
+            });
+        }
+        "set" if args.flag("built").is_some() || args.has("built") => {
+            let dir = args.need("built", &super::what("page_built"))?;
+            let (page, url) = (
+                args.pos_at(2, &super::what("page_name"))?,
+                args.pos_at(3, &super::what("page_url"))?,
+            );
+            let dir = super::start_dir(args).join(dir);
+            let (v, said) = built::set(&mut cx, page, url, &dir)?;
+            out(args, &v, || {
+                let set = crate::strings::t("cli.page.set", &[("name", page), ("url", url)]);
+                let lines: Vec<String> = std::iter::once(set).chain(said).collect();
+                lines.join("\n")
             });
         }
         "set" => {

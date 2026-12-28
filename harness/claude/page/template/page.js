@@ -67,8 +67,7 @@
   const FLAG = '<svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true"><path d="M1.6 11V1.3M1.6 1.7h7.3L7.2 4.2l1.7 2.5H1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   /* ---------------------------------------------------------------- marks */
-  const M = {}, dirty = {}, inflight = {}, exists = {}, writing = {}, old = {}, wroteAt = {}, waiting = {};
-  let DB = null, mode = 'loading', busy = 0, failed = false, synced = false, late = false, only = true;
+  let only = true;
   const held = new Set(), off = {}, noteOpen = new Set();
   const now = () => new Date().toISOString();
   const mk = id => M[id] || (M[id] = {});
@@ -93,99 +92,10 @@
     if (Array.isArray(v.why)) o.why = v.why.filter(x => typeof x === 'string').slice(0, 20);
     return o;
   }
-  /* A mark that waited in this browser gives way to a newer one of the same kind that the store already holds. */
+  /* the fields that belong together: the newer kind wins as a whole */
   const KINDS = { read: ['read', 'read_h', 'read_v', 'read_at'], pick: ['pick', 'why', 'pick_h', 'pick_v', 'pick_at'], note: ['note', 'note_h', 'note_v', 'note_at'], answer: ['answer', 'answer_text', 'answer_h', 'answer_v', 'answer_at'] };
-  function fresher(patch, stored) {
-    Object.keys(KINDS).forEach(k => { const at = k + '_at'; if (patch[at] && stored[at] && stored[at] > patch[at]) KINDS[k].forEach(f => { delete patch[f]; }); });
-    return Object.keys(patch).length ? patch : null;
-  }
-
-  function loadLocal() { try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); Object.keys(v).forEach(id => { if (BY[id]) M[id] = Object.assign(clean(v[id]), dirty[id] || {}); }); } catch (e) {} }
-  function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(M)); } catch (e) {} }
-  /* What is not in the store yet is kept in this browser too, so a closed tab or a store that does not answer loses nothing. */
-  const UNSENT = KEY + '-unsent';
-  function keepUnsent() {
-    try {
-      const u = {};
-      Object.keys(inflight).forEach(id => { u[id] = Object.assign({}, inflight[id]); });
-      Object.keys(dirty).forEach(id => { u[id] = Object.assign(u[id] || {}, dirty[id]); });
-      if (Object.keys(u).length) localStorage.setItem(UNSENT, JSON.stringify(u)); else localStorage.removeItem(UNSENT);
-    } catch (e) {}
-  }
-  function loadUnsent() {
-    try {
-      const u = JSON.parse(localStorage.getItem(UNSENT) || '{}');
-      Object.keys(u).forEach(id => { if (!BY[id]) return; const c = clean(u[id]); if (Object.keys(c).length) { dirty[id] = c; old[id] = true; M[id] = Object.assign({}, c); } });
-    } catch (e) {}
-  }
-
-  /* One write at a time for a document, four at a time for the page. A document that is there gets only the changed
-     fields, so a mark made on another device is not written over. Whether it is there is known from the store's first
-     full answer. Without that answer a write waits ten seconds at most, and then goes out as a change first, which the
-     store refuses for a document that is not there, and only then as a new document. */
-  let active = 0; const line = [];
-  const slot = fn => new Promise(res => { const go = () => { active++; fn().then(v => { active--; res(v); const n = line.shift(); if (n) n(); }); }; if (active < 4) go(); else line.push(go); });
-  const pause = ms => new Promise(r => setTimeout(r, ms));
-  function send(id, patch) {
-    const ref = DB.collection('marks').doc(id), whole = () => ref.set(Object.assign({}, M[id]));
-    const merge = () => ref.update(patch).catch(e => { if (e && e.code === 'invalid_argument') return whole(); throw e; });
-    const once = () => (synced && !exists[id] ? whole() : merge());
-    const again = e => { const c = e && e.code; if (c === 'invalid_argument' || c === 'quota_exceeded' || c === 'revoked') throw e; return pause(500 + Math.random() * 1500).then(once); };
-    if (synced || !old[id]) return once().catch(again);
-    /* a mark kept from an earlier visit is first held against what the store has now */
-    return ref.get().then(s => {
-      delete old[id];
-      if (s && s.exists) { const v = clean(s.data()); fresher(patch, v); M[id] = Object.assign(v, patch, dirty[id] || {}); paint(); }
-      return Object.keys(patch).length ? once().catch(again) : null;
-    });
-  }
-  const ready = () => synced || late;
-  const settle = (id, v) => { (waiting[id] || []).splice(0).forEach(r => r(v)); };
-  function flush(id) {
-    if (!DB || !ready()) return new Promise(res => { (waiting[id] = waiting[id] || []).push(res); });
-    if (writing[id]) return writing[id];
-    busy++; paintStatus();
-    const run = () => {
-      const patch = dirty[id]; delete dirty[id];
-      if (!patch) return Promise.resolve(true);
-      inflight[id] = patch;
-      return slot(() => send(id, patch).then(() => { exists[id] = true; wroteAt[id] = Date.now(); delete inflight[id]; return true; }, () => { dirty[id] = Object.assign({}, patch, dirty[id] || {}); delete inflight[id]; return false; }))
-        .then(ok => (ok && dirty[id] ? run() : ok));
-    };
-    writing[id] = run().then(ok => {
-      delete writing[id]; busy--;
-      if (!ok) failed = true; else if (!Object.keys(dirty).length) failed = false;
-      keepUnsent(); paintStatus(); settle(id, ok);
-      if (ok) Object.keys(dirty).forEach(k => { if (!writing[k]) flush(k); });
-      return ok;
-    });
-    return writing[id];
-  }
-  /* Resolves to true (in the store), false (the store refused) or 'kept' (in this browser only: the page has no store). */
-  function change(id, fields) {
-    Object.assign(mk(id), fields);
-    dirty[id] = Object.assign(dirty[id] || {}, fields);
-    keepUnsent();
-    if (mode === 'local') { saveLocal(); return Promise.resolve('kept'); }
-    return flush(id);
-  }
-  function applySnap(snap) {
-    const seen = {}, cached = !!(snap.metadata && snap.metadata.fromCache);
-    snap.docs.forEach(d => {
-      const id = d.id; seen[id] = true;
-      if (!BY[id]) return;                                   /* a mark of an item this version does not have stays in the store */
-      const v = clean(d.data()); exists[id] = true;
-      if (dirty[id] && old[id] && !cached) { const f = fresher(dirty[id], v); if (f) dirty[id] = f; else delete dirty[id]; }
-      M[id] = Object.assign(v, inflight[id] || {}, dirty[id] || {});
-    });
-    if (!cached) {
-      /* a document this page wrote a moment ago is not taken as gone because one answer does not show it yet */
-      Object.keys(BY).forEach(id => { if (seen[id] || Date.now() - (wroteAt[id] || 0) < 15000) return; exists[id] = false; if (!dirty[id] && !inflight[id]) delete M[id]; });
-      Object.keys(old).forEach(k => { delete old[k]; });
-      if (!synced) { synced = true; late = false; keepUnsent(); Object.keys(dirty).forEach(id => flush(id)); }
-    }
-    paint();
-  }
+  const store = bfStore({ key: KEY, name: 'marks', known: id => !!BY[id], clean, kinds: KINDS, paint: () => paint(), status: () => paintStatus() });
+  const M = store.M, change = store.change;
 
   function setRead(id, on, r) {
     const was = stateOf(id), back = readWas(id);
@@ -425,6 +335,7 @@
   }
   function paintStatus() {
     const sv = $('#savestat'); if (!sv) return;
+    const { failed, busy, mode, synced, late } = store.state();
     /* until the store's first full answer the marks of earlier visits may be missing, and the status says so */
     const wait = mode === 'live' && !synced;
     const k = failed ? 'fail' : busy || wait ? 'busy' : mode === 'live' ? 'ok' : '';
@@ -636,38 +547,8 @@
   /* ---------------------------------------------------------------- start */
   head(); changes(); sections(); tips($('#app'));
   rows = $$('[data-item]'); rows.forEach(wire); if (PRESS) wirePress();
-  loadUnsent(); paint(); route();
-  function local() {
-    if (mode !== 'loading') return;
-    mode = 'local'; loadLocal(); Object.keys(waiting).forEach(id => settle(id, 'kept')); saveLocal(); paint();
-  }
-  function live(db) {
-    DB = db; mode = 'live';
-    /* what this browser kept from a visit without the store gives way to the store, except what was never sent */
-    Object.keys(M).forEach(id => { if (dirty[id]) M[id] = Object.assign({}, dirty[id]); else delete M[id]; });
-    paint();
-    /* after ten seconds without a full answer the status says so, and the marks of this visit are written all the same */
-    const give = () => { if (!synced) { late = true; paintStatus(); Object.keys(dirty).forEach(id => flush(id)); } };
-    const timer = setTimeout(give, 10000);
-    let tries = 0;
-    const listen = () => {
-      try {
-        db.collection('marks').onSnapshot(s => { applySnap(s); if (synced) clearTimeout(timer); }, e => {
-          /* a listener that could not be set up is tried again three times; any other end is final for this visit */
-          if ((!e || e.code === 'unavailable') && tries < 3) { tries++; setTimeout(listen, 3000 * tries); return; }
-          clearTimeout(timer); give();
-        });
-      } catch (e) { clearTimeout(timer); give(); }
-    };
-    listen();
-  }
-  window.addEventListener('online', () => { if (DB && ready()) Object.keys(dirty).forEach(id => flush(id)); });
-  if (!window.claude || !window.claude.use) local();
-  else {
-    /* After ten seconds the page keeps your marks in this browser, and moves them to the store when it answers later. */
-    const timer = setTimeout(local, 10000);
-    Promise.resolve(window.claude.use('db')).then(db => { clearTimeout(timer); if (db) live(db); else local(); }, () => { clearTimeout(timer); local(); });
-  }
-  window.__dp = { marks: M, unsent: dirty, state: stateOf, mode: () => mode + (synced ? ' synced' : '') };
+  store.unsent(); paint(); route();
+  store.start();
+  window.__dp = { marks: M, unsent: store.dirty, state: stateOf, mode: () => store.state().mode + (store.state().synced ? ' synced' : '') };
   window.__ready = true;
 }

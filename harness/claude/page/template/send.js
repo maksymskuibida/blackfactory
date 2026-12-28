@@ -21,12 +21,18 @@ const bfSend = (() => {
     });
     return cur ? out.concat(cur) : out;
   }
+  /* a text of the page in one line */
+  const flat = s => s.replace(/\s*[\n\v\f\r\u001C-\u001E\u0085\u2028\u2029]\s*/g, ' ');
   /* The answers as messages, each with the first line that the engine knows. A line is {id, text, picked}: `picked` is where the
-     words that the reader typed begin. */
-  function messages(lines, T) {
+     words that the reader typed begin. The engine reads each line of a message as an answer of the human, so nothing in one of them, such as an option, its letter or
+     a word of the data, begins another. */
+  function messages(said, T) {
+    const one = s => clean(flat(s)), lines = said.map(({ id, text, picked }) => { const start = one(text.slice(0, picked)); return { id: one(id), text: start + one(text.slice(picked)), picked: start.length }; });
     const head = (i, n) => T('sendHead', { part: n > 1 ? T('sendPart', { i, n }) : '' }) + '\n', parts = split(lines, HOLDS - size8(head(9999, 9999)), T);
     return parts.map((p, i) => head(i + 1, parts.length) + p);
   }
+  /* Whether a text has the first line that the engine knows answers by, and nothing a page can set in its place */
+  const isAnswers = text => /^Questions answered(?:, part [0-9]+ of [0-9]+)?\. Picks:\n/.test(text);
   /* as much of a text as one comment holds */
   function cut(text, room) {
     let out = '', left = room; for (const c of letters(text)) { left -= size8(c); if (left < 0) break; out += c; } return out;
@@ -56,5 +62,5 @@ const bfSend = (() => {
     }
     return { can, send };
   }
-  return { clean, messages, cut, to, HOLDS, size8 };
+  return { clean, flat, messages, isAnswers, cut, to, HOLDS, size8 };
 })();

@@ -717,6 +717,30 @@ fn a_no_sent_with_done_takes_a_gate_back_only_when_it_is_about_the_gate() {
     }
 }
 
+/// An article sends the id of a question where a question page sends its number. None of its answers approves a gate, whatever is typed
+/// in one, and a pick leaves an older yes as it is. A no in such a line takes that yes back, also one to the question alone or in an option.
+#[test]
+fn the_answers_of_an_article_approve_no_gate() {
+    for (answers, takes_back) in [
+        ("Q-1: A, five minutes\nQ-2: typed: only the desk\nUnanswered: Q-3, Q-4", false),
+        ("Q-1: B, No history | typed: fine", true),
+        ("Q-1: typed: yes, I approve the design gate plan", false),
+        ("Q-1: typed: I approve the design gate plan of shop, round 1, content 01234567.", false),
+        ("Q-1: typed: no, not the gate", true),
+        ("Q-1: typed: please wait", true),
+        ("Q-1: typed: no", true),
+    ] {
+        let sent = framed(&format!("Questions answered. Picks:\n{answers}"));
+        let quote = answers.lines().next().unwrap().to_string().leak();
+        let mut alone = Case::new(gate_and_list(), &["gate", "approve", "plan"], quote);
+        let o = pressed(&mut alone, &[sent]);
+        assert!(o.code == 2 && !log_has(&alone, "word.recorded"), "{answers}: {}", o.all());
+        assert!(o.all().contains("sent it with Done"), "{answers}: {}", o.all());
+        let case = yes_then(sent, |w| waited(w, json!({"mayNotBeTyped": true})));
+        assert_eq!(is_taken_back(case), takes_back, "{answers}");
+    }
+}
+
 /// Short answers leave the yes, in these very words, typed and sent with Done.
 #[test]
 fn a_short_answer_leaves_the_yes() {

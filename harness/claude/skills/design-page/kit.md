@@ -1,0 +1,160 @@
+# The kit of an article
+
+Behaviour for a page you write yourself. Every mark is optional, and what you do not use is not there. You choose the elements, the order, the places and the look.
+
+```
+python3 .claude/skills/factory/page/article.py ARTICLE.html GATE.json --name NAME --out .bf/pages [--report FILE]
+```
+
+It writes `.bf/pages/NAME/index.html` to publish, `preview.html` for a look on this machine, and `manifest.json`, which says what was checked. Edit your article and build again, never the built page. A refusal says what to mend. While the page is not finished, `--draft` writes only the preview and prints what is still missing.
+
+## Marks on what you say
+
+| You write | The reader gets |
+|---|---|
+| `data-point="reminders"` on any element | One thought with a read mark and a note. The id names what it is about and stays when the text changes |
+| `data-title="..."` on a point | Its name in lists, else its first heading or first words |
+| `data-only-read` on a point | A read mark and no note |
+| `data-promise="P-1 P-2"` on a sentence, a row or your own `<button>` | A button that opens the exact words, taken from the data file. On your button it is that button |
+| `data-item="D-4"` on an empty element | The entry of the data file, shown there |
+| `data-question="Q-3"` on the element of a question of the data file | A sign that it waits for them, and a stop of "next question" |
+| `data-answer="picked"` or `"sent"` on that element | How the question stands, where it is answered elsewhere. Without it the question is open. For a question that is answered here the kit sets it |
+| `data-part="Prices"` on a part of the page | A line in the list of parts. The part is hidden while all its points are, unless it holds an open question beside them |
+| `<ins>`, `<del>`, or `data-was="an hour"` on the new words | New and gone since their last yes, where you mark it yourself. The kit marks the rest, see "Since their last yes" |
+| `data-live` on an element that your script fills | Its words are left out when the kit colours what changed |
+| `data-marks` on a link such as `<a href="#prices">` | What waits behind the link: unread, changed, waiting for an answer |
+
+Points stand beside each other and never inside one another. A drawing is no point: put the `<svg>` inside an element, such as `<figure>`, and mark that. `data-item="Q-3"` on the element of a question shows its words and options from the data file, without anything to press.
+
+## Places
+
+Put `data-kit="..."` on an empty element wherever you want the thing, as often as you want.
+
+- `bar`: the progress, the next question, what is not saved, only unread, the switch for changes, the parts, undo and back, in one bar that stays in sight, and Done where questions are answered. On a phone the last five are one press away.
+- `progress`, `next`, `saved`, `unread`, `changes`, `parts`, `undo`, `back`: each of these alone, to build a bar, a side column or something else of your own.
+- `news`: what changed since their last yes and since they last looked, with links, and which points are gone since they last looked. It is empty when there is nothing. So is what is new, changed or gone since their last yes. Put it near the top. On a page without it, a line below the first heading names what is gone since that yes.
+- `key`: what the signs of a change mean. `news` holds it already.
+- `example`: a small page of yours to try, see "An example to try".
+- `everything`: a closed fold with the promises, questions and entries of the data file, word for word. With a data file the tool demands it.
+- Inside a point `state`, `read` and `note`: where these stand. A point with none of the three gets them at its end.
+
+`data-unread-only` on one of these lets the page open with only what is unread.
+
+## Answers and Done
+
+```
+<div data-question="Q-3"><p>Your words about it.</p><div data-kit="answer"></div></div>
+<div data-kit="done"></div>
+```
+
+- `answer`, on the element with `data-question` or inside it: the question in the exact words of the data file, its options with your pick marked and none chosen, Other, and a text. It takes one question of the data file, or an entry with options, at one place.
+- `done`: the button Done, what became of the answers, and a copy to take along where the page cannot send. The bar has it too, and one of the two has to be there.
+- It is the code of the question page, so it saves, sends and copies as that does, and the message has the same form with the id in place of the number: `Q-3: B, ten minutes | typed: fine`. The factory skill's `questions.md` says how to read it. Questions that the page only shows are named in it as unanswered.
+- The options come from the record: `options: a) five minutes | b) ten minutes [my pick]`. Or write each on a line of its own under `options:`. The tool names a question with no pick. It refuses `(my pick)` and words such as `[recommended]` at the end of an option, a `|` right behind `options:` or behind the last one, `a.` for `a)`, and options parted by commas. Another wrong form can pass, so look at the page.
+- You add no script for any of this. The tool puts in what saves and sends.
+- What Done sends counts like words typed in the chat. Done never answers a gate, and marks and notes are not in it.
+- Publish with `{"db": {}, "comments": {}}`, in a second call that declares them where the tool that publishes files takes none, and share the page with nobody but the human: whoever can edit it can send.
+- **Such a page runs nothing of yours but an example to try.** What it sends counts as their words, so the tool refuses a script, a handler such as `onclick`, a `javascript:` address, a page inside the page, a form, and a second button with the words of the kit. Use folds, links and styles, or ask on a question page.
+- Leave the place out where a question is asked in the chat, and say so there. The tool refuses it for a question that names a gate, and for an option that says what the buttons of the gate say.
+
+## An example to try
+
+`<div data-kit="example" data-file="try.html" title="Two people take one slot"></div>`
+
+Write the example as a page of its own, with its styles and scripts in it, in a file in the folder of the article. The kit shows it in a frame, also on a page that takes answers, and says below it that nothing done in it is kept or sent.
+
+- The frame lets scripts run and nothing else. In Chromium it was tried that an example cannot read or press anything of the page, send to Claude, reach the database, lead the page away or load from outside, and that no script in it can open a window. No other browser was tried, so open the example on the published page before you hand the link over.
+- A link in it leads to a place inside it, `<a href="#end">`, by a script of the kit. The address does not change, so `:target` and `hashchange` do nothing. A link that a script writes and that leads elsewhere does nothing. The reader can still open a link in a new tab from the menu of the browser, and gets the address of the article there.
+- It has no storage. A script that asks for `localStorage` stops there, so keep what it needs in a variable. The build names such a file.
+- The tool refuses in it what it refuses in an article, and also a form, a frame, a link that leads out of it, `postMessage`, and, beside answers, a button with the words of the kit, such as Done.
+- It does not see what a script puts together. A browser lets a frame post messages to the page and to the app around it. The kit acts on none of them, and what the app does with one is not known.
+- A script that never ends stops the whole page, and `scrollIntoView` moves the page too, so call it only after a press.
+- While the reader is elsewhere on the page, an example does not take the focus, so neither what they type nor an Enter on Send lands in it: `focus()` does nothing then, and a dialog or a popover that a script opens gets the focus only once they press in it. Tried in Chromium with dialogs, popovers, labels, `click()`, `select()`, `reportValidity()` and `autofocus`. If a script finds another way, the kit gives the focus back to a text field, where one letter can be missing, and not to a button.
+- While the focus is in a field that takes text, the examples are closed, to a screen reader too, and they open when the reader leaves the field. Who typed with the mouse resting on an example and presses without moving it has to press twice.
+- `eval` and `new Function` do not run in it.
+- On a page with an example, no other frame that has an address loads later, not even one with `data:`. One with `srcdoc` does.
+- Its height is 24rem. Set your own with a rule for `.bf-example`. It has a light ground of its own and does not take your colours.
+- Ids in it get no tooltip. When its file changes, its point says so, since the last look and since the last yes, and not what is another in it.
+
+## Approve and Reject
+
+`<div data-kit="gate"></div>`, once, on a page that the tool checked against the data file.
+
+- The first press says what the yes covers, the second sends. Reject takes a note. A picked answer that was not sent holds the yes back until Done.
+- The sentence names the round, the content of the data file and this built page. The engine takes it only while this page is the one that `bf page set gate-NAME <url> --built .bf/pages/NAME` recorded last, and only for a press after that. So publish and record again after each build.
+- Publish the page under the article's own title, the one in its `<title>`. When another is named, the artifact service writes that one into the page, and then the page is not the built file.
+- The page runs nothing of yours but an example to try, as with answers, and it needs `{"db": {}, "comments": {}}` and the same care about who can edit it. A draft has no buttons, and a final gate has them only on its own page.
+- It guards against an old article and one that was edited and built again. A file that somebody changes at its link after you recorded it still sends the old sentence, and the engine does not see that.
+
+## The report of the reader
+
+`<div data-kit="report"></div>` with `--report FILE`: a closed fold with the text of the file, as plain text. The tool refuses the place without a report, and a report without the place. The engine warns while a recorded article has none. Neither can tell who wrote it or whether you changed the page after it.
+
+## Your look
+
+- Everything of the kit stands in the CSS layer `bf-kit`, so every rule of yours wins, also a plain `button { }` or a reset. The parts have the classes of `template/kit.css`.
+- Text and lines take your colours. Only three colours are the kit's: `--kit-changed`, `--kit-look` and `--kit-needs`. Set them on `:root` where they clash with yours.
+- A point has `data-state="unread"`, `"changed"` or `"read"`. The page has `data-changes="on"` or `"off"`.
+- Other words or another language: `<script type="application/json" id="kit-words">{"read": "Gelesen"}</script>` with the names of `template/kit.json`, and for the answers those of `template/questions.json` behind `ask`, such as `askDone`. The form of what Done sends cannot be changed.
+- For a script of yours: `bfKit.go(id)` leads to a point and opens what hides it, `bfKit.state(id)` gives its state, and the document gets the event `bf-kit` after each change.
+- Look at the page after you restyle. Nobody checks for you that a change can still be told from its surroundings without its colour.
+
+## What makes a point come back
+
+A point is changed when its words, a picture or a drawing in it, or anything of an entry it names with `data-promise`, `data-question` or `data-item` is another than before. Its place, its look and struck out words do not count, and neither does what a script writes. Changed words are coloured against what the reader last marked as read, else against the version they opened before this one. When more than half of a point is new, its earlier words stand behind a fold instead. An entry that came, went or changed is named, with its earlier words. When only a picture or a drawing changed, the point says that and does not show where.
+
+## Since their last yes
+
+The engine keeps in git, beside the data file, the manifest of the article that a yes is about: the last one that was recorded with `--built` in that round before the human spoke. It does not matter whether they pressed on the article, on the gate's own page or typed in the chat. The next `bf gate open` names it in the data file, and the tool compares by itself. You pass nothing.
+
+- The new and the gone words of a point are marked where they stand, as `<ins>` and `<del>` are. When more than half of a point is new, its earlier words stand in a fold. A new point says that it is new, and a point that is gone is named in `news`.
+- The exact words of a promise that a point names are marked too, and the point says which of its entries came, went or changed.
+- What you mark by hand stays. The kit reads your point without your `<ins>` and with your `<del>`: where that is what the page of the yes said, your marks tell all of it and nothing is added, and where it is not, only the difference is marked. When less than half fits, the earlier words stand in a fold beside your marks.
+- A mark that stood on the page of the yes already is not shown, and the tool names its point: take it out. An `<ins>` around whole points gives way to the marks in each.
+- In a drawing or an example no word can be marked, so the point says that something in it changed.
+- An id that changes makes one point gone and another new, so keep the ids.
+- The tool prints what it marked. When no article was recorded for the round of the last yes, or its manifest is gone, nothing is marked, and the page says so in one line in `news`, or below the first heading.
+
+## What is stored
+
+In the database of the page, one document for each point, by its id:
+
+- `marks`: `read`, `read_h`, `read_text` and `read_at`, and `note`, `note_done` and `note_at`. List the collection before you ask the human anything. A note without `note_done` is unfinished. Notes are not sent to you, and neither a mark nor a note is their word.
+- `opened`: the words of the version they opened last and of the one before.
+- `picks`: one document for each question that is answered here, as on a question page. `sent` holds the line that Done sent last. Before that a pick is work in progress.
+
+Keep collections of your own under other names.
+
+## What the tool checks
+
+With the data file of the gate it refuses a page that leaves out what a yes covers or closes:
+
+- Each promise is tied to a point by `data-promise` or `data-item`. So is each question by `data-question` or `data-item`: an item of the kind `question`, or one with options. The fold with everything does not stand in for that.
+- `data-kit="everything"` is on the page. Each entry of the open list stands there, and with `data-item` also where you want it.
+- What stands in `<template>`, `<noscript>` or `<del>` does not count, nor does a promise or a question tied to an element with nothing in it. When your script fills that element, add `data-item` or a sentence.
+
+It keeps the words of a promise in one place, the data file. It refuses the exact words of a promise (of five words or more) typed anywhere in the article, also in an attribute such as `data-title`, `title` or `alt`, a quotation (`<q>` or `<blockquote>` of three words or more) under `data-promise`, and anything of yours inside an element with `data-item`. A sentence that is nearly a promise is a note: look whether it is an old or a wrong quotation. **A wrong quotation in a sentence of your own is not caught for sure**, so let the button or `data-item` show the exact words, and quote none yourself.
+
+With or without the data file it refuses a link inside the page that leads nowhere, an id used on two points, and what the page would load from outside itself, a file beside it included: by a tag, a style, a drawing or a set of pictures. It prints the points that carry the most promises, and the words that look like ids and have no tooltip.
+
+What it does not see:
+
+- What a style or the attribute `hidden` hides. It takes that as shown.
+- What a script of yours writes, removes or loads (`fetch`, `import`, an address it puts together), and what an `<animate>` or `<set>` puts into a drawing.
+- What stands in a page inside the page (`<iframe srcdoc>`) that you wrote yourself, but for loads and buttons. For something to try use `data-kit="example"`.
+
+The manifest holds the gate, the hash of the data file, the hash of the built page, and for each point its id, its name, its hash, its words and what it is tied to, with the words of these entries. It also holds the name of the page that the buttons send and the hash of the report. `bf page set gate-NAME <url> --built .bf/pages/NAME` holds its hashes against the gate that is open and the built file. When the gate is opened again, build again from its new file.
+
+## What it does not do
+
+It sends nothing but the answers and the two buttons above. A script of yours that sends to Claude is refused. So that nothing else on your page passes for the answer to the gate, the tool refuses:
+
+- the sentence that the gate's buttons send, and the content that it names, anywhere in the file, scripts too
+- a button, a link or a word of the kit that says Approve or Reject and no more, or goes on with the gate, the plan, a round or the name of this gate or its intent: "Approve", "Reject this plan", "Approve plan, round 1", "Send the approval". It does so also when the control is switched off. In a sample screen that needs such a button, draw it as a plain element or a picture
+- the same words written by a style, as in `content: "Approve"`
+
+Free are longer labels about something of the project ("Approve leave"), options, labels of a choice and the names of folds. The tool cannot see a plain element that is only drawn as a button, other words for a yes, a picture of a button, or what a script or `attr()` in a style puts together. It does not see a style that hides, moves or covers a control of the kit either. Those are yours to leave out.
+
+The tool guards against accidents and careless pages: whoever writes a page's own code can always send a message from it, so you are trusted with the page as with the session itself, and what stays a fault is data (records, options, notes, ids, titles) that changes what a press sends.
+
+It sees that a promise is named, not that your sentence is true. That is for the person who reads it cold.

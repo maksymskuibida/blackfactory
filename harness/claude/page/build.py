@@ -165,6 +165,9 @@ HEAD = ('version', 'date', 'author', 'source', 'intro', 'gate-question', 'approv
 # A mark is stored in a document named after the item, so an id may only hold what a document name may hold.
 ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.~:@+-]{0,79}$')
 PICK = re.compile(r'\s*\[(?:my )?pick\]\s*', re.I)
+# A mark for the pick that is not read as one: another word in square brackets, or "my pick" in round ones, at either end of an option. "(recommended)" can be words of it.
+ODD_PICK = re.compile(r'(?:^|\s)(?:\[(?:my |the )?(?:advised|proposed|recommended|recommendation|preferred|suggested|choice|the pick)\]|[({]my (?:pick|choice)[)}]|[({]pick[)}])\s*$|^(?:\[(?:my |the )?(?:advised|proposed|recommended|recommendation|preferred|suggested|choice)\]|[({](?:my )?pick[)}])', re.I)
+OPTIONS_FORM = 'Write "options: a) first | b) second [my pick]". When the page is that of a gate, write it in the records and open the gate again.'
 # The parts of a question on a question page, and the kind of a glossary entry that a question page must not ask about.
 QUESTION = ('context', 'now', 'advice', 'reason', 'about', 'free-form')
 GATE = 'gate'
@@ -407,12 +410,20 @@ def compact(nums):
 
 def options_of(val, item_id, line=None):
     opts = []
+    # options written one on each line reach this with " | " before the first, and that is a form of its own
+    if val.startswith('|') or re.search(r'\|\s*$', val):
+        refuse(f'The options of item {item_id} begin or end with a |: "{one_line(val)[:60]}"', 'It stands only between two options, so one of them may be missing.', OPTIONS_FORM, line)
     for i, part in enumerate(p.strip() for p in val.split('|') if p.strip()):
         pick = bool(PICK.search(part))
         part = PICK.sub(' ', part).strip()
         m = re.match(r'^([A-Za-z0-9]{1,3})\)\s+(.+)$', part)
         key, text = (m.group(1), m.group(2).strip()) if m else (chr(ord('a') + i), part)
         opts.append({'key': key, 'text': text, **({'pick': True} if pick else {})})
+    told = [o['text'] for o in opts]
+    if len(told) > 1 and all(re.match(r'(?:[A-Za-z]|[0-9])[.:]\s', t) for t in told):
+        refuse(f'The options of item {item_id} have a letter with another sign than ): "{told[0][:60]}"', 'The letter would stand there twice, once as a word of the option.', OPTIONS_FORM, line)
+    if len(told) == 1 and re.search(r'[,;/]\s*b\)\s', told[0]):
+        refuse(f'The options of item {item_id} are read as one: "{told[0][:60]}"', 'Only a | parts them, so the reader could not pick between them.', OPTIONS_FORM, line)
     return opts
 
 
@@ -644,6 +655,9 @@ def item_of(it, base, approve, seen, slugs, labels, words, texts):
         opts = options_of(opts, iid, line)
     if opts:
         opts = [{'key': str(x.get('key', '')).strip() or chr(ord('a') + i), 'text': str(x.get('text', '')).strip(), **({'pick': True} if x.get('pick') else {})} for i, x in enumerate(opts)]
+        odd = next((x['text'] for x in opts if ODD_PICK.search(x['text'])), '')
+        if odd:
+            refuse(f'An option of item {iid} marks the pick in a form that is not read: "{odd[:60]}"', 'The mark would stand there as words of the option, and no option would be shown as yours.', OPTIONS_FORM, line)
         if any(not x['text'] for x in opts):
             refuse(f'An option of item {iid} has no text.', 'An option is something the reader can choose.', 'Write a text for every option, split by " | ".', line)
         if len({x['key'] for x in opts}) != len(opts) or any(x['key'] == 'other' for x in opts):
@@ -782,6 +796,8 @@ def with_history(data, hist_file):
 
 # ---------------------------------------------------------------- the buttons of a gate
 SENTENCE = 'I {what} the {gate}, content {content}.'
+# what stands before the note to a no, as the engine writes it
+NOTE = 'Note:'
 
 
 # the form of what a page sends
@@ -792,6 +808,10 @@ def sent_words():
     """The form of what a page sends, which the engine knows: the same on every page."""
     asked = json.loads((TEMPLATE / 'questions.json').read_text(encoding='utf-8'))
     return {k: asked[k] for k in SENT}
+
+
+def strings_named(keys):
+    return ', '.join(f'"string.{k}:"' for k in keys)
 
 
 def content_of(d):
@@ -809,13 +829,14 @@ def press_of(d):
     touched = sorted(k for k in own if re.match(r'^(press|send)', str(k)) and own[k] != words.get(k))      # data.json holds the template's own
     if touched:
         refuse(f'The data sets words of the buttons or of what they send: {", ".join(touched)}', 'A button that says something else than it sends would take an approval that nobody gave.',
-               'Take "string.' + touched[0] + ':" out of the records or the data file.')
+               f'Take {strings_named(touched)} out of the records or the data file.')
     p = d.get('press')
     if p is None or '_text' in d:
         return None
     whole = isinstance(p, dict) and all(isinstance(p.get(k), str) and p[k].strip() for k in ('gate', 'content', 'approve', 'reject', 'note')) and type(p.get('promises')) is int
     right = whole and all(p[k] == SENTENCE.format(what=k, gate=p['gate'], content=p['content']) for k in ('approve', 'reject'))
-    if not right or not p['gate'].endswith(f', round {d.get("version")}') or p['content'] != content_of(d):
+    one_each = whole and p['note'] == NOTE and len(p['gate'].splitlines()) == 1      # the engine reads each line that a press sends as the human's
+    if not right or not one_each or not p['gate'].endswith(f', round {d.get("version")}') or p['content'] != content_of(d):
         refuse('The part "press" of the data does not belong to this page.', 'Its buttons would answer for a page that says something else, or for another gate or round.',
                'Open the gate again and build from the file that `bf gate open` names, without an edit. The data.json of a built page is not that file.')
     return {k: p[k] for k in ('gate', 'content', 'promises', 'note', 'approve', 'reject')}
@@ -994,10 +1015,10 @@ def build_questions(d, opt, base, afresh=False):
     facts = [{'k': k, 'label': '', 'value': str(d.get(k, head.get(k, given.get(k, '')))).strip()} for k in ('date', 'author', 'source')]
     data['facts'] = [f for f in facts if f['value']] + [{'k': '', 'label': str(f.get('label', '')), 'value': str(f['value'])} for f in d.get('facts', []) if f.get('value') and not f.get('k')]
     words = json.loads((TEMPLATE / 'questions.json').read_text(encoding='utf-8'))
-    touched = sorted(k for k, v in (d.get('strings') or {}).items() if k in SENT and v != words.get(k))
+    touched = sorted(k for k, v in (d.get('strings') or {}).items() if re.match(r'send[A-Z]', str(k)) and v != words.get(k))
     if touched:
-        refuse(f'The data sets the first line of what the page sends: {", ".join(touched)}', 'The engine knows the answers by that line, and with other words it could take them for a press on the page of a gate.',
-               f'Take "string.{touched[0]}:" out of the data file.')
+        refuse(f'The data sets words of what the page sends: {", ".join(touched)}', 'The engine knows the answers by their first line and reads each other line as the words of the reader, who did not write these.',
+               f'Take {strings_named(touched)} out of the data file.')
     data['strings'] = words_of(words, dict(d.get('strings') or {}), 'questions.json')
 
     glossary, sections = d.get('glossary'), []
@@ -1032,7 +1053,7 @@ def build_questions(d, opt, base, afresh=False):
     used = {k: v for k, v in ids.items() if k in said}
     if used:
         data['glossary'] = {'contract': CONTRACT, 'ids': used}
-    page = page_of(data, 'questions.html', ('system.css', 'page.css', 'tips.css', 'blocks.css', 'questions.css'), ('tips.js', 'blocks.js', 'send.js', 'questions.js'))
+    page = page_of(data, 'questions.html', ('system.css', 'page.css', 'tips.css', 'blocks.css', 'questions.css'), ('tips.js', 'blocks.js', 'send.js', 'answers.js', 'questions.js'))
 
     out = Path(opt.get('out') or 'out').resolve() / data['key']
     hist = numbers_kept(data, out / 'history.json', afresh)
@@ -1066,6 +1087,11 @@ def names(text, iid, e):
     return bool(re.search(rf'(?<![A-Za-z0-9_-]){before}{re.escape(iid)}' + r'(?![A-Za-z0-9_]|[.-][A-Za-z0-9])', text, re.I if plain else 0))
 
 
+def gate_named(texts, ids):
+    """The gate of the glossary that one of the texts of a question names, or nothing."""
+    return next((x for x, e in ids.items() if any(y['kind'].lower() == GATE for y in [e] + e.get('also', [])) and any(names(t, x, e) for t in texts)), None)
+
+
 def question_of(it, ids, seen, base):
     iid, line = str(it.get('id', '')).strip(), it.get('_line')
     kind, text = str(it.get('kind') or 'question').strip().lower(), str(it.get('text', '')).strip()
@@ -1082,9 +1108,9 @@ def question_of(it, ids, seen, base):
         refuse(f'The id of a question is not a plain number: "{iid}"', 'It is sent with the answer, and an id of a record in the message could name that record.',
                'Number the questions 1, 2, 3, and name the record in "about:".', line)
     opts = choices_of(it.get('options'), iid, line, base)
-    for x, e in ids.items():
-        if any(y['kind'].lower() == GATE for y in [e] + e.get('also', [])) and any(names(t, x, e) for t in [text] + [o['text'] for o in opts]):
-            refuse(f'Question {iid} names the gate {x}.', 'The answer to a gate is an approval, and nothing on a page or sent from it is one.', 'Take it off the page and ask it apart, in the question box.', line)
+    x = gate_named([text] + [o['text'] for o in opts], ids)
+    if x:
+        refuse(f'Question {iid} names the gate {x}.', 'The answer to a gate is an approval, and nothing on a page or sent from it is one.', 'Take it off the page and ask it apart, in the question box.', line)
     if iid in seen:
         refuse(f'The number {iid} is used twice.', 'Answers are kept by number, so two questions with one number would share their answer.', 'Give one of them another number.', line)
     seen[iid] = line
@@ -1194,7 +1220,7 @@ def build(argv):
     ids = {k: v for k, v in ids.items() if k in said}
     if ids:
         data['glossary'] = {'contract': CONTRACT, 'ids': ids}
-    page = page_of(data, 'shell.html', ('system.css', 'page.css', 'tips.css'), ('tips.js', 'send.js', 'page.js'))
+    page = page_of(data, 'shell.html', ('system.css', 'page.css', 'tips.css'), ('tips.js', 'send.js', 'store.js', 'page.js'))
 
     (out / 'index.html').write_text(page, encoding='utf-8')
     (out / 'data.json').write_text(json.dumps(data, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')

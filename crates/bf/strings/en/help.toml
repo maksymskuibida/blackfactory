@@ -212,6 +212,8 @@ bf next [--json]
 "help.of.page" = """
 bf page set gate-NAME URL
   Tell the engine the link of the page of a gate.
+bf page set gate-NAME URL --built DIR
+  The same for an article that the page tool checked against the gate's data. DIR is the folder of the built page.
 bf page set gate-NAME --chat
   Say that the whole text of the gate was shown in the chat, where no page can be published.
 bf page list
