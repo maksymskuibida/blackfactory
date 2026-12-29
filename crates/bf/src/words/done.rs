@@ -258,7 +258,7 @@ pub(crate) fn said_parts<'a>(key: &str, line: &'a str) -> Option<(&'a str, &'a s
 
 /// "Questions answered. Picks:", or "Questions answered, part 2 of 3. Picks:". The page tool has the same words in
 /// `template/questions.json`, and a test holds the two together.
-fn is_first_line(line: &str) -> bool {
+pub(crate) fn is_first_line(line: &str) -> bool {
     let number = |x: &str| !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit());
     let middle = line
         .strip_prefix("Questions answered")

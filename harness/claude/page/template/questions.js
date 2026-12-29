@@ -1,4 +1,4 @@
-/* A question page: groups of questions, one answer each, and Done, which sends them to Claude. Every word comes from "strings".
+/* A question page: groups of questions, one pick or several, and Done, which sends them to Claude. Every word comes from "strings".
    answers.js keeps and sends them. Each answer is stored in the page's database as it is made, so that Claude can read it at any time, and beside that in this browser.
    A published page needs the capabilities "db" and "comments". Without the first, answers stay in this browser; without the second,
    or when sending fails, they can be copied. */
@@ -27,9 +27,10 @@
 
   /* ---------------------------------------------------------------- one question */
   function draw(q) {
-    const n = 'q-' + q.id, box = q.el = el('article', 'qp-q'); box.id = n;
+    const n = 'q-' + q.id, box = q.el = el('article', 'qp-q' + (q.follows ? ' qp-follow' : '')); box.id = n;
     const h = el('h3', 'q-title', ...rich(q.text)); h.id = n + '-h';
     box.append(el('div', 'qp-qh', el('span', 'q-id', q.id), h));
+    if (q.follows) box.append(el('p', 'q-hint', T('follows', { id: q.follows.question }) + ' ', ...rich(q.follows.option)));
     const c = A.control(q, box, o => o.blocks && bfBlocks(o.blocks, WORDS)); box.append(c.old);
     if (q.context) box.append(el('div', 'qp-part', ...paras(q.context)));
     box.append(...bfBlocks(q.blocks, WORDS));
@@ -43,25 +44,25 @@
 
   /* ---------------------------------------------------------------- the whole page */
   function paint() {
-    let n = 0;
+    let n = 0; const asked = Q.filter(A.shown);
     Q.forEach(q => {
-      const a = A.show(q); if (a.done) n++;
+      const a = A.show(q); if (a.done && asked.includes(q)) n++;
       q.el.classList.toggle('done', a.done);
     });
-    G.forEach(g => { g.count.textContent = T('groupCount', { n: g.items.filter(q => answer(q).done).length, all: g.items.length }); });
-    const c = T('count', { n, all: Q.length }); if ($('qp-count').textContent !== c) $('qp-count').textContent = c;
+    G.forEach(g => { const l = g.items.filter(q => asked.includes(q)); g.count.textContent = T('groupCount', { n: l.filter(q => answer(q).done).length, all: l.length }); });
+    const c = T('count', { n, all: asked.length }); if ($('qp-count').textContent !== c) $('qp-count').textContent = c;
     const b = $('qp-box'); b.value = A.text(); b.rows = Math.min(12, Math.max(3, n + 1));
     filter();
   }
 
-  /* Unanswered only. The question at hand stays, also once it is answered, until the reader goes on to another one: its note
+  /* A follow-up is hidden while its option is not picked. Unanswered only: the question at hand stays, also once it is answered, until the reader goes on to another one: its note
      can still be written. What leaves above the reader does not move the page under them. */
   const only = $('qp-only'); let here = null, next = null;
   function filter(still) {
     const at = still && still.el.getBoundingClientRect().top;
-    Q.forEach(q => { q.el.hidden = only.checked && q !== here && q !== next && answer(q).done; });
+    Q.forEach(q => { q.el.hidden = !A.shown(q) || only.checked && q !== here && q !== next && answer(q).done; });
     G.forEach(g => { g.el.hidden = g.items.every(q => q.el.hidden); });
-    $('qp-all').hidden = !(only.checked && Q.every(q => answer(q).done));
+    $('qp-all').hidden = !(only.checked && Q.every(q => !A.shown(q) || answer(q).done));
     if (still) { const by = still.el.getBoundingClientRect().top - at; if (by) scrollBy({ top: by, behavior: 'instant' }); }
   }
   const go = q => { if (q !== here) { here = q; if (only.checked) filter(q); } };
@@ -75,9 +76,9 @@
   $('qp-main').addEventListener('focusin', e => { const b = e.target.closest('.qp-q'); if (b) at(Q.find(q => q.el === b)); });
 
   $('qp-next').addEventListener('click', () => {
-    const q = Q.find(x => !answer(x).done); if (!q) return say(T('allDone'));
+    const q = Q.find(x => A.shown(x) && !answer(x).done); if (!q) return say(T('allDone'));
     next = null; here = q; filter();
-    (answer(q).need ? q.ta : q.radios[0]).focus({ preventScroll: true });
+    (answer(q).need ? q.own || q.ta : q.radios[0]).focus({ preventScroll: true });
     q.el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   });
   const bar = $('qp-bar'), size = () => document.documentElement.style.setProperty('--qp-bar', bar.offsetHeight + 'px');

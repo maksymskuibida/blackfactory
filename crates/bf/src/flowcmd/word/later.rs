@@ -11,7 +11,7 @@ use super::by_gate::is_named_as_gate;
 use super::names::{id_forms, ids_ever, is_said, Names};
 use super::press::known_press;
 use super::refusals::{is_bare_no, takes_back};
-use super::sent::{no_beside, Lines, Typed};
+use super::sent::{no_beside, without_page_lines, Lines, Typed};
 use super::{record, WordIn};
 use crate::decisions::left_unnamed;
 use crate::decisions::names::holds_name;
@@ -63,7 +63,9 @@ pub(super) fn refuse_older_yes(
                 // One that settled something else is used up. It takes the yes back all the same. One that approves another
                 // gate too is left for the command on that gate, which records both.
                 let reader = asked.reader(all_ids, names, &human);
-                if no.picked
+                if super::elsewhere::may_be_of_another(cx, asked, gate, &no) {
+                    // It takes the yes back, and says nothing sure of this page.
+                } else if no.picked
                     || asked
                         .yes_to_another(&reader, &no.text, gate, no.seq)
                         .is_none()
@@ -262,9 +264,13 @@ fn newest_no(
                 Typed::Whole => {}
             }
         }
+        let said = match x.picked {
+            true => x.text.clone(),
+            false => without_page_lines(&x.text),
+        };
         let is_redo = || is_only_a_redo(&x.text, agreed, &redone_by(asked, x.seq));
         !(gate.is_none() && is_redo())
-            && whole_says_no(&x.text, x.picked, asked, agreed, all_ids, names, human)
+            && whole_says_no(&said, x.picked, asked, agreed, all_ids, names, human)
     };
     let is_no = |x: &&Turn| {
         // The question of a picked answer was looked at by what it could approve.

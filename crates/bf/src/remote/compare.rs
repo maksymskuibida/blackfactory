@@ -7,6 +7,7 @@ use super::own::{Kind, Own};
 use super::{waiting, Factory, Upstream};
 use crate::refusal::R;
 use crate::store::{layout, Project};
+use crate::strings::t;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::time::UNIX_EPOCH;
@@ -51,7 +52,7 @@ pub(super) fn ignored(f: &Factory, own: &Own) -> R<Vec<String>> {
 }
 
 /// The factory's own files that git holds.
-fn held(f: &Factory, own: &Own) -> R<Vec<String>> {
+pub(super) fn held(f: &Factory, own: &Own) -> R<Vec<String>> {
     f.list(&over(&["ls-files", "-z", "--cached"], &own.roots()))
 }
 
@@ -136,9 +137,32 @@ fn last_fetch(f: &Factory) -> R<Option<u64>> {
         .map(|d| d.as_secs()))
 }
 
+/// When this machine last heard of the others, as a sentence. Empty for a factory with no remote, which no other machine shares.
+pub fn as_of(p: &Project) -> String {
+    let found = || -> R<Option<Option<u64>>> {
+        let Some(f) = Factory::open(p)? else {
+            return Ok(None);
+        };
+        Ok(match any_remote(&f)? {
+            Some(_) => Some(last_fetch(&f)?),
+            None => None,
+        })
+    };
+    match found().ok().flatten() {
+        None => String::new(),
+        Some(None) => t("sync.as_of.never", &[]),
+        Some(Some(at)) => t("sync.as_of", &[("at", &crate::util::rfc3339(at))]),
+    }
+}
+
 /// Compare, or `None` when there is nothing to compare with: no repository, no remote, or no branch to
 /// take.
 pub fn compare(p: &Project) -> R<Option<Behind>> {
+    compare_at(p, None)
+}
+
+/// The same with the remote that a sync would take, where the clone does not say which one it is.
+pub fn compare_at(p: &Project, remote: Option<&str>) -> R<Option<Behind>> {
     let _settled = crate::gitx::settled_for_one_look();
     let Some(f) = Factory::open(p)? else {
         return Ok(None);
@@ -154,8 +178,8 @@ pub fn compare(p: &Project) -> R<Option<Behind>> {
     let now = f.current_branch()?;
     let key = f.state_branch().is_some() && crate::reader::holds_key(p);
     let mut beside = key && now.as_ref().is_some_and(|now| *now != branch);
-    let upstream = match beside || now.is_none() {
-        true => super::sync::beside::upstream(&f, &branch)?,
+    let upstream = match beside || now.is_none() || remote.is_some() {
+        true => super::sync::upstream(&f, &branch, remote)?,
         false => f.upstream(&branch)?,
     };
     let remote = match &upstream {

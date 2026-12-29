@@ -7,6 +7,23 @@ use crate::strings::t;
 /// What a join changed, and what became of the waiting branches: the lines a sync at the end of a turn says too.
 pub(crate) fn news_of(r: &Report) -> Vec<String> {
     let mut lines = Vec::new();
+    if let Some(name) = &r.kept_on {
+        let of = [("name", name.as_str()), ("branch", &r.branch)];
+        lines.push(t("sync.kept_on", &of));
+    }
+    if let Some(was) = &r.moved_from {
+        let of = [("was", was.as_str()), ("branch", &r.branch)];
+        lines.push(t("sync.moved_from", &of));
+    }
+    for was in &r.told {
+        let of = [("was", was.as_str()), ("branch", &r.branch)];
+        lines.push(t("sync.moved_off", &of));
+    }
+    for (was, why) in &r.untold {
+        let shown = super::shown_name(&r.branch);
+        let of = [("was", was.as_str()), ("shown", &shown), ("why", why)];
+        lines.push(t("sync.moved_off.untold", &of));
+    }
     if let Some(commit) = &r.used {
         let of = [("branch", r.branch.as_str()), ("commit", commit)];
         lines.push(t("sync.used", &of));
@@ -101,10 +118,11 @@ pub(crate) fn rules_of(r: &Report) -> Vec<String> {
     }
     for path in &r.rules_held {
         let shown = shown_dir(path.as_ref());
-        lines.push(t(
-            "rulefiles.sync.held",
-            &[("path", path), ("shown", &shown)],
-        ));
+        let key = match r.rules_update.contains(path) {
+            true => "rulefiles.sync.update",
+            false => "rulefiles.sync.held",
+        };
+        lines.push(t(key, &[("path", path), ("shown", &shown)]));
     }
     if let Some(path) = &r.rules_part {
         lines.push(t("rulefiles.sync.part", &[("path", path)]));

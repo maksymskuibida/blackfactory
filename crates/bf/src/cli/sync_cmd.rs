@@ -1,6 +1,6 @@
 //! `bf sync` and `bf sync --check`: the factory's own files to the remote and back.
 
-use super::{out, Args};
+use super::{out, sync_answer, Args};
 use crate::around::setters::{Act, Asker, Off, Word};
 use crate::context::record::append_many_at;
 use crate::events::Place;
@@ -31,10 +31,12 @@ pub(crate) fn cmd_sync(args: &Args, cx: &mut Cx) -> R<()> {
             false => println!("{said}"),
         }
     }
-    let ask = Ask {
-        waiting: args.has("waiting"),
-        solved: args.flag("solved").map(str::to_string),
-    };
+    let ask = ask_of(args)?;
+    if let Some(answer) = args.flag("send") {
+        if !sync_answer::send(args, cx, &ask, answer)? {
+            return Ok(());
+        }
+    }
     let mut others = Vec::new();
     let _settled = crate::gitx::settled();
     let report = sync::run_to(cx, ask, &mut |subjects| {
@@ -49,6 +51,21 @@ pub(crate) fn cmd_sync(args: &Args, cx: &mut Cx) -> R<()> {
     })?;
     out(args, &value_of(&report, &others), || text_of(&report));
     Ok(())
+}
+
+fn ask_of(args: &Args) -> R<Ask> {
+    for name in ["state-branch", "on-remote", "send"] {
+        if args.has(name) || args.flag(name).is_some_and(|given| given.trim().is_empty()) {
+            return Err(from_key("sync.refuse.no_word", &[("flag", name)]));
+        }
+    }
+    let flag = |name: &str| args.flag(name).map(str::to_string);
+    Ok(Ask {
+        waiting: args.has("waiting"),
+        solved: flag("solved"),
+        state_branch: flag("state-branch"),
+        on_remote: flag("on-remote"),
+    })
 }
 
 /// `bf sync --let-go NAME --quote W`: the human lets a receipt or a piece of evidence go as it is now, though it is not
@@ -129,6 +146,11 @@ fn value_of(r: &Report, also_pushed: &[String]) -> Value {
         "branch": r.branch,
         "commit": r.commit,
         "named_state_branch": r.named,
+        "why_state_branch": r.why,
+        "kept_on": r.kept_on,
+        "moved_from": r.moved_from,
+        "told_branches": r.told,
+        "untold_branches": r.untold.iter().map(|(b, why)| json!({"branch": b, "why": why})).collect::<Vec<_>>(),
         "went": counts_value(&r.went),
         "came": counts_value(&r.came),
         "rules_came": r.rules_came,
@@ -177,7 +199,7 @@ fn text_of(r: &Report) -> String {
     let remote = format!("{}/{}", r.remote, r.branch);
     let mut lines = Vec::new();
     if r.named {
-        lines.push(t("sync.named", &[("branch", &r.branch)]));
+        lines.push(sync::said_name(r, &r.branch));
     }
     lines.push(t(
         "sync.went",
@@ -217,13 +239,19 @@ fn text_of(r: &Report) -> String {
 }
 
 fn check(args: &Args, p: &Project) -> R<()> {
-    let ask = Ask {
-        waiting: args.has("waiting"),
-        solved: args.flag("solved").map(str::to_string),
-    };
+    let ask = ask_of(args)?;
     // What a sync says "no" to before it reaches the remote is a "no" here too.
     let would = sync::would(p, &ask)?;
-    let Some(b) = compare::compare(p)? else {
+    let q = would.names.as_ref().map(|(name, _)| sync::named(p, name));
+    let p = q.as_ref().unwrap_or(p);
+    let Some(b) = compare::compare_at(p, would.remote.as_deref())?.filter(|_| would.asks.is_none())
+    else {
+        if let Some(remote) = &would.asks {
+            out(args, &json!({"remote": remote, "asks": true}), || {
+                t("sync.check.asks", &[("remote", remote)])
+            });
+            return Ok(());
+        }
         out(args, &json!({"remote": null}), || {
             t("sync.check.no_remote", &[])
         });
@@ -239,6 +267,9 @@ fn check(args: &Args, p: &Project) -> R<()> {
         "only_remote": b.remote_only,
         "only_remote_files": b.remote_only_files,
         "fetched": fetched,
+        "would_name": would.names.as_ref().map(|(name, _)| name),
+        "would_name_why": would.names.as_ref().map(|(_, why)| why),
+        "asks_first": (!would.is_unknown).then_some(would.is_first),
         "would_use": would.uses,
         "blocked": would.blocked,
         "product": would.product,
@@ -256,6 +287,24 @@ fn check(args: &Args, p: &Project) -> R<()> {
             let of = [("commits", commits.as_str()), ("branch", &b.branch)];
             text = [text, t(key, &of)].join("\n");
         }
+        if let Some((branch, why)) = &would.names {
+            let as_of = match &fetched {
+                Some(at) => as_of_text(Some(at)),
+                None => t("sync.check.as_cloned", &[]),
+            };
+            let of = [
+                ("branch", branch.as_str()),
+                ("why", why),
+                ("as_of", &as_of),
+                ("remote", &b.remote),
+            ];
+            let key = match (would.is_unknown, would.is_first) {
+                (true, _) => "sync.check.would_look",
+                (_, true) => "sync.check.would_begin",
+                _ => "sync.check.would_name",
+            };
+            text = [t(key, &of), text].join("\n");
+        }
         let first = match &would.uses {
             Some(branch) => t("sync.check.would_use", &[("branch", branch)]),
             None if !would.blocked.is_empty() => {
@@ -267,6 +316,13 @@ fn check(args: &Args, p: &Project) -> R<()> {
         [first, text].join("\n")
     });
     Ok(())
+}
+
+fn as_of_text(fetched: Option<&str>) -> String {
+    match fetched {
+        Some(at) => t("sync.check.fetched", &[("at", at)]),
+        None => t("sync.check.never_fetched", &[]),
+    }
 }
 
 fn check_text(b: &Behind, fetched: Option<&str>, key: bool) -> String {
@@ -291,10 +347,7 @@ fn check_text(b: &Behind, fetched: Option<&str>, key: bool) -> String {
     } else {
         lines.push(t("sync.check.nothing", &[("remote", &remote)]));
     }
-    let as_of = match fetched {
-        Some(at) => t("sync.check.fetched", &[("at", at)]),
-        None => t("sync.check.never_fetched", &[]),
-    };
+    let as_of = as_of_text(fetched);
     if b.remote_only.is_empty() {
         lines.push(t("sync.check.remote_nothing", &[("as_of", &as_of)]));
     } else {

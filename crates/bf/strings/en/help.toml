@@ -145,6 +145,12 @@ bf sync
   Commit the factory's own files, bring in what the remote has and push. It sends no commit with a product file to the main branch of the code.
 bf sync --check
   Say what the remote lacks and change nothing.
+bf sync --state-branch NAME
+  Change the branch that carries the factory's state. Without it a sync finds the branch by itself.
+bf sync --on-remote NAME
+  Take this remote, where several could hold the state.
+bf sync --send yes --quote "WORDS"
+  Note the human's yes to the first push to a branch of a remote, and go on. With `--state-branch NAME` it is a yes to that branch. `--send no` notes a no and sends nothing.
 bf sync --waiting
   Push to the waiting branch of this machine.
 bf sync --solved COMMIT

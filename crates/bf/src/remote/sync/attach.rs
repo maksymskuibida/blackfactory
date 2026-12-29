@@ -223,10 +223,12 @@ impl Run<'_, '_> {
     pub(super) fn attach(&mut self) -> R<bool> {
         let state = self.report.branch.clone();
         let _may = crate::gitx::may_fetch();
-        if self.fetch()?.is_none() {
+        let Some(tip) = self.fetch()? else {
+            super::choose::guard_gone(&self.f, &self.up.remote, &state, &self.ask)?;
             let of = [("state", state.as_str()), ("remote", &self.up.remote)];
             return Err(from_key("sync.refuse.no_state_there", &of));
-        }
+        };
+        self.guard_moved(&tip)?;
         if let Some(no) = in_the_way(&self.f, &self.own, &self.up, &state, self.key)? {
             return Err(no);
         }
@@ -241,7 +243,7 @@ impl Run<'_, '_> {
     }
 
     /// Check the state branch out at the commit that is the head now. The branch only goes forward, and no file changes.
-    fn use_branch(&mut self, state: &str) -> R<()> {
+    pub(super) fn use_branch(&mut self, state: &str) -> R<()> {
         let local = format!("refs/heads/{state}");
         let head = self.f.must(&["rev-parse", "HEAD"])?;
         let was = self.f.commit_of(&local)?;
@@ -263,22 +265,8 @@ impl Run<'_, '_> {
         }
         self.f
             .must(&["symbolic-ref", "-m", &note, "HEAD", &local])?;
-        self.track(state)?;
+        super::choose::track(&self.f, state, &self.up)?;
         self.report.used = Some(self.f.must(&["rev-parse", "--short", &head])?);
-        Ok(())
-    }
-
-    /// A branch that tracks nothing yet tracks what the sync took for it, or the next sync could not push it.
-    fn track(&self, state: &str) -> R<()> {
-        let name = |key: &str| format!("branch.{state}.{key}");
-        for key in ["remote", "merge"] {
-            if self.f.git(&["config", "--get", &name(key)])?.ok {
-                return Ok(());
-            }
-        }
-        let (remote, merge) = (&self.up.remote, &self.up.merge);
-        self.f.must(&["config", &name("remote"), remote])?;
-        self.f.must(&["config", &name("merge"), merge])?;
         Ok(())
     }
 }

@@ -13,7 +13,7 @@ use crate::decisions::{first_hit, only_questions, without};
 use crate::flowcmd::clauses::{clauses_of, phrases};
 use crate::policy::HumanPol;
 use crate::rulefiles::list::joins;
-use crate::words::done::is_own_line;
+use crate::words::done::{is_first_line, is_own_line};
 use std::collections::BTreeSet;
 
 /// Every word that refuses, waits, stops or takes back.
@@ -102,6 +102,17 @@ impl Lines<'_> {
             .all(|line| self.is_short(&as_in_chat(line), false))
         {
             return Typed::Stands;
+        }
+        // What Done sent can come without the frame of the app, pasted or handed over. Each line is then an answer of the page too.
+        let is_answer = |line: &&str| {
+            let has_place = without_place(line) != **line;
+            has_place || question_in(line).is_some() || self.starts_with_entry(line)
+        };
+        if holds_first_line(message) && lines.iter().all(is_answer) {
+            return match self.sent_take_back(message) {
+                Some(line) => Typed::TakesBack(line),
+                None => Typed::Stands,
+            };
         }
         let mut all = lines.iter().enumerate();
         let no = all.find(|(at, line)| {
@@ -338,6 +349,19 @@ fn lines_of(message: &str) -> impl Iterator<Item = &str> {
     message
         .lines()
         .filter(|l| !l.trim().is_empty() && !is_own_line(l.trim()))
+}
+
+/// A message without the page's own lines: "Questions answered. Picks:" is no word of the human, and "questions" would refuse.
+pub(super) fn without_page_lines(message: &str) -> String {
+    match holds_first_line(message) {
+        true => lines_of(message).collect::<Vec<_>>().join("\n"),
+        false => message.to_string(),
+    }
+}
+
+/// Whether a message holds the line that stands above the answers of a page.
+fn holds_first_line(message: &str) -> bool {
+    message.lines().any(|l| is_first_line(l.trim()))
 }
 
 fn holds(text: &str, key: &str) -> bool {

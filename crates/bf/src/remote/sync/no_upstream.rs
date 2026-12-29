@@ -1,11 +1,11 @@
 //! The "no" of a sync whose state branch tracks nothing. A sync asks each remote whether it has the branch, so that only a
 //! branch that a remote lacks is pushed by hand: that first push publishes every commit, and the text says so.
 
-use super::Ready;
+use super::{choose, Ready};
 use crate::refusal::{refuse_owned, Fail, R};
 use crate::remote::leave::{self, on_it::Sends};
 use crate::remote::own::{Kind, Own};
-use crate::remote::{shown_dir, shown_name, waiting, Upstream};
+use crate::remote::{remotes, shown_dir, shown_name, waiting, Upstream};
 use crate::strings::t;
 
 /// What is known of the branch at one remote.
@@ -19,16 +19,42 @@ enum There {
 }
 
 impl Ready<'_> {
+    /// The branch here tracks nothing. Where the remote has it and no commit here is ahead of it, a sync has the branch track
+    /// it and goes on, and so it does with an empty remote when only the factory's files would go.
+    pub(super) fn tracked(&self, may_ask: bool) -> R<Option<Upstream>> {
+        let remote = match (&self.choice, remotes(&self.f)?.as_slice()) {
+            (Some(choice), _) => choice.remote.clone(),
+            (None, [one]) => one.clone(),
+            _ => return Ok(None),
+        };
+        let up = leave::on(remote, &self.branch);
+        // An empty remote gets the branch as it is here, and the sync stops over a product file in it.
+        if self.choice.as_ref().is_some_and(|c| c.is_empty) {
+            return Ok(Some(up));
+        }
+        if may_ask && !matches!(self.ask(&up)?, There::Has) {
+            return Ok(None);
+        }
+        let local = self.f.commit_of(&format!("refs/heads/{}", self.branch))?;
+        let there = self.f.commit_of(&up.tracking)?;
+        let (Some(local), Some(there)) = (local, there) else {
+            return Ok(None);
+        };
+        if !self.f.holds(&there, &local)? {
+            return Ok(None);
+        }
+        if may_ask {
+            choose::track(&self.f, &self.branch, &up)?;
+        }
+        Ok(Some(up))
+    }
+
     pub(super) fn no_upstream(&self, may_ask: bool) -> R<Fail> {
         let branch = self.branch.as_str();
         let remotes = self.f.must(&["remote"])?;
         let remotes: Vec<&str> = remotes.lines().collect();
         let mut steps = Vec::new();
         let commits = self.not_at(None)?;
-        if self.naming {
-            steps.push(t("sync.no_upstream.which_branch", &[]));
-            steps.push(t("sync.no_upstream.other_branch", &[]));
-        }
         if remotes.len() > 1 {
             let of = [("branch", branch), ("remotes", &*remotes.join(", "))];
             steps.push(t("leave.which.ask", &of));
@@ -48,10 +74,7 @@ impl Ready<'_> {
         }
         steps.push(t("sync.no_upstream.again", &[]));
         let of = [("branch", branch), ("commits", &commits)];
-        let because = match self.naming {
-            true => t("sync.no_upstream.because.unnamed", &of),
-            false => t("sync.no_upstream.because", &of),
-        };
+        let because = t("sync.no_upstream.because", &of);
         let refused = t("sync.no_upstream.refused", &[]);
         let worked = t("sync.no_upstream.worked_when", &[]);
         Ok(refuse_owned(refused, because, steps, worked))
@@ -102,6 +125,11 @@ impl Ready<'_> {
         let of = [("remote", remote), ("branch", branch)];
         let with = |key: &str, more: &[(&str, &str)]| t(key, &[&of, more].concat());
         Ok(match there {
+            // The way of one remote asks the human first, before any push is printed.
+            There::Lacks if self.choice.is_none() && remotes(f)?.len() > 1 => {
+                let more = [("shown", &*shown_name(remote))];
+                with("sync.no_upstream.lacks.several", &more)
+            }
             There::Lacks => {
                 let (top, to, name) = (shown_dir(&f.top), shown_name(remote), shown_name(branch));
                 let of = [("top", &*top), ("remote", &to), ("branch", &name)];
@@ -110,10 +138,7 @@ impl Ready<'_> {
                     ("commits", &*self.not_at(Some(remote))?),
                     ("command", &command),
                 ];
-                match self.naming {
-                    true => with("sync.no_upstream.lacks.unnamed", &more),
-                    false => with("sync.no_upstream.lacks", &more),
-                }
+                with("sync.no_upstream.lacks", &more)
             }
             There::Has => {
                 let own = Own::read(f)?;
@@ -132,10 +157,7 @@ impl Ready<'_> {
                     false => format!(" {}", way.left),
                 };
                 let more = [("command", &*way.command), ("left", &left)];
-                match self.naming {
-                    true => with("sync.no_upstream.has.unnamed", &more),
-                    false => with("sync.no_upstream.has", &more),
-                }
+                with("sync.no_upstream.has", &more)
             }
             There::Unasked => with("sync.no_upstream.unasked", &[]),
             There::Away(why) => with("sync.no_upstream.away", &[("why", &why)]),

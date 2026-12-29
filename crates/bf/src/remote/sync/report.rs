@@ -1,6 +1,7 @@
 //! What a sync is asked, and what it says that it did.
 
 use crate::remote::own::Kind;
+use crate::remote::shown_name;
 use crate::strings::t;
 use std::collections::BTreeMap;
 
@@ -12,6 +13,34 @@ pub struct Ask {
     /// The remote's commit that the last "no" for a conflict named: the files that this "no" listed are taken as they
     /// stand here, as long as the remote still has the texts it had there.
     pub solved: Option<String>,
+    /// The branch that is to carry the state, and the remote that holds it, where somebody named them.
+    pub state_branch: Option<String>,
+    pub on_remote: Option<String>,
+}
+
+/// The words of a command that name a branch, with the space before them.
+pub(super) fn words_for_branch(name: &str) -> String {
+    t("sync.words.branch", &[("name", &shown_name(name))])
+}
+
+/// The same for a remote.
+pub(super) fn words_for_remote(name: &str) -> String {
+    t("sync.words.remote", &[("name", &shown_name(name))])
+}
+
+impl Ask {
+    /// The words of a command that asks for the same again.
+    pub fn more(&self) -> String {
+        let waiting = self.waiting.then(|| t("sync.words.waiting", &[]));
+        let branch = self.state_branch.as_deref();
+        let remote = self.on_remote.as_deref();
+        let words = [
+            waiting,
+            branch.map(words_for_branch),
+            remote.map(words_for_remote),
+        ];
+        words.into_iter().flatten().collect()
+    }
 }
 
 /// A log that this machine may not commit, with the command that puts the file back, and how many of its lines no commit
@@ -40,6 +69,15 @@ pub struct Report {
     pub blocked: Vec<String>,
     /// The state branch was named by this sync.
     pub named: bool,
+    /// Why it is that one, in words.
+    pub why: String,
+    /// The head stood on no branch and had commits that the state branch lacks: the branch that holds them now.
+    pub kept_on: Option<String>,
+    /// The branches that held the state before and name the new one now, and those that could not be told, each with why.
+    pub told: Vec<String>,
+    pub untold: Vec<(String, String)>,
+    /// The branch of a workspace that was left for the state branch, because it takes no push.
+    pub moved_from: Option<String>,
     /// What went to the remote and what came from it, by kind: files, and for a log its new lines.
     pub went: BTreeMap<Kind, usize>,
     pub came: BTreeMap<Kind, usize>,
@@ -47,6 +85,8 @@ pub struct Report {
     pub rules_came: Vec<String>,
     /// The rule files left out because no line accepts their text.
     pub rules_held: Vec<String>,
+    /// Those of them that hold an update of the harness, which the next session takes up by itself.
+    pub rules_update: Vec<String>,
     /// The held rule file of which the part that needs no verdict went.
     pub rules_part: Option<String>,
     /// The rule files that came with a text no line accepts: it waits as a proposal, and the accepted one is back.

@@ -232,6 +232,18 @@ impl Transcripts {
             .filter(|_| !self.sent_with_done(message))
     }
 
+    /// Whether a row of the session says that the human typed just these words, at `since` or later. Here the row has to be
+    /// there: on a machine without the key nothing else holds the message.
+    pub fn holds_typed(&self, session: &str, words: &str, since: &str) -> bool {
+        // To the second: the rows name parts of it.
+        let second = |at: &str| at.get(..19).unwrap_or(at).to_string();
+        let rows = self.rows(&self.files(session), Ask::OfAnyPrompt);
+        let mut own = rows.iter().filter(|r| !r.is_aside && r.is(words));
+        own.any(|r| {
+            r.says() == Some(Origin::Human) && (r.at.is_empty() || second(&r.at) >= second(since))
+        })
+    }
+
     /// Whether the human sent this message with the Done button of a question page. It is the app's frame around the page's text ([`answers_of`]), and a row
     /// of it has the human's kind. Such a row can have `mayNotBeTyped`, which every comment on a page has, and no other mark
     /// against it. Whoever can edit the page can send

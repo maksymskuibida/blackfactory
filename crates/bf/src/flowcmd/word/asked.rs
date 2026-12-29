@@ -68,9 +68,29 @@ pub(super) struct Message {
     pub(super) new_lines: Vec<String>,
     /// It is a press on a button of the page of a gate.
     pub(super) is_press: bool,
+    /// The session worked on the intent because of words that do not name it.
+    pub(super) by_meaning: bool,
+    /// It tied the session itself, so it was written before.
+    pub(super) carried: bool,
 }
 
 impl Message {
+    pub(super) fn of_turn(x: &crate::state::fold::Turn) -> Message {
+        Message {
+            turn: x.seq,
+            text: x.text.clone(),
+            question: x.asked.clone(),
+            about: x.about(),
+            picked: x.picked,
+            session: x.session.clone(),
+            by_done: x.by_done(),
+            new_lines: x.new_lines(),
+            is_press: x.is_press(),
+            by_meaning: x.by_meaning,
+            carried: x.carried,
+        }
+    }
+
     pub(super) fn said_there<'a>(&'a self, lines: &'a [Value]) -> Turn<'a> {
         Turn {
             seq: self.turn,
@@ -189,19 +209,21 @@ impl Asked {
                 });
             }
         };
-        let answered = st.turns.iter().find(|x| x.seq == turn);
-        let picked = answered.is_some_and(|x| x.picked);
-        let by_done = answered.is_some_and(|x| x.by_done());
+        if let Some(x) = st.turns.iter().find(|x| x.seq == turn) {
+            return Ok(Message::of_turn(x));
+        }
         Ok(Message {
             turn,
+            about: text.clone(),
             text,
-            by_done,
-            is_press: answered.is_some_and(|x| x.is_press()),
-            new_lines: answered.map(|x| x.new_lines()).unwrap_or_default(),
-            question: answered.map(|x| x.asked.clone()).unwrap_or_default(),
-            about: answered.map(|x| x.about()).unwrap_or_default(),
-            picked,
-            session: answered.map(|x| x.session.clone()).unwrap_or_default(),
+            question: String::new(),
+            picked: false,
+            session: String::new(),
+            by_done: false,
+            new_lines: Vec::new(),
+            is_press: false,
+            by_meaning: false,
+            carried: false,
         })
     }
 

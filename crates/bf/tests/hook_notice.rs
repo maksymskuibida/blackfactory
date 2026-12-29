@@ -360,9 +360,11 @@ fn the_notice_with_no_open_intent_and_for_a_session_in_a_space_uses_its_own_keys
 fn the_notice_asks_nothing_about_intents_for_a_question_or_a_small_fix() {
     let main = bf::strings::t("cli.hook.no_intent_notice", &[]);
     let small = main.find("A question or a small fix that changes no promise needs none").expect(&main);
-    assert!(small < main.find("ask the human which").expect(&main), "{main}");
+    let ties = main.find("also without its name, tie the session on it").expect(&main);
+    let asks = main.find("When you cannot tell, ask in a question box").expect(&main);
+    assert!(small < ties && ties < asks, "{main}");
     assert!(main.contains("ask nothing about intents"), "{main}");
-    assert!(main.contains("never by your own choice"), "{main}");
+    assert!(main.contains("When their message is about other work, tie nothing."), "{main}");
     let none_open = bf::strings::t("cli.hook.no_intent_notice.none_open", &[]);
     let taken = none_open.find("take it as it stands").expect(&none_open);
     assert!(taken < none_open.find("ask the human").expect(&none_open), "{none_open}");

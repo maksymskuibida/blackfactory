@@ -363,14 +363,14 @@ fn the_way_of_building_is_never_a_change() {
 }
 
 /// The rule file of the harness and the installer's list, as the installer writes them.
-fn install(r: &Rules, text: &str) {
+pub fn install(r: &Rules, text: &str) {
     r.write(".claude/rules/factory.md", text);
     let sha = bf::util::sha256_hex(text.as_bytes());
     let list = json!({"version": "1", "files": [{"path": "rules/factory.md", "sha256": sha}]});
     r.write(".claude/.bf-harness", &list.to_string());
 }
 
-fn shipped() -> String {
+pub fn shipped() -> String {
     let file = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../harness/claude/rules/factory.md"

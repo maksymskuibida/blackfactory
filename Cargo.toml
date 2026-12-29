@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/bf"]
 
 [workspace.package]
-version = "0.1.4"
+version = "0.1.5"
 repository = "https://github.com/maksymskuibida/blackfactory"
 edition = "2021"
 license = "Apache-2.0"

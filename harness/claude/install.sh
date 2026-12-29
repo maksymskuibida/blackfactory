@@ -285,6 +285,9 @@ if [ -n "$engine" ]; then
   build_cmd="true"
   bin="$engine"
 fi
+if [ -z "$engine" ]; then
+  say install.building
+fi
 build_rc=0
 (cd "$repo_root" && eval "$build_cmd") >/dev/null 2>&1 </dev/null || build_rc=$?
 if [ "$build_rc" -ne 0 ]; then
@@ -1275,6 +1278,9 @@ except (ValueError, AttributeError):
 fi
 if [ -d "$project/factory" ]; then
   say install.records_untouched
+fi
+if [ "$update" = 0 ]; then
+  say install.next.session
 fi
 if [ "$update" = 1 ]; then
   say install.update.done folder="$project" version="$harness_version"

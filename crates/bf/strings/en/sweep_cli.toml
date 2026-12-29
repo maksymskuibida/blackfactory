@@ -61,7 +61,7 @@ The logs of the intents are not taken yet. Tie the session to an intent with `bf
 "cli.init.advice_file" = "# Policy\n"
 "cli.init.refreshed" = "already initialised; key, log head and guard table refreshed"
 "cli.init.initialised" = "initialised {project}"
-"cli.init.detached.line" = "The head is detached: `main_branch` is `{main}`, because {why}, and no `state_branch` is written, because no branch is checked out to take it from. To change them, write the names as `main_branch` and `state_branch` in `factory/config.toml`."
+"cli.init.detached.line" = "The head is detached: `main_branch` is `{main}`, because {why}, and no `state_branch` is written, because the first `bf sync` finds the branch by itself and says which one it took. To change them, write the main branch as `main_branch` in `factory/config.toml`, and run `bf sync --state-branch NAME` for the other."
 "cli.init.other.line" = "`main_branch` is `{main}`, the default branch of the remote, and not `{now}`, which is checked out. To change it, write the name as `main_branch` in `factory/config.toml`."
 "cli.init.detached.local" = "that branch points at this commit{others}"
 "cli.init.detached.remote" = "`{remote}/{main}` points at this commit{others}, but there is no local branch `{main}` yet"

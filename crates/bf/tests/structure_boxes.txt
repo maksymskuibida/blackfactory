@@ -55,6 +55,7 @@ words/clauses.rs
 words/decide.rs
 words/done.rs
 words/host.rs
+words/meaning.rs
 words/mod.rs
 words/names.rs
 words/refuses.rs
@@ -295,6 +296,7 @@ spacefiles/edit/stamps.rs
 spacefiles/edit.rs
 spacefiles.rs
 intents.rs
+intents/by_meaning.rs
 spaces.rs
 
 [verify]  # start, run and record a verification; make a receipt
@@ -341,6 +343,7 @@ flowcmd/word/by_line/ranges.rs
 flowcmd/word/sent.rs
 flowcmd/word/press.rs
 flowcmd/word/effect.rs
+flowcmd/word/elsewhere.rs
 flowcmd/word/later.rs
 flowcmd/word/names.rs
 flowcmd/word/refusals.rs
@@ -360,7 +363,9 @@ remote/once.rs
 remote/sessions.rs
 remote/sync.rs
 remote/sync/attach.rs
+remote/sync/begin.rs
 remote/sync/beside.rs
+remote/sync/choose.rs
 remote/sync/commit.rs
 remote/sync/guard.rs
 remote/sync/moved.rs
@@ -506,6 +511,7 @@ cli/hooks_cmd.rs
 cli/human_turn.rs
 cli/init.rs
 cli/intent.rs
+cli/tie.rs
 cli/job_cmd.rs
 cli/glossary_cmd.rs
 cli/ledger_cmd.rs
@@ -533,6 +539,7 @@ cli/space.rs
 cli/space/edit.rs
 cli/space/show.rs
 cli/status.rs
+cli/sync_answer.rs
 cli/sync_cmd.rs
 cli/table.rs
 cli/verify.rs

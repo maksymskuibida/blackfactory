@@ -384,7 +384,12 @@ fn every_release_before_this_version_is_on_the_list_of_what_was_shipped() {
     let notes = fs::read_to_string(repo("RELEASE_NOTES.md")).unwrap();
     let released = notes.lines().filter_map(|l| l.strip_prefix("## "));
     let settings = shipped("released-settings.json");
-    for version in released.filter(|v| *v != env!("CARGO_PKG_VERSION")) {
+    // The notes of the version to come are written before the version is raised, and nothing of it was shipped yet.
+    let parts = |v: &str| -> Vec<u64> { v.split('.').map(|n| n.parse().unwrap()).collect() };
+    let now = parts(env!("CARGO_PKG_VERSION"));
+    let before: Vec<&str> = released.filter(|v| parts(v) < now).collect();
+    assert!(!before.is_empty(), "the notes name no older version");
+    for version in before {
         assert!(settings.contains(&format!("\"{version}\"")), "{version}");
         assert!(
             known.contains(&version),

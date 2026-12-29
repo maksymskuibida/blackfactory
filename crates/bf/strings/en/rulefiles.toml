@@ -189,6 +189,7 @@
 "rulefiles.give.stale.worked_when" = "`bf verdict give` records one answer for each file."
 
 "rulefiles.sync.part" = "Of {path} only the section on the way of building went, with the accepted text."
+"rulefiles.sync.update" = "Left out: {path}. It is word for word the file that this version of Black Factory ships. The next session takes it up by itself, and nobody has to do anything."
 "rulefiles.sync.held" = "Left out: {path}. Its text is not accepted. Ask the judge with `bf verdict ask --rule {shown} --quote \"<the human's words>\"`."
 "rulefiles.sync.back" = "Came without a verdict, went back and wait as proposals on the list for the human: {files}."
 "rulefiles.sync.closed" = "The human closed this change later than they said the words that it was accepted on, so the text from before is in force again: {files}."

@@ -2,7 +2,7 @@
 //! as a proposal, and an accepted one travels. The other machine is a clone that holds no key.
 
 use crate::common;
-use crate::rule_files::{rules, Rules, OTHER, SESSION};
+use crate::rule_files::{install, rules, shipped, Rules, OTHER, SESSION};
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -140,6 +140,30 @@ fn sync_carries_no_rule_change_without_a_verdict() {
     n.accept("CLAUDE.md", BRAVE);
     n.sync();
     assert_eq!(n.at_remote("CLAUDE.md"), BRAVE);
+}
+
+#[test]
+fn an_update_of_the_harness_that_is_left_out_asks_for_nobody() {
+    let at = ".claude/rules/factory.md";
+    let r = rules();
+    install(&r, "# The rules of an older engine\n");
+    let n = net_of(r);
+    install(&n.r, &shipped());
+    let shown = n.r.fx.must(&["sync"]).stdout;
+    assert!(shown.contains(&format!("Left out: {at}.")), "{shown}");
+    assert!(shown.contains("takes it up by itself, and nobody has to do anything"), "{shown}");
+    assert!(!shown.contains("bf verdict ask"), "{shown}");
+    // What the line says is true: the next session takes it up, and the file goes.
+    n.r.starts();
+    n.r.ends();
+    assert!(texts(&n.sync()["rules_held"]).is_empty());
+    assert_eq!(n.at_remote(at), format!("{}\n", shipped().trim_end()));
+    // The same file changed by hand asks for the human's words, as before.
+    install(&n.r, &shipped());
+    n.r.write(at, "# The human's own rules\n");
+    let shown = n.r.fx.must(&["sync"]).stdout;
+    assert!(shown.contains("bf verdict ask --rule"), "{shown}");
+    assert!(!shown.contains("takes it up by itself"), "{shown}");
 }
 
 #[test]
@@ -601,6 +625,7 @@ fn a_new_rule_file_with_no_accepted_text_is_to_be_removed() {
     let other = n.tmp.path().join("empty.git");
     git(n.tmp.path(), &["init", "--bare", "-q", "empty.git"]);
     git(root, &["remote", "set-url", "origin", other.to_str().unwrap()]);
+    n.r.fx.may_go_to(other.to_str().unwrap());
     let at = ".claude/rules/new.md";
     n.r.write(at, "# New\n\nBe brave.\n");
     git(root, &["add", "-f", at]);

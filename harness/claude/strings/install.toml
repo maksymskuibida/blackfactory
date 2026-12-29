@@ -58,6 +58,8 @@
 "install.next" = "Next: commit the new files in the workspace, start Claude Code in the workspace folder (not in a code repository) and type /factory, then say what you want built. An older run that this folder holds is migrated when its main session ends a turn."
 "install.next.project" = "Next: cd into the project, run 'bf init --name <project>', commit the new files, start Claude Code there, type /factory, then say what you want built."
 
+"install.building" = "Building the engine. This takes a few minutes."
+"install.next.session" = "For a session that ran this setup: commit the new files before the message that ends your turn, and end that message with what the person does next, in one line. Where no restart is asked, as in a cloud session that set itself up, say there that their next message starts the design. A platform's own Stop hook is not the person: answer it in one short clause without git words."
 "install.next.project.set_up" = "Next: commit the new files, start Claude Code in the project, type /factory, then say what you want built."
 "install.warning.no_template" = "  warning    no page tool found in harness/claude/page/; pages cannot be built until it is installed"
 "install.warning.no_panel" = "  warning    no panel found in harness/claude/panel/; the panel is not installed"

@@ -1,14 +1,14 @@
 # Every tie of a session to an intent or a space takes the human's own words.
 
 "cli.refusal.tie_no_words.refused" = "tie this session to {to}"
-"cli.refusal.tie_no_words.because" = "the session works on no intent, and a tie needs the human's own words that name {name}; the engine and the agent tie nothing on their own"
-"cli.refusal.tie_no_words.do_this.1" = "Ask the human which of the open intents to choose, or whether to start a new one."
-"cli.refusal.tie_no_words.do_this.2" = "Then tie the session on their answer with `bf intent use {name} --quote <their words>`."
+"cli.refusal.tie_no_words.because" = "the session works on no intent, and a tie needs the human's own words; the engine and the agent tie nothing on their own"
+"cli.refusal.tie_no_words.do_this.1" = "When a message of theirs says which work they mean, also without its name, run `bf intent use {name} --quote <their words>`."
+"cli.refusal.tie_no_words.do_this.2" = "Else ask them in a question box which of the open intents to choose, or whether to start a new one, and quote their answer."
 "cli.refusal.tie_no_words.worked_when" = "`bf status` names the intent the session works on."
 
 "cli.refusal.move_no_words.refused" = "move this session from {on} to {to}"
 "cli.refusal.move_no_words.because" = "the session is on {on}, and a move to {to} needs the human's own words that name where the session goes"
-"cli.refusal.move_no_words.do_this.1" = "Ask the human for their words that name {to}."
+"cli.refusal.move_no_words.do_this.1" = "Ask the human in a question box whether to switch to {to}. They type no name."
 "cli.refusal.move_no_words.do_this.2" = "Send the same command again with those words as its quote."
 "cli.refusal.move_no_words.worked_when" = "The session is on {to}."
 

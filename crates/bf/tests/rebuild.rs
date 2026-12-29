@@ -3793,13 +3793,15 @@ fn a_sync_works_in_a_clone_of_one_branch() {
             key: n.fx.project().read_key(),
         };
         let mut o = m.run(&["sync"], "");
-        // A new machine is made from the logs only once the clone holds the state branch, and says how it gets it.
+        // The sync fetches the state branch by itself. A shallow clone says how it gets the commits that both share.
         let steps = match name {
-            "full" => 0,
-            "one" => 1,
+            "full" | "one" => 0,
             _ => 2,
         };
         for _ in 0..steps {
+            if o.code == 0 {
+                break;
+            }
             assert_eq!(o.code, 2, "{name}: {}", o.all());
             run_printed(&m, &o);
             o = m.run(&["sync"], "");
@@ -4604,26 +4606,18 @@ fn a_name_of_a_branch_is_quoted_in_a_printed_command() {
     }
 }
 
-/// With no state branch named and none checked out, the "no" asks for the name. A command would lead to a branch that the
-/// next sync takes for the state branch.
+/// With no state branch named and none checked out, the sync finds the branch that holds the log, and the lines that no
+/// branch held go along.
 #[test]
-fn a_sync_on_no_branch_asks_for_the_name_and_prints_no_command() {
+fn a_sync_on_no_branch_finds_the_branch_and_takes_the_lines_along() {
     let n = net_with(false);
     let there = n.cloud("there");
     there.bf(&["status"]);
     git(&there.root, &["checkout", "-q", "--detach"]);
     there.bf(&["cleanup", "add", "copy", "/tmp/there", "--why", "x"]);
-    let no = there.run(&["sync"], "");
-    assert_eq!(no.code, 2, "{}", no.all());
-    assert!(no.stderr.contains("Ask the human which branch"), "{}", no.all());
-    assert!(!no.stderr.contains("git -C"), "{}", no.all());
-    let number = there.intent_lines().len();
-    assert!(no.stderr.contains(&format!("line(s) {number} of factory/log/")), "{}", no.all());
-    // With the name the lines go from where they are.
-    let config = there.root.join("factory/config.toml");
-    let text = fs::read_to_string(&config).unwrap();
-    fs::write(&config, format!("state_branch = \"main\"\n{text}")).unwrap();
-    there.bf(&["sync"]);
+    let o = there.bf(&["sync"]);
+    assert!(o.stdout.contains("state branch is main"), "{}", o.all());
+    assert!(fs::read_to_string(there.root.join("factory/config.toml")).unwrap().contains("state_branch = \"main\""));
     assert!(at_the_remote(&n, "factory/log/events.jsonl").contains("/tmp/there"));
 }
 

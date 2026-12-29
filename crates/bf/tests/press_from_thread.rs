@@ -954,3 +954,54 @@ fn nobody_calls_the_hook_by_hand() {
         assert!(o.stdout.contains("\"deny\""), "{cmd}: {}", o.all());
     }
 }
+
+/// Answers that say nothing of the gate leave a yes that was typed before them and is not recorded yet, whichever way they come: read in the
+/// thread, handed over in the frame of the app, or as the bare text of Done. A no to the gate in them still takes it back.
+#[test]
+fn answers_after_a_typed_yes_leave_it_whichever_way_they_come() {
+    let yes = "I approve the gate plan.";
+    for (answers, stands) in [
+        ("1: A, A week of history\n2: B, The total first\nUnanswered: 3", true),
+        ("1: A, The whole code reviewed by agents | typed: fine\nAll answered.", true),
+        ("1: A, The edit history\n1: C, No total | typed: blue ones\nAll answered.", true),
+        ("Keep D-12 (1: A)\n2: typed: no", true),
+        ("1: A, The edit history | typed: large letters\n1: typed: The tides\n2: typed: The names. Note: fine", true),
+        ("1: A, A week of history\n1: C, The names | typed: not yet\nAll answered.", false),
+        ("1: A, A week of history\n2: typed: the plan is wrong", false),
+    ] {
+        let sent = format!("Questions answered. Picks:\n{answers}");
+        for way in ["thread", "frame", "bare"] {
+            let s = Story::new();
+            s.types("16:00", yes);
+            match way {
+                "thread" => drop(s.reads("20:00", &s.thread(&[comment(1, "17:21", &sent)]))),
+                "frame" => drop(s.types("20:00", &framed(&sent))),
+                _ => drop(s.types("20:00", &sent)),
+            }
+            let o = s.approves("21:00", yes);
+            assert_eq!(o.code == 0, stands, "{way}, {answers}: {}", o.all());
+        }
+    }
+    // What the human wrote below a pasted copy is read as any other word.
+    for (below, stands) in [("Thanks!", true), ("Not yet.", false), ("Same for the gate.", true), ("The plan is not good.", false)] {
+        let s = Story::new();
+        s.types("16:00", yes);
+        s.types("20:00", &format!("Questions answered. Picks:\n1: A, A week of history\nAll answered.\n{below}"));
+        let o = s.approves("21:00", yes);
+        assert_eq!(o.code == 0, stands, "{below}: {}", o.all());
+    }
+}
+
+/// The copy of the answers that the human pastes, with an answer of their own beside picks, and a question that is still open.
+#[test]
+fn a_pasted_copy_of_the_answers_leaves_the_yes() {
+    let yes = "I approve the gate plan.";
+    let own = "1: A, The edit history. Note: large letters\n1: typed: A page for lost tools\n2: nothing picked. Note: the names";
+    for (copy, stands) in [(own.to_string(), true), (format!("{own}\n3: typed: not yet"), false)] {
+        let s = Story::new();
+        s.types("16:00", yes);
+        s.types("20:00", &copy);
+        let o = s.approves("21:00", yes);
+        assert_eq!(o.code == 0, stands, "{copy}: {}", o.all());
+    }
+}

@@ -120,6 +120,6 @@
 "join.refuse.late.do_this.1" = "Run `bf sync`."
 "join.refuse.late.worked_when" = "`bf sync` ends with the commit it is at."
 
-"join.turn.no_branch" = "This machine may be gone at any time, and no state branch is named yet, so nothing was synced. Check out the branch the factory's state belongs on and run `bf sync` once."
+"join.turn.no_branch" = "This machine may be gone at any time, and no state branch is named yet, so nothing was synced. No name is needed: run `bf sync` once. It finds the branch by itself and says which one it took and why. When it asks something, it is one yes or no, or a pick for the human."
 "join.turn.human" = "The factory's state was not synced: {why}"
 "join.turn.late" = "git got no answer in time"

@@ -40,6 +40,11 @@ pub(crate) fn decision_turn_ok(
     !t.used && t.seq > after && t.seq < before && judge_words(&t.text, kind, quote).is_ok()
 }
 
+/// The field of a message that says that its session was tied on words that do not name the intent.
+pub const BY_MEANING: &str = "by_meaning";
+/// The field of a message that tied its session and was put into the log of the intent: its number in the workspace log.
+pub const CARRIED_FROM: &str = "carried_from";
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Turn {
     pub seq: u64,
@@ -96,6 +101,12 @@ pub struct Turn {
     /// The thread of the page and the second in which it was sent, for a press or what Done sent, whichever way it came.
     #[serde(default)]
     pub sent_from: Option<(String, u64)>,
+    /// The session worked on the intent because of words that do not name it (`intents::by_meaning`).
+    #[serde(default)]
+    pub by_meaning: bool,
+    /// The message tied its session, and goes on in the log of the intent because it names what it is about.
+    #[serde(default)]
+    pub carried: bool,
 }
 
 impl Turn {
@@ -532,6 +543,8 @@ impl Fold {
             said_at: super::said_when::second_of(ev).unwrap_or(0),
             came_at: super::said_when::came_at(ev).unwrap_or(0),
             sent_from: super::said_when::sent_from(ev),
+            by_meaning: ev[BY_MEANING] == true,
+            carried: ev[CARRIED_FROM].is_u64(),
         });
         // Two machines can read one press, and a word can name either line. It counts as on the first.
         if let (true, Some((copy, before))) = (again, st.turns.split_last()) {

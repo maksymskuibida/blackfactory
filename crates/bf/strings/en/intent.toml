@@ -102,6 +102,8 @@
 "cli.intents.archived" = "Archived the intent {name} of the space {space}. It takes no work, and nothing of it was deleted."
 "cli.intents.unarchived" = "The intent {name} of the space {space} is in the list again in the state it had."
 # The same in the one flow, which gives no next step: the checklist of `bf next` does.
+"cli.intents.by_meaning" = "These words do not name {name}, so the engine shows the human one line that says where the session works and how to change it. The tie approves nothing. A yes in the same message counts only where its sentence is a plain yes that names the gate, with `bf word`: ask for any other in a question box that names the intent and the gate. When the human says that it is the wrong work, `bf intent use OTHER --quote \"THEIR WORDS\"` moves the session once without a name, while they decided nothing here."
+"cli.intents.by_meaning.human" = "This session now works on {name}. The reason is what you wrote: \"{quote}\". The move itself approves nothing. If you meant other work, say so in your own words, and the session is moved.{as_of}"
 "cli.intents.tied.flow" = "This session now works on {name} in the space {space}: {state}."
 "cli.intents.switched.flow" = "Left {from}. This session now works on {name}: {state}."
 "cli.intents.switched.space.flow" = "Left {from} of the space {from_space}. This session now works on {name} of the space {space}: {state}."

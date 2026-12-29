@@ -3,15 +3,35 @@
 use super::{pretty, project, read_stdin, start_dir, Args};
 use crate::context::open::place_of_turn;
 use crate::flowcmd::word::new_lines_text;
-use crate::flowcmd::word::press::came_text;
+use crate::flowcmd::word::press::{came_text, is_of_an_open_page};
 use crate::gates;
 use crate::refusal::R;
+use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
 use crate::words::done::{sent_in, Sent};
 use crate::words::host::typed_words;
 use serde_json::{json, Value};
 use std::path::PathBuf;
+
+/// What a session with no intent is told of a press: the intent whose page it is from, with the way to count it.
+fn came_untied(cx: &mut Cx, sent: &Sent) -> String {
+    let open = crate::session::notice::open_intents_cx(cx).unwrap_or_default();
+    let is_its = |(space, name): &&(String, String)| {
+        let lines = cx.of_intent(space, name).and_then(|mut of| of.log_lines());
+        lines.is_ok_and(|lines| is_of_an_open_page(&sent.answers, &lines))
+    };
+    match open.iter().find(is_its) {
+        Some((_, name)) => {
+            let words = sent.answers.trim().lines().next().unwrap_or("");
+            t(
+                "flowcmd.press.came_untied",
+                &[("name", name), ("words", words)],
+            )
+        }
+        None => t("flowcmd.press.came_from_elsewhere", &[]),
+    }
+}
 
 pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()> {
     let budget = crate::turn_spool::Budget::hook(crate::turn_spool::hook_start());
@@ -70,7 +90,11 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
     let said = |sent: Sent| {
         let lines = || cx.log_lines().unwrap_or_default();
         let came = sent.is_press.then(lines);
-        let came = came.and_then(|lines| came_text(&sent, &lines));
+        // A press that comes to a session with no intent is known by the log of the intent that its sentence names.
+        let came = match p.layout.has_intent() {
+            true => came.and_then(|lines| came_text(&sent, &lines)),
+            false => came.map(|_| came_untied(&mut cx, &sent)),
+        };
         let both = [came, new_lines_text(&sent.new_lines)];
         let both: Vec<String> = both.into_iter().flatten().collect();
         (!both.is_empty()).then(|| both.join("\n"))

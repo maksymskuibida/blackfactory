@@ -1395,6 +1395,12 @@ impl Fx {
         o
     }
 
+    /// Note the human's yes to the first push of this factory to `main` of the remote at `url`, for a test about what comes
+    /// after it.
+    pub fn may_go_to(&self, url: &str) {
+        bf::remote::notice::note_yes(&self.project(), url, "main").unwrap();
+    }
+
     /// Where the fixture's policy says the harness keeps transcripts.
     pub fn transcript_root(&self) -> PathBuf {
         match &self.tr {

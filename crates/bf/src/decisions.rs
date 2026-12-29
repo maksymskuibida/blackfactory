@@ -15,7 +15,7 @@ mod turns;
 pub use crate::words::decide::{caution, judge_words, Decide, Words};
 pub(crate) use crate::words::decide::{first_hit, judges_turn, only_questions, without};
 pub(crate) use crate::words::names;
-pub use names::{holds_name, holds_space, name_places, names_space_loosely};
+pub use names::{holds_name, holds_space, name_places, names_intent, names_space_loosely, Naming};
 pub(crate) use turns::left_unnamed;
 pub use turns::{judge, switch_turn, switch_turn_for, Kind, Named, Thing};
 // (Judging is defined below.)
@@ -267,6 +267,26 @@ fn intent_of_message(p: &Project, quote: &str) -> Option<(String, String)> {
     None
 }
 
+/// Whether the words stand in a free message that the human wrote before this session worked on the intent in hand. It lies in
+/// the workspace log and decides nothing here.
+fn is_from_before_the_tie(cx: &Cx, quote: &str) -> bool {
+    let (p, q) = (cx.project(), quote.trim());
+    let Some(id) = asking_session().filter(|_| !q.is_empty()) else {
+        return false;
+    };
+    let tied = crate::session::files::read(p, &id).ok().flatten();
+    let is_tied = tied.is_some_and(|f| {
+        f.space.as_deref() == Some(p.space()) && f.intent.as_deref() == Some(p.intent())
+    });
+    let Some(ws) = cx.workspace_log().ok().filter(|_| is_tied) else {
+        return false;
+    };
+    let (_, st) = message::turns_in(p, &ws, None);
+    st.turns
+        .iter()
+        .any(|t| own_turn(t) && !t.used && t.text.contains(q))
+}
+
 /// The "no" to a quote, with what its message decided already when that is the reason. The message may lie in another
 /// log than the one that was judged: the creation of an intent takes the session to the new one, whose log does not
 /// hold the words that made it. This only words a refusal, and no message is free again by it.
@@ -343,6 +363,13 @@ pub fn decide_turn_in(
                 &[("intent", &intent), ("space", &space)],
             ));
         }
+        if !here && is_from_before_the_tie(cx, quote) {
+            let of = [("intent", p.intent())];
+            return Err(crate::refusal::from_key(
+                "decisions.turn.before_the_tie",
+                &of,
+            ));
+        }
         return Err(say_what_used_it(cx, st, kind, quote, e));
     }
     let intent = (!p.intent().is_empty()).then(|| p.intent().to_string());
@@ -364,6 +391,11 @@ pub fn decide_turn_in(
     let turn =
         judge(&thing, kind, quote).map_err(|no| say_what_used_it(cx, st, kind, quote, no))?;
     Ok((turn.seq, turn.text))
+}
+
+/// The same with a press on the page of a gate left in.
+pub fn only_typed_or_pressed(p: &Project, st: &State, quote: &str) -> R<State> {
+    typed_for(p, st, quote, true, true)
 }
 
 /// The state without the messages that hold the quote and that the transcript does not show as typed by the human: they

@@ -13,12 +13,10 @@ use crate::log::lines::{lacking, seals};
 use crate::log::place::log_at;
 use crate::project::kept;
 use crate::refusal::{from_key, R};
-use crate::remote::compare::uncommitted;
+use crate::remote::compare::{held, uncommitted};
 use crate::remote::join::lines;
 use crate::remote::own::Kind;
-use crate::remote::{
-    join, leave, notice, shown_dir, shown_name, taken, waiting, Factory, Upstream,
-};
+use crate::remote::{join, notice, shown_dir, shown_name, taken, waiting, Factory};
 use crate::store::{layout, Project};
 use crate::strings::t;
 use crate::{events, gitx, util};
@@ -38,10 +36,13 @@ pub(super) struct Beside {
     pub on_none: bool,
 }
 
-/// What the state branch tracks. A clone made of one branch may have no branch of that name. None with several remotes when
-/// nothing says which one it is.
-pub(in crate::remote) fn upstream(f: &Factory, state: &str) -> R<Option<Upstream>> {
-    leave::upstream_of(f, state)
+/// What a sync that is not on the state branch commits: single files by their text, and those that are taken from the disk.
+#[derive(Default)]
+struct Entries {
+    texts: Vec<String>,
+    files: Vec<String>,
+    /// The configuration, with the state branch in it.
+    config: Option<String>,
 }
 
 /// Whether the joined log holds all that lies here: the same bytes at its beginning, or each line by its first seal.
@@ -167,7 +168,7 @@ struct Aim {
 impl Run<'_, '_> {
     /// Carry the lines, and once more after a fetch when the remote moved in between.
     pub(super) fn carry_beside(&mut self, beside: &Beside) -> R<()> {
-        let url = notice::push_url(&self.f, &self.up.remote)?;
+        let urls = notice::push_urls(&self.f, &self.up.remote)?;
         let mut tries = 0;
         loop {
             let Some(tip) = self.fetch()? else {
@@ -177,6 +178,7 @@ impl Run<'_, '_> {
                 ];
                 return Err(from_key("sync.refuse.no_state_there", &of));
             };
+            self.guard_moved(&tip)?;
             gitx::time_for(MOVE_MS)?;
             let aim = self.with_every_log(|run| run.move_logs(&tip))?;
             if !aim.logs.is_empty() {
@@ -189,10 +191,10 @@ impl Run<'_, '_> {
                 return Ok(());
             }
             let went = self.count(&tip, &aim.commit)?;
-            self.report.first_push = !notice::told_before(&self.f, &self.up, &url)?;
+            self.report.first_push = !notice::told_before(&self.f, &self.up, &urls)?;
             if self.ask.waiting {
                 self.push_waiting(&aim.commit, None)?;
-                return self.pushed(went, &url);
+                return self.pushed(went, &urls);
             }
             let spec = format!("{}:{}", aim.commit, self.up.merge);
             let pushed = self.f.git_remote(&[
@@ -205,7 +207,7 @@ impl Run<'_, '_> {
             ])?;
             if pushed.ok {
                 self.follow(&beside.state, &aim.commit)?;
-                return self.pushed(went, &url);
+                return self.pushed(went, &urls);
             }
             let seen = self.listing()?;
             let there = waiting::refs(&seen.stdout).remove(&self.up.merge);
@@ -219,16 +221,23 @@ impl Run<'_, '_> {
             let why = format!("{refused}\n{}", pushed.stderr);
             if seen.ok && !moved {
                 self.push_waiting(&aim.commit, Some(why.trim().to_string()))?;
-                return self.pushed(went, &url);
+                return self.pushed(went, &urls);
             }
             let of = [("remote", self.up.remote.as_str()), ("why", why.trim())];
             return Err(from_key("sync.refuse.push", &of));
         }
     }
 
+    /// The commit that carries what is here on top of `tip`. The locks of every log are held.
+    pub(super) fn aim_beside(&mut self, tip: &str) -> R<String> {
+        self.move_logs(tip).map(|aim| aim.commit)
+    }
+
     /// Join the logs here with those of `tip`, and put the joined ones here. The locks of every log are held.
     fn move_logs(&mut self, tip: &str) -> R<Aim> {
-        let base = match self.f.commit_of("HEAD")? {
+        // Where the remote has no factory yet, all of it goes in one commit, and what else differs here plays no part.
+        let is_first = self.f.blob(tip, &self.config_path())?.is_none();
+        let base = match self.f.commit_of("HEAD")?.filter(|_| !is_first) {
             Some(head) => {
                 let meet = self.f.git(&["merge-base", &head, tip])?;
                 let shallow = ["rev-parse", "--is-shallow-repository"];
@@ -265,6 +274,8 @@ impl Run<'_, '_> {
                 (onto.aim, onto.logs)
             }
         };
+        // On top, where no text of the other side can stand against it.
+        let commit = self.with_the_name(&commit)?;
         let came = self.between(&head, &commit)?;
         self.with_taken_there(&mut logs, &head, &commit, &came)?;
         let carried = logs_here(&self.f).into_iter().map(|(path, ..)| path);
@@ -325,12 +336,12 @@ impl Run<'_, '_> {
         Ok(Aim { commit, logs })
     }
 
-    /// A commit on `base`, which no branch holds, with the logs as they lie here and nothing else. `base` itself when they
-    /// are the same.
+    /// A commit on `base`, which no branch holds, with the logs as they lie here and nothing else, but where `tip` has no
+    /// factory yet: then all of its own files go. `base` itself when nothing differs.
     fn commit_beside(&mut self, base: &str, tip: &str) -> R<String> {
         let mut entries = Vec::new();
         for (path, q, place) in logs_here(&self.f) {
-            if self.report.ignored.contains(&path) {
+            if !self.key || self.report.ignored.contains(&path) {
                 continue;
             }
             self.guard_beside(&path, &q, place, tip)?;
@@ -345,17 +356,96 @@ impl Run<'_, '_> {
                 entries.push(format!("100644,{blob},{path}"));
             }
         }
-        if entries.is_empty() {
+        let mut all = Entries {
+            texts: entries,
+            files: self.files_beside(tip)?,
+            config: None,
+        };
+        if !all.files.is_empty() {
+            all.config = self.named_config(tip)?;
+        }
+        if all.texts.is_empty() && all.files.is_empty() {
             return Ok(base.to_string());
         }
+        self.commit_apart(base, &all)
+    }
+
+    /// Commit these on `base` with an index of its own.
+    fn commit_apart(&self, base: &str, all: &Entries) -> R<String> {
         let at = std::env::temp_dir().join(format!("bf-sync-{}", util::random_hex(8)?));
         fs::create_dir(&at)?;
-        let done = self.commit_entries(&at.join("index"), base, &entries);
+        let list: String = all.files.iter().map(|p| format!("{p}\0")).collect();
+        fs::write(at.join("list"), list)?;
+        fs::write(at.join("config"), all.config.as_deref().unwrap_or_default())?;
+        let done = self.commit_entries(&at, base, all);
         let _ = fs::remove_dir_all(&at);
         done
     }
 
-    fn commit_entries(&self, index: &Path, base: &str, entries: &[String]) -> R<String> {
+    pub(super) fn config_path(&self) -> String {
+        self.f.config_path()
+    }
+
+    /// A commit on `on` whose configuration names the state branch, or `on` itself when it does or this sync names none.
+    pub(super) fn with_the_name(&self, on: &str) -> R<String> {
+        let config = self.named_config(on)?;
+        if config.is_none() {
+            return Ok(on.to_string());
+        }
+        let entries = Entries {
+            config,
+            ..Entries::default()
+        };
+        self.commit_apart(on, &entries)
+    }
+
+    /// The factory's own files here besides the logs, where `tip` has no factory yet. Of those outside its folder only the
+    /// ones that `tip` lacks go: a change to another one belongs to the branch that is checked out.
+    fn files_beside(&mut self, tip: &str) -> R<Vec<String>> {
+        let config = self.config_path();
+        if self.f.blob(tip, &config)?.is_some() {
+            return Ok(Vec::new());
+        }
+        let mut all: BTreeSet<String> = held(&self.f, &self.own)?.into_iter().collect();
+        all.extend(uncommitted(&self.f, &self.own)?.into_keys());
+        let there = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", tip];
+        let there: BTreeSet<String> = self.f.list(&there)?.into_iter().collect();
+        let folder = format!("{}factory/", self.f.prefix);
+        all.retain(|path| {
+            let kind = self.own.kind(path);
+            kind.is_some_and(|kind| kind != Kind::Log)
+                && (path.starts_with(&folder) || !there.contains(path))
+                && self.f.top.join(path).symlink_metadata().is_ok()
+        });
+        let stay = crate::rulefiles::carry::held(self.f.p, all.iter())?;
+        all.retain(|path| !stay.contains(path));
+        self.report.rules_update = crate::rulefiles::carry::taken_up_alone(self.f.p, &stay)?;
+        self.report.rules_held = stay;
+        Ok(all.into_iter().collect())
+    }
+
+    /// The configuration that names the state branch, for the commit: its text here where `tip` has no factory yet, else the
+    /// one of `tip`. None when this sync names no branch, or the text names it already.
+    fn named_config(&self, tip: &str) -> R<Option<String>> {
+        let Some(name) = &self.name else {
+            return Ok(None);
+        };
+        let path = self.config_path();
+        let there = self.f.blob_whole(&format!("{tip}:{path}"))?;
+        let text = match &there {
+            Some(text) => text.clone(),
+            None => fs::read_to_string(layout::config_file(&self.f.p.root))?,
+        };
+        let named = super::state_branch::with_name(&text, name, self.picked);
+        if there.as_ref() == Some(&named) {
+            return Ok(None);
+        }
+        Ok(Some(named))
+    }
+
+    /// What lies in `at` stands in for the texts that nothing here holds: the list of the files and the configuration.
+    fn commit_entries(&self, at: &Path, base: &str, entries: &Entries) -> R<String> {
+        let index = &at.join("index");
         let own = |args: &[&str]| -> R<String> {
             let o = gitx::run_at_index(&self.f.top, index, args)?;
             match o.ok {
@@ -364,10 +454,31 @@ impl Run<'_, '_> {
             }
         };
         own(&["read-tree", base])?;
-        for entry in entries {
+        if !entries.files.is_empty() {
+            let from = format!("--pathspec-from-file={}", at.join("list").display());
+            own(&[
+                "--literal-pathspecs",
+                "add",
+                "-f",
+                &from,
+                "--pathspec-file-nul",
+            ])?;
+        }
+        for entry in &entries.texts {
             own(&["update-index", "--add", "--cacheinfo", entry])?;
         }
+        if entries.config.is_some() {
+            let file = at.join("config").to_string_lossy().into_owned();
+            let blob = self
+                .f
+                .must(&["hash-object", "-w", "--no-filters", "--", &file])?;
+            let entry = format!("100644,{blob},{}", self.config_path());
+            own(&["update-index", "--add", "--cacheinfo", &entry])?;
+        }
         let tree = own(&["write-tree"])?;
+        if tree == self.f.must(&["rev-parse", &format!("{base}^{{tree}}")])? {
+            return Ok(base.to_string());
+        }
         let message = t("sync.commit.message", &[]);
         self.f
             .must(&["commit-tree", &tree, "-p", base, "-m", &message])

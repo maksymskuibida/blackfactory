@@ -3,6 +3,8 @@
 //! replay of the workspace log, with the space `default` and the flat first intent of an old project
 //! present with no event. The inside of an intent stays with the parts that own it.
 
+pub mod by_meaning;
+
 pub use crate::context::used::{mark_used, mark_used_cx, Said};
 pub use crate::decisions::message::{
     decide, decide_listed, decide_on, judge_move, judge_move_cx, said_fields, session_place,

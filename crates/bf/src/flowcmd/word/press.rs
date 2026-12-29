@@ -256,6 +256,11 @@ pub fn gate_named(message: &str, lines: &[Value]) -> Option<String> {
     press_of(message, lines, u64::MAX).map(|press| press.gate)
 }
 
+/// Whether a sentence of a button is about a page that is open now in the intent of this log.
+pub fn is_of_an_open_page(message: &str, lines: &[Value]) -> bool {
+    press_of(message, lines, u64::MAX).is_some_and(|press| press.is_open)
+}
+
 /// What the session is told of a press that it took from the thread of a page. `turn` is the place of its line.
 pub fn taken_text(message: &str, lines: &[Value], turn: u64) -> String {
     match press_of(message, lines, turn).filter(|press| press.is_open) {

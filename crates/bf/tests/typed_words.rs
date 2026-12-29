@@ -3,7 +3,7 @@
 
 use crate::common;
 use crate::parts::{in_parts, Part};
-use crate::{repo_sync, rule_files, rule_judge, space_edit, sync_once};
+use crate::{repo_sync, rule_files, rule_judge, space_edit, sync_once, sync_state_branch};
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -172,6 +172,12 @@ const CASES: &[(&str, Make)] = &[
         assert_eq!(net.fx.bf(&["sync"]).code, 2);
         let (fx, tmp) = net.parts();
         let mut case = Case::new(fx, &["sync", "--let-go", "first/rc-00001"], "first/rc-00001 can go.");
+        case._kept.push(Box::new(tmp));
+        case
+    }),
+    ("sync", || {
+        let (fx, tmp, words) = sync_state_branch::asked();
+        let mut case = Case::new(fx, &["sync", "--send", "yes"], words);
         case._kept.push(Box::new(tmp));
         case
     }),
@@ -531,6 +537,9 @@ fn done_answers_the_list_sets_the_flag_and_frees_the_judge() {
         (&["word", "--redo", "D-1"], "Questions answered. Picks:\nRedo D-1 (1: B)\nAll answered.", "Redo D-1"),
         (&["word", "--keep", "D-1", "--redo", "D-2"],
             "Questions answered, part 2 of 3. Picks:\n1: A, Keep D-1\n2: B, Redo D-2 | typed: a red one", "Keep D-1"),
+        // Several picks of one question are a line each.
+        (&["word", "--keep", "D-1", "--keep", "D-2"], "Questions answered. Picks:\nKeep D-1 (1: A)\nKeep D-2 (1: B)\n2: C, Blue\n2: typed: green\nAll answered.", "Keep D-1"),
+        (&["word", "--keep", "D-1", "--redo", "D-2"], "Questions answered. Picks:\nKeep D-1 (1: A)\nRedo D-2 (1: C)\n2: A, src/pay\n2: C, src/rules | typed: fine", "Keep D-1"),
         (&["word", "--seen"], "Questions answered. Picks:\n1: A, I have seen the list", "I have seen the list"),
         (&["word", "--absent"], "Questions answered. Picks:\n1: A, I am away", "I am away"),
     ];
@@ -822,9 +831,7 @@ fn a_label_with_a_no_and_a_free_answer_leave_the_yes() {
 fn a_typed_answer_is_read_as_one_sent_with_done() {
     for (answers, takes_back) in answers() {
         let copied = format!("Questions answered. Picks:\n{answers}\nUnanswered: 7");
-        // The word "Questions" is one of refusal, so what is read as a whole takes the yes back there.
-        let copied = (!answers.contains("nothing picked")).then_some(copied);
-        for message in [Some(answers), copied].into_iter().flatten() {
+        for message in [answers, copied] {
             let case = yes_then(message.clone().leak(), SHAPES[0].1);
             assert_eq!(is_taken_back(case), takes_back, "{message}");
         }

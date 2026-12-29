@@ -114,6 +114,19 @@ impl Clone<'_> {
         assert_eq!(o.code, 0, "{}", o.all());
         serde_json::from_str(&o.stdout).unwrap_or(Value::Null)
     }
+    /// The remote holds nothing of the factory, so a sync asks once. The human says yes, and the answer is noted.
+    pub(crate) fn yes_to_the_first_push(&self) {
+        let no = self.run(&["sync"], "");
+        assert!(no.code == 2 && no.stderr.contains("yes or no"), "{}", no.all());
+        let address = self.git(&["remote", "get-url", "--push", "origin"]);
+        let address = address.trim();
+        let words = &format!("Yes, it may go to {address}.");
+        let payload = json!({"session_id": SESSION, "cwd": self.root,
+            "hook_event_name": "UserPromptSubmit", "prompt": words});
+        assert_eq!(self.run(&["human-turn"], &payload.to_string()).code, 0);
+        let o = self.run(&["sync", "--send", "yes", "--quote", words], "");
+        assert!(!o.all().contains("yes or no"), "{}", o.all());
+    }
     pub(crate) fn commit(&self, rel: &str, text: &str, subject: &str) -> String {
         put(&self.root, rel, text);
         self.git(&["add", rel]);
@@ -1049,17 +1062,16 @@ fn a_clone_that_holds_no_copy_of_the_state_branch_can_sync() {
     git(&n.bare(), &["branch", "work", "main"]);
     let c = n.clone("c", false, &["--branch", "work", "--single-branch", "--depth", "1"]);
     c.git(&["checkout", "-q", "--detach"]);
-    let no = c.no(&["sync", "--check"]);
-    assert!(no.stderr.contains("does not hold origin/main yet"), "{}", no.all());
+    // The sync goes through, so the check is no "no". It says what is open, and prints no fetch of what may not be there.
+    let look = c.run(&["sync", "--check"], "");
+    assert_eq!(look.code, 0, "{}", look.all());
+    assert!(look.stdout.contains("knows no such branch of origin, so `bf sync` asks origin"), "{}", look.all());
+    assert!(printed(&look.stdout, "git").is_empty(), "{}", look.all());
     let o = c.run(&["sync"], "");
     assert_eq!(o.code, 0, "{}", o.all());
     c.uses_the_branch(&n.tip(), "one branch");
-    // The command of the check does the same.
-    let c = n.clone("d", false, &["--branch", "work", "--single-branch", "--depth", "1"]);
-    c.git(&["checkout", "-q", "--detach"]);
-    let no = c.no(&["sync", "--check"]);
-    run_printed(&c.root, &printed(&no.stderr, "git -C")[0]);
-    assert_eq!(c.run(&["sync", "--check"], "").code, 0);
+    let look = c.run(&["sync", "--check"], "");
+    assert!(look.code == 0 && !look.stdout.contains("no such branch"), "{}", look.all());
 }
 
 /// The remote moved since the last fetch, and it is out of reach: nothing here is changed by the try.

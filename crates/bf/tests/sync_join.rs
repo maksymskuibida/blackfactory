@@ -2311,6 +2311,7 @@ fn a_bad_seal_in_a_commit_has_a_way_back_before_the_first_push_too() {
     let empty = n.tmp.path().join("empty.git");
     git(n.tmp.path(), &["init", "--bare", "-q", "-b", "main", "empty.git"]);
     git(&a.root, &["remote", "set-url", "origin", empty.to_str().unwrap()]);
+    n.fx.may_go_to(empty.to_str().unwrap());
     git(&a.root, &["update-ref", "-d", "refs/remotes/origin/main"]);
     let good = committed_with_a_bad_seal(&a, "a second word");
     fs::write(a.log_file(), &good).unwrap();
@@ -2361,6 +2362,7 @@ fn a_bad_seal_in_the_very_first_commit_has_a_way_back() {
     let empty = n.tmp.path().join("empty.git");
     git(n.tmp.path(), &["init", "--bare", "-q", "-b", "main", "empty.git"]);
     git(&a.root, &["remote", "set-url", "origin", empty.to_str().unwrap()]);
+    n.fx.may_go_to(empty.to_str().unwrap());
     git(&a.root, &["update-ref", "-d", "refs/remotes/origin/main"]);
     git(&a.root, &["update-ref", "-d", "HEAD"]);
     git(&a.root, &["add", "-A"]);

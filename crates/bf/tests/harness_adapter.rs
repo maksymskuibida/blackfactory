@@ -249,6 +249,8 @@ fn a_release_build_stand_in_installs_and_the_output_has_its_groups_in_order() {
         r.out
     );
     assert!(r.out.contains("set       status line"), "{}", r.out);
+    let building = string_of("install.toml", "install.building").unwrap();
+    assert!(r.out.contains(&building), "{}", r.out);
     assert!(r.out.trim_end().ends_with(
         string_of("install.toml", "install.next.project")
             .unwrap()

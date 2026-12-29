@@ -368,7 +368,7 @@ fn is_in(list: &[String], word: &str) -> bool {
 }
 
 /// The words of a text in small letters, without its signs.
-fn words_of(text: &str) -> Vec<String> {
+pub(super) fn words_of(text: &str) -> Vec<String> {
     let text = text.to_lowercase().replace('\u{2019}', "'");
     let inside = |c: char| c.is_alphanumeric() || "-_'".contains(c);
     let words = text.split(|c| !inside(c)).map(|w| w.trim_matches('\''));

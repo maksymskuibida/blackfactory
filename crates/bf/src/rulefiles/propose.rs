@@ -141,6 +141,12 @@ fn is_update(w: &Watch, q: &Quick, c: &Change) -> bool {
     before && shipped.is_some_and(|h| h == c.new_sha()) && installed(w, &c.path)
 }
 
+/// The paths that hold an update of the harness that no line says yet. The next session writes it, with nobody's words.
+pub fn due_updates(w: &Watch, q: &Quick) -> Vec<String> {
+    let all = differences(w, q).into_iter();
+    all.filter(|c| is_update(w, q, c)).map(|c| c.path).collect()
+}
+
 /// The lines for the files that the installer brought up to date.
 fn updated_items(w: &Watch, q: &Quick) -> Vec<(String, Value)> {
     differences(w, q)

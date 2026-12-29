@@ -328,6 +328,7 @@ fn turn_fields(cx: &Cx, session: &str, text: &str, payload: &Value, transcript: 
         crate::session::files::read(p, session).ok().flatten()
     };
     let conductor = file.as_ref().is_some_and(|f| f.conductor);
+    let by_meaning = file.as_ref().is_some_and(|f| f.by_meaning);
     let has_intent = !p.intent().is_empty();
     // The log the message goes to is the log of the intent in hand: the message is of that intent.
     let (space, intent) = if has_intent {
@@ -341,7 +342,7 @@ fn turn_fields(cx: &Cx, session: &str, text: &str, payload: &Value, transcript: 
     // The notice is given with every message recorded in the workspace log with no intent.
     let notice = !has_intent;
     let after_notice = earlier_notice(cx, session, has_intent);
-    json!({
+    let mut fields = json!({
         "text": text,
         "session": session,
         "cwd": payload.get("cwd").and_then(|v| v.as_str()).unwrap_or(""),
@@ -353,7 +354,11 @@ fn turn_fields(cx: &Cx, session: &str, text: &str, payload: &Value, transcript: 
         "notice": notice,
         "after_notice": after_notice,
         "conductor": conductor,
-    })
+    });
+    if by_meaning && has_intent {
+        fields[crate::state::fold::BY_MEANING] = json!(true);
+    }
+    fields
 }
 
 /// The count of the workspace log as the message will find it: the events it holds and the messages

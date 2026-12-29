@@ -18,7 +18,7 @@ This folder holds everything Black Factory needs inside Claude Code. The engine 
 | `hooks/no-engine.sh`, `strings/no-engine.toml` | The hook that says when `bf` is missing or does not start, and its texts. Installed together in `.claude/hooks/`. |
 | `commands/` | The command that tells the engine you are away, in both forms the harness names it. |
 | `panel/` | The panel for the Claude desktop app, installed as `.claude/skills/factory-panel/`. |
-| `strings/install.toml`, `strings/chat.toml` | The installer's lines, and the copy of the question the main session asks when the hook's notice says that it works on no intent. |
+| `strings/install.toml`, `strings/chat.toml` | The installer's lines, and the copy of the questions the main session asks: which intent, when the hook's notice says that it works on none, and whether the factory's records may go to a remote. |
 | `install.sh` | Builds the engine by `cargo build --release --locked -p bf`, refuses a test build, copies the above into a project's `.claude/` and merges the settings. It keeps the `model` and `effort` you set in an agent file, and says so. |
 
 Every instruction file stays at most 200 lines. The two session skills state their goal, what is fixed and what is the reader's call. No skill names a model. The agent files carry a default model, and the human's setting wins.

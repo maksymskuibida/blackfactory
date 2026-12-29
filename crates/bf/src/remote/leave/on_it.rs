@@ -83,6 +83,8 @@ pub(in crate::remote) enum Main {
     Named,
     /// The remote names it as its first branch.
     First,
+    /// Somebody named the branch for the state. It can be the one of a session, with its code.
+    Picked,
     No,
     /// It does when the branch is the first one of the remote now, which was not asked.
     Unasked,
@@ -118,7 +120,7 @@ pub(in crate::remote) fn still_go(
     if unfinished {
         let of = [("commits", &*commits)];
         let key = match to_main {
-            Main::Named | Main::First => "leave.still_go.stops.unfinished",
+            Main::Named | Main::First | Main::Picked => "leave.still_go.stops.unfinished",
             Main::No => "leave.still_go.unfinished",
             Main::Unasked => "leave.still_go.unasked.unfinished",
         };
@@ -131,7 +133,7 @@ pub(in crate::remote) fn still_go(
         ("name", &name),
     ];
     let key = match to_main {
-        Main::Named | Main::First => "leave.still_go.stops",
+        Main::Named | Main::First | Main::Picked => "leave.still_go.stops",
         Main::No => "leave.still_go",
         Main::Unasked => "leave.still_go.unasked",
     };

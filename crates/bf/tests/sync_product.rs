@@ -186,6 +186,8 @@ fn a_fresh_upstream_gets_a_history_of_the_factory_alone() {
     let n = net();
     let c = n.clone("c", true, &[]);
     git(&n.bare(), &["update-ref", "-d", "refs/heads/main"]);
+    // The remote holds nothing of the factory any more, so the human is asked first.
+    c.yes_to_the_first_push();
     let (no, ways) = refused(&c, &["sync"], "fresh");
     assert!(no.stderr.contains("sends the whole history") && no.stderr.contains("before the factory"), "{}", no.all());
     assert!(ways.keep.is_empty(), "there is nothing to go back to: {}", no.all());

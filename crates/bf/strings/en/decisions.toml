@@ -118,9 +118,45 @@
 # Words written before the human was asked which intent to choose.
 "cli.refusal.tie_before_notice.refused" = "tie this session to the intent {intent} with these words"
 "cli.refusal.tie_before_notice.because" = "the words were written before the human was asked which intent to choose, and they only mention {intent} while they describe work; before the question only a clause that says to use it ties, as in use intent {intent}, work on {intent} or switch to intent {intent}"
-"cli.refusal.tie_before_notice.do_this.1" = "Ask the human which intent to choose, or whether to start a new one."
+"cli.refusal.tie_before_notice.do_this.1" = "Ask the human in a question box which intent to choose, or whether to start a new one, with what each is about. They type no name."
 "cli.refusal.tie_before_notice.do_this.2" = "Then tie the session on their answer with `bf intent use {intent} --quote <their answer>`."
 "cli.refusal.tie_before_notice.worked_when" = "`bf status` names the intent the session works on."
+
+# Words of the main session's human that do not name the intent, or only mention it, tie the session all the same when nothing
+# speaks against it (`words::meaning`). These refuse such a tie.
+"cli.refusal.which_intent.refused" = "tie this session to {name} on these words"
+"cli.refusal.which_intent.because" = "{why}.{as_of}"
+"cli.refusal.which_intent.do_this.1" = "Ask in a question box which work they mean, with one choice for each of these and one for something new: {choices}. They type no name."
+"cli.refusal.which_intent.do_this.2" = "Then run `bf intent use NAME --quote \"THEIR ANSWER\"` with the intent they picked, or `bf intent new` for something new."
+"cli.refusal.which_intent.worked_when" = "`bf status` names the intent the session works on."
+"cli.refusal.which_intent.why.names" = "the message names another intent, {word}"
+"cli.refusal.which_intent.why.other_work" = "the message speaks of other work: {word}"
+"cli.refusal.which_intent.why.says_no" = "the message says no"
+"cli.refusal.which_intent.why.says_nothing" = "several intents are open, and the message does not say which one is meant"
+"cli.refusal.which_intent.why.fits" = "the message shares words with what {word} is about, which is another intent than {name}"
+"cli.refusal.which_intent.why.says_yes" = "the message holds a yes, \"{word}\", which a move away would lose"
+"cli.refusal.which_intent.why.twin" = "another open intent is called {name} too, and the message does not name the space {space}"
+"cli.refusal.which_intent.in_space" = "{name} (space {space})"
+"cli.refusal.which_intent.why.newer" = "the human wrote again after this message, and only their newest one says where to go"
+"cli.refusal.which_intent.why.finished" = "{name} is finished, and a finished intent is taken up again only by its name or by a pick"
+# What of a message speaks of other work, what is a no, and what says nothing of which work is meant.
+"decisions.meaning.other_work" = "new intent|new project|new product|new app|another intent|another project|another product|another app|different project|different intent|separate project|separate intent|something else|start new work|unrelated"
+"decisions.meaning.noes" = "no|nope|not|don't|dont|never|stop|leave|wait"
+"decisions.meaning.filler" = "a|again|all|and|are|back|build|can|continue|could|do|factory|for|from|get|go|going|good|great|have|hello|hey|hi|i|i'd|i'm|in|intent|is|it|just|keep|last|left|let|let's|me|mean|meant|more|morning|my|new|next|no|not|now|of|off|ok|okay|on|one|other|our|page|pick|please|project|resume|same|so|start|step|still|task|thanks|that|the|then|there|thing|this|to|today|up|us|want|was|we|were|what|where|which|with|work|working|would|wrong|yes|you|your"
+
+# A press on the page of a gate, in a session that works on no intent.
+"cli.refusal.press_of_no_open_page.refused" = "tie this session to {name} on this press"
+"cli.refusal.press_of_no_open_page.because" = "the sentence of the button is not from a page that is open now in {name}"
+"cli.refusal.press_of_no_open_page.do_this.1" = "Tell the human that this page is out of date or belongs to another gate, and ask in a question box which work they mean."
+"cli.refusal.press_of_no_open_page.do_this.2" = "Tie the session on their answer with `bf intent use NAME --quote \"THEIR ANSWER\"`, and give them the link of the page that is open now."
+"cli.refusal.press_of_no_open_page.worked_when" = "`bf status` names the intent the session works on."
+
+# Words that the human wrote before the session worked on the intent.
+"decisions.turn.before_the_tie.refused" = "decide a thing of the intent {intent} with this message"
+"decisions.turn.before_the_tie.because" = "the human wrote it before this session worked on {intent}, and such words decide nothing in it"
+"decisions.turn.before_the_tie.do_this.1" = "Ask once more in a question box that names the intent and what waits, as in: Do you approve the gate NAME of {intent}? They type no name."
+"decisions.turn.before_the_tie.do_this.2" = "Then run the command again with their answer as `--quote`."
+"decisions.turn.before_the_tie.worked_when" = "The command prints what was decided with the quoted words."
 
 # Words written before the notice tie a session only as a clause that says to use the intent and holds
 # nothing else. Each key lists phrases apart by `|`: the verbs of a tie, the further verbs of
@@ -134,6 +170,10 @@
 "decisions.tie_words.after" = "please|now|for now|for this session|in this session"
 "decisions.tie_words.article" = "the"
 "decisions.tie_words.intent" = "intent"
+# An intent's name can be an everyday word. It names the intent when one of the first stands right before it and a sign behind
+# it, as in approved for shop., or when one of the second stands right behind it, as in the shop gate.
+"decisions.names_intent.before" = "for|of|on|in|to|approve|approved|accept"
+"decisions.names_intent.behind" = "gate|gates"
 
 # A message with no session id decides only with the name of the thing.
 "cli.refusal.no_id_needs_name.refused" = "decide a thing of the {kind} {name} with a message that carries no session id"
@@ -144,7 +184,8 @@
 
 "decisions.turn.same_wait.refused" = "decide a thing of the intent {intent} with this message"
 "decisions.turn.same_wait.because" = "the same step waits in more than one intent and the words do not hold the name {intent} as a word of their own"
-"decisions.turn.same_wait.do_this.1" = "Ask the human for words that write the intent's name apart, and send the command again with them."
+"decisions.turn.same_wait.do_this.1" = "Ask in a question box whose question names the intent and what waits, as in: Do you approve the gate NAME of {intent}? They type no name."
+"decisions.turn.same_wait.do_this.2" = "Then run the command again with their answer as `--quote`."
 "decisions.turn.same_wait.worked_when" = "The command prints what was decided, for which space and intent, with the quoted words."
 
 "decisions.turn.names_else.refused" = "decide this with a message that names something else"
@@ -230,17 +271,24 @@
 
 "decisions.turn.name_not_held.refused" = "move the session with this message"
 "decisions.turn.name_not_held.because" = "a move needs the human's own words that name where the session goes, and these words do not hold the {kind} {name} as a word of their own"
-"decisions.turn.name_not_held.do_this.1" = "Ask the human for words that write the name apart, as in move to space {name}."
-"decisions.turn.name_not_held.do_this.2" = "Then send the command again with those words."
+"decisions.turn.name_not_held.do_this.1" = "Ask in a question box whether to go there, as in: Shall I switch to the {kind} {name}? They type no name."
+"decisions.turn.name_not_held.do_this.2" = "Then run the command again with their answer as `--quote`."
 "decisions.turn.name_not_held.worked_when" = "`bf status` names where the session works now."
 
 # What a decision prints.
 "cli.decision.quote" = "Words: {quote}"
 
+# An archiving in a session whose intent was read from words that do not name it.
+"decisions.turn.archive_unnamed.refused" = "archive {name} with this message"
+"decisions.turn.archive_unnamed.because" = "this session works on its intent because of words that do not name it, so an archiving has to name {name}, and these words do not"
+"decisions.turn.archive_unnamed.do_this.1" = "Ask in a question box that names it, as in: Shall I archive {name}? They type no name."
+"decisions.turn.archive_unnamed.do_this.2" = "Then run the command again with their answer as `--quote`."
+"decisions.turn.archive_unnamed.worked_when" = "The command prints the name it acted on, with the quoted words."
+
 "decisions.turn.name_needed.refused" = "unarchive with this message"
 "decisions.turn.name_needed.because" = "an unarchiving needs the human's own words that name the {kind} {name}, and these words do not hold it as a word of their own"
-"decisions.turn.name_needed.do_this.1" = "Ask the human for words that write the name apart, as in bring back {name}."
-"decisions.turn.name_needed.do_this.2" = "Then send the command again with those words."
+"decisions.turn.name_needed.do_this.1" = "Ask in a question box that names it, as in: Shall I bring back {name}? They type no name."
+"decisions.turn.name_needed.do_this.2" = "Then run the command again with their answer as `--quote`."
 "decisions.turn.name_needed.worked_when" = "The command prints the name it acted on, with the quoted words."
 
 # A command of a session with no recorded message of its own.

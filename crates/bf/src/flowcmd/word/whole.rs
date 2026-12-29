@@ -2,6 +2,7 @@
 
 use super::acts::left_out_of;
 use super::asked::Asked;
+use super::elsewhere;
 use super::names::{ids_ever, Names};
 use super::press::{self, press_in};
 use super::refusals::{refuse_other_names, refuse_part_only, refuse_refusing, refuse_unnamed};
@@ -173,6 +174,12 @@ pub(super) fn refuse_no_to_gate(cx: &mut Cx, w: &WordIn) -> R<()> {
         None if m.by_done => return Err(from_key("decisions.turn.sent_with_done", &[])),
         None => {}
     }
+    // Words from before the tie record no no either, unless they answer this gate for sure.
+    let act = [Act::ApproveGate {
+        gate: gate.clone(),
+        except: Vec::new(),
+    }];
+    elsewhere::refuse_carried(cx, &asked, &act, &m)?;
     let half = half_of(w);
     let human = cx.project().policy.human.clone();
     let reader = asked.reader(&all_ids, &names, &human);
@@ -197,10 +204,6 @@ pub(super) fn refuse_no_to_gate(cx: &mut Cx, w: &WordIn) -> R<()> {
     let is_no = own.is_none() || of_own.is_some();
     let (why, words) = of_own.unwrap_or(of_whole);
     // Words on another gate are no answer to this one.
-    let act = [Act::ApproveGate {
-        gate: gate.clone(),
-        except: Vec::new(),
-    }];
     let (text, waiting) = (own.unwrap_or(&m.text), asked.waiting());
     if refuse_other_names(text, &act, &asked.g, &all_ids, &names, &waiting).is_err() {
         return Ok(());
@@ -217,6 +220,7 @@ pub(super) fn refuse_no_to_gate(cx: &mut Cx, w: &WordIn) -> R<()> {
         };
         return Err(from_key(key, &of));
     }
+    elsewhere::refuse_no_of_another(cx, &asked, gate, &m)?;
     // One message is recorded once. The command on the gate that it approves records this no too.
     let approved = asked.yes_to_another(&reader, &m.text, gate, m.turn);
     if let Some(other) = approved.filter(|_| !m.picked) {

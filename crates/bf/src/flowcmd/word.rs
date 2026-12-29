@@ -15,6 +15,7 @@ mod asked;
 mod by_gate;
 mod by_line;
 mod effect;
+mod elsewhere;
 pub(super) mod later;
 mod names;
 pub(crate) mod press;
@@ -183,6 +184,9 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     }
     press::refuse_part(&m, w)?;
     asked.judge(cx, w, &m, &read, &all_ids, &names)?;
+    elsewhere::refuse_carried(cx, &asked, &asked.acts, &m)?;
+    elsewhere::refuse_named(cx, &asked, &m)?;
+    elsewhere::refuse_unnamed_after_a_guess(cx, &asked, &m)?;
 
     // A press on the page of a gate is about that gate alone.
     if !m.picked && !m.is_press {

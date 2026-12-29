@@ -1,7 +1,9 @@
 //! The part of the sync: no rule change without a verdict goes to the remote, and one that comes from there waits as
 //! a proposal.
 
-use super::propose::{changes, finish, keep_and_put_back, other_form, settle, state, Change};
+use super::propose::{
+    changes, due_updates, finish, keep_and_put_back, other_form, settle, state, Change,
+};
 use super::quick::{self, Quick};
 use super::sha_of;
 use super::turn::{show_as_found, watch_of};
@@ -31,6 +33,20 @@ pub fn held<'a>(p: &Project, paths: impl Iterator<Item = &'a String>) -> R<Vec<S
         return Ok(Vec::new());
     };
     Ok(paths.filter(|x| unaccepted(&w, &q, x)).cloned().collect())
+}
+
+/// Those of the `held` paths that the next session takes up by itself. A machine without the key takes up none.
+pub fn taken_up_alone(p: &Project, held: &[String]) -> R<Vec<String>> {
+    if held.is_empty() || crate::reader::is_reader(p) {
+        return Ok(Vec::new());
+    }
+    let q = quick::fresh(p)?;
+    let Some(w) = watch_of(p, &q) else {
+        return Ok(Vec::new());
+    };
+    let mut due = due_updates(&w, &q);
+    due.retain(|path| held.contains(path));
+    Ok(due)
 }
 
 /// What the sync carries of the advisor's text when it is held: the accepted text with the section on the way of

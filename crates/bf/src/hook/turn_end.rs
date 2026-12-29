@@ -118,6 +118,9 @@ fn sync(p: &Project, payload: &Value, make_cx: &MakeCx) -> Said {
         session: crate::gates::payload_session(payload),
         again: payload["stop_hook_active"] == true,
     };
+    if crate::remote::notice::is_off(p) {
+        return Said::default();
+    }
     if p.config.state_branch.trim().is_empty() {
         let text = t("join.turn.no_branch", &[]);
         return once(p, &end, "join.turn.no_branch", text.clone(), text);

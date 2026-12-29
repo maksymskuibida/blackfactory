@@ -49,8 +49,10 @@ mod repo;
 mod rule_cmd;
 mod security_cmd;
 mod status;
-pub(crate) mod sync_cmd;
+pub(crate) mod sync_answer;
+mod sync_cmd;
 pub(crate) mod table;
+mod tie;
 mod verify;
 
 mod audit;

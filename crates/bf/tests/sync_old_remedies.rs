@@ -205,15 +205,21 @@ fn check_what_tracks_nothing(part: Part) {
             n.first_writes("three.md");
         }
         let tip = n.tip();
+        // With no commit of its own there is nothing to decide: the sync has the branch track the remote's and goes on.
+        if own == "none" {
+            let o = c.run(&["sync"], "");
+            assert_eq!(o.code, 0, "{what}: {}", o.all());
+            only_the_factorys_went(&n.bare(), &tip, &what);
+            assert_eq!(c.git(&["config", "branch.main.remote"]).trim(), "origin", "{what}");
+            assert!(git(&n.bare(), &["show", "main:factory/config.toml"]).contains("state_branch = \"main\""), "{what}");
+            assert!(!key || git(&n.bare(), &["grep", "-c", "/tmp/x", "main"]).contains("events.jsonl"), "{what}");
+            continue;
+        }
         let no = c.no(&["sync"]);
         let command = &printed(&no.stderr, "git -C")[0];
         assert!(!command.contains("push"), "{what}: {}", no.all());
         runs(&c, command);
         assert_eq!(n.tip(), tip, "{what}: the command sent something");
-        if !named {
-            assert!(no.stderr.contains("write main as `state_branch`"), "{what}: {}", no.all());
-            write_the_name(&c);
-        }
         goes_through(&c, &no, &what);
         only_the_factorys_went(&n.bare(), &tip, &what);
         assert_eq!(c.git(&["config", "branch.main.remote"]).trim(), "origin", "{what}");
@@ -241,6 +247,10 @@ fn the_factory_goes_to_a_remote_from_before_it_and_the_product_file_does_not() {
         c.git(&["commit", "-q", "-m", "All at once"]);
         c.git(&["branch", "-M", "main"]);
         c.git(&["config", "--remove-section", "branch.main"]);
+        // The remote holds nothing of the factory any more, so the human is asked before anything goes. Then the state
+        // begins with a commit of its own.
+        c.yes_to_the_first_push();
+        only_the_factorys_went(&n.bare(), &n.before, &format!("key {key}"));
         let no = as_printed(&c, "");
         assert!(no.stderr.contains("All at once"), "{}", no.all());
         only_the_factorys_went(&n.bare(), &n.before, &format!("key {key}"));
@@ -289,9 +299,12 @@ fn a_first_push_says_that_it_publishes() {
     tracks_nothing(&c, true);
     // A look opens no connection. The copy of the last fetch says that the remote has the branch.
     c.git(&["update-ref", "-d", "refs/remotes/origin/main"]);
-    let check = c.no(&["sync", "--check"]);
-    assert!(check.stderr.contains("it asks origin whether it has a branch main"), "{}", check.all());
-    assert!(printed(&check.stderr, "git").is_empty(), "{}", check.all());
+    let check = c.run(&["sync", "--check"], "");
+    assert_eq!(check.code, 0, "{}", check.all());
+    assert!(check.stdout.contains("`bf sync` asks origin for it"), "{}", check.all());
+    assert!(printed(&check.stdout, "git").is_empty(), "{}", check.all());
+    // The records lie on another branch there, so the human is asked about this one first.
+    c.yes_to_the_first_push();
     let no = c.no(&["sync"]);
     for part in ["cannot avoid publishing", "Private work", "Show them to the human"] {
         assert!(no.stderr.contains(part), "{part}: {}", no.all());
@@ -1147,6 +1160,10 @@ fn a_repository_without_a_commit_leaves_the_logs_out() {
             git(&fx.root, &["add", "factory"]);
         }
         fs::remove_file(fx.state_dir().join("key")).unwrap();
+        // The human is asked first. Words that nobody typed are no yes, also on a machine without the key.
+        assert!(fx.bf(&["sync"]).stderr.contains("yes or no"));
+        assert_eq!(fx.bf(&["sync", "--send", "yes", "--quote", "yes"]).code, 2);
+        fx.may_go_to(tmp.path().join("bare.git").to_str().unwrap());
         leads_on(&|| fx.bf(&["sync"]), &fx.root, &format!("staged {staged}"));
     }
 }

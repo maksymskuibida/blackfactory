@@ -10,38 +10,47 @@ Every project with a code repository gets one answer to this, and the answer dec
 
 ## The question
 
-Say in it what each answer means for their time. On a question page the options stand in these words, because what Done sends is read as typed:
+Each option says what it costs their time, in figures that fit this project. Never call an option by its number or place, name it: the page puts the advised one first. On a question page the options stand like this, because what Done sends is read as typed:
 
 ```
 - 1 | question | Who reviews the code of this project?
   context: To review is to read new code before it counts. A merge brings it onto the main branch, the version that counts. Checks are tests that run by themselves, and green means that all of them passed. The design and the final result come to you in any case.
-  options: The whole code reviewed by me before a merge | A named part reviewed by me before a merge, the rest by agents | The whole code reviewed by agents, the merge by the session on green checks [advised]
+  options: The whole code reviewed by me before a merge, an hour of my reading for a large one | A named part reviewed by me before a merge, a shorter read for a merge that touches it, the rest by agents | The whole code reviewed by agents, the merge by the session on green checks, 0 minutes of my reading [advised]
   advice: Agents review all of it.
   reason: The tool is small, nothing in it touches money, and you said that you will not read code.
 ```
 
-When a merge puts the product live by itself, the option of the third answer says so in its own words, because the standing yes covers a deploy only when the picked text names it: `The whole code reviewed by agents, the merge by the session on green checks, the deploy that follows it too`.
+When a merge puts the product live by itself, the option for agents alone says so in its own words, because the standing yes covers a deploy only when the picked text names it: `The whole code reviewed by agents, the merge by the session on green checks, the deploy that follows it too, 0 minutes of my reading`.
 
 Mark the pick that fits this project and give the reason from it: what a mistake costs here, and how much code the human wants to read.
 
-After "a named part" ask at once which paths, in the next version of the page or in the chat, or on the same page where the tree is known. Propose a set from the real tree of this project, or for a new one from the tree you propose, each path with its reason, as one option beside others:
+"A named part" opens the next question on the same page, which paths, as a follow-up with several picks. Take them from the real tree of this project, or for a new one from the tree you propose, each with its reason, and mark the ones you advise. The page adds Other, for a path you did not think of:
 
 ```
-yours     src/rules/          the rules for late fees
-          src/pay/            money
-          migrations/         the shape of the kept data
-          api/openapi.yaml    what others build on
-          tests/promises/     the tests that prove what you approved
-agents    src/generated/      written by a tool
-          src/wiring/         plumbing with no rule in it
+- 2 | question | Which paths are read by you before a merge?
+  follows: 1 | A named part
+  several: yes
+  context: Every path that you leave out is reviewed by agents.
+  advice: The marked ones.
+  reason: They hold rules, money and what others build on, and they change rarely.
+  option: src/rules [advised]
+    why: The rules for late fees.
+  option: src/pay [advised]
+    why: Money.
+  option: migrations [advised]
+    why: The shape of the kept data.
+  option: api/openapi.yaml [advised]
+    why: What others build on.
+  option: src/screens
+    why: What members see. It also comes to you in the final result.
 ```
 
-Name the paths in the text of the option itself, because the answer carries that text and never the block below it: `The paths src/rules + src/pay + migrations + api/openapi.yaml + tests/promises for me, the rest for agents`.
+Name in the context what no option holds and why, such as `src/generated`, which a tool writes. In the chat ask the same as a list, right after their answer. Where one option stands for several paths, name them in the text of the option itself, because the answer carries that text and never a block below it.
 
 ## Record it
 
 1. Write the rule into the project's instruction file, or another rule file, with the paths and the commands below when there are paths.
-2. Ask the judge in the same turn with the words they sent: `bf verdict ask --rule <path> --quote "<their answer>"`. For named paths quote the message that names them. It is their answer, so do not ask them to say it again.
+2. Ask the judge in the same turn with the words they sent: `bf verdict ask --rule <path> --quote "<their answer>"`. For named paths quote the message that names them: Done sends each on a line of its own. It is their answer, so do not ask them to say it again.
 3. The rule counts only once the judge has answered that they asked for it. Until then every merge waits.
 4. Do not put it into "The way of building": a session may change that section by itself, and this one only the human changes.
 

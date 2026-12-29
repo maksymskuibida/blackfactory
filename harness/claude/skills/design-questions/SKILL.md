@@ -16,6 +16,8 @@ The answers decide what gets built. What nobody asked, the session decides alone
 - **A small job** gets none of these. A first try that will be thrown away needs what the first version is for, and little else.
 - **In the words of their world.** Explain a term in one plain sentence in the question itself, in general and for this project: "Domain-driven design cuts the code by the subjects of the business, each with a firm border. Here that would be `boats`, `lessons` and `bills`."
 - **Two to four options that fit this project,** each with what it costs later, and your pick with its reason. "Not known yet" and "not needed" are options where they are true, so that nobody has to invent something.
+- **A question that hangs on an answer** stands on the same page as a follow-up of that option, not on a second page and not as "if yes, which?" in the first. The four rounds stay: a follow-up asks the detail of one pick, and a round what you can ask only once its part is known.
+- **More than one pick** where several can be true at once: which folders, which languages, which screens first. One pick where they exclude each other.
 - **One question asks one thing.** Where a question holds four, parts of it stay without an answer and nobody notices. Give a limit in money or time as steps that start low, or as a free answer. Say why a way that they may expect is not among the options.
 - **Show the thing in the option:** the folder tree, the same ten lines written both ways, a sketch of the screen, one real command with its output, three real names.
 - **Where code exists, read it first.** Its ways are the answer unless they hurt. Then ask whether to keep them, and show the place where it hurts.
@@ -142,7 +144,7 @@ This round is the easiest to wave through, because few people ask about code by 
 
 **Who reviews the code** (asked once in every project with a code repository, but not for a small job)
 - Does the person review all of it, named parts of it, or none, with agents for the rest? `who-reviews.md` of the factory skill has the wording, what each answer leads to and how it becomes a rule.
-- After "named parts": which paths, proposed from the real tree with a reason each?
+- After "named parts", as its follow-up with several picks: which paths, proposed from the real tree with a reason each?
 
 **Storage and tests**
 - Which store, and why not the simplest one, such as a file? How does the shape of the data change later, with old data in it?
