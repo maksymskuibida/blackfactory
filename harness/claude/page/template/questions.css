@@ -17,6 +17,7 @@
 .qp-g header p { flex: 1 1 100%; margin: 0; color: var(--fg-2); font-size: var(--fs-md); max-width: 76ch; }
 .qp-q { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 20px; border-top: 1px solid var(--line); scroll-margin-top: calc(var(--qp-bar, 110px) + 12px); }
 .qp-q p { margin: 0; overflow-wrap: anywhere; }
+.qp-follow { margin-left: 20px; padding-left: 17px; border-left: 3px solid var(--accent); }
 .qp-qh { display: flex; align-items: flex-start; gap: 10px; }
 .qp-qh .q-title { line-height: 1.45; }
 .qp-qh .q-id { flex: none; }
@@ -49,5 +50,6 @@
   .qp-acts { flex: 1 1 100%; margin: 0; }
   .qp-acts .btn { flex: 1 1 auto; min-width: 0; padding: 0 6px; white-space: normal; line-height: 1.15; }
   .qp-g > header, .qp-q, .qp-hand { padding-left: 14px; padding-right: 14px; }
+  .qp-follow { margin-left: 8px; padding-left: 11px; }
 }
 @media (pointer: coarse) { .qp textarea.tx { font-size: 16px; } }

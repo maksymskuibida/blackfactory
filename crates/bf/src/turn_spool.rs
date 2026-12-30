@@ -21,8 +21,10 @@
 use crate::events::{self, Place};
 use crate::refusal::R;
 use crate::state::delivered::{Delivered, TOLD_AT};
+use crate::state::said_when::name_younger;
 use crate::store::Project;
 use crate::util;
+use crate::words::thread::FROM_THREAD;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;
@@ -300,7 +302,8 @@ pub fn put(p: &Project, kind: &str, mut data: Value, unplaced: bool) -> R<String
     let id = new_id();
     data["spool"] = json!(id);
     // The start of the hook and not this write, which a busy machine can hold up. A pick is known by its call alone.
-    if !data["picked"].is_array() {
+    // A press from the thread of a page has the time of its comment.
+    if !data["picked"].is_array() && !data[FROM_THREAD].is_object() {
         let took = hook_start().elapsed().as_millis() as u64;
         data[TOLD_AT] = json!(util::now_ms().saturating_sub(took));
     }
@@ -515,8 +518,9 @@ pub(crate) fn pending_for(
     for e in log.events.iter().filter(|e| e["kind"] == "human.turn") {
         prompts.is_again(e);
     }
-    let mut add = Vec::new();
+    let mut add: Vec<(PathBuf, String, Value)> = Vec::new();
     let mut done = Vec::new();
+    let is_sound = log.chain_ok && log.head_error.is_none();
     for f in all {
         let Some(v) = read_json(&f) else {
             put_aside(&f, "");
@@ -535,6 +539,11 @@ pub(crate) fn pending_for(
             }
         };
         if !mine {
+            continue;
+        }
+        // Its place among the lines is read from their numbers, which a damaged log can lack.
+        let is_from_thread = v["data"][FROM_THREAD].is_object();
+        if is_from_thread && !is_sound {
             continue;
         }
         let session = v["data"]["session"].as_str().unwrap_or("");
@@ -558,8 +567,18 @@ pub(crate) fn pending_for(
             continue;
         }
         let mut data = v["data"].clone();
-        data["typed_at"] = v["at"].clone();
+        data["kind"] = json!(kind);
+        data["typed_at"] = match data[FROM_THREAD]["at"].as_u64() {
+            Some(at) => json!(util::rfc3339(at)),
+            None => v["at"].clone(),
+        };
+        name_younger(&mut data, log.events.iter().chain(add.iter().map(|x| &x.2)));
         add.push((f, kind, data));
+    }
+    for (_, _, data) in &mut add {
+        if let Some(data) = data.as_object_mut() {
+            data.remove("kind");
+        }
     }
     (add, done)
 }

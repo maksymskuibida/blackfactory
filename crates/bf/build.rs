@@ -180,6 +180,11 @@ fn adapter_data(manifest: &Path, out_dir: &Path) {
         "transcript_dir",
         "comment_begin",
         "comment_end",
+        "comment_tag",
+        "comments_tool",
+        "comments_server",
+        "comments_source",
+        "queue_notice",
     ] {
         writeln!(out, "    {k}: {:?},", text_of(k)).unwrap();
     }
@@ -453,6 +458,25 @@ fn harness_data(manifest: &Path, out_dir: &Path) {
         }
     }
 
+    // What earlier releases shipped. The line `versions` is for the reader and the tests.
+    let released_text = read_text(&root.join("released.txt"));
+    let released: Vec<(&str, Vec<&str>)> = released_text
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("versions "))
+        .filter_map(|l| {
+            let mut words = l.split_whitespace();
+            Some((words.next()?, words.collect()))
+        })
+        .collect();
+    for (r, hashes) in &released {
+        let is_hash = |h: &&str| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit());
+        if hashes.is_empty() || !hashes.iter().all(is_hash) {
+            harness_fail(format!(
+                "released.txt: `{r}` has no hash, or one that is none"
+            ));
+        }
+    }
+
     let mut out = String::from("pub static FILES: &[(&str, &str)] = &[\n");
     for (rel, bytes) in &files {
         let hash: String = Sha256::digest(bytes)
@@ -467,10 +491,28 @@ fn harness_data(manifest: &Path, out_dir: &Path) {
         writeln!(out, "    ({rel:?}, &{hashes:?}),").unwrap();
     }
     out.push_str("];\n");
+    out.push_str("pub static RELEASED: &[(&str, &[&str])] = &[\n");
+    for (rel, hashes) in &released {
+        writeln!(out, "    ({rel:?}, &{hashes:?}),").unwrap();
+    }
+    out.push_str("];\n");
     // The agent files whole: the human sets their model and effort, so they are compared without those lines.
     out.push_str("pub static AGENTS: &[(&str, &str)] = &[\n");
     for (rel, bytes) in files.iter().filter(|(r, _)| r.starts_with("agents/")) {
         writeln!(out, "    ({rel:?}, {:?}),", String::from_utf8_lossy(bytes)).unwrap();
+    }
+    out.push_str("];\n");
+    // What a source folder has to hold besides the files, to be the harness of this engine.
+    out.push_str("pub static LISTS: &[(&str, &str)] = &[\n");
+    for name in [
+        "released-settings.json",
+        "released.txt",
+        "retired.txt",
+        "settings.fragment.json",
+    ] {
+        let digest = Sha256::digest(read(&root.join(name)));
+        let hash: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        writeln!(out, "    ({name:?}, {hash:?}),").unwrap();
     }
     out.push_str("];\n");
     writeln!(out, "pub static FRAGMENT: &str = {fragment:?};").unwrap();

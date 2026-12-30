@@ -55,9 +55,11 @@ words/clauses.rs
 words/decide.rs
 words/done.rs
 words/host.rs
+words/meaning.rs
 words/mod.rs
 words/names.rs
 words/refuses.rs
+words/thread.rs
 
 [shell]  # the reader of shell lines; no table, no file
 shell.rs
@@ -178,6 +180,7 @@ state/rulefiles/stands.rs
 state/rulefiles/step.rs
 state/rulefiles/watch.rs
 state/said.rs
+state/said_when.rs
 state/snapshot.rs
 state/way.rs
 state/who.rs
@@ -206,6 +209,7 @@ context/hook_table.rs
 context/open.rs
 context/record.rs
 context/ties.rs
+context/unguarded.rs
 context/used.rs
 events/takein.rs
 guardtable.rs
@@ -224,6 +228,7 @@ turn_spool.rs
 facts/mod.rs
 facts/own_lines.rs
 facts/gather.rs
+flowcmd/kept_page.rs
 facts/numbered.rs
 facts/reasons.rs
 facts/renamed.rs
@@ -291,6 +296,7 @@ spacefiles/edit/stamps.rs
 spacefiles/edit.rs
 spacefiles.rs
 intents.rs
+intents/by_meaning.rs
 spaces.rs
 
 [verify]  # start, run and record a verification; make a receipt
@@ -317,6 +323,7 @@ flowcmd/declined.rs
 flowcmd/decision.rs
 flowcmd/gate.rs
 flowcmd/moved.rs
+flowcmd/built.rs
 flowcmd/in_chat.rs
 flowcmd/listing.rs
 flowcmd/mod.rs
@@ -336,6 +343,7 @@ flowcmd/word/by_line/ranges.rs
 flowcmd/word/sent.rs
 flowcmd/word/press.rs
 flowcmd/word/effect.rs
+flowcmd/word/elsewhere.rs
 flowcmd/word/later.rs
 flowcmd/word/names.rs
 flowcmd/word/refusals.rs
@@ -355,7 +363,9 @@ remote/once.rs
 remote/sessions.rs
 remote/sync.rs
 remote/sync/attach.rs
+remote/sync/begin.rs
 remote/sync/beside.rs
+remote/sync/choose.rs
 remote/sync/commit.rs
 remote/sync/guard.rs
 remote/sync/moved.rs
@@ -472,6 +482,7 @@ oldrun/units.rs
 [hooks]  # answers the harness
 hook/around.rs
 hook/mod.rs
+hook/pressed.rs
 hook/refuse.rs
 hook/turn_end.rs
 hook/unrecorded.rs
@@ -500,6 +511,7 @@ cli/hooks_cmd.rs
 cli/human_turn.rs
 cli/init.rs
 cli/intent.rs
+cli/tie.rs
 cli/job_cmd.rs
 cli/glossary_cmd.rs
 cli/ledger_cmd.rs
@@ -527,6 +539,7 @@ cli/space.rs
 cli/space/edit.rs
 cli/space/show.rs
 cli/status.rs
+cli/sync_answer.rs
 cli/sync_cmd.rs
 cli/table.rs
 cli/verify.rs

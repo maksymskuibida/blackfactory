@@ -142,6 +142,10 @@ a.d-ref .bf-id, .rv-go .bf-id { border-bottom: 0; }
 .d-jd-foot [data-notestale] { color: var(--warn-fg); }
 .d-jd-foot .state { margin-left: auto; }
 
+.d-open { margin: 0; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--accent-tint); max-width: 76ch; }
+div.d-opt { cursor: default; } div.d-opt:hover { background: var(--surface); }
+.d-allread { margin: 0; padding: 18px 20px; font-weight: 600; }
+
 /* the question at the end, with how far the page is read */
 .d-gate { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border-color: var(--accent); }
 .d-gq { margin: 0; font-size: var(--fs-fact); font-weight: 600; line-height: 1.35; max-width: 60ch; text-wrap: balance; }

@@ -23,6 +23,9 @@ const VALUE_FLAGS: &[&str] = &[
     "key",
     "scope",
     "solved",
+    "state-branch",
+    "on-remote",
+    "send",
     "let-go",
     "quote",
     "for",
@@ -74,6 +77,7 @@ const VALUE_FLAGS: &[&str] = &[
     "state",
     "saw",
     "did",
+    "built",
 ];
 
 #[derive(Clone, Debug)]

@@ -80,6 +80,7 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
     let project_id = util::random_hex(8)?;
     // A policy that is there before this machine has a key names the programs of another one.
     let from_elsewhere = crate::store::layout::policy_file(&dir).exists();
+    let mut wrote = serde_json::Map::new();
     if !existed {
         let name = args.flag("name").map(|x| x.to_string()).unwrap_or_else(|| {
             dir.file_name()
@@ -101,7 +102,7 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
                 crate::strings::t("cli.init.workspace_file", &[]),
             )?;
         }
-        write_policy(&dir)?;
+        wrote = write_policy(&dir)?;
     } else {
         // A project from before the state folder gets its id.
         let cfg_path = crate::store::layout::config_file(&dir);
@@ -117,7 +118,7 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
         crate::store::add_lines(&gi, &[".bf/".to_string()])?;
     }
     if empty {
-        return finish_empty(args, &dir, from_elsewhere, &main);
+        return finish_empty(args, &dir, from_elsewhere, &main, wrote);
     }
     let mut p = Project::discover_workspace(&dir)?;
     // A project with no flat first intent, or with one of the old flow, has no log of its own to put right.
@@ -299,24 +300,32 @@ fn branches_here(dir: &Path, prefix: &str) -> R<Vec<String>> {
         .collect())
 }
 
-/// Write the settings and the policy of a new project. A file that is there already stays as it is.
-fn write_policy(dir: &Path) -> R<()> {
+/// Write the settings and the policy of a new project. A file that is there already stays as it is. It gives the names of
+/// the written files, each with the hash of its text.
+fn write_policy(dir: &Path) -> R<serde_json::Map<String, serde_json::Value>> {
+    let mut wrote = serde_json::Map::new();
+    let mut write = |file: &Path, text: &str| -> R<()> {
+        fs::write(file, text)?;
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        wrote.insert(name.into(), json!(util::sha256_hex(text.as_bytes())));
+        Ok(())
+    };
     // The PATH and the git program that checks and git calls will use are captured from this shell.
     let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
     let git = find_in_path("git", &path).unwrap_or_else(|| "/usr/bin/git".into());
     // A policy that is already there (a cloned project) is kept; the human accepts it below.
     if !crate::store::layout::policy_file(dir).exists() {
-        fs::write(
-            crate::store::layout::policy_file(dir),
-            default_policy_text(&path, &git),
+        write(
+            &crate::store::layout::policy_file(dir),
+            &default_policy_text(&path, &git),
         )?;
     }
     // With its title there, a lead that adds the section on the way of building changes no rule.
     let advice = crate::store::layout::advice_file(dir);
     if fs::symlink_metadata(&advice).is_err() {
-        fs::write(advice, crate::strings::t("cli.init.advice_file", &[]))?;
+        write(&advice, &crate::strings::t("cli.init.advice_file", &[]))?;
     }
-    Ok(())
+    Ok(wrote)
 }
 
 /// Note this machine's programs before it gets a key for a project whose policy is there already, and anew where they
@@ -330,8 +339,14 @@ fn note_programs(p: &Project, from_elsewhere: bool) -> R<()> {
 
 /// The end of `bf init` for a new project of the one flow: the state folder with the key, the first line of
 /// the workspace's log and the guard table. No intent is made. `main` has the line about
-/// the main branch.
-fn finish_empty(args: &Args, dir: &Path, from_elsewhere: bool, main: &MainBranch) -> R<()> {
+/// the main branch, and `wrote` the policy files that this command wrote.
+fn finish_empty(
+    args: &Args,
+    dir: &Path,
+    from_elsewhere: bool,
+    main: &MainBranch,
+    wrote: serde_json::Map<String, serde_json::Value>,
+) -> R<()> {
     let mut p = Project::discover_workspace(dir)?;
     note_programs(&p, from_elsewhere)?;
     p.ensure_state()?;
@@ -341,7 +356,8 @@ fn finish_empty(args: &Args, dir: &Path, from_elsewhere: bool, main: &MainBranch
         events::Place::Workspace,
         vec![(
             "project.init".to_string(),
-            json!({"project": p.config.project, (events::hooklog::NOTHING_TO_CARRY): true}),
+            json!({"project": p.config.project, (events::hooklog::NOTHING_TO_CARRY): true,
+                (crate::store::accepted::INIT_WROTE): wrote}),
         )],
     )?;
     p.write_guard()?;

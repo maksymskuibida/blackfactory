@@ -16,7 +16,7 @@ const DESIGN: &str = "# Design\n\n## Requirements\n\n- N-1 | promise | The page 
 const PASS: &str = "- N-1 | pass | It loads.\n  steps: Opened it.\n";
 
 /// A stand-in for the release binary: it says that it is no test build, and is the engine for everything else.
-fn release_like(dir: &Path) -> PathBuf {
+pub fn release_like(dir: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let file = dir.join("bf");
     let script = format!(
@@ -51,7 +51,7 @@ fn install(fx: &Fx) -> String {
 }
 
 /// A project with an approved design and a passing verification.
-fn ready() -> Fx {
+pub fn ready() -> Fx {
     let fx = Fx::light_intent();
     let p = fx.project();
     records(&p, DESIGN);

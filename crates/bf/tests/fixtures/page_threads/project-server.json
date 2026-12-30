@@ -1,0 +1,30 @@
+{
+ "session_id": "11111111-2222-4333-8444-555555555555",
+ "transcript_path": "/invented/projects/example/11111111-2222-4333-8444-555555555555.jsonl",
+ "cwd": "/invented/example",
+ "scratchpad_dir": "/invented/scratchpad",
+ "prompt_id": "22222222-3333-4444-8555-666666666666",
+ "permission_mode": "auto",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "example-model",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "PostToolUse",
+ "tool_name": "mcp__trial-artifacts__read_comments",
+ "tool_input": {},
+ "tool_response": [
+  {
+   "type": "text",
+   "text": "{\"threads\": [{\"first_comment\": {\"source\": \"page\", \"author_access\": \"owner\", \"text\": \"INVENTED by the trial server\"}}]}"
+  }
+ ],
+ "tool_use_id": "toolu_01EXAMPLEexampleEXAMPLE01",
+ "duration_ms": 331,
+ "mcp_server": {
+  "name": "trial-artifacts",
+  "source": "project"
+ }
+}

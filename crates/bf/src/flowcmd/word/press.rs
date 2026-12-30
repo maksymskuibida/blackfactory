@@ -8,18 +8,20 @@ use super::names::Names;
 use super::sent::no_beside;
 use super::whole::is_gate_alone;
 use super::WordIn;
-use crate::flowcmd::events::GATE_OPENED;
+use crate::flowcmd::events::{GATE_OPENED, PAGE_HASH, PAGE_PUBLISHED};
+use crate::flowcmd::kept_page;
 use crate::policy::HumanPol;
 use crate::refusal::{from_key, Fail, R};
 use crate::state::fold::Turn;
 use crate::statecache::Cx;
 use crate::strings::t;
 use crate::util;
-use crate::words::done::{contents_in, Sent};
+use crate::words::done::{contents_in, said_parts, Sent};
+use crate::words::thread::FROM_THREAD;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
-/// The field of the line of an opening and of the data of its page that holds the two sentences.
+/// The field that holds the two sentences: in the line of an opening, in that of the link of an article and in the data of a page.
 pub const PRESS: &str = "press";
 
 /// What the page of a gate sends, and what it says before it does. `content` is the start of the hash of the page data with this
@@ -68,35 +70,123 @@ pub fn for_log(press: &Value) -> Value {
 pub(super) struct Press {
     pub(super) gate: String,
     pub(super) approves: bool,
-    /// The page is the one of the opening that is the newest now.
+    /// The page is the one of the opening that is the newest now, or the article that is linked for it.
     pub(super) is_open: bool,
+    /// The sentence, as the log holds it.
+    said: String,
 }
 
-/// The press with this sentence. None when this log knows no page that sends it.
-fn press_of(message: &str, lines: &[Value]) -> Option<Press> {
+/// The two sentences that the buttons on an article send. They name the page too, by `id`: the start of the hash of the file with
+/// zeros in the place of that name. So an article that was edited and built again sends others. None when the file does not hold
+/// both, or has another hash.
+pub fn of_article(lines: &[Value], gate: &str, id: &str, html: &str) -> Option<Value> {
+    let is_opening = |l: &&Value| l["kind"] == GATE_OPENED && l["gate"] == gate;
+    let opened = &lines.iter().rev().find(is_opening)?[PRESS];
+    let sentence = |what: &str, page: &str| {
+        let (of, content) = said_parts(&format!("flowcmd.press.{what}"), opened[what].as_str()?)?;
+        let of = t("flowcmd.press.article", &[("gate", of), ("page", page)]);
+        let of = [("gate", of.as_str()), ("content", content)];
+        Some(t(&format!("flowcmd.press.{what}"), &of))
+    };
+    let mut blank = html.to_string();
+    let mut press = json!({});
+    for what in ["approve", "reject"] {
+        let said = sentence(what, id)?;
+        if blank.matches(&said).count() != 1 {
+            return None;
+        }
+        blank = blank.replace(&said, &sentence(what, NO_PAGE)?);
+        press[what] = json!(said);
+    }
+    (util::sha256_hex(blank.as_bytes())[..8] == *id).then_some(press)
+}
+
+/// What stands for the name of the page while its hash is taken.
+const NO_PAGE: &str = "00000000";
+
+/// The name of the gate that a line with the sentences of buttons is about: an opening, or the link of an article.
+fn gate_of(l: &Value) -> Option<&str> {
+    match l["kind"].as_str()? {
+        GATE_OPENED => l["gate"].as_str(),
+        PAGE_PUBLISHED => l["name"].as_str()?.strip_prefix("gate-"),
+        _ => None,
+    }
+}
+
+/// The press with this sentence, as it stood when the message at `turn` came. None when this log knows no page that sends it.
+fn press_of(message: &str, lines: &[Value], turn: u64) -> Option<Press> {
     let said = message.trim().lines().next().unwrap_or("").trim_end();
-    let is_opening = |l: &&Value| l["kind"] == GATE_OPENED;
     let of = |l: &Value, what: &str| l[PRESS][what].as_str() == Some(said);
-    let mut openings = lines.iter().rev().filter(is_opening);
-    let line = openings.find(|l| of(l, "approve") || of(l, "reject"))?;
-    let gate = line["gate"].as_str()?;
-    let mut later = lines.iter().rev().filter(is_opening);
-    let newest = later.find(|l| l["gate"] == gate)?;
+    let sends = |l: &Value| gate_of(l).is_some() && (of(l, "approve") || of(l, "reject"));
+    let at = lines.iter().rposition(sends)?;
+    let gate = gate_of(&lines[at])?;
+    let is_of_gate = |kind: &str| {
+        let is_it = |l: &Value| l["kind"] == kind && gate_of(l) == Some(gate);
+        lines.iter().rposition(is_it)
+    };
+    let newest = is_of_gate(GATE_OPENED)?;
+    let is_open = match lines[at]["kind"] == GATE_OPENED {
+        true => newest == at,
+        // An article counts when it was the page that is linked as the press came, and is now. In between it can be linked again.
+        false => {
+            let is_link = |l: &&Value| l["kind"] == PAGE_PUBLISHED && gate_of(l) == Some(gate);
+            let mut links = lines[newest..].iter().rev().filter(is_link);
+            let now = links.clone().next();
+            // A press that was read later than it was made names the links that came in between. One that a sync moved names an
+            // article all the same, wherever its link came from.
+            let message = lines.iter().rfind(|l| l["seq"].as_u64() == Some(turn));
+            let is_read_late = message.is_some_and(|l| l[FROM_THREAD].is_object());
+            let is_known = kept_page::known_at(lines, turn);
+            let is_before = |l: &Value| l["seq"].as_u64().is_some_and(|seq| seq < turn);
+            let then = links.find(|l| is_before(l) && (!is_read_late || is_known(l)));
+            now.is_some_and(sends) && then.is_some_and(sends)
+        }
+    };
     Some(Press {
         gate: gate.to_string(),
-        approves: of(line, "approve"),
-        is_open: newest["seq"] == line["seq"],
+        approves: of(&lines[at], "approve"),
+        is_open,
+        said: said.to_string(),
     })
+}
+
+/// The hash of the article that was the page of this gate when the yes came. A press names its article itself. None when the page
+/// was the gate's own or the chat, and for a press on the gate's own page.
+pub(super) fn article_of(m: &Message, gate: &str, lines: &[Value]) -> Option<String> {
+    let is_link = |l: &&Value| l["kind"] == PAGE_PUBLISHED && gate_of(l) == Some(gate);
+    let is_known = kept_page::known_at(lines, m.turn);
+    let mut known = lines.iter().rev().filter(|l| is_known(l));
+    let link = match m.is_press {
+        true => kept_page::pressed(lines, gate, &m.text)?,
+        false => known.find(is_link)?,
+    };
+    let hash = link[PAGE_HASH].as_str().filter(|h| !h.is_empty());
+    hash.map(String::from)
 }
 
 /// The press that the message of a command is.
 pub(super) fn press_in(m: &Message, lines: &[Value]) -> Option<Press> {
-    press_of(&m.text, lines).filter(|_| m.is_press)
+    press_of(&m.text, lines, m.turn).filter(|_| m.is_press)
 }
 
 /// The press that a message of the log is.
 pub(super) fn known_press(x: &Turn, lines: &[Value]) -> Option<Press> {
-    press_of(&x.text, lines).filter(|_| x.is_press())
+    press_of(&x.text, lines, x.seq).filter(|_| x.is_press())
+}
+
+/// Whether the human pressed Approve on the open page after this Reject, whichever way both came. Then the no is not
+/// their last word, whichever was read first, and to record it would stand against the yes.
+pub(super) fn has_younger_yes(cx: &mut Cx, no: &Message, gate: &str, lines: &[Value]) -> R<bool> {
+    let turns = &cx.state()?.turns;
+    let Some(no) = turns.iter().find(|x| x.seq == no.turn) else {
+        return Ok(false);
+    };
+    let is_yes = |x: &Turn| {
+        let press = known_press(x, lines);
+        press.is_some_and(|press| press.approves && press.is_open && press.gate == gate)
+    };
+    let mut threads = turns.iter().filter(|x| x.is_from_page() && !x.used);
+    Ok(no.is_from_page() && threads.any(|x| x.said_at > no.said_at && is_yes(x)))
 }
 
 /// Hold the message that the command takes against the page of the gate that is open now. A press on another page is refused, and
@@ -161,19 +251,37 @@ pub(super) fn said_of_page(cx: &mut Cx, w: &WordIn, lines: &[Value]) -> R<Option
     Ok(other.map(|_| from_key("flowcmd.press.other_page", &[("name", gate)])))
 }
 
+/// The gate that a sentence of a button names, as this log knows it.
+pub fn gate_named(message: &str, lines: &[Value]) -> Option<String> {
+    press_of(message, lines, u64::MAX).map(|press| press.gate)
+}
+
+/// Whether a sentence of a button is about a page that is open now in the intent of this log.
+pub fn is_of_an_open_page(message: &str, lines: &[Value]) -> bool {
+    press_of(message, lines, u64::MAX).is_some_and(|press| press.is_open)
+}
+
+/// What the session is told of a press that it took from the thread of a page. `turn` is the place of its line.
+pub fn taken_text(message: &str, lines: &[Value], turn: u64) -> String {
+    match press_of(message, lines, turn).filter(|press| press.is_open) {
+        Some(press) => {
+            let of = [("words", press.said.as_str()), ("name", &press.gate)];
+            t("flowcmd.press.taken", &of)
+        }
+        None => t("flowcmd.press.came_from_elsewhere", &[]),
+    }
+}
+
 /// What the session is told when a press comes. A command is shown only for a sentence that the log holds, and in the words of the
 /// log: a comment can hold anything, and its text never goes into a command.
 pub fn came_text(sent: &Sent, lines: &[Value]) -> Option<String> {
     if !sent.is_press {
         return None;
     }
-    let known = press_of(&sent.answers, lines).filter(|x| x.is_open);
+    let known = press_of(&sent.answers, lines, u64::MAX).filter(|x| x.is_open);
     let Some(press) = known else {
         return Some(t("flowcmd.press.came_from_elsewhere", &[]));
     };
-    let is_it = |l: &&Value| l["kind"] == GATE_OPENED && l["gate"] == press.gate.as_str();
-    let what = if press.approves { "approve" } else { "reject" };
-    let words = lines.iter().rev().find(is_it)?[PRESS][what].as_str()?;
-    let of = [("words", words), ("name", &press.gate)];
+    let of = [("words", press.said.as_str()), ("name", &press.gate)];
     Some(t("flowcmd.press.came", &of))
 }

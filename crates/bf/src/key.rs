@@ -104,6 +104,16 @@ pub fn read(state_dir: &Path, root: &Path) -> Option<String> {
     find(state_dir, root).text()
 }
 
+/// The state folder of this project that holds its key, when the one in use does not: the folder was named for one command
+/// only, and what the human said lies in the other.
+pub fn elsewhere(p: &crate::store::Project) -> Option<PathBuf> {
+    let here = p.state_dir();
+    layout::usual_state_bases()
+        .into_iter()
+        .map(|base| base.join(&p.config.project_id))
+        .find(|dir| *dir != here && !p.config.project_id.is_empty() && file_is_there(dir))
+}
+
 /// The answers of this process: every command asks for the key many times.
 static ASKED: Mutex<Option<Answers>> = Mutex::new(None);
 /// By project and by the hash of the key asked about: what `confirmed` found.

@@ -28,6 +28,17 @@ pub fn page_set(p: &Project, name: &str, url: &str) -> R<Value> {
 /// The same for a command that has its context.
 pub fn page_set_cx(cx: &mut Cx, name: &str, url: &str) -> R<Value> {
     crate::state::fold::require_sound(cx.state_now()?)?;
+    refuse_bad_link(name, url)?;
+    crate::context::record::append(
+        cx.project(),
+        "page.published",
+        json!({"name": name, "url": url}),
+    )?;
+    Ok(json!({"name": name, "url": url}))
+}
+
+/// Refuse a name that cannot be that of a page, and a link that is no address of one.
+pub(crate) fn refuse_bad_link(name: &str, url: &str) -> R<()> {
     if name.is_empty()
         || !name
             .chars()
@@ -49,10 +60,5 @@ pub fn page_set_cx(cx: &mut Cx, name: &str, url: &str) -> R<Value> {
             strings::t("sweep_core.run_status.page_set.4", &[]),
         ));
     }
-    crate::context::record::append(
-        cx.project(),
-        "page.published",
-        json!({"name": name, "url": url}),
-    )?;
-    Ok(json!({"name": name, "url": url}))
+    Ok(())
 }

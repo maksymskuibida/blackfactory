@@ -3,6 +3,7 @@
 use crate::context::caller::origin::{expand_home, is_peer_mark, note_folder, origin_in, Origin};
 use crate::events::{self};
 use crate::refusal::R;
+use crate::state::said_when::count_before;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings;
@@ -12,6 +13,7 @@ pub use crate::words::host::{
     machine_tag, payload_session, picked_answers, question_of, recorded_text_is_host,
     text_of_another_session, typed_words,
 };
+use crate::words::thread::{Press, FROM_THREAD};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -192,6 +194,35 @@ pub fn picked_answer_spooled(cx: &Cx, payload: &Value, unplaced: bool) -> R<bool
     Ok(true)
 }
 
+/// Why no press can be taken from what this payload holds: the place it comes from, or a policy that asks for a match with the
+/// transcript, which has no line of the human for a press.
+pub fn takes_no_press(p: &Project, payload: &Value) -> bool {
+    p.policy.human.transcript_match == "strict"
+        || refuse_place(payload, &p.root.to_string_lossy(), &p.policy.human).is_err()
+}
+
+/// Record a press that a session read in the thread of a page, in the spool like a typed message, with the id of the comment
+/// and its own time. What Done sent lies whole beside its answers, so it approves no gate.
+pub fn press_spooled(cx: &Cx, payload: &Value, press: &Press, artifact: &str) -> R<()> {
+    let Some(sent) = press.sent() else {
+        return Ok(());
+    };
+    let session = payload_session(payload);
+    let mut fields = turn_fields(cx, session, &sent.answers, payload, "absent");
+    let of = press.for_log(artifact, crate::util::now_secs());
+    // What the human knew when they pressed is what the logs held then.
+    let at = of["at"].as_u64().unwrap_or(0);
+    fields["count"] = json!(count_before(&cx.workspace_log()?.events, at));
+    // The id of the prompt is that of the turn in which the thread was read.
+    fields["prompt_id"] = json!("");
+    if !sent.is_press {
+        fields[SENT_WITH_DONE] = json!(press.text);
+    }
+    fields[FROM_THREAD] = of;
+    crate::turn_spool::put(cx.project(), "human.turn", fields, false)?;
+    Ok(())
+}
+
 /// What the transcript says about this prompt, for information: `absent` when the payload names no
 /// transcript, or the file does not exist or is not under the harness's transcript root; `unparsed`
 /// when no human message could be read in it; `match` when the last human message is the prompt;
@@ -297,6 +328,7 @@ fn turn_fields(cx: &Cx, session: &str, text: &str, payload: &Value, transcript: 
         crate::session::files::read(p, session).ok().flatten()
     };
     let conductor = file.as_ref().is_some_and(|f| f.conductor);
+    let by_meaning = file.as_ref().is_some_and(|f| f.by_meaning);
     let has_intent = !p.intent().is_empty();
     // The log the message goes to is the log of the intent in hand: the message is of that intent.
     let (space, intent) = if has_intent {
@@ -310,7 +342,7 @@ fn turn_fields(cx: &Cx, session: &str, text: &str, payload: &Value, transcript: 
     // The notice is given with every message recorded in the workspace log with no intent.
     let notice = !has_intent;
     let after_notice = earlier_notice(cx, session, has_intent);
-    json!({
+    let mut fields = json!({
         "text": text,
         "session": session,
         "cwd": payload.get("cwd").and_then(|v| v.as_str()).unwrap_or(""),
@@ -322,7 +354,11 @@ fn turn_fields(cx: &Cx, session: &str, text: &str, payload: &Value, transcript: 
         "notice": notice,
         "after_notice": after_notice,
         "conductor": conductor,
-    })
+    });
+    if by_meaning && has_intent {
+        fields[crate::state::fold::BY_MEANING] = json!(true);
+    }
+    fields
 }
 
 /// The count of the workspace log as the message will find it: the events it holds and the messages

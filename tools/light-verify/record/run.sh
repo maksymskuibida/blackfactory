@@ -34,6 +34,13 @@ part() { # NAME COMMAND...
 part journeys "$HERE/journeys/run-all.sh"
 part noes "$HERE/nos/run-all.sh"
 part page "$HERE/record/page.sh"
+part article "$HERE/record/article.sh"
+part unread "$HERE/record/unread.sh"
+part compare "$HERE/record/compare.sh"
+part answers "$HERE/record/answers.sh"
+part example "$HERE/record/example.sh"
+part lines "$HERE/record/lines.sh"
+part press "$HERE/record/press.sh"
 part old-hooks "$HERE/harness/old-hooks-check.sh"
 part coverage-tool python3 -I "$HERE/rehearsal/selftest.py"
 P=$(find "$DIR/journeys" -maxdepth 1 -name 'j1-new-intent.*' -type d | head -1)

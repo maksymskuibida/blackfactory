@@ -86,7 +86,7 @@ impl Telling {
     }
 }
 
-fn lengths(p: &Project) -> BTreeMap<String, u64> {
+pub(super) fn lengths(p: &Project) -> BTreeMap<String, u64> {
     let count = |p: &Project, place| read_head_at(p, place).map_or(0, |h| h.count);
     let mut out = BTreeMap::from([("workspace".to_string(), count(p, Place::Workspace))]);
     for (space, intent) in crate::store::layout::intents_of(&p.root) {

@@ -385,6 +385,8 @@ pub static ROWS: &[Row] = &[
         .needs_no_intent()
         .goes_on_beside_an_old_run(),
     row("intent", &["", "list", "show"]),
+    // Only the main session ties itself on words that do not name the intent. Any other caller names it.
+    row("intent", &["use"]).sealed().pass(PassKind::Tool),
     row("intent", &[]).sealed(),
     row("space", &["", "list", "show"]),
     // Only `bf space edit accept` needs its caller.

@@ -1594,6 +1594,299 @@ fn a_flag_line_after_the_join_for_a_moved_message_moves_nothing() {
     assert!(bf::state::fold::replay(&p).unwrap().absent.on);
 }
 
+/// The article that this machine builds with this sentence and records. Gives its manifest.
+fn article(m: &Machine, sentence: &str) -> String {
+    let (page, out) = (m.state.join("article.html"), m.state.join("out"));
+    let html = format!(
+        "<title>Fast</title><h1>Fast</h1><p data-point=\"speed\" data-promise=\"N-1\">{sentence}</p><div data-kit=\"everything\"></div>"
+    );
+    fs::write(&page, html).unwrap();
+    let data = m.project().layout.intent_git().join("data/gate-plan.json");
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page/article.py");
+    let mut run = std::process::Command::new("python3");
+    run.arg("-I").arg(tool).args([&page, &data]).args(["--name", "fast", "--out"]).arg(&out);
+    let o = run.output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let built = out.join("fast");
+    m.must(&["page", "set", "gate-plan", "https://example.com/x", "--built", built.to_str().unwrap()]);
+    fs::read_to_string(built.join("manifest.json")).unwrap()
+}
+
+/// An article that another machine recorded after the human had spoken is not the one of their yes, though a sync puts it before.
+#[test]
+fn a_yes_keeps_no_article_that_came_from_elsewhere_after_it() {
+    let quote = "I approve the plan";
+    // The first article is known where the yes is typed, or none is.
+    for knows_one in [true, false] {
+        let n = net();
+        let a = n.first();
+        a.gate("plan", "design");
+        let first = knows_one.then(|| article(&a, "You do not wait."));
+        a.sync();
+        let b = n.machine("b");
+        b.human("Yes, I approve the plan.");
+        let second = article(&a, "Nobody waits.");
+        a.sync();
+        b.sync();
+        let o = b.must(&["gate", "approve", "plan", "--quote", quote]);
+        let word = find(&b.lines(), "word.recorded", "approve_gate").clone();
+        let kept = fs::read_to_string(b.project().layout.intent_git().join("data/approved-gate-plan.json"));
+        assert!(kept.is_err(), "{kept:?}");
+        // The files of the other machine hold the second article alone, so the first one is lost, and that is said.
+        assert_eq!(o.all().contains("could not be kept"), knows_one, "{}", o.all());
+        assert_eq!(word.get("manifest"), knows_one.then(|| json!("")).as_ref());
+        // Nor does the word name the page of the second.
+        let page = |text: &str| serde_json::from_str::<Value>(text).unwrap()["page_hash"].clone();
+        assert_ne!(word["page_hash"], page(&second));
+        if let Some(first) = &first {
+            assert_eq!(word["page_hash"], page(first));
+        }
+        b.must(&["gate", "open", "plan", "--kind", "design"]);
+        let data: Value = serde_json::from_str(&b.page_of("plan")).unwrap();
+        let why = if knows_one { "lost" } else { "no_article" };
+        assert_eq!(data["approved_page"], json!({"none": why}));
+        b.sync();
+        b.verifies();
+    }
+}
+
+/// A press names its article, so that one is kept also when its link comes from the other machine after the press.
+#[test]
+fn a_press_keeps_its_article_when_the_link_came_from_elsewhere_after_it() {
+    for pressed in [true, false] {
+        let n = net();
+        let a = n.first();
+        a.gate("plan", "design");
+        a.sync();
+        let b = n.machine("b");
+        let manifest = article(&a, "You do not wait.</p><div data-kit=\"gate\"></div><p>");
+        let sentence = match pressed {
+            true => find(&a.lines(), "page.published", "shows")["press"]["approve"].as_str().unwrap().to_string(),
+            // The buttons of the gate's own page name no article, so the rule for words holds.
+            false => serde_json::from_str::<Value>(&b.page_of("plan")).unwrap()["press"]["approve"].as_str().unwrap().to_string(),
+        };
+        b.human(&crate::checked_article::framed(&sentence));
+        a.sync();
+        b.sync();
+        let o = b.must(&["gate", "approve", "plan", "--quote", &sentence]);
+        assert!(b.standing().design_approved && !o.all().contains("could not be kept"), "{}", o.all());
+        let kept = fs::read_to_string(b.project().layout.intent_git().join("data/approved-gate-plan.json"));
+        assert_eq!(kept.ok(), pressed.then(|| manifest.clone()));
+        let word = find(&b.lines(), "word.recorded", "approve_gate").clone();
+        let page = serde_json::from_str::<Value>(&manifest).unwrap()["page_hash"].clone();
+        assert_eq!(word.get("page_hash"), pressed.then_some(&page));
+        b.must(&["gate", "open", "plan", "--kind", "design"]);
+        let data: Value = serde_json::from_str(&b.page_of("plan")).unwrap();
+        assert_eq!(data["approved_page"]["file"].is_string(), pressed, "{}", data["approved_page"]);
+        b.sync();
+        b.verifies();
+    }
+}
+
+/// A no that the human pressed later takes the yes back, on whichever machine each was read, and in whatever order they sync.
+#[test]
+fn a_younger_reject_that_another_machine_read_takes_the_yes_back() {
+    use crate::press_from_thread::{at, comment, link, thread, ARTIFACT};
+    let clock = |m: &mut Machine, time: &str| m.second = Some(at(time).to_string());
+    for b_first in [false, true] {
+        for (is_pressed, no_at, is_beside, counts) in [
+            (true, "18:00", false, false),
+            (false, "18:00", false, false),
+            (true, "17:00", false, true),
+            // The app hands the Reject over as a message, with a line beside it.
+            (false, "18:00", true, false),
+        ] {
+            let about = format!("{b_first} {is_pressed} {no_at} {is_beside}");
+            let n = net();
+            let mut a = n.first();
+            clock(&mut a, "10:00");
+            a.must(&["gate", "open", "plan", "--kind", "design"]);
+            clock(&mut a, "11:00");
+            a.must(&["page", "set", "gate-plan", &link(ARTIFACT)]);
+            let press: Value = serde_json::from_str(&a.page_of("plan")).unwrap();
+            let of = |what: &str| press["press"][what].as_str().unwrap().to_string();
+            clock(&mut a, "12:00");
+            a.human("Thanks!");
+            a.sync();
+            let mut b = n.machine("b");
+            clock(&mut b, "13:00");
+            b.human("Hello.");
+            let reads = |m: &Machine, press: Value| {
+                let o = m.run(&["hook", "post-tool"], &thread(&m.root, m.session, &[press]).to_string());
+                assert!(o.stdout.contains("was taken from this thread"), "{about}: {}", o.all());
+            };
+            let yes = match is_pressed {
+                true => {
+                    clock(&mut a, "19:00");
+                    reads(&a, comment(1, "17:21", &of("approve")));
+                    of("approve")
+                }
+                false => {
+                    clock(&mut a, "17:21");
+                    a.human("Yes, build it.");
+                    "Yes, build it.".to_string()
+                }
+            };
+            if is_beside {
+                clock(&mut b, "18:01");
+                let message = crate::checked_article::framed(&of("reject"));
+                let message = message.replace("2026-01-12T12:00:00Z", &format!("2026-12-28T09:{no_at}Z"));
+                b.human(&format!("{message}\nThanks for the page."));
+            } else {
+                clock(&mut b, "19:30");
+                reads(&b, comment(2, no_at, &of("reject")));
+            }
+            clock(&mut a, "20:00");
+            clock(&mut b, "20:00");
+            if b_first {
+                b.sync();
+                a.sync();
+            } else {
+                a.sync();
+                b.sync();
+                a.sync();
+            }
+            let o = a.bf(&["word", "--quote", &yes, "--gate", "plan"]);
+            assert_eq!(o.code == 0, counts, "{about}: {}", o.all());
+            assert!(!o.all().contains("who runs the engine"), "{about}: {}", o.all());
+            assert_eq!(a.standing().design_approved, counts, "{about}");
+            a.verifies();
+        }
+    }
+}
+
+/// Two machines read one Approve. It is one word, and it counts whichever of the two recorded it and whoever syncs first.
+#[test]
+fn an_approve_that_both_machines_read_counts_on_both() {
+    use crate::press_from_thread::{at, comment, link, thread, ARTIFACT};
+    let clock = |m: &mut Machine, time: &str| m.second = Some(at(time).to_string());
+    for a_first in [true, false] {
+        for a_records in [true, false] {
+            let about = format!("{a_first} {a_records}");
+            let n = net();
+            let mut a = n.first();
+            clock(&mut a, "10:00");
+            a.must(&["gate", "open", "plan", "--kind", "design"]);
+            clock(&mut a, "11:00");
+            a.must(&["page", "set", "gate-plan", &link(ARTIFACT)]);
+            let press: Value = serde_json::from_str(&a.page_of("plan")).unwrap();
+            let yes = press["press"]["approve"].as_str().unwrap().to_string();
+            clock(&mut a, "12:00");
+            a.human("Thanks!");
+            a.sync();
+            let mut b = n.machine("b");
+            clock(&mut b, "13:00");
+            b.human("Hello.");
+            for m in [&mut a, &mut b] {
+                clock(m, "18:00");
+                let o = m.run(&["hook", "post-tool"], &thread(&m.root, m.session, &[comment(1, "17:21", &yes)]).to_string());
+                assert!(o.stdout.contains("was taken from this thread"), "{about}: {}", o.all());
+                clock(m, "19:00");
+            }
+            let word = ["word", "--quote", &yes, "--gate", "plan"];
+            if a_records { &a } else { &b }.must(&word);
+            let order: [&Machine; 3] = if a_first { [&a, &b, &a] } else { [&b, &a, &b] };
+            for m in order {
+                m.sync();
+            }
+            for m in [&a, &b] {
+                assert!(m.standing().design_approved, "{about}");
+                assert_eq!(m.bf(&word).code, 2, "{about}: one press is one word");
+                m.verifies();
+            }
+        }
+    }
+}
+
+/// The first link of a gate takes an older press, but not when a sync moved the link: then nothing says that it was the first.
+#[test]
+fn a_link_that_a_sync_moved_takes_no_older_press() {
+    use crate::press_from_thread::{at, comment, link, thread, ARTIFACT};
+    let clock = |m: &mut Machine, time: &str| m.second = Some(at(time).to_string());
+    for is_moved in [false, true] {
+        let n = net();
+        let mut a = n.first();
+        clock(&mut a, "10:00");
+        a.must(&["gate", "open", "plan", "--kind", "design"]);
+        a.sync();
+        let mut b = n.machine("b");
+        clock(&mut b, "11:00");
+        if is_moved {
+            b.human("Hello.");
+            b.sync();
+        }
+        clock(&mut a, "13:00");
+        a.must(&["page", "set", "gate-plan", &link(ARTIFACT)]);
+        a.sync();
+        assert_eq!(find(&a.lines(), "page.published", "gate-plan")["put_before"].is_array(), is_moved);
+        a.human("Thanks!");
+        let press: Value = serde_json::from_str(&a.page_of("plan")).unwrap();
+        let yes = press["press"]["approve"].as_str().unwrap().to_string();
+        clock(&mut a, "14:00");
+        a.run(&["hook", "post-tool"], &thread(&a.root, a.session, &[comment(1, "12:00", &yes)]).to_string());
+        let o = a.bf(&["word", "--quote", &yes, "--gate", "plan"]);
+        assert_eq!(o.code == 0, !is_moved, "{is_moved}: {}", o.all());
+        a.verifies();
+    }
+}
+
+/// An answer from a page and a setting on another machine: the younger of the two stays, whatever the sync puts first.
+#[test]
+fn an_answer_from_a_page_and_a_setting_from_elsewhere_go_by_their_times() {
+    use crate::press_from_thread::{at, comment, link, thread, ARTIFACT};
+    let clock = |m: &mut Machine, time: &str| m.second = Some(at(time).to_string());
+    for (setting, stays) in [("17:00", true), ("18:00", false)] {
+        let n = net();
+        let mut a = n.first();
+        clock(&mut a, "11:00");
+        a.must(&["page", "set", "questions", &link(ARTIFACT)]);
+        a.sync();
+        let mut b = n.machine("b");
+        clock(&mut b, "13:00");
+        b.human("Hello.");
+        clock(&mut a, "16:00");
+        a.human("I am away.");
+        a.must(&["word", "--quote", "I am away.", "--absent"]);
+        clock(&mut a, setting);
+        a.human("I'm here");
+        a.must(&["judge", "mode", "strict"]);
+        clock(&mut b, "19:00");
+        let sent = "Questions answered. Picks:\n1: typed: I am away, go on\n2: typed: The judge may be less strict";
+        b.run(&["hook", "post-tool"], &thread(&b.root, b.session, &[comment(1, "17:21", sent)]).to_string());
+        b.must(&["word", "--quote", "I am away, go on", "--absent"]);
+        clock(&mut a, "20:00");
+        clock(&mut b, "20:00");
+        a.sync();
+        b.sync();
+        a.sync();
+        for m in [&a, &b] {
+            assert_eq!(m.must(&["absent", "status", "--json"]).json()["on"] == true, stays, "{setting}");
+            m.verifies();
+        }
+    }
+}
+
+/// The machine that records the second article has the message already, so it keeps the first one for it.
+#[test]
+fn an_article_that_a_message_from_elsewhere_waits_on_is_kept() {
+    let n = net();
+    let a = n.first();
+    a.gate("plan", "design");
+    let first = article(&a, "You do not wait.");
+    a.sync();
+    let b = n.machine("b");
+    b.human("Yes, I approve the plan.");
+    b.sync();
+    a.sync();
+    article(&a, "Nobody waits.");
+    a.sync();
+    b.sync();
+    let o = b.must(&["gate", "approve", "plan", "--quote", "I approve the plan"]);
+    assert!(!o.all().contains("could not be kept"), "{}", o.all());
+    let kept = fs::read_to_string(b.project().layout.intent_git().join("data/approved-gate-plan.json"));
+    assert_eq!(kept.unwrap(), first);
+}
+
 #[test]
 fn a_page_that_both_machines_linked_is_approved_by_whoever_saw_it() {
     let n = net();
@@ -2018,6 +2311,7 @@ fn a_bad_seal_in_a_commit_has_a_way_back_before_the_first_push_too() {
     let empty = n.tmp.path().join("empty.git");
     git(n.tmp.path(), &["init", "--bare", "-q", "-b", "main", "empty.git"]);
     git(&a.root, &["remote", "set-url", "origin", empty.to_str().unwrap()]);
+    n.fx.may_go_to(empty.to_str().unwrap());
     git(&a.root, &["update-ref", "-d", "refs/remotes/origin/main"]);
     let good = committed_with_a_bad_seal(&a, "a second word");
     fs::write(a.log_file(), &good).unwrap();
@@ -2068,6 +2362,7 @@ fn a_bad_seal_in_the_very_first_commit_has_a_way_back() {
     let empty = n.tmp.path().join("empty.git");
     git(n.tmp.path(), &["init", "--bare", "-q", "-b", "main", "empty.git"]);
     git(&a.root, &["remote", "set-url", "origin", empty.to_str().unwrap()]);
+    n.fx.may_go_to(empty.to_str().unwrap());
     git(&a.root, &["update-ref", "-d", "refs/remotes/origin/main"]);
     git(&a.root, &["update-ref", "-d", "HEAD"]);
     git(&a.root, &["add", "-A"]);

@@ -105,6 +105,7 @@ pub fn ident_of(args: &Args) -> Option<String> {
         ("hooks", "remove") | ("duty" | "job", _) | ("cleanup", "done" | "stays") => {
             vec![at(2), if sub == "prove" { flag("file") } else { "" }]
         }
+        ("intent", "use") => vec![at(2)],
         ("rule", "propose") => vec![flag("level"), at(2)],
         _ => Vec::new(),
     };

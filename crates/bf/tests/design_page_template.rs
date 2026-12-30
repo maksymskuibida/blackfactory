@@ -191,13 +191,13 @@ fn the_marks_a_reader_left_read_back_by_item() {
 }
 
 #[test]
-fn the_shipped_files_are_the_template_and_two_scripts_and_nothing_else() {
+fn the_shipped_files_are_the_template_and_the_scripts_and_nothing_else() {
     let mut names: Vec<String> = fs::read_dir(repo(PAGE))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
         .collect();
     names.sort();
-    assert_eq!(names, ["build.py", "ids.py", "marks.py", "template"]);
+    assert_eq!(names, ["article.py", "build.py", "ids.py", "marks.py", "template"]);
     let mut parts: Vec<String> = fs::read_dir(repo(&format!("{PAGE}/template")))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
@@ -206,8 +206,14 @@ fn the_shipped_files_are_the_template_and_two_scripts_and_nothing_else() {
     assert_eq!(
         parts,
         [
+            "answers.js",
             "blocks.css",
             "blocks.js",
+            "example.js",
+            "gate.js",
+            "kit.css",
+            "kit.js",
+            "kit.json",
             "page.css",
             "page.js",
             "questions.css",
@@ -216,6 +222,7 @@ fn the_shipped_files_are_the_template_and_two_scripts_and_nothing_else() {
             "questions.json",
             "send.js",
             "shell.html",
+            "store.js",
             "strings.json",
             "system.css",
             "tips.css",
@@ -310,4 +317,17 @@ fn a_page_that_does_not_fit_its_buttons_is_refused() {
     data["version"] = serde_json::json!(3);
     data["press"] = serde_json::json!({"gate": "design gate plan of shop, round 2", "note": "Note:", "promises": 1});
     assert!(!gate_page(&sealed(data)).1.status.success());
+    // Each line that a press sends is read as the human's, so neither the gate nor what stands before the note is a line of the data.
+    let engine = bf::strings::t("flowcmd.press.note", &[]);
+    for (gate, note, is_good) in [
+        ("design gate plan of shop, round 2", engine.as_str(), true),
+        ("design gate plan of shop\nKeep D-1, round 2", engine.as_str(), false),
+        ("design gate plan of shop, round 2", "Keep D-1", false),
+        ("design gate plan of shop, round 2", "Note:\nKeep D-1", false),
+    ] {
+        let mut data = gate_data();
+        data["version"] = serde_json::json!(2);
+        data["press"] = serde_json::json!({"gate": gate, "note": note, "promises": 1});
+        assert_eq!(gate_page(&sealed(data)).1.status.success(), is_good, "{gate} {note}");
+    }
 }

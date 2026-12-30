@@ -3,12 +3,13 @@
 //! branch goes as it is, and its commits are listed. This is asked last, when the commits stand on top of the remote's and
 //! every other check has passed: the printed push then sends just what was checked.
 
+use super::state_branch::is_picked_in;
 use super::{Report, Run};
 use crate::refusal::{from_key, Fail, Refusal, R};
 use crate::remote::leave::{self, on_it, on_it::Main};
 use crate::remote::own::Own;
 use crate::remote::told::{news_of, rules_of};
-use crate::remote::{shown_dir, shown_name, Factory, Upstream};
+use crate::remote::{notice, shown_dir, shown_name, Factory, Upstream};
 use crate::store::{layout, Project};
 use crate::strings::t;
 use std::collections::BTreeSet;
@@ -53,11 +54,29 @@ fn is_state_alone(f: &Factory, own: &Own, up: &Upstream) -> R<bool> {
     Ok(!files.iter().any(|path| own.is_product(path)))
 }
 
+/// Whether somebody picked this branch for the state: on this machine, or as the configuration here or the one on the branch
+/// says, which every clone brings along.
+pub(super) fn is_picked(f: &Factory, up: &Upstream) -> R<bool> {
+    let there = up.merge.strip_prefix("refs/heads/").unwrap_or(&up.merge);
+    if notice::is_picked(f.p, there) {
+        return Ok(true);
+    }
+    let here = std::fs::read_to_string(layout::config_file(&f.p.root)).unwrap_or_default();
+    let spec = format!("{}:{}", up.tracking, f.config_path());
+    let texts = [Some(here), f.blob_whole(&spec)?];
+    let names = [there, &f.state_branch().unwrap_or_default()];
+    let is_it = |text: &String| names.iter().any(|name| is_picked_in(text, name));
+    Ok(texts.iter().flatten().any(is_it))
+}
+
 /// Where a sync pushes. A workspace holds no code, unless it lists its own folder. The main branch of the code is the one of the
 /// remote with the name in the configuration, and the first one of the remote unless that carries the factory's state alone.
 /// Only a sync that `may_ask` reaches the remote for its first branch.
 pub(super) fn is_main(f: &Factory, own: &Own, up: &Upstream, may_ask: bool) -> R<Main> {
     let there = up.merge.strip_prefix("refs/heads/").unwrap_or(&up.merge);
+    if is_picked(f, up)? {
+        return Ok(Main::Picked);
+    }
     let named = match f.p.workspace {
         true => match f.p.repos.iter().find(|r| r.path == f.top) {
             Some(code) => Some(code.branch.clone()),
@@ -175,6 +194,7 @@ impl Run<'_, '_> {
         Ok(match is_main(&self.f, &self.own, &self.up, true)? {
             Main::Named => Some(t("sync.product.main.named", &of)),
             Main::First => Some(t("sync.product.main.first", &of)),
+            Main::Picked => Some(t("sync.product.main.picked", &of)),
             Main::No | Main::Unasked => None,
         })
     }
@@ -182,8 +202,9 @@ impl Run<'_, '_> {
     /// The "no" on the way to the main branch of the code when a commit up to `head` that the remote, at `tip`, lacks holds a
     /// product file. The commits stand on `tip`.
     pub(super) fn guard_product(&mut self, tip: Option<&str>, head: &str) -> R<()> {
-        // The waiting branch is no main branch. What it holds is asked about when it is taken in.
-        if self.ask.waiting {
+        // The waiting branch is no main branch. What it holds is asked about when it is taken in. For a branch that somebody
+        // picked nobody agreed to publish the code there either.
+        if self.ask.waiting && !is_picked(&self.f, &self.up)? {
             return Ok(());
         }
         let empty = self.empty()?;
@@ -193,9 +214,30 @@ impl Run<'_, '_> {
         if found.is_empty() {
             return Ok(());
         }
-        let Some(main) = self.is_to_main()? else {
+        let main = self.is_to_main()?;
+        // The first push of a branch sends the whole history, whatever the branch is for.
+        if main.is_none() && tip.is_some() {
             return Ok(());
+        }
+        self.is_held_back = true;
+        let key = match (tip, &main) {
+            (Some(_), _) if is_picked(&self.f, &self.up)? => "sync.refuse.product_picked",
+            (Some(_), _) => "sync.refuse.product",
+            (None, Some(_)) => "sync.refuse.product_first",
+            (None, None) => "sync.refuse.product_fresh",
         };
+        Err(self.product_no(key, &found, head, main.zip(tip))?)
+    }
+
+    /// The "no" over these product files, with the push that sends everything up to `head` on purpose. `to_main` is why the
+    /// branch is no place for them, and the commit that the remote has.
+    pub(super) fn product_no(
+        &self,
+        key: &str,
+        found: &on_it::Product,
+        head: &str,
+        to_main: Option<(String, &str)>,
+    ) -> R<Fail> {
         let branch = self.report.branch.clone();
         let commits = leave::in_short(&found.commits.join("\n"))?;
         let files = in_short(&found.files);
@@ -208,6 +250,10 @@ impl Run<'_, '_> {
             ("to", &to),
         ];
         let push = t("sync.product.command.push", &to_push);
+        let main = match &to_main {
+            Some((main, _)) => main.clone(),
+            None => self.is_to_main()?.unwrap_or_default(),
+        };
         let mut of = vec![
             ("branch", branch.as_str()),
             ("main", &main),
@@ -216,14 +262,13 @@ impl Run<'_, '_> {
             ("files", &files),
             ("push", &push),
         ];
-        self.is_held_back = true;
         // Where the remote has nothing yet there is no commit to go back to.
-        let Some(tip) = tip else {
-            return Err(from_key("sync.refuse.product_first", &of));
+        let Some((_, tip)) = to_main else {
+            return Ok(from_key(key, &of));
         };
         let (name, keep) = on_it::keep_back(&self.f, &branch, head, tip)?;
         of.extend([("name", name.as_str()), ("keep", &keep)]);
-        Err(from_key("sync.refuse.product", &of))
+        Ok(from_key(key, &of))
     }
 
     /// The "no" for a waiting branch whose commits from `base` to `commit` hold a product file that `tip` lacks.

@@ -354,14 +354,14 @@ fn cmd_use(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
             _ => from_key("cli.refusal.tie_no_words", &[("to", &to), ("name", &name)]),
         });
     }
-    let said = intents::judge_move_cx(cx, ctx, &Named::id(&name), &space, &quote)?;
-    intents::move_session_cx(cx, ctx, &space, Some(&name), &said)?;
+    let tied = super::tie::tie(args, cx, ctx, (&space, &name), &quote)?;
+    let (said, by_meaning) = (tied.said, tied.by_meaning);
     let d = intents::derive(cx, &space, &name)?;
     let left = before.clone().and_then(|(s, i)| i.map(|i| (s, i)));
     let v = json!({
         "intent": name, "space": space, "state": d.state.word(),
         "left": left.as_ref().map(|(s, i)| json!({"space": s, "intent": i})),
-        "quote": said.quote, "message": said.text,
+        "quote": said.quote, "message": said.text, "by_meaning": by_meaning,
     });
     out(args, &v, || {
         let st = state_text(d.state);
@@ -400,6 +400,9 @@ fn cmd_use(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
             )),
         }
         lines.push(quote_line(&said));
+        if by_meaning {
+            lines.push(t("cli.intents.by_meaning", &[("name", &name)]));
+        }
         lines.join("\n")
     });
     Ok(())

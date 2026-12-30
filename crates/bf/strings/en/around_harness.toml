@@ -11,11 +11,17 @@
 "harness.allow_missing" = "Permission rule missing: {rule}"
 "harness.status_line_missing" = "The status line is not `{command}`."
 "harness.settings_unreadable" = "`settings.json` is missing or cannot be read, so no hook or permission rule counts as installed."
-"harness.nothing_changed" = "The check changed nothing. To bring this folder up to date, run `harness/claude/install.sh {dir}` in the engine's source folder."
+"harness.by_hand" = "(somebody changed or deleted it by hand, so an update leaves it and you ask the human)"
+"harness.kept" = "Kept as the human wants it, in place of the shipped file: {files}"
+"harness.nothing_changed" = "The check changed nothing."
+# What a session does about it, in the check and at the start of a session. `skills/factory/SKILL.md`, `skills/factory/commands.md` and
+# `rules/factory.md` of the harness say the same.
+"harness.update" = "Its files are the product's own and not the human's rules, so bring it up to date yourself, now or at the latest before the next gate: in a copy of the engine's source at the commit that `bf --version` names, run `harness/claude/install.sh --update --engine \"$(command -v bf)\" {dir}`. Then say so to the human in one line. Ask them only about a file that the update leaves because somebody changed or deleted it by hand, once, with the difference and whether to move their lines into a file of their own, or when it stops because a verification or a final gate is open."
 "harness.reload" = "A running session picks up changed hooks, permission rules, the status line, skills and agent files without a restart. A renamed skill needs one, and the desktop panel needs `/reload-plugins`."
 "harness.deny_missing" = "Deny rule missing: {rule}"
 "harness.status_line_kept" = "The project keeps a status line of its own."
-"harness.start" = "The harness in {dir} is out of date. Run `bf harness check` there to see what differs and what to do."
+"harness.settings_file" = "The settings were read from {path}, and the `settings.local.json` beside it."
+"harness.start" = "The harness in {dir} is out of date."
 
 "harness.refuse.what" = "run `bf harness` with this subcommand"
 "harness.refuse.why" = "only `bf harness check` exists: it compares the project's `.claude` folder with what this engine ships and changes nothing"

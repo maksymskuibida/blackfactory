@@ -4,14 +4,16 @@
 //! may open, writes the page data beside the records and records `gate.opened`. The function says every "no";
 //! this module adds no rule. A plain input error (a bad name, a record that does not parse) names the place.
 
+use super::built;
 use super::events::{
-    content_json, gate_kind_name, gate_kind_of, gate_opened, list_shown, page_name, Decoded,
-    CHECKS, GATE_OPENED, LIST_SHOWN, VERIFY_RECORDED,
+    content_json, gate_kind_name, gate_kind_of, gate_opened, list_shown, page_name, Built, Decoded,
+    CHECKS, GATE_OPENED, LIST_SHOWN, PAGE_HASH, REPORT, VERIFY_RECORDED,
 };
 use super::gather::{
     append, data_dir, gather_at, gather_log, parse_records, parse_refusal, read_records, Gathered,
     Want,
 };
+use super::kept_page::{self, APPROVED_PAGE};
 use super::listing::shown_of;
 use super::moved::{proposed_rules, texts_of, Arrange, Moved};
 use super::on_commit::{jobs_section, may_open, JobsOn};
@@ -165,8 +167,7 @@ pub fn open_with(
         set_apart(&mut used, "row", &mut s.entries);
     }
     let closes = yes::Closes::of(cx.project(), &lists, &standing, &snapshot);
-    set_apart(&mut used, "list", &mut lists.open);
-    let open_note = closes.note(&lists.open);
+    let open_note = open_list(&closes, &mut used, &mut lists.open);
     for s in &mut extra {
         set_apart(&mut used, "row", &mut s.entries);
     }
@@ -193,8 +194,8 @@ pub fn open_with(
         labels: &moved.labels,
         texts: &moved.texts,
     };
-    let (data_md, data_json, json_form, press) =
-        write_data(cx.project(), &data, &mut pages, names)?;
+    let (data_md, data_json, json_form, press, no_page) =
+        write_data(cx.project(), &data, &mut pages, names, &g.log)?;
     let mut payload = gate_opened(
         name,
         gate_kind,
@@ -232,8 +233,17 @@ pub fn open_with(
         data_md,
         data_json,
         records: cx.project().records_dir(),
-        about: [about.trunk, about.jobs, reminder].concat(),
+        about: [about.trunk, about.jobs, reminder, no_page].concat(),
     })
+}
+
+/// The open list as the page shows it: each row under an id of its own, and those that a yes does not answer marked as waiting for
+/// the human. Gives the note above it.
+fn open_list(closes: &yes::Closes, used: &mut BTreeSet<String>, open: &mut [Entry]) -> String {
+    set_apart(used, "list", open);
+    let note = closes.note(open);
+    closes.mark(open);
+    note
 }
 
 /// The lines that the opening writes. As a list does: a change that was shown and is gone is not covered by older words when it
@@ -409,19 +419,27 @@ fn own_page(p: &Project, gate: &str, round: u64, caution: String) -> (String, St
 }
 
 /// Write the page data in both forms: the two files, the text of the second and what the buttons of the page send. That one holds what each id on the page
-/// stands for, so the page can say it.
+/// stands for, so the page can say it. The last part is the line to say when the article of the last yes cannot be named in it.
 fn write_data(
     p: &Project,
     data: &GateData,
     pages: &mut [Page],
     names: Glossary,
-) -> R<(PathBuf, PathBuf, String, Value)> {
+    log: &Decoded,
+) -> R<(PathBuf, PathBuf, String, Value, Vec<String>)> {
     let md = render(data);
     let dir = data_dir(p);
     fs::create_dir_all(&dir)?;
     place_pictures(pages, &p.records_dir(), &dir);
     let mut json_form = render_json(data, pages);
     json_form["glossary"] = names.used_in(&json_form.to_string()).json();
+    // An article is never the page of a final gate, so there is none to compare with.
+    let is_final = gate_kind_of(data.kind) == Some(GateKind::Final);
+    let last_yes = log.last_yes.get(data.name).filter(|_| !is_final);
+    let (approved, no_page) = kept_page::for_data(p, data.name, last_yes);
+    if let Some(page) = approved {
+        json_form[APPROVED_PAGE] = page;
+    }
     // The buttons of the page name its data, so they are made last.
     let of = (data.name, data.kind);
     let press = press::of_page(of, p.intent(), data.round, data.promises.len(), &json_form);
@@ -431,7 +449,8 @@ fn write_data(
     let data_json = data_path(p, data.name);
     util::atomic_write(&data_md, md.as_bytes())?;
     util::atomic_write(&data_json, json_form.as_bytes())?;
-    Ok((data_md, data_json, json_form, press))
+    let no_page = no_page.into_iter().collect();
+    Ok((data_md, data_json, json_form, press, no_page))
 }
 
 /// The line for a page that does not go on from the one of the rounds before: an engine of before built that under the name of
@@ -600,6 +619,10 @@ pub struct GateRow {
     pub approved: bool,
     pub page_linked: bool,
     pub url: Option<String>,
+    /// The article that the link leads to, when it was linked with `--built`.
+    pub built: Option<Built>,
+    /// The hash of the article that it was approved on.
+    pub approved_on: Option<String>,
     pub promises: usize,
     /// The human's word for the gate as it was opened last.
     pub said: Option<Said>,
@@ -636,6 +659,18 @@ pub fn rows(g: &Gathered) -> Vec<GateRow> {
                 } else {
                     None
                 },
+                built: g
+                    .log
+                    .built
+                    .get(&info.name)
+                    .filter(|_| info.page_linked)
+                    .cloned(),
+                approved_on: g
+                    .log
+                    .approved_on
+                    .get(&info.name)
+                    .filter(|_| info.approved)
+                    .cloned(),
                 promises: last,
                 said: g
                     .log
@@ -687,6 +722,13 @@ pub fn row_json(r: &GateRow) -> Value {
         "url": r.url,
         "promises": r.promises,
     });
+    if let Some(b) = &r.built {
+        row[PAGE_HASH] = json!(b.page_hash);
+        row[REPORT] = json!(b.has_report);
+    }
+    if let Some(hash) = &r.approved_on {
+        row["approved_page_hash"] = json!(hash);
+    }
     if let Some(s) = &r.said {
         said::put(&mut row, s);
     }
@@ -753,6 +795,20 @@ pub fn show_text(r: &GateRow, data: &std::path::Path) -> String {
         Some(url) => t("flowcmd.gate.show.page", &[("url", url)]),
         None => t("flowcmd.gate.show.no_page", &[("name", &r.name)]),
     });
+    match (&r.built, &r.url) {
+        (Some(b), _) => {
+            lines.push(built::checked_line(&b.page_hash));
+            lines.push(built::report_line(b.has_report));
+        }
+        (None, Some(url)) if url != super::in_chat::IN_CHAT => {
+            lines.push(t("flowcmd.gate.show.not_checked", &[]));
+        }
+        _ => {}
+    }
+    if let Some(hash) = &r.approved_on {
+        let start = hash.get(..8).unwrap_or(hash);
+        lines.push(t("flowcmd.gate.show.approved_on", &[("hash", start)]));
+    }
     lines.push(t(
         "flowcmd.gate.show.data",
         &[("path", &data.display().to_string())],

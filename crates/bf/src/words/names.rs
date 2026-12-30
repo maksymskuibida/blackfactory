@@ -341,9 +341,121 @@ pub fn asks_to_use(question: &str, name: &str, space: bool, how: Instruction) ->
     })
 }
 
+/// How a text names an intent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Naming {
+    No,
+    /// The word stands there, and it can be an everyday one: "the shop page looks good".
+    Maybe,
+    /// It names the intent: "the intent shop", "approved for shop.", "shop's gate".
+    Clearly,
+}
+
+/// How a text names the intent `name`. A name can be an everyday word, so only a known form around it names it clearly, or a
+/// name that no everyday word has the form of. `here` are the words that mean something else where the text was written, such
+/// as a gate with the name of another intent: of those only the word `intent` beside it makes the name of an intent.
+pub fn names_intent(text: &str, name: &str, here: &[&str]) -> Naming {
+    let chars: Vec<char> = text.chars().collect();
+    let is_here = here.iter().any(|w| w.eq_ignore_ascii_case(name.trim()));
+    let is_odd = name.contains(|c: char| !c.is_alphabetic());
+    let of_place = |(start, end): (usize, usize)| {
+        let before: String = chars[..start].iter().collect();
+        let after: String = chars[end..].iter().collect();
+        if is_called_intent(&before, &after) {
+            return Naming::Clearly;
+        }
+        match is_here {
+            true => Naming::No,
+            false if is_odd || is_in_a_known_form(&before, &after) => Naming::Clearly,
+            false => Naming::Maybe,
+        }
+    };
+    let places = name_places(&chars, name).into_iter();
+    places.map(of_place).max().unwrap_or(Naming::No)
+}
+
+/// The last word of a text without the quotes around it, and the first.
+fn last_word(text: &str) -> String {
+    let word = text.split_whitespace().next_back().unwrap_or("");
+    word.trim_start_matches(quote_like).to_lowercase()
+}
+
+fn first_word(text: &str) -> String {
+    let word = text.trim_start_matches(quote_like);
+    let word = word.split_whitespace().next().unwrap_or("");
+    word.trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase()
+}
+
+/// "the intent shop", "intent `shop`", "the shop intent".
+fn is_called_intent(before: &str, after: &str) -> bool {
+    let intent = |w: String| phrases("decisions.tie_words.intent").contains(&vec![w]);
+    let is_beside = |c: char| c.is_whitespace() || quote_like(c);
+    intent(last_word(before.trim_end_matches(quote_like)))
+        || (after.starts_with(is_beside) && intent(first_word(after)))
+}
+
+/// "`shop`", "shop's gate", "the shop gate", "approved for shop.", "shop: approved".
+fn is_in_a_known_form(before: &str, after: &str) -> bool {
+    let marks = ['`', '"', '\u{201C}', '\u{201D}'];
+    let is_quoted = before.ends_with(marks) && after.starts_with(marks);
+    let owns = ["'s ", "\u{2019}s "].iter().any(|s| after.starts_with(s));
+    let has = |key: &str, w: String| phrases(key).contains(&vec![w]);
+    let has_a_gate =
+        after.starts_with(' ') && has("decisions.names_intent.behind", first_word(after));
+    let ends = after
+        .chars()
+        .next()
+        .is_none_or(|c| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | '\n' | ')'));
+    let is_led = ends && has("decisions.names_intent.before", last_word(before));
+    let lead = before.trim_end();
+    let starts = lead.is_empty() || lead.ends_with(['.', '!', '?']) || before.ends_with('\n');
+    is_quoted || owns || has_a_gate || is_led || (starts && after.starts_with(':'))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{asks_to_use, says_to_use, Instruction};
+    use super::{asks_to_use, names_intent, says_to_use, Instruction, Naming};
+
+    #[test]
+    fn an_intent_is_named_clearly_only_in_a_known_form() {
+        for text in [
+            "Yes, the intent shop is approved.",
+            "Yes to the shop intent",
+            "Approved for shop.",
+            "Yes, approve shop",
+            "Shop's gate is fine, approved.",
+            "The shop gate is approved.",
+            "Yes, `shop` is good.",
+            "Shop: approved.",
+            "Fine.\nshop: approved",
+        ] {
+            assert_eq!(names_intent(text, "shop", &[]), Naming::Clearly, "{text}");
+        }
+        for text in [
+            "Yes, the shop page looks good, approved.",
+            "The text for shop owners is fine, approved.",
+            "Shop owners will like it, yes.",
+        ] {
+            assert_eq!(names_intent(text, "shop", &[]), Naming::Maybe, "{text}");
+        }
+        for text in [
+            "Yes, the shops are fine.",
+            "Yes, see shop/list.md.",
+            "Yes, a workshop.",
+        ] {
+            assert_eq!(names_intent(text, "shop", &[]), Naming::No, "{text}");
+        }
+        // No everyday word has this form.
+        let text = "Yes, shop-v2 looks good.";
+        assert_eq!(names_intent(text, "shop-v2", &[]), Naming::Clearly);
+        // The gate of this intent has the name of another intent.
+        let here = ["plan"];
+        let of = |text: &str| names_intent(text, "plan", &here);
+        assert_eq!(of("Yes, I approve the plan."), Naming::No);
+        assert_eq!(of("I approve the gate plan."), Naming::No);
+        assert_eq!(of("I approve the intent plan."), Naming::Clearly);
+    }
 
     #[test]
     fn a_question_asks_to_use_an_intent_only_when_it_says_so() {

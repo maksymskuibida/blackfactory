@@ -29,6 +29,7 @@
 "flowcmd.page.fact.why" = "Why"
 "flowcmd.page.fact.who" = "Who"
 "flowcmd.page.fact.cost" = "Cost of a redo"
+"flowcmd.page.fact.waits" = "Waits for"
 "flowcmd.page.records.title" = "Records"
 
 # A "no" of the deciding function, in words: what is the case, and what to do about it.
@@ -154,6 +155,8 @@
 "flowcmd.gate.show.promises" = "{count} promises in the snapshot"
 "flowcmd.gate.show.page" = "Page: {url}"
 "flowcmd.gate.show.no_page" = "Page: not linked yet. Publish it, then `bf page set gate-{name} URL`, or show the whole text in the chat and run `bf page set gate-{name} --chat`."
+"flowcmd.gate.show.not_checked" = "Page not checked: it was linked without `--built`. That is right for the gate's own page. For an article it means that the engine does not know whether it shows what a yes covers."
+"flowcmd.gate.show.approved_on" = "When the yes was given, the page of this gate was the article with page {hash}."
 "flowcmd.gate.show.chat" = "Shown in the chat, without a page."
 "flowcmd.gate.show.data" = "Page data: {path}"
 
@@ -229,6 +232,41 @@
 "flowcmd.on_commit.approved.alone.unknown" = "Whether the approved commit {commit} of {repo} has all of the fetched trunk {trunk} at commit {fetched} is not known: git could not compare the two. The history in this clone may be cut short or damaged."
 "flowcmd.on_commit.approved.apart" = "Whether the fetched trunk {trunk} of {repo} at commit {fetched} holds commits that the local one at commit {tip} lacks is not known: git could not compare the two. The history in this clone may be cut short or damaged."
 "flowcmd.on_commit.moved_since" = "The trunk {trunk} of {repo} has gone on to commit {tip} since the gate was opened. The approval is about commit {commit}, and what came after it was not verified."
+
+# An article that is the page of a gate, with what the page tool checked.
+"flowcmd.built.checked" = "Checked article: built from the data of this gate, page {hash}. The engine knows the built file and never what stands at the link."
+"flowcmd.built.no_buttons" = "It has no buttons, so the human answers this gate in the chat."
+"flowcmd.built.report" = "The report of a reader is on it. The engine cannot tell who wrote it, nor whether the article was changed after it."
+"flowcmd.built.no_report" = "Warning: no report of a reader is on it. Nobody has said that its sentences agree with the promises they name. Have someone read it who wrote neither the page nor the records, and build it with `--report FILE`."
+"flowcmd.built.not_open.refused" = "record {page} as a checked article"
+"flowcmd.built.not_open.because" = "no gate of that page was opened, so there is no data that the article could have been checked against"
+"flowcmd.built.not_open.do_this.1" = "Open the gate with `bf gate open NAME --kind KIND` and build the article from the data file that it names. The page of the gate NAME is `gate-NAME`."
+"flowcmd.built.not_open.worked_when" = "`bf gate show NAME` names the checked article."
+"flowcmd.built.final.refused" = "take an article as the page of the final gate {name}"
+"flowcmd.built.final.because" = "most of a final page is written by the engine: the proof, what changed since and the checks, and the page tool does not look for all of it in an article"
+"flowcmd.built.final.do_this.1" = "Build the gate's own page with `page/build.py`, publish it and run `bf page set {page} URL` without `--built`."
+"flowcmd.built.final.worked_when" = "`bf gate show {name}` names the link."
+"flowcmd.built.no_manifest.refused" = "record {page} as a checked article"
+"flowcmd.built.no_manifest.because" = "{dir} does not hold both files of a checked article, `index.html` and a `manifest.json` that this engine reads"
+"flowcmd.built.no_manifest.do_this.1" = "Build the article with `page/article.py ARTICLE.html GATE.json --name NAME`, with the data file of the gate and without `--draft`, and give the folder that it names."
+"flowcmd.built.no_manifest.do_this.2" = "For the gate's own page, which `page/build.py` makes, leave `--built` out."
+"flowcmd.built.no_manifest.worked_when" = "`bf gate show {name}` names the checked article."
+"flowcmd.built.other_data.refused" = "record {page} as a checked article"
+"flowcmd.built.other_data.because" = "the article in {dir} was built from other data than the gate {name} was opened with last, so it can show other promises than a yes would cover"
+"flowcmd.built.other_data.do_this.1" = "Build the article again from the data file that `bf gate show {name}` names, publish it and run this again."
+"flowcmd.built.other_data.worked_when" = "`bf gate show {name}` names the checked article."
+"flowcmd.built.edited.refused" = "record {page} as a checked article"
+"flowcmd.built.edited.because" = "`index.html` in {dir} is not the file that the page tool checked: it was changed afterwards"
+"flowcmd.built.edited.do_this.1" = "Make the change in your article, not in the built page. Build it again, publish what was built and run this again."
+"flowcmd.built.edited.worked_when" = "`bf gate show {name}` names the checked article."
+"flowcmd.built.other_buttons.refused" = "record {page} as a checked article"
+"flowcmd.built.other_buttons.because" = "the buttons of the article in {dir} send other sentences than those of this gate and this page, so no press on them could count"
+"flowcmd.built.other_buttons.do_this.1" = "Build the article again with the page tool that belongs to this engine, publish it and run this again. `bf harness check` says whether the installed one is current."
+"flowcmd.built.other_buttons.worked_when" = "`bf gate show {name}` names the checked article."
+
+# The manifest of the article that was approved last.
+"flowcmd.kept_page.not_kept" = "The yes counts. What stood on the article could not be kept, because its manifest is not in the data folder any more. When the gate is opened again, nobody can mark by script what changed since this yes. The next article says so, and you mark it there by hand."
+"flowcmd.kept_page.gone" = "The manifest of the article that was approved last is not at {path} as it was then, so the page tool marks nothing as changed since the last yes. Put the file back from git and open the gate again, or mark the changes in the article by hand."
 
 # A gate that is shown in the chat, where no page can be published.
 "flowcmd.chat.set" = "{page} counts as shown in the chat, as it was opened last. Open the gate again when something changes, and show it again."

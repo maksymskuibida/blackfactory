@@ -41,10 +41,20 @@ fn install(fx: &Fx) {
 }
 
 fn install_at(fx: &Fx, dir: &Path) {
+    install_with(fx, dir, &[]);
+}
+
+/// The same with the human's yes to replace what was changed by hand.
+fn install_replacing(fx: &Fx, dir: &Path) {
+    install_with(fx, dir, &common::replacing(&dir.join(".claude")));
+}
+
+fn install_with(fx: &Fx, dir: &Path, answer: &[String]) {
     let home = fx.state_base.parent().unwrap().join("install-home");
     fs::create_dir_all(&home).unwrap();
     let o = Command::new("bash")
         .arg(repo("harness/claude/install.sh"))
+        .args(answer)
         .arg(dir)
         .env("HOME", &home)
         .env("BF_STATE_HOME", &fx.state_base)
@@ -249,7 +259,10 @@ fn a_hook_with_a_shorter_time_limit_is_named_and_the_installer_raises_it() {
     assert!(v["hooks_missing"].as_array().unwrap().is_empty(), "{v}");
     let text = fx.must(&["harness", "check"]).stdout;
     assert!(text.contains("is 30 s and must be at least"), "{text}");
+    // Somebody set the shorter one, so it stays until the human says so.
     install(&fx);
+    assert_eq!(stop_limit(&fx), 30);
+    install_replacing(&fx, &fx.root);
     assert_eq!(stop_limit(&fx), wanted);
     assert_eq!(check(&fx)["current"], true);
     // A longer limit is the person's choice.
@@ -271,7 +284,7 @@ fn worktree_with_the_old_harness(fx: &Fx, at: &str) -> PathBuf {
     fs::write(claude.join("skills/factory/SKILL.md"), "the old skill\n").unwrap();
     fx.commit_all("the old harness");
     common::git(&fx.root, &["worktree", "add", "-q", at, "-b", "side"]);
-    install(fx);
+    install_replacing(fx, &fx.root);
     fs::canonicalize(fx.root.join(at)).unwrap()
 }
 
@@ -299,12 +312,13 @@ fn a_linked_worktree_is_checked_by_its_own_folder() {
             assert!(!v["hooks_missing"].as_array().unwrap().is_empty());
         }
         let text = fx.must_in(&wt, &["harness", "check"]).stdout;
-        assert!(text.contains(&format!("install.sh {shown}`")), "{text}");
+        let command = format!("install.sh --update --engine \"$(command -v bf)\" {shown}`");
+        assert!(text.contains(&command), "{text}");
         let said = start_in(&fx, &wt);
         assert!(said.contains(&format!("{shown} is out of date")), "{said}");
         assert!(!start_in(&fx, &fx.root).contains("out of date"));
         // The step the check names brings the worktree up to date and says nothing of the main checkout.
-        install_at(&fx, &wt);
+        install_replacing(&fx, &wt);
         let v = fx.must_in(&wt, &["harness", "check", "--json"]).json();
         assert_eq!(v["current"], true, "{v}");
         assert!(!start_in(&fx, &wt).contains("out of date"));
@@ -328,7 +342,7 @@ fn a_worktree_without_the_workspace_file_is_checked_and_installed() {
     let v = fx.must_in(&wt, &["harness", "check", "--json"]).json();
     assert_eq!(v["current"], false, "{v}");
     assert_eq!(v["folder"], wt.to_string_lossy().as_ref());
-    install_at(&fx, &wt);
+    install_replacing(&fx, &wt);
     let v = fx.must_in(&wt, &["harness", "check", "--json"]).json();
     assert_eq!(v["current"], true, "{v}");
 }

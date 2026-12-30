@@ -68,9 +68,29 @@ pub(super) struct Message {
     pub(super) new_lines: Vec<String>,
     /// It is a press on a button of the page of a gate.
     pub(super) is_press: bool,
+    /// The session worked on the intent because of words that do not name it.
+    pub(super) by_meaning: bool,
+    /// It tied the session itself, so it was written before.
+    pub(super) carried: bool,
 }
 
 impl Message {
+    pub(super) fn of_turn(x: &crate::state::fold::Turn) -> Message {
+        Message {
+            turn: x.seq,
+            text: x.text.clone(),
+            question: x.asked.clone(),
+            about: x.about(),
+            picked: x.picked,
+            session: x.session.clone(),
+            by_done: x.by_done(),
+            new_lines: x.new_lines(),
+            is_press: x.is_press(),
+            by_meaning: x.by_meaning,
+            carried: x.carried,
+        }
+    }
+
     pub(super) fn said_there<'a>(&'a self, lines: &'a [Value]) -> Turn<'a> {
         Turn {
             seq: self.turn,
@@ -159,7 +179,15 @@ impl Asked {
             decide_turn_in(cx, &st, after, kind, what, &w.quote, judging)
         };
         let acts = &self.acts;
-        let (turn, text) = match pick(acts, self.after) {
+        // A press that was read late comes too late for a setting that was made after it.
+        let found = pick(acts, self.after).and_then(|(turn, text)| {
+            let is_late = |a: &Act| st.is_set_since(a, turn) || st.too_late(a, turn, &[]);
+            match acts.iter().any(is_late) {
+                true => Err(from_key("flowcmd.press.setting_newer", &[])),
+                false => Ok((turn, text)),
+            }
+        });
+        let (turn, text) = match found {
             Ok(found) => found,
             Err(no) => {
                 // The message may be too old for one act alone. Then the way out is to leave that one out.
@@ -170,7 +198,7 @@ impl Asked {
                     let late = |a: &&Act| !rest.contains(a);
                     pick(rest, after).is_ok_and(|(turn, _)| {
                         let mut left_out = acts.iter().filter(late);
-                        left_out.all(|a| st.too_late(a, turn, &[]))
+                        left_out.all(|a| st.is_set_since(a, turn) || st.too_late(a, turn, &[]))
                     })
                 });
                 return Err(match without_late {
@@ -181,19 +209,21 @@ impl Asked {
                 });
             }
         };
-        let answered = st.turns.iter().find(|x| x.seq == turn);
-        let picked = answered.is_some_and(|x| x.picked);
-        let by_done = answered.is_some_and(|x| x.by_done());
+        if let Some(x) = st.turns.iter().find(|x| x.seq == turn) {
+            return Ok(Message::of_turn(x));
+        }
         Ok(Message {
             turn,
+            about: text.clone(),
             text,
-            by_done,
-            is_press: answered.is_some_and(|x| x.is_press()),
-            new_lines: answered.map(|x| x.new_lines()).unwrap_or_default(),
-            question: answered.map(|x| x.asked.clone()).unwrap_or_default(),
-            about: answered.map(|x| x.about()).unwrap_or_default(),
-            picked,
-            session: answered.map(|x| x.session.clone()).unwrap_or_default(),
+            question: String::new(),
+            picked: false,
+            session: String::new(),
+            by_done: false,
+            new_lines: Vec::new(),
+            is_press: false,
+            by_meaning: false,
+            carried: false,
         })
     }
 
@@ -348,10 +378,14 @@ impl Asked {
         let elsewhere =
             |g: &&str| !unknown.is_empty() && !self.positions.answers(g, turn, &unknown);
         match gate.filter(elsewhere) {
-            Some(name) => Err(from_key(
-                "flowcmd.word.gate_from_elsewhere",
-                &[("name", name)],
-            )),
+            Some(name) => {
+                let is_it = |x: &crate::state::fold::Turn| x.seq == turn && x.is_from_thread();
+                let key = match cx.state()?.turns.iter().any(is_it) {
+                    true => "flowcmd.press.too_early",
+                    false => "flowcmd.word.gate_from_elsewhere",
+                };
+                Err(from_key(key, &[("name", name)]))
+            }
             None => Ok(()),
         }
     }

@@ -280,7 +280,12 @@ impl Project {
 
     /// The harness's transcript root from the accepted policy, as an absolute path.
     pub fn transcript_root(&self) -> String {
-        let r = &self.policy.human.transcript_root;
+        Self::transcript_root_of(&self.policy)
+    }
+
+    /// The transcript root that a policy names, as an absolute path.
+    pub(crate) fn transcript_root_of(policy: &Policy) -> String {
+        let r = &policy.human.transcript_root;
         // A path that begins with `~` and has no home resolves to nothing: no root, never the raw text.
         let Some(abs) =
             crate::session::home::resolve_tilde(r).map(|p| p.to_string_lossy().to_string())

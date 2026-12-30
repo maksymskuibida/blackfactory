@@ -812,6 +812,13 @@ pub fn state_base() -> Option<(PathBuf, &'static str)> {
         .map(|h| (h.join(".local/state/blackfactory"), "account_home"))
 }
 
+/// The bases that this machine uses when no variable of the engine names one.
+pub fn usual_state_bases() -> Vec<PathBuf> {
+    let xdg = absolute_env("XDG_STATE_HOME").map(|p| p.join("blackfactory"));
+    let home = crate::session::home::account_home().map(|h| h.join(".local/state/blackfactory"));
+    xdg.into_iter().chain(home).collect()
+}
+
 // ---- missing is empty ----
 
 /// The names in a folder; a folder that does not exist reads as empty and nothing is created.

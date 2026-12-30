@@ -37,6 +37,15 @@ pub struct SessionFile {
     /// this field, so the time is not known.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub first_seen: u64,
+    /// The tie rests on words that do not name the intent (`intents::by_meaning`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_meaning: bool,
+    /// Such a tie was moved once on words without a name, which is all that is allowed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub moved_by_meaning: bool,
+    /// The line about such a tie that the human was not shown yet.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub to_say: String,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -58,6 +67,14 @@ pub struct Words {
 }
 
 impl SessionFile {
+    /// Works on another place from now on, on the human's word or on what the log says. What was noted of a tie on words
+    /// that do not name the intent is over.
+    pub fn goes_to(&mut self, space: Option<String>, intent: Option<String>) {
+        (self.space, self.intent) = (space, intent);
+        (self.by_meaning, self.moved_by_meaning) = (false, false);
+        self.to_say = String::new();
+    }
+
     pub fn place(&self) -> Option<Place> {
         self.space.as_ref().map(|s| Place {
             space: s.clone(),
@@ -106,6 +123,14 @@ pub fn write(p: &Project, id: &str, f: &SessionFile) -> R<()> {
     let text = serde_json::to_string_pretty(&f)?;
     util::atomic_write(&path(p, id)?, text.as_bytes())?;
     Ok(())
+}
+
+/// Take the line that the human is to be shown, so that it is shown once.
+pub fn take_to_say(p: &Project, id: &str) -> Option<String> {
+    let is_owed = |f: &SessionFile| !f.to_say.is_empty();
+    read(p, id).ok().flatten().filter(is_owed)?;
+    let taken = update(p, id, |f| Ok(std::mem::take(&mut f.to_say)));
+    taken.ok().filter(|text| !text.is_empty())
 }
 
 /// Run `body` on the session's file under the lock of the session files and write the file back when

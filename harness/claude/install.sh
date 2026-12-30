@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install the Black Factory Claude Code harness into a project folder or into a workspace.
 # Usage: harness/claude/install.sh [--workspace] [--engine <bf>] <dir>
+#        harness/claude/install.sh --update [--while-open] [--workspace] [--engine <bf>] <dir>
+#        --keep <file> and --replace <file>, each once for a file, go with both.
 #   <dir> is either a project (a git repository that holds the code) or a workspace
 #   (a folder made with `bf init --workspace`, which holds only the factory).
 #   Everything goes into <dir>/.claude. A code repository that a workspace points at is never touched:
@@ -13,6 +15,14 @@
 # BF_INSTALL_BIN (default `target/release/bf` of the repository). The script asks nothing.
 # With --engine <bf> it builds nothing and takes that program, which is read the same way. At the end that program
 # compares what was installed with what it ships, and the script warns when a file or setting it ships is missing or differs.
+#
+# It writes over a file only when that file is word for word the text of a release, which released.py judges. It leaves a
+# file that somebody changed by hand, shows the difference and says what to ask. The same holds for the factory's entries in
+# settings.json: one that somebody changed or took out stays so. The human's answer goes in with --replace, which keeps a
+# .bak copy, or with --keep. A file that is kept is asked about again only when a release ships another text of it.
+#
+# --update is what a session runs by itself. It changes nothing when a verification or a final gate is open, unless the
+# human's yes goes in with --while-open, or when this folder is not the harness of the engine.
 #
 # What it writes names no path of this machine, so that it can be committed and used on any other. Last it writes
 # .claude/.bf-harness: the harness version and each file it wrote with its SHA-256, paths below .claude/.
@@ -71,6 +81,11 @@ sayerr() { S "$@" >&2; }
 
 workspace_flag=0
 engine=""
+update=0
+while_open=0
+# The answers of the human about files that were changed by hand, one path below .claude/ on a line.
+keep=""
+replace=""
 while :; do
   case "${1:-}" in
     --workspace)
@@ -88,11 +103,28 @@ while :; do
       engine="$(cd "$(dirname "$engine")" && pwd)/$(basename "$engine")"
       shift 2
       ;;
+    --update)
+      update=1
+      shift
+      ;;
+    --while-open)
+      while_open=1
+      shift
+      ;;
+    --keep | --replace)
+      if [ $# -lt 2 ]; then break; fi
+      answer="${2#./}"
+      answer="${answer#.claude/}
+"
+      if [ "$1" = "--keep" ]; then keep="$keep$answer"; else replace="$replace$answer"; fi
+      shift 2
+      ;;
     *) break ;;
   esac
 done
-if [ $# -ne 1 ] || [ ! -d "$1" ]; then
+if [ $# -ne 1 ] || [ ! -d "$1" ] || { [ "$update" = 0 ] && [ "$while_open" = 1 ]; }; then
   sayerr install.usage
+  sayerr install.usage.update
   sayerr install.usage.detail
   sayerr install.usage.engine
   exit 1
@@ -253,6 +285,9 @@ if [ -n "$engine" ]; then
   build_cmd="true"
   bin="$engine"
 fi
+if [ -z "$engine" ]; then
+  say install.building
+fi
 build_rc=0
 (cd "$repo_root" && eval "$build_cmd") >/dev/null 2>&1 </dev/null || build_rc=$?
 if [ "$build_rc" -ne 0 ]; then
@@ -306,8 +341,11 @@ harness_version="$ver"
 # repository, and files that git ignores are in no content. An archived intent is passed over.
 # The logs say which gate is the final one and which verification is open. The engine says whether the gate still
 # waits; when it cannot say, the gate is taken to wait.
+# The last line is `read`. It is missing when a log could not be read whole, so that nobody takes that for nothing open.
+new_line="
+"
 open_work() {
-  python3 - "$project" "$bin" <<'PYW'
+  python3 - "$1" "$bin" <<'PYW'
 import sys, json, os, glob, subprocess
 project, engine = sys.argv[1], sys.argv[2]
 def ask(*args):
@@ -318,6 +356,7 @@ try:
     archived = {(r["space"], r["name"]) for r in rows if r["archived"]}
 except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
     archived = set()
+whole = True
 runs = [("default", "first", os.path.join(project, "factory/log/events.jsonl"))]
 for path in sorted(glob.glob(os.path.join(glob.escape(project), "factory/spaces/*/intents/*/log/events.jsonl"))):
     parts = path.split(os.sep)
@@ -333,6 +372,7 @@ for space, intent, path in runs:
                     e = json.loads(line)
                     kind = e.get("kind")
                 except (ValueError, AttributeError):
+                    whole = whole and not line.strip()
                     continue
                 if kind == "gate.opened" and e.get("gate_kind") == "final":
                     gate = e.get("gate")
@@ -340,7 +380,10 @@ for space, intent, path in runs:
                     started = e.get("n")
                 elif kind in ("verify.recorded", "verify.abandoned"):
                     closed.add(e.get("n"))
+    except FileNotFoundError:
+        continue
     except OSError:
+        whole = False
         continue
     if started is not None and started not in closed:
         print("verify", "V-%s" % started, intent)
@@ -354,13 +397,15 @@ for space, intent, path in runs:
         waits = True
     if waits:
         print("gate", gate, intent)
+if whole:
+    print("read")
 PYW
 }
 # git answers for several paths as soon as it ignores one of them, so each is asked for alone.
 ignored() { git -C "$project" check-ignore -q "$1" 2>/dev/null; }
 open_found=""
 if [ "$mode" = "project" ] && ! { ignored .claude/settings.json && ignored .claude/skills/factory/SKILL.md && ignored .claude/agents/verifier.md; }; then
-  open_found="$(open_work || true)"
+  open_found="$(open_work "$project" | grep -v '^read$' || true)"
 fi
 warn_open() {
   local what name intent
@@ -373,10 +418,81 @@ warn_open() {
 $open_found
 EOF_OPEN
 }
-warn_open
+if [ "$update" = 0 ]; then
+  warn_open
+fi
+
+# With --update nothing is written with a harness that is not the one of the engine: the same files with the same texts, no
+# more and no fewer, and the same lists of what a release shipped and of what is retired.
+built_in="$( (cd "$project" && "$bin" harness check --json --files 2>/dev/null </dev/null) || true)"
+if [ "$update" = 1 ]; then
+  fits="$(python3 -B "$here/released.py" --fits <<<"$built_in")" || fits="no_answer"
+  if [ "$fits" != "yes" ]; then
+    sayerr "install.refuse.update.$fits"
+    sayerr "install.refuse.update.$fits.step1"
+    sayerr install.refuse.again
+    exit 2
+  fi
+  # A session asks in every kind of folder: the instructions change under the work, also where .claude/ is in no content.
+  # The records of a linked worktree are the main checkout's.
+  if [ "$while_open" = 0 ]; then
+    records="$project"
+    main="$(main_checkout)"
+    if [ -n "$main" ] && [ -d "$main/factory" ]; then
+      records="$main"
+    fi
+    if ! open_found="$(open_work "$records")" || [ "${open_found##*"$new_line"}" != "read" ]; then
+      sayerr install.refuse.update.open_unknown
+      sayerr install.refuse.update.open_unknown.step1
+      exit 2
+    fi
+    open_found="$(sed '$d' <<<"$open_found")"
+    if [ -n "$open_found" ]; then
+      while read -r what name intent; do
+        sayerr "install.refuse.update.open_$what" name="$name" intent="$intent"
+      done <<EOF_STOPS
+$open_found
+EOF_STOPS
+      sayerr install.refuse.update.open.step1
+      exit 2
+    fi
+  fi
+fi
+
+# Whose each installed file is that differs from the shipped one, as released.py says: the lines of `judged`.
+judged="$(python3 -B "$here/released.py" --judge "$project/.claude" <<<"$built_in")"
+of_release="$(sed -n 's/^release [^ ]* //p' <<<"$judged")"
+by_hand="$(sed -nE 's/^(hand|gone) [^ ]* //p' <<<"$judged")"
+kept_before="$(sed -n 's/^kept [^ ]* //p' <<<"$judged")"
+# An answer has to name a file of the harness.
+harness_paths=""
+if [ -n "$keep$replace" ]; then
+  harness_paths="$(python3 -B "$here/released.py" --paths)"
+fi
+while IFS= read -r name; do
+  if [ -n "$name" ] && grep -qxF -- "$name" <<<"$keep" && grep -qxF -- "$name" <<<"$replace"; then
+    sayerr install.refuse.two_answers path="$name"
+    sayerr install.refuse.two_answers.step1
+    sayerr install.refuse.again
+    exit 2
+  fi
+  if [ -n "$name" ] && [ "$name" != "settings.json" ] && ! grep -qxF -- "$name" <<<"$harness_paths"; then
+    sayerr install.refuse.no_such_file path="$name"
+    sayerr install.refuse.no_such_file.step1
+    sayerr install.refuse.again
+    exit 2
+  fi
+done <<EOF_ANSWERS
+$keep$replace
+EOF_ANSWERS
+# is_in <path below .claude/> <list>
+is_in() { grep -qxF -- "$1" <<<"$2"; }
 
 changed=0
 not_installed=0
+# The files that were left for the human, and those that they keep, each as a path below .claude/.
+left=""
+kept_now=""
 command_names=""
 # The files the installer wrote, one path below the project on a line.
 written=""
@@ -404,13 +520,44 @@ keep_copy() {
   cp "$1" "$bak"
 }
 
+# stays <source> <destination>: whether the installer leaves the installed file as it is, because somebody changed it by hand.
+# It says so, and shows the difference while nobody has decided.
+stays() {
+  local rel="${2#$project/}"
+  local name="${rel#.claude/}"
+  if is_in "$name" "$replace"; then
+    return 1
+  fi
+  if is_in "$name" "$kept_before" || { is_in "$name" "$keep" && is_in "$name" "$by_hand"; }; then
+    note "$(say install.row.left path="$rel" why="$(say install.row.left.kept)")"
+    kept_now="$kept_now$name
+"
+    return 0
+  fi
+  is_in "$name" "$by_hand" || return 1
+  note "$(say install.row.left path="$rel" why="$(say install.row.left.by_hand)")"
+  left="$left$name
+"
+  if [ ! -e "$2" ]; then
+    say install.difference.gone path="$rel"
+  elif [ -n "$1" ]; then
+    say install.difference path="$rel"
+    diff -u -L "$rel" -L "$(say install.difference.shipped)" "$2" "$1" | sed 's/^/    /' || true
+  fi
+  return 0
+}
+
+# is_a_releases <path below .claude/>: whether the file is replaced with no copy, because a release has its text.
+is_a_releases() {
+  [ "$1" = ".bf-harness" ] || is_in "$1" "$of_release"
+}
+
 # install_file <source> <destination>: copy when missing or different; keep a copy of a replaced file.
 install_file() {
   local src="$1" dst="$2" rel="${2#$project/}"
   if [ -L "$dst" ]; then
     refuse_link "$dst" install.refuse.link.file
   fi
-  mkdir -p "$(dirname "$dst")"
   if [ -f "$dst" ]; then
     if cmp -s "$src" "$dst"; then
       note "$(say install.row.unchanged path="$rel")"
@@ -418,7 +565,12 @@ install_file() {
 "
       return
     fi
-    if keep_copy "$dst" && cp "$src" "$dst"; then
+    if [ "$rel" != ".claude/.bf-harness" ] && stays "$src" "$dst"; then
+      return
+    fi
+    if is_a_releases "${rel#.claude/}" && cp "$src" "$dst"; then
+      note "$(say install.row.updated.release path="$rel")"
+    elif ! is_a_releases "${rel#.claude/}" && keep_copy "$dst" && cp "$src" "$dst"; then
       note "$(say install.row.updated path="$rel" copy="$kept_as")"
     else
       sayerr install.row.not_installed path="$rel" why="$(say install.row.not_installed.copy)"
@@ -426,7 +578,10 @@ install_file() {
       return
     fi
   else
-    if cp "$src" "$dst"; then
+    if stays "$src" "$dst"; then
+      return
+    fi
+    if mkdir -p "$(dirname "$dst")" && cp "$src" "$dst"; then
       note "$(say install.row.created path="$rel")"
     else
       sayerr install.row.not_installed path="$rel" why="$(say install.row.not_installed.copy)"
@@ -520,7 +675,23 @@ remove_file() {
     refuse_link "$dst" install.refuse.link.file
   fi
   [ -f "$dst" ] || return 0
-  if keep_copy "$dst" && rm -f "$dst"; then
+  # Nothing is taken out through a linked folder: it can lie outside the project.
+  local up="${dst%/*}"
+  while [ "$up" != "$project" ] && [ "$up" != "/" ]; do
+    if [ -L "$up" ]; then
+      refuse_link "$up" install.refuse.link.folder
+    fi
+    up="${up%/*}"
+  done
+  if stays "" "$dst"; then
+    return 0
+  fi
+  if is_a_releases "${rel#.claude/}" && rm -f "$dst"; then
+    note "$(say install.row.removed.release path="$rel")"
+    changed=1
+    taken_out="$taken_out$rel
+"
+  elif [ -f "$dst" ] && keep_copy "$dst" && rm -f "$dst"; then
     note "$(say install.row.removed path="$rel" copy="$kept_as")"
     changed=1
     taken_out="$taken_out$rel
@@ -552,34 +723,9 @@ for r in "$here"/rules/*.md; do
   install_file "$r" "$project/.claude/rules/$(basename "$r")"
 done
 # Files of the earlier flow: a path of retired.txt (relative to .claude/) that the project still holds is taken out,
-# with a copy kept, when the list of an earlier install names it or its content is one the factory shipped. Any other
-# file there is the project's own: it is named and left. So is every other file of the project.
-retired_found=""
-if [ -f "$here/retired.txt" ]; then
-  retired_found="$(python3 - "$here/retired.txt" "$project/.claude" <<'PYR'
-import hashlib, json, os, sys
-retired, claude = sys.argv[1:3]
-try:
-    with open(os.path.join(claude, ".bf-harness")) as f:
-        listed = {e["path"] for e in json.load(f)["files"] if "sha256" in e}
-except (OSError, ValueError, KeyError, TypeError):
-    listed = set()
-for line in open(retired):
-    words = line.split()
-    if not words or words[0].startswith("#"):
-        continue
-    path = os.path.join(claude, words[0])
-    if not os.path.lexists(path):
-        continue
-    try:
-        with open(path, "rb") as f:
-            digest = hashlib.sha256(f.read()).hexdigest()
-    except OSError:
-        digest = None
-    print("take" if words[0] in listed or digest in words[1:] else "own", words[0])
-PYR
-)"
-fi
+# when its content is one the factory shipped. One that only the list of an earlier install names was changed by hand and is
+# asked about. Any other file there is the project's own: it is named and left. So is every other file of the project.
+retired_found="$(sed -nE -e 's/^(release|hand) - /take /p' -e 's/^own - /own /p' <<<"$judged")"
 own_named=""
 while read -r whose old_file; do
   case "$whose" in
@@ -723,10 +869,19 @@ fi
 
 # Group three: merge the hook and permission fragment into settings.json without removing anything.
 say install.settings.heading
-python3 - "$here/settings.fragment.json" "$project/.claude/settings.json" "$project" "$STR" <<'PY'
+settings_answer="ask"
+if is_in settings.json "$replace"; then
+  settings_answer="replace"
+elif is_in settings.json "$keep"; then
+  settings_answer="keep"
+fi
+settings_tmp="$(tmp_file)"
+trap 'rm -f "$settings_tmp" "$role_tmp"' EXIT
+python3 - "$here/settings.fragment.json" "$project/.claude/settings.json" "$project" "$STR" \
+  "$here/released-settings.json" "$harness_version" "$settings_answer" "$settings_tmp" <<'PY'
 import json, os, shutil, sys
 
-frag_path, settings_path, project, strings_path = sys.argv[1:5]
+frag_path, settings_path, project, strings_path, released_path, version, answer, verdict_path = sys.argv[1:9]
 rel = os.path.relpath(settings_path, project)
 
 def s(key, **kw):
@@ -779,7 +934,8 @@ if state != usual:
 settings = {}
 existed = os.path.exists(settings_path)
 if existed:
-    with open(settings_path) as f:
+    # An editor may have put a byte order mark before the text.
+    with open(settings_path, encoding="utf-8-sig") as f:
         text = f.read()
     if text.strip():
         try:
@@ -795,6 +951,60 @@ if existed:
 
 added = []
 removed = []
+# What somebody changed or took out by hand of the factory's own entries. It stays, unless the answer is to replace it.
+by_hand = []
+
+# The settings that each release shipped, and the ones the last install here put in, by the version on its list.
+try:
+    with open(released_path) as f:
+        releases = json.load(f)
+except (OSError, ValueError):
+    releases = []
+try:
+    with open(os.path.join(project, ".claude", ".bf-harness")) as f:
+        last = json.load(f)
+    entry = next((e for e in last["files"] if e.get("path") == "settings.json"), {})
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    last, entry = {}, {}
+# What the human decided to keep so, each as a list of words that names the entry and the value it has. The engine reads
+# the same lists. Whatever is not among them is asked about.
+decided = entry.get("kept_entries")
+decided = decided if isinstance(decided, list) else []
+kept = []
+before = next((r["settings"] for r in releases if last.get("version") in r["versions"]), None)
+if before is None and last.get("version") == version:
+    before = frag
+before = before or {}
+
+def is_kept(name, line):
+    if answer != "keep" and name not in decided:
+        return False
+    kept.append((name, line))
+    return True
+
+def taken_out(what, was_there, *name):
+    """Whether the last install put this in and somebody took it out since."""
+    name = list(name)
+    if answer == "replace" or not was_there and name not in decided:
+        return False
+    if is_kept(name, s("install.settings.taken_out", what=what)):
+        return True
+    by_hand.append(s("install.settings.taken_out", what=what))
+    return True
+
+def changed(what, have, want, shipped_ones, *name):
+    """Whether what stands there is of no release, so that it stays."""
+    if answer == "replace" or have in shipped_ones:
+        return False
+    if is_kept(list(name) + [str(have or "")], s("install.settings.changed", what=what, have=have, want=want)):
+        return True
+    by_hand.append(s("install.settings.changed", what=what, have=have, want=want))
+    return True
+
+def hooks_of(settings, event):
+    for group in settings.get("hooks", {}).get(event, []):
+        for h in group.get("hooks", []):
+            yield group.get("matcher"), h
 
 # Permission deny rules: add the missing ones, keep everything else.
 perms = settings.setdefault("permissions", {})
@@ -811,7 +1021,8 @@ for rule in [r for r in own_state_rules if "(//" in r]:
         deny.remove(rule)
         removed.append(s("install.removed.deny_rule", rule=rule))
 for rule in wanted_deny:
-    if rule not in deny:
+    was_there = rule in before.get("permissions", {}).get("deny", [])
+    if rule not in deny and not taken_out(s("install.added.deny_rule", rule=rule), was_there, "deny", rule):
         deny.append(rule)
         added.append(s("install.added.deny_rule", rule=rule))
 
@@ -821,7 +1032,8 @@ if not isinstance(allow, list):
     err("install.refuse.not_list.allow", path=rel)
     sys.exit(2)
 for rule in frag.get("permissions", {}).get("allow", []):
-    if rule not in allow:
+    was_there = rule in before.get("permissions", {}).get("allow", [])
+    if rule not in allow and not taken_out(s("install.added.allow_rule", rule=rule), was_there, "allow", rule):
         allow.append(rule)
         added.append(s("install.added.allow_rule", rule=rule))
 
@@ -835,7 +1047,7 @@ if want_status:
         status_notes = [s("install.status_line.already", path=rel, command=cmd)]
     elif have:
         status_notes = [s("install.status_line.kept", path=rel), s("install.status_line.kept.note", path=rel, command=cmd)]
-    else:
+    elif not taken_out(s("install.added.status_line", command=cmd), before.get("statusLine"), "statusLine"):
         settings["statusLine"] = want_status
         added.append(s("install.added.status_line", command=cmd))
         status_notes = [s("install.status_line.set", path=rel, command=cmd)]
@@ -851,6 +1063,12 @@ def key(cmd):
     words = (cmd or "").split()
     return " ".join(words[:3] if words[1:2] == ["hook"] else words[:2])
 
+def shipped_of(event, command, field):
+    """Every value that this version or an earlier release gave the field of a hook."""
+    all_of = [frag] + [r["settings"] for r in releases]
+    pairs = [(m, h) for one in all_of for m, h in hooks_of(one, event) if key(h.get("command")) == key(command)]
+    return [m if field == "matcher" else h.get(field) for m, h in pairs]
+
 for event, entries in frag.get("hooks", {}).items():
     current = hooks.setdefault(event, [])
     for entry in entries:
@@ -861,7 +1079,9 @@ for event, entries in frag.get("hooks", {}).items():
         if holders:
             # Already wired. Bring an older matcher or command up to date, touch nothing else.
             for c in holders:
-                if "matcher" in entry and c.get("matcher") != entry["matcher"]:
+                names = event + ": " + ", ".join(want)
+                if "matcher" in entry and c.get("matcher") != entry["matcher"] and not changed(
+                        names, c.get("matcher"), entry["matcher"], shipped_of(event, want[0], "matcher"), "matcher", event, want[0]):
                     ours = [h for h in c.get("hooks", []) if key(h.get("command")) in wkeys]
                     others = [h for h in c.get("hooks", []) if key(h.get("command")) not in wkeys]
                     if others:
@@ -874,17 +1094,36 @@ for event, entries in frag.get("hooks", {}).items():
                     added.append(s("install.added.matcher", event=event, hooks=", ".join(want), matcher=entry["matcher"]))
                 for h in c.get("hooks", []):
                     for w in entry.get("hooks", []):
-                        if key(h.get("command")) == key(w.get("command")) and h.get("command") != w.get("command"):
+                        if key(h.get("command")) == key(w.get("command")) and h.get("command") != w.get("command") and not changed(
+                                event, h.get("command"), w["command"], shipped_of(event, w["command"], "command"), "command", event, w["command"]):
                             h["command"] = w["command"]
                             added.append(s("install.added.command", event=event, command=w["command"]))
                         # A limit shorter than the hook needs cuts it off. A longer one is the person's choice.
                         limit, have = w.get("timeout"), h.get("timeout")
-                        if key(h.get("command")) == key(w.get("command")) and limit and have is not None and have < limit:
+                        if key(h.get("command")) == key(w.get("command")) and limit and have is not None and have < limit and not changed(
+                                event + ": " + w["command"], have, limit, shipped_of(event, w["command"], "timeout"), "timeout", event, w["command"]):
                             h["timeout"] = limit
                             added.append(s("install.added.timeout", event=event, command=w["command"], limit=limit))
             continue
+        was_there = any(key(h.get("command")) in wkeys for _, h in hooks_of(before, event))
+        if taken_out(s("install.added.hook", event=event, hooks=", ".join(want)), was_there, "hook", event, want[0]):
+            continue
         current.append(entry)
         added.append(s("install.added.hook", event=event, hooks=", ".join(want)))
+
+for event in [e for e in hooks if not hooks[e]]:
+    if event in frag.get("hooks", {}):
+        del hooks[event]
+
+for text, lines in [("install.settings.by_hand", by_hand), ("install.settings.by_hand.kept", [line for _, line in kept])]:
+    if lines:
+        print(s(text, path=rel))
+        for line in lines:
+            print(line)
+# For the list of the install: whether something is to be asked, and what is kept.
+with open(verdict_path, "w") as f:
+    f.write("left\n" if by_hand else "\n")
+    json.dump([name for name, _ in kept], f)
 
 def name_own_state():
     if own_state_rules:
@@ -921,26 +1160,40 @@ PY
 
 written="$written.claude/settings.json
 "
+if [ "$(head -n 1 "$settings_tmp")" = "left" ]; then
+  left="${left}settings.json
+"
+fi
+settings_kept="$(tail -n 1 "$settings_tmp")"
 
 # The list of what was written: the harness version and each file with its hash. Only these files are the
 # factory's to commit; anything else in .claude/ stays the human's. A retired file it took out, now or in an
 # earlier run, stands there as removed, so that `bf sync` carries the removal to other machines.
 list_tmp="$(tmp_file)"
-trap 'rm -f "$list_tmp" "$role_tmp"' EXIT
+trap 'rm -f "$list_tmp" "$settings_tmp" "$role_tmp"' EXIT
 printf '%s' "$written" | python3 -c "$role_settings_py"'
 import hashlib, os
-project, version, out, taken_out, harness = sys.argv[1:6]
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[5])
+import released
+project, version, out, taken_out, harness, left, kept, shipped, settings_kept = sys.argv[1:10]
 written = sorted(set(sys.stdin.read().splitlines()))
 entries = {}
 try:
     with open(os.path.join(project, ".claude", ".bf-harness")) as f:
-        before = [e["path"] for e in json.load(f)["files"] if e.get("removed") is True]
+        old = json.load(f)["files"]
+    before = [e["path"] for e in old if e.get("removed") is True]
+    # What the update left for the human stands there as it stood.
+    entries = {e["path"]: e for e in old if e["path"] in left.splitlines()}
 except (OSError, ValueError, KeyError, TypeError, AttributeError):
     before = []
 for path in before + [rel[len(".claude/"):] for rel in taken_out.splitlines()]:
     if not os.path.lexists(os.path.join(project, ".claude", path)):
         entries[path] = {"path": path, "removed": True}
 for rel in written:
+    # Settings that somebody deleted and that stay so are no file.
+    if not os.path.exists(os.path.join(project, rel)):
+        continue
     with open(os.path.join(project, rel), "rb") as f:
         digest = hashlib.sha256(f.read()).hexdigest()
     path = rel[len(".claude/"):]
@@ -948,10 +1201,31 @@ for rel in written:
     # What the harness shipped, so that the next install knows what the human set.
     if path.startswith("agents/"):
         entries[path]["shipped"] = values(read(os.path.join(harness, path)))
+# The entries of the settings that the human keeps as they are, also when the file is gone.
+if json.loads(settings_kept):
+    entries.setdefault("settings.json", {"path": "settings.json", "sha256": ""})
+if "settings.json" in entries:
+    entries["settings.json"].pop("kept_entries", None)
+    if json.loads(settings_kept):
+        entries["settings.json"]["kept_entries"] = json.loads(settings_kept)
+# A file that the human keeps: its hash, and the one of the shipped file that it stands in place of.
+# One that the harness no longer has leaves the list, and is then the human'"'"'s own.
+there = {path: digest for _, digest, path in (line.split(" ", 2) for line in shipped.splitlines())}
+for path in kept.splitlines():
+    if there.get(path, "-") != "-":
+        try:
+            with open(os.path.join(project, ".claude", path), "rb") as f:
+                data = f.read()
+        except FileNotFoundError:
+            data = None
+        # The model and the effort of an agent file are no part of what was decided.
+        text = "" if data is None else released.compared(path, data)
+        digest = "" if data is None else hashlib.sha256(data).hexdigest()
+        entries[path] = {"path": path, "sha256": digest, "kept": there[path], "kept_text": text}
 with open(out, "w") as f:
     json.dump({"version": version, "files": [entries[p] for p in sorted(entries)]}, f, indent=2)
     f.write("\n")
-' "$project" "$harness_version" "$list_tmp" "$taken_out" "$here"
+' "$project" "$harness_version" "$list_tmp" "$taken_out" "$here" "$left" "$kept_now" "$judged" "$settings_kept"
 chmod 644 "$list_tmp"
 install_file "$list_tmp" "$project/.claude/.bf-harness"
 ignored="$(printf '%s.claude/.bf-harness\n' "$written" | git -C "$project" check-ignore --stdin 2>/dev/null | LC_ALL=C sort -u | wc -l | tr -d ' ' || true)"
@@ -988,7 +1262,7 @@ else
 fi
 # A program that was not built here can be of another version than this harness. It knows the hash of every file it
 # ships, so it is asked. A folder that is no factory yet has no answer.
-if [ -n "$engine" ]; then
+if [ -n "$engine" ] && [ "$update" = 0 ]; then
   fits="$( (cd "$project" && "$bin" harness check --json 2>/dev/null </dev/null || true) | python3 -c '
 import json, sys
 try:
@@ -1005,12 +1279,20 @@ fi
 if [ -d "$project/factory" ]; then
   say install.records_untouched
 fi
-if [ "$mode" = "workspace" ]; then
+if [ "$update" = 0 ]; then
+  say install.next.session
+fi
+if [ "$update" = 1 ]; then
+  say install.update.done folder="$project" version="$harness_version"
+elif [ "$mode" = "workspace" ]; then
   say install.next
 elif [ -f "$project/factory/config.toml" ]; then
   say install.next.project.set_up
 else
   say install.next.project
+fi
+if [ -n "$left" ]; then
+  say install.left files="$(printf '%s' "$left" | sed 's|^|.claude/|' | paste -sd ',' - | sed 's/,/, /g')"
 fi
 warn_open
 if [ "$not_installed" -gt 0 ]; then

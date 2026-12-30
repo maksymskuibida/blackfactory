@@ -102,6 +102,8 @@ struct Move {
     at: String,
     from: Place,
     to: Place,
+    /// The words do not name the intent.
+    by_meaning: bool,
 }
 
 /// Every move of every session. One move lies in two logs, and counts once.
@@ -121,7 +123,13 @@ fn moves(lines: &Lines) -> BTreeMap<String, Vec<Move>> {
         let session = text(e, "session");
         let at = text(e, "at").to_string();
         let of = out.entry(session.to_string()).or_default();
-        let one = Move { at, from, to };
+        let by_meaning = e["by_meaning"].is_object();
+        let one = Move {
+            at,
+            from,
+            to,
+            by_meaning,
+        };
         if !session.is_empty() && !of.contains(&one) {
             of.push(one);
         }
@@ -212,7 +220,9 @@ fn write_sessions(p: &Project, all: &Lines, new: &Lines) -> R<()> {
         let known = files::read(p, &id)?.is_some();
         files::update(p, &id, |f| {
             let of = |s: &str| (!s.is_empty() && !over).then(|| s.to_string());
-            (f.space, f.intent) = (of(&m.to.0), of(&m.to.1));
+            f.goes_to(of(&m.to.0), of(&m.to.1));
+            // Whether it was moved before is not looked for, so it is not moved again without a name.
+            (f.by_meaning, f.moved_by_meaning) = (m.by_meaning, m.by_meaning);
             // When the session first met the engine is not in the log.
             if !known {
                 f.first_seen = 0;
@@ -294,6 +304,7 @@ mod tests {
             at: at.into(),
             from: place(from),
             to: place(to),
+            by_meaning: false,
         }
     }
 

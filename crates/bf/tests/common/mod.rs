@@ -1395,6 +1395,12 @@ impl Fx {
         o
     }
 
+    /// Note the human's yes to the first push of this factory to `main` of the remote at `url`, for a test about what comes
+    /// after it.
+    pub fn may_go_to(&self, url: &str) {
+        bf::remote::notice::note_yes(&self.project(), url, "main").unwrap();
+    }
+
     /// Where the fixture's policy says the harness keeps transcripts.
     pub fn transcript_root(&self) -> PathBuf {
         match &self.tr {
@@ -1872,6 +1878,27 @@ pub fn empty_fields(state: &serde_json::Value) -> Vec<String> {
     }
     out.sort();
     out
+}
+
+/// The human's answer that every file of the harness changed by hand below this `.claude` is replaced, as the installer
+/// takes it. A text that a test makes up is of no release.
+pub fn replacing(claude: &std::path::Path) -> Vec<String> {
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../harness/claude/released.py"
+    );
+    let o = Command::new("python3")
+        .args(["-B", script, "--judge"])
+        .arg(claude)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let said = String::from_utf8(o.stdout).unwrap();
+    let by_hand = said.lines().filter_map(|l| l.strip_prefix("hand "));
+    let paths = by_hand.map(|l| l.split_once(' ').unwrap().1.to_string());
+    let paths = paths.chain(["settings.json".to_string()]);
+    paths.flat_map(|p| ["--replace".into(), p]).collect()
 }
 
 /// The installer's list in `claude` as an earlier install would have left it: it says the factory wrote these.

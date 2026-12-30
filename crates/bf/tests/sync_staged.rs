@@ -278,6 +278,7 @@ fn the_copy_is_named_before_the_first_commit_and_with_a_no() {
     fs::write(&file, "# Staged\n").unwrap();
     git(&fx.root, &["add", file.to_str().unwrap()]);
     fs::write(&file, "# On the disk\n").unwrap();
+    fx.may_go_to(tmp.path().join("bare.git").to_str().unwrap());
     let o = fx.must(&["sync", "--json"]);
     assert_eq!(said(&o).len(), 1, "{}", o.all());
 }

@@ -275,7 +275,7 @@ fn entry(out: &mut String, e: &Entry) {
 }
 
 /// The facts of the engine's own entries, each with the key of its label.
-const FACTS: [(&str, &str); 9] = [
+const FACTS: [(&str, &str); 10] = [
     ("id", "flowcmd.page.fact.id"),
     ("was", "flowcmd.page.fact.was"),
     ("was-part", "flowcmd.page.fact.was_part"),
@@ -285,6 +285,7 @@ const FACTS: [(&str, &str); 9] = [
     ("why", "flowcmd.page.fact.why"),
     ("who", "flowcmd.page.fact.who"),
     ("cost", "flowcmd.page.fact.cost"),
+    ("waits", "flowcmd.page.fact.waits"),
 ];
 
 /// The lines under the title: what the gate is, and the caution when there is one, each on a line of its own.

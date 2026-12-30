@@ -1,6 +1,7 @@
 //! The state of an intent, folded from the lines of its log: the messages of the human, which of them decided something,
 //! the absent flag, and where the gates stand.
 
+use super::delivered::SENT_APART;
 use super::workspace::WorkspaceState;
 use crate::events::{load_log, refuse_unsound, Log, UNSEALED};
 use crate::log::kinds::{Flow, Human, Name, Spaces};
@@ -9,6 +10,7 @@ use crate::store::head::Place;
 use crate::store::Project;
 use crate::strings;
 use crate::words::decide::{judge_words, judged_part, judges_turn, Decide, Words};
+use crate::words::thread::FROM_THREAD;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 
@@ -37,6 +39,11 @@ pub(crate) fn decision_turn_ok(
     let t: &Turn = &st.turns[i];
     !t.used && t.seq > after && t.seq < before && judge_words(&t.text, kind, quote).is_ok()
 }
+
+/// The field of a message that says that its session was tied on words that do not name the intent.
+pub const BY_MEANING: &str = "by_meaning";
+/// The field of a message that tied its session and was put into the log of the intent: its number in the workspace log.
+pub const CARRIED_FROM: &str = "carried_from";
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Turn {
@@ -82,6 +89,24 @@ pub struct Turn {
     /// The whole message, when the human sent it with Done from a question page. `text` is then the answers in it.
     #[serde(default)]
     pub sent: String,
+    /// The id of the comment, when a session took the message from the thread of a page. Empty for any other message.
+    #[serde(default)]
+    pub comment: String,
+    /// The second in which the human said it, as far as the line tells (`said_when::second_of`).
+    #[serde(default)]
+    pub said_at: u64,
+    /// The second in which it came, which is later for a press that waited.
+    #[serde(default)]
+    pub came_at: u64,
+    /// The thread of the page and the second in which it was sent, for a press or what Done sent, whichever way it came.
+    #[serde(default)]
+    pub sent_from: Option<(String, u64)>,
+    /// The session worked on the intent because of words that do not name it (`intents::by_meaning`).
+    #[serde(default)]
+    pub by_meaning: bool,
+    /// The message tied its session, and goes on in the log of the intent because it names what it is about.
+    #[serde(default)]
+    pub carried: bool,
 }
 
 impl Turn {
@@ -94,6 +119,29 @@ impl Turn {
     /// Whether the human sent it with Done from a question page.
     pub fn by_done(&self) -> bool {
         !self.sent.is_empty()
+    }
+
+    /// Whether a button of a page sent it, taken from its thread or handed over by the app.
+    pub fn is_from_page(&self) -> bool {
+        self.sent_from.is_some()
+    }
+
+    /// Whether both are the same press: one comment, or its message and its comment.
+    pub(super) fn is_same_press(&self, other: &Turn) -> bool {
+        let is_one = || {
+            let (Some((x, at)), Some((y, then))) = (&self.sent_from, &other.sent_from) else {
+                return false;
+            };
+            let words = |t: &Turn| t.text.split_whitespace().collect::<Vec<_>>().join(" ");
+            x == y && at.abs_diff(*then) <= SENT_APART && words(self) == words(other)
+        };
+        let is_comment = self.is_from_thread() && self.comment == other.comment;
+        is_comment || (self.is_from_thread() != other.is_from_thread() && is_one())
+    }
+
+    /// Whether a session took it from the thread of a page.
+    pub fn is_from_thread(&self) -> bool {
+        !self.comment.is_empty()
     }
 
     /// Whether it is a press on a button of the page of a gate, sent from there or copied into the chat.
@@ -155,8 +203,18 @@ pub struct State {
     /// The words of the human that said something of the absent flag.
     #[serde(default)]
     pub absent_words: std::collections::BTreeSet<u64>,
+    /// When the judge and the absent flag were set.
+    #[serde(default)]
+    pub settings: Vec<Setting>,
     /// The highest number of each kind of entry the engine numbers.
     pub flow_numbers: super::numbers::Numbers,
+}
+
+/// A line that set the judge or the absent flag, and the second of the human's words for it, or of the line itself.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Setting {
+    pub of_flag: bool,
+    pub second: u64,
 }
 
 impl State {
@@ -190,6 +248,23 @@ impl State {
         by_word.max(by_hook).copied().unwrap_or(0)
     }
 
+    /// Whether the judge or the absent flag, which this act would move, was set again after the human pressed what came as the
+    /// message of `turn`. The times say it, on whichever machine each was made. In one second the setting is the newer one.
+    pub fn is_set_since(&self, act: &crate::flow::decide::Act, turn: u64) -> bool {
+        use crate::flow::decide::Act;
+        let of_flag = match act {
+            Act::SetAbsent { .. } => true,
+            Act::LoosenMode => false,
+            _ => return false,
+        };
+        let is_it = |x: &&Turn| x.seq == turn && x.is_from_page();
+        let Some(said) = self.turns.iter().rev().find(is_it) else {
+            return false;
+        };
+        let mut all = self.settings.iter();
+        all.any(|s| s.of_flag == of_flag && s.second >= said.said_at)
+    }
+
     /// Whether an act that sets the judge or the absent flag comes too late: the message of `turn` was written before
     /// the setting was made that stands now, but for what it did not know. The other acts of its line count all the same.
     pub fn too_late(
@@ -200,6 +275,11 @@ impl State {
     ) -> bool {
         use crate::flow::decide::Act;
         let one = std::slice::from_ref(act);
+        // A press that was read late is older than its place in the log says.
+        let is_from_thread = |x: &&Turn| x.seq == turn && x.is_from_thread();
+        if self.turns.iter().rev().any(|x| is_from_thread(&x)) && self.is_set_since(act, turn) {
+            return true;
+        }
         match act {
             Act::LoosenMode => self.flow_positions.after_hiding(one, hides) >= turn,
             Act::SetAbsent { .. } => self.absence_before(one, hides) >= turn,
@@ -386,6 +466,14 @@ impl Fold {
             Human::AbsentSession | Human::AbsentSet | Human::AbsentStay | Human::AbsentRelease => {
                 let (seq, at) = place_of(ev);
                 super::absent::replay(st, &self.turn_ix, ev, seq, at);
+                if st.absent_moves.contains_key(&seq) {
+                    let second = of_turn.map(|i| st.turns[i].said_at);
+                    let second = second.or_else(|| super::said_when::second_of(ev));
+                    st.settings.push(Setting {
+                        of_flag: true,
+                        second: second.unwrap_or(0),
+                    });
+                }
             }
             // A decision of the registry, a tie or a move marked the message used in its own log.
             Human::MessageUsed => {
@@ -448,7 +536,22 @@ impl Fold {
             asked: crate::words::host::question_of(ev),
             picked: ev["picked"].is_array(),
             sent,
+            comment: match &ev[FROM_THREAD]["comment"] {
+                Value::String(id) => id.clone(),
+                _ => String::new(),
+            },
+            said_at: super::said_when::second_of(ev).unwrap_or(0),
+            came_at: super::said_when::came_at(ev).unwrap_or(0),
+            sent_from: super::said_when::sent_from(ev),
+            by_meaning: ev[BY_MEANING] == true,
+            carried: ev[CARRIED_FROM].is_u64(),
         });
+        // Two machines can read one press, and a word can name either line. It counts as on the first.
+        if let (true, Some((copy, before))) = (again, st.turns.split_last()) {
+            if let Some(first) = before.iter().position(|t| t.is_same_press(copy)) {
+                self.turn_ix.insert(seq, first);
+            }
+        }
         super::absent::replay_turn(st, seq);
     }
 
@@ -463,11 +566,14 @@ impl Fold {
                 }
             }
             Flow::WordRecorded => self.word(ev),
+            Flow::ModeSet => self.st.settings.push(Setting {
+                of_flag: false,
+                second: super::said_when::second_of(ev).unwrap_or(u64::MAX),
+            }),
             // Where the gates stand say `flow_positions`, and the rest is read by `decode`.
             Flow::Begun
             | Flow::GateOpened
             | Flow::ListShown
-            | Flow::ModeSet
             | Flow::ChangeFiled
             | Flow::ReminderGiven
             | Flow::DecisionAdded
@@ -518,7 +624,8 @@ impl Fold {
         {
             let turn = &mut st.turns[self.turn_ix[&tseq]];
             turn.used = true;
-            let session = turn.session.clone();
+            let (session, second) = (turn.session.clone(), turn.said_at);
+            let is_press = turn.is_from_thread();
             st.human_words.insert(seq);
             st.flow_positions.counted(tseq, &in_time, &unknown);
             // "Absent" and "back" in a word move the one flag the typed command moves.
@@ -526,10 +633,16 @@ impl Fold {
                 let moves = |a: &crate::flow::decide::Act| {
                     matches!(a, crate::flow::decide::Act::SetAbsent { .. })
                 };
-                if in_time.iter().any(moves) && !st.absence_set_in(&unknown) {
+                // Of a press the times were asked already, and a sync can put older settings before it.
+                let is_late = !is_press && st.absence_set_in(&unknown);
+                if in_time.iter().any(moves) && !is_late {
                     super::absent::by_word(st, on, session, seq, at);
                 }
                 st.absent_words.insert(seq);
+                st.settings.push(Setting {
+                    of_flag: true,
+                    second,
+                });
             }
         } else {
             st.ignored.push(strings::t(

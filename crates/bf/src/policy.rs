@@ -468,6 +468,9 @@ pub struct Config {
     /// The one branch of the factory's repository that `bf sync` carries; empty until the first sync.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub state_branch: String,
+    /// Somebody picked the state branch by its name. It can be the branch of a session, so no sync sends product files on it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub state_picked: bool,
     /// For a project whose folder is its one repository: whether that repository is public.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub public: Option<bool>,
@@ -480,6 +483,7 @@ impl Default for Config {
             main_branch: "main".into(),
             branch_prefix: "bf/".into(),
             state_branch: String::new(),
+            state_picked: false,
             public: None,
         }
     }

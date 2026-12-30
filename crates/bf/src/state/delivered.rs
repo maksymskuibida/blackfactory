@@ -6,6 +6,8 @@
 //! before the transcript has a row for any. So a copy comes right after its message, and other words between the two say that
 //! the second was typed: "No.", "Yes.", "No." are three messages.
 
+use crate::words::done::{sent_in, thread_in, SENT_WITH_DONE};
+use crate::words::thread::FROM_THREAD;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +19,9 @@ pub const TOLD_AT: &str = "told_at_ms";
 /// typed again.
 const APART_MS: u64 = 3_000;
 
+/// How far apart, in seconds, a comment and the message that the app makes of it can say that it was sent.
+pub(super) const SENT_APART: u64 = 5;
+
 /// The human's messages so far, as far as a copy of one is known by them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Delivered {
@@ -24,12 +29,71 @@ pub struct Delivered {
     newest: BTreeMap<String, (String, u64)>,
     /// The messages without a moment: picks in a question box, which is answered once, and lines of an older engine.
     timeless: BTreeSet<String>,
+    /// The comments that a session took from the thread of a page.
+    #[serde(default)]
+    comments: BTreeSet<String>,
+    /// What the buttons of pages sent: the thread with the words, when it was sent, and whether it was taken from the thread.
+    #[serde(default)]
+    presses: Vec<(String, u64, bool)>,
 }
 
 impl Delivered {
     /// Takes in the message of a line, in the order of the log, and says whether it is a second delivery of an earlier one.
     /// A message without the id of a prompt never is.
     pub fn is_again(&mut self, line: &Value) -> bool {
+        if line[FROM_THREAD].is_object() {
+            return self.is_read_again(line);
+        }
+        self.is_told_again(line) || self.is_press_again(line)
+    }
+
+    /// Whether a press from the thread of a page was taken before, from there or as the message that the app made of it.
+    fn is_read_again(&mut self, line: &Value) -> bool {
+        let of = &line[FROM_THREAD];
+        let text = |k: &str| of[k].as_str().unwrap_or("").to_string();
+        let is_new = self.comments.insert(text("comment"));
+        let sent_at = of["sent_at"].as_u64().unwrap_or(0);
+        !is_new || self.is_other_way(&text("thread"), line, sent_at, true)
+    }
+
+    /// Whether the app hands over a press that was taken from its thread before. With a line beside it that is not known as the
+    /// app's it is a message of its own, because that line can be a no.
+    fn is_press_again(&mut self, line: &Value) -> bool {
+        let whole = line[SENT_WITH_DONE].as_str().unwrap_or("");
+        let sent = sent_in(whole).filter(|sent| sent.new_lines.is_empty());
+        let Some((thread, sent_at)) = sent.and_then(|_| thread_in(whole)) else {
+            return false;
+        };
+        self.is_other_way(&thread, line, sent_at, false)
+    }
+
+    /// Whether the same press came the other way before. Each is the other one of one press only.
+    fn is_other_way(
+        &mut self,
+        thread: &str,
+        line: &Value,
+        sent_at: u64,
+        from_thread: bool,
+    ) -> bool {
+        let words = line["text"].as_str().unwrap_or("").split_whitespace();
+        let what = json!([thread, words.collect::<Vec<_>>().join(" ")]).to_string();
+        let is_it = |(x, at, by): &(String, u64, bool)| {
+            *x == what && *by != from_thread && at.abs_diff(sent_at) <= SENT_APART
+        };
+        match self.presses.iter().position(is_it) {
+            Some(at) => {
+                self.presses.remove(at);
+                true
+            }
+            None => {
+                self.presses.push((what, sent_at, from_thread));
+                false
+            }
+        }
+    }
+
+    /// Whether two hooks told one typed message.
+    fn is_told_again(&mut self, line: &Value) -> bool {
         let text = |k: &str| line[k].as_str().unwrap_or("");
         let (session, id) = (text("session"), text("prompt_id"));
         let what = json!([session, id, text("text")]).to_string();

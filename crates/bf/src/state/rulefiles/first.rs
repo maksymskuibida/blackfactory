@@ -5,7 +5,7 @@ use super::copy;
 use super::watch::{self, prefix_of, Watch};
 use crate::log::kinds::lead::RULEFILE_ACCEPTED;
 use crate::project::own_files::{inside, is_rule, spelled, INSTALL_LIST};
-use crate::store::accepted::{stands_for_other, Quick};
+use crate::store::accepted::{advice_path, stands_for_other, Quick};
 use crate::store::Project;
 use crate::util;
 use serde_json::{json, Value};
@@ -134,6 +134,21 @@ pub(crate) fn in_harness<'a>(w: &Watch, path: &'a str) -> Option<&'a str> {
         .strip_prefix(".claude/")
 }
 
+/// Whether a text at `path` is the product's own, word for word: the file of this engine or of an earlier release, or the
+/// title alone that `bf init` writes into the advisor's text. `prefix` is the factory's folder below the top. Nobody has to
+/// accept such a text.
+pub(crate) fn is_the_products(prefix: &str, path: &str, text: &str) -> bool {
+    if path == advice_path(prefix) {
+        let written = crate::strings::t("cli.init.advice_file", &[]);
+        return watch::canon(prefix, path, Some(written)).as_deref() == Some(text);
+    }
+    let name = path
+        .strip_prefix(prefix)
+        .and_then(|p| p.strip_prefix(".claude/"));
+    let hash = || util::sha256_hex(text.as_bytes());
+    name.is_some_and(|name| crate::base::shipped::is_the_products(name, &hash()))
+}
+
 /// Whether the file at `path` is as the installer wrote it, by the installer's own list.
 pub(crate) fn installed(w: &Watch, path: &str) -> bool {
     let Some(name) = in_harness(w, path) else {
@@ -146,5 +161,6 @@ pub(crate) fn installed(w: &Watch, path: &str) -> bool {
         return false;
     };
     let mut files = list["files"].as_array().into_iter().flatten();
-    files.any(|f| f["path"] == name && f["sha256"] == now.as_str())
+    // What the human kept in place of the shipped file is theirs, although the list names it.
+    files.any(|f| f["path"] == name && f["sha256"] == now.as_str() && f["kept"].is_null())
 }

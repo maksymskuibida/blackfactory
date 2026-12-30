@@ -6,6 +6,8 @@
 //! - [`sync`] commits them, fetches, puts the local commits on top of the remote's and pushes.
 //! - [`join`] puts the lines of a log that both sides wrote in one order, with the help of [`numbers`], the table of
 //!   what in a line names another one.
+//! - `sync::choose` finds the branch that carries the state, so that nobody has to name one.
+//! - `sync::begin` makes the first push to a remote that holds nothing of the factory yet.
 //! - `sync::beside` carries the lines of the logs while another branch is checked out.
 //! - [`waiting`] is the way of a machine that may not push to the state branch.
 //! - [`compare`] reads the difference without the network, for `bf sync --check`, the checklist and the

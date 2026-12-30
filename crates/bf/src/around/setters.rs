@@ -17,6 +17,7 @@ use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
+use crate::words::thread::FROM_THREAD;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 
@@ -375,7 +376,7 @@ fn word(cx: &mut Cx, who: &Who, quote: &str, act: &Act) -> R<Word> {
         .filter(|(_, l)| !crate::gates::recorded_text_is_host(&text(l, "text")))
         .collect();
     // The newest message first. Two of one second stay in the order of their log.
-    turns.sort_by_key(|(_, l)| text(l, "at"));
+    turns.sort_by_key(|(_, l)| said_at(l));
     turns.reverse();
     let (own, foreign): (Vec<_>, Vec<_>) = turns.into_iter().partition(|(_, l)| is_own(l));
     let holds = |l: &Value| text(l, "text").contains(q);
@@ -462,6 +463,14 @@ fn start_of(message: &str) -> String {
     message.chars().take(300).collect()
 }
 
+/// When the human said a message. A press from the thread of a page has the time of its comment.
+fn said_at(line: &Value) -> String {
+    match line[FROM_THREAD].is_object() {
+        true => text(line, "typed_at"),
+        false => text(line, "at"),
+    }
+}
+
 /// Whether a message of the human that holds the quote may decide the act. Words that take a rule off name it in the
 /// sentence that is quoted. The question that they answer does not count for it.
 fn decides(p: &Project, line: &Value, quote: &str, act: &Act) -> R<()> {
@@ -490,7 +499,7 @@ fn decides(p: &Project, line: &Value, quote: &str, act: &Act) -> R<()> {
             (rule_words::set(&said), first)
         }
         Act::TakeOff(off) => {
-            if text(line, "at").as_str() < off.since {
+            if said_at(line).as_str() < off.since {
                 let rule = [("rule", off.rule)];
                 return Err(from_key("around.setters.refuse.early", &rule));
             }

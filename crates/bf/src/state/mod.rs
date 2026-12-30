@@ -17,6 +17,7 @@ pub mod registry;
 pub mod rows;
 pub mod rulefiles;
 pub mod said;
+pub mod said_when;
 pub mod snapshot;
 pub mod summary;
 pub mod way;

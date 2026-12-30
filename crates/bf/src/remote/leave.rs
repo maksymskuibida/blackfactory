@@ -238,7 +238,9 @@ pub(super) fn way(f: &Factory, branch: &str, carried: Option<Carried>) -> R<Way>
             refs.push(local);
             let config = format!("{}factory/config.toml", f.prefix);
             let is_older = f.blob(old, &config)?.is_none();
-            if is_older && *old != there && f.holds(&there, old)? {
+            // One that names another state branch than the remote's would lead the next sync away from here.
+            let names_other = f.state_branch_in(old)? != f.state_branch_in(&there)?;
+            if (is_older || names_other) && *old != there && f.holds(&there, old)? {
                 before.add("leave.command.bring", &[("from", &from)]);
             } else {
                 target = old.clone();
@@ -526,7 +528,7 @@ pub(super) fn commits(f: &Factory, from: &str, to: &str) -> R<String> {
 }
 
 /// The commits of a list with one in each line, the newest first, in words.
-pub(super) fn in_short(all: &str) -> R<String> {
+pub(in crate::remote) fn in_short(all: &str) -> R<String> {
     let all: Vec<&str> = all.lines().collect();
     let named = all[..all.len().min(NAMED_COMMITS)].join("; ");
     Ok(match all.len() {
@@ -751,27 +753,4 @@ pub(super) fn written_over(f: &Factory, target: &str) -> R<Vec<String>> {
         }
     }
     Ok(out)
-}
-
-/// No branch is checked out and none is named as the one of the state: the lines of the logs here that no branch holds. No
-/// command is printed for them, because the next sync would take the branch it leads to for the state branch.
-pub fn on_no_branch(p: &Project) -> R<Way> {
-    let Some(f) = Factory::open(p)? else {
-        return Ok(Way::default());
-    };
-    let refs = f.must(&[
-        "for-each-ref",
-        "--format=%(refname)",
-        "refs/heads/",
-        "refs/remotes/",
-    ])?;
-    let refs: Vec<String> = refs.lines().map(str::to_string).collect();
-    let lines = witness::not_on(&f, &refs)?;
-    if lines.is_empty() {
-        return Ok(Way::default());
-    }
-    Ok(Way {
-        command: String::new(),
-        left: t("leave.nowhere", &[("lines", &in_words(lines))]),
-    })
 }

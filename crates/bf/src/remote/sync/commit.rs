@@ -144,6 +144,7 @@ impl Run<'_, '_> {
         self.report.rules_held = carry::held(self.f.p, changes.keys())?;
         self.report.rules_held.retain(|path| !theirs.contains(path));
         changes.retain(|path, _| !self.report.rules_held.contains(path));
+        self.report.rules_update = carry::taken_up_alone(self.f.p, &self.report.rules_held)?;
         self.commit(&changes.into_keys().collect::<Vec<String>>())?;
         self.commit_part()
     }

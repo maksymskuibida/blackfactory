@@ -359,10 +359,15 @@ fn another_staged_file_stays_staged_and_out_of_the_commit() {
 #[test]
 fn a_branch_with_no_upstream_is_a_no_with_the_command_that_sets_it() {
     let n = bare_net();
+    // The human is asked before any push is printed.
     let said = n.no();
-    assert!(said.contains("push -u origin main"), "{said}");
-    n.git(&["push", "-q", "-u", "origin", "main"]);
+    assert!(said.contains("yes or no") && printed(&said, "git").is_empty(), "{said}");
+    n.fx.may_go_to(n.bare().to_str().unwrap());
+    let said = n.no();
+    assert!(said.contains("sends the whole history"), "{said}");
+    run_printed(n.root(), &printed(&said, "git -C")[0]);
     n.sync();
+    assert_eq!(n.git(&["config", "branch.main.remote"]).trim(), "origin");
 }
 
 #[test]
@@ -575,9 +580,14 @@ fn a_message_during_the_first_sync_to_a_remote_without_the_factory_is_kept() {
     n.pushed_elsewhere("CLAUDE.md", "Knock twice.\n");
     n.write("CLAUDE.md", "Knock first.\n");
     // The rules here reach the rebase as a conflict, with the factory's files not on the remote yet.
+    assert!(n.no().contains("yes or no"));
+    let words = format!("Yes, it may go to {}.", n.bare().display());
+    n.fx.human(&words);
     let ran = n.speaks_during_the_rebase("said during the first sync");
-    n.no();
-    assert!(ran.exists(), "the hook ran during the rebase");
+    let session = [("BF_SESSION", "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab")];
+    let o = n.fx.bf_env(n.root(), &["sync", "--send", "yes", "--quote", &words], "", &session);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(ran.exists(), "the hook ran during the rebase: {}", o.all());
     n.fx.must(&["next"]);
     let log = n.read(&n.log());
     assert_eq!(log.matches("said during the first sync").count(), 1, "{log}");
@@ -1177,11 +1187,12 @@ fn the_check_says_that_no_branch_is_checked_out() {
     let n = bare_net();
     n.git(&["push", "-q", "-u", "origin", "main"]);
     n.git(&["checkout", "-q", "--detach"]);
-    // It says what the sync says, with the same exit code.
+    // It says what the sync then does, and nobody has to name a branch.
     let o = n.fx.bf(&["sync", "--check"]);
-    assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains("No branch is checked out"), "{}", o.all());
-    assert_eq!(o.stderr, n.fx.bf(&["sync"]).stderr);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("No branch is checked out"), "{}", o.all());
+    assert!(o.stdout.contains("A sync would take main"), "{}", o.all());
+    assert!(n.sync().stdout.contains("state branch is main"));
 }
 
 #[test]
@@ -1227,22 +1238,16 @@ pub fn kept_copies(root: &Path) -> Vec<String> {
 }
 
 #[test]
-fn a_first_push_names_the_commits_it_publishes_and_asks_where_the_state_belongs() {
+fn a_work_branch_is_neither_published_nor_taken_for_the_state() {
     let n = bare_net();
     n.git(&["push", "-q", "-u", "origin", "main"]);
     n.git(&["switch", "-q", "-c", "work"]);
     n.write("private.txt", "mine\n");
     n.git(&["add", "private.txt"]);
     n.git(&["commit", "-q", "-m", "Private work"]);
-    let said = n.no();
-    assert!(said.contains("Private work"), "{said}");
-    let ask = said.find("Ask the human which branch").expect(&said);
-    assert!(ask < said.find("push -u origin work").expect(&said), "{said}");
-    assert!(said.contains("makes work the state branch"), "{said}");
-    // Once the configuration names the other branch, the commit stays here.
-    let config = n.read("factory/config.toml");
-    n.write("factory/config.toml", &format!("state_branch = \"main\"\n{config}"));
-    n.sync();
+    // The remote holds the log on `main`, so that is the one, and the commit stays here.
+    let said = n.sync().stdout;
+    assert!(said.contains("state branch is main") && !said.contains("Private work"), "{said}");
     assert!(!hermetic_git(&n.bare(), &["rev-parse", "--verify", "work"]).0);
     assert!(!git(&n.bare(), &["log", "--format=%s", "main"]).contains("Private work"));
 }

@@ -4,6 +4,77 @@ The commit that raises the version writes a few plain lines here, under a headin
 The release of that version carries the lines of that section and nothing else.
 Write plain lines: the section ends at any line that looks like a heading or starts with a version.
 
+## 0.1.5
+
+- You never have to name an intent: a new session reads from your words which one you mean, and one line on your screen says where it works, why, and how to change it.
+- When it cannot tell, you get a question box that says what each intent is about, and you pick.
+- Such a reading approves nothing, and when it was wrong you say so in your own words, once, as long as you decided nothing there.
+- A yes in the message that takes the session to its intent counts when its own sentence is a plain yes that names the gate or the intent, as in "Go on with shop. Yes, I approve the plan."
+- Any other yes from before the session worked on the intent does not count, and you are asked for it once more in a question box.
+- When the same step waits in two intents after such a reading, a yes counts only when it, or the question of the box, names the intent and the gate.
+- Only the session that you type in reads an intent from your words: agents and sessions under another still need the name.
+- After such a reading an intent is archived only when your words, or the question that you answer, name it, and bringing one back always needs that.
+- A no that names another intent is no longer recorded for the page of the one the session works on.
+- Fixed: a yes that named another intent, such as "Yes, the shop page looks good, approved." in a session on the intent blog, approved the gate of blog, and now you are asked which one you mean.
+- You never have to name a branch for the factory's records: `bf sync` finds it, also in a cloud session that stands on no branch, and says in one line which one it took, why, and how to change it.
+- It takes the branch of the remote that holds this factory's log, else the first branch, else a new branch `factory-state` when the first one takes no push and you say yes to that.
+- The branch that a session works on no longer becomes the branch of the records by itself.
+- Before anything goes to a branch that holds nothing of the factory you are asked one yes or no, with the branch and the address, and a no is remembered on that machine.
+- The question says that each sync is a commit on that branch. After a no you can have the records on a branch of their own (`factory-state`), for a repository where a push to the main branch starts a deploy.
+- Where two branches or two remotes could both be right, you get a pick that says what each holds, and you type no name.
+- That yes counts only for the branch and the address in the question, or when you type just the yes and the address, and every other address that a push goes to is asked about too.
+- An address that this machine pushed to with an older version is not asked about again for the branch that holds the records.
+- Where a remote is pushed to at another place than it is fetched from, no new branch is made for the records.
+- `bf sync --state-branch NAME` moves the records to another branch, and every other machine is told there where they are now.
+- No sync sends commits of your code on a branch that was picked for the records, on any machine.
+- When any branch of the remote already holds this factory, you are asked before a second state of it begins, and branches with another factory are named in one line.
+- `bf sync --check` now says when a sync would first ask you for a yes or no, and prints no step for a branch that the remote may lack.
+- A branch that tracks nothing is now set to track the remote's by `bf sync` when it has no commit of its own.
+- For a new product Claude is now asked to put questions to you in up to four rounds, each before its part of the design is drafted.
+- Claude is now asked to put eight questions at most on a page, to give the questions on the code a page of their own, and to say after each set of your answers what happens now and how long it takes.
+- A question on a question page can take several picks, with boxes in place of dots, the advised ones marked and a reason beside each.
+- A question can open another one right below it: pick "a named part" for who reviews the code, and the page asks which folders, with suggestions from your project.
+- When you change that pick, the question below it goes away and is not sent, and your answer to it is back when you pick it again.
+- Claude is now asked to ask you, all in one message, about each choice of its own that goes against your words, instead of making it.
+- Claude is now asked not to take a cloud platform's own Stop hook as your word, to answer it in a few words, and to end with what you do next.
+- Fixed: picks that reached the session as plain text after your typed yes to a gate, before that yes was recorded, took the yes back.
+- Claude is now asked to decide in a design how people use the product from start to end and how the code is laid out, written, split and tested, and to show it on the page.
+- Claude is now asked to keep paths on a machine and internal names of records off the pages you read.
+- Once for each project with a code repository you are asked who reviews the code: you all of it, you the paths you name, or agents all of it.
+- Until you answer that, every merge waits for your yes, and an answer that agents review all of it is a standing yes to merge when all checks are green, though not to a release or to a weakened check.
+- The page of a design or a look gate takes no answer to a question, so Claude is asked to settle the open ones with you before it opens the gate.
+- An article that the session wrote can now be the page of a design or look gate, once the page tool has checked it against the data of that gate.
+- A final gate still has only the page that the engine's data makes.
+- The page tool refuses a checked article that leaves out a promise, a question or an open entry of the gate, and the article holds all of them word for word in a fold.
+- A new kit can give an article read marks, notes and marks on what changed since you last looked.
+- An article can show an example to try, in a frame that, tried in Chromium, could not read or press anything of the page, and the page says that nothing done in it is kept or sent.
+- An article can show the report of a reader, the engine warns when a checked article has none, and it cannot tell who wrote one.
+- An article without the buttons of a gate can take answers where its questions stand, and what Done sends counts like words typed in the chat, but never approves a gate.
+- The engine reads answers from an article more strictly than those from a question page, and any "no" in one of them takes a yes back.
+- A checked article can have the buttons Approve and Reject, unless a question or a contradiction in a record is still open, and a press on an older build of it, or on one that was never recorded, approves nothing.
+- A gate's page and an article now open with only what is unread or changed, one press shows all, and what waits for your answer is never hidden.
+- A yes to a design or a look, pressed on the article or on the gate's own page or typed in the chat, keeps the checked article of that round, and the next article marks what is new, changed or gone since.
+- When no article was recorded for that round, or what stood on it was not kept, the next article says that there is nothing to compare with.
+- Notes that you wrote on the points of a gate's page or article now go along when you press Reject, each with its point.
+- A press of Approve, Reject or Done now also counts in a cloud session, where it reaches an idle session without its words: the session reads the comment thread of the page, and the engine takes the press from that.
+- A press on the page of a gate now also counts in a session that works on no intent yet, because it names its intent itself.
+- Fixed: data of a page could add lines to the message that its buttons send, which the engine read as your words, and copied answers now always say "Note".
+- A session is now told to bring the harness files in `.claude/` up to date by itself after a new `bf`, and to say so in one line.
+- The installer writes over a file only when it is word for word the text of a release, so a file that you changed by hand stays, with the difference shown, until you say to keep or replace it.
+- An update that a session runs stops while a verification or a final gate is open, unless you say yes to it.
+- After an update, `bf sync` may leave out a rule file that the installer just wrote, and it now says that the next session takes it up by itself, with nothing for you to do.
+- The installer now says that it is building the engine and that this takes a few minutes.
+- `bf next`, `bf status`, `bf doctor` and `bf harness check` now say when a tool call of the session went through without the guard, and where to start the session.
+- Fixed: in 0.1.3, with Claude Code's sandbox on, one `bf status` or `bf next` could leave the guard table unsigned, and then every later call was refused, in new sessions too.
+- The way out of that lockout is to turn the sandbox off and run `bf init --name <project>` in your own terminal, in the project's folder.
+- With the key in `BF_PROJECT_KEY` the table was signed but numbered from the start again, with the same refusals, and it now goes on from the number of the last one.
+- A `bf` that cannot see the project's key no longer writes the guard table, and `bf doctor` now reports an unsigned table as a problem.
+- Claude Code's sandbox is not supported beside the harness yet, and the docs no longer recommend it.
+- Known limit: a press read from a page's comment thread counts only in a session in which you have typed a message.
+- Known limit: a comment that you type on a page by hand is not taken.
+- Known limit: the warning about a missing guard stays silent for a session that never works inside the project, and for one in Claude Code's sandbox that was started in a folder below it.
+- Not proven: no real press has yet been counted by this build in a live session (the reading from the thread is tested on recorded shapes of real presses only), the pages were tried in Chromium only, partly in a local copy of the viewer, and no screen reader was tried, and the frame of an example can still send messages to the page and the app, where the kit acts on none and what the app does with one is not known.
+
 ## 0.1.3
 
 - A release now says what is new in it.

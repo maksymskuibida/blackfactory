@@ -142,6 +142,21 @@ impl<'a> Factory<'a> {
         (!name.is_empty()).then(|| name.to_string())
     }
 
+    /// The path of the configuration in the repository.
+    pub fn config_path(&self) -> String {
+        let file = crate::store::layout::config_file(&self.p.root);
+        let below = file.strip_prefix(&self.p.root).unwrap_or(&file);
+        format!("{}{}", self.prefix, below.to_string_lossy())
+    }
+
+    /// The state branch that the configuration of a commit names.
+    pub fn state_branch_in(&self, commit: &str) -> R<Option<String>> {
+        let text = self.blob(commit, &self.config_path())?.unwrap_or_default();
+        let config: Option<toml::Value> = toml::from_str(&text).ok();
+        let name = config.and_then(|c| Some(c.get("state_branch")?.as_str()?.trim().to_string()));
+        Ok(name.filter(|name| !name.is_empty()))
+    }
+
     /// The remote a branch tracks. A branch that tracks another local branch tracks no remote.
     pub fn upstream(&self, branch: &str) -> R<Option<Upstream>> {
         let get = |key: &str| -> R<String> {

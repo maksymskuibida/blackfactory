@@ -103,12 +103,16 @@ the reader's browser under NAME too, so keep both in the next version. DIR/NAME/
 a question that got another number, and a number that stood for another question. A question that changed its text or its options opens
 again on the page, with the earlier answer beside it. Without that file a version above 1 is refused. `--new-history` starts the numbers
 afresh, for a draft that nobody has seen or when the file is lost. A question has options with one marked `[advised]`, which the page puts first, or it says
-`free-form: yes`. The page letters the options and adds Other by itself. `about:` names the records a question is about, split by commas. An option that
+`free-form: yes`. The page letters the options and adds Other by itself. `several: yes` lets the reader pick more than one, with boxes in place
+of dots, and then `[advised]` stands after each option you advise. A follow-up is a question of its own number with `follows: 1 | The text of an option`. It
+stands right under question 1 or another follow-up of it, and shows only while that option is picked. While it is hidden it is neither open nor sent, and its answer comes
+back with the pick. The first words of the option are enough when no other option begins with them. `about:` names the records a question is about, split by commas. An option that
 names one of them, such as `Keep D-12`, leads its line in the message.
 
 A question, and an option of it, can show the thing it is about in blocks. The word of a block stands as deep as the other parts, and
 its lines stand deeper, with their own indentation kept. A block of more than 12 lines stands behind a fold. An option with a block has
-a line `option:` of its own, and then every option of that question has one, in place of `options:`:
+a line `option:` of its own, and then every option of that question has one, in place of `options:`. Such an option can also say why in a line `why:`, which stands
+under its text and is never sent:
 
   - 3 | question | Where does the export live?
     code: src/export.rs
@@ -132,6 +136,14 @@ a line `option:` of its own, and then every option of that question has one, in 
           export/  # new
             mod.rs
     option: The main file
+      why: Nothing new to find.
+
+  - 4 | question | Which folders are read by you?
+    follows: 3 | A folder of its own
+    several: yes
+    advice: The first two.
+    reason: A mistake there costs money.
+    options: src/export [advised] | src/pay [advised] | src/screens
 
 `tree:` takes one name on each line, deeper for what is inside, or the output of the command tree, whose last line, the count, is left out. The name after `code:` is
 needed. The first line of `table:` names the columns, and `\\|` is a | inside a cell. `after:` follows its `before:`. A picture is a file
@@ -139,7 +151,7 @@ beside the data file and goes into the page. All of it is shown as text, without
 answer carries the text of the option and never its blocks, and a changed block does not open a question again. In JSON a question and
 an option have "blocks", a list in the form that the head of template/blocks.js shows; "src" of a picture is a file name or a data address.
 
-Refused: options whose advice has no reason, no options without `free-form: yes`, and a question about a gate.
+Refused: options whose advice has no reason, no options without `free-form: yes`, a question about a gate, and a follow-up that is not under the option's question.
 
 The glossary gives each id in the texts a tooltip, "Decision D-12: The history is kept for a week." In the text form it is the section
 `## Glossary` of a question page: `- ID | kind | title`, with `label: Word` when the kind with a capital is not the word to show, and `run: old` for an
@@ -165,8 +177,11 @@ HEAD = ('version', 'date', 'author', 'source', 'intro', 'gate-question', 'approv
 # A mark is stored in a document named after the item, so an id may only hold what a document name may hold.
 ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.~:@+-]{0,79}$')
 PICK = re.compile(r'\s*\[(?:my )?pick\]\s*', re.I)
+# A mark for the pick that is not read as one: another word in square brackets, or "my pick" in round ones, at either end of an option. "(recommended)" can be words of it.
+ODD_PICK = re.compile(r'(?:^|\s)(?:\[(?:my |the )?(?:advised|proposed|recommended|recommendation|preferred|suggested|choice|the pick)\]|[({]my (?:pick|choice)[)}]|[({]pick[)}])\s*$|^(?:\[(?:my |the )?(?:advised|proposed|recommended|recommendation|preferred|suggested|choice)\]|[({](?:my )?pick[)}])', re.I)
+OPTIONS_FORM = 'Write "options: a) first | b) second [my pick]". When the page is that of a gate, write it in the records and open the gate again.'
 # The parts of a question on a question page, and the kind of a glossary entry that a question page must not ask about.
-QUESTION = ('context', 'now', 'advice', 'reason', 'about', 'free-form')
+QUESTION = ('context', 'now', 'advice', 'reason', 'about', 'free-form', 'several', 'follows')
 GATE = 'gate'
 CONTRACT = 'glossary/1'
 ADVISED = re.compile(r'\s*\[(?:advised|(?:my )?pick)\]\s*', re.I)
@@ -309,9 +324,12 @@ def parse_text(src, path):
             verbatim = (indent, lines)
             attr = attr if inside else None
             continue
+        if inside and attr[0] == 'option' and re.match(r'why:\s*\S', text) and 'why' not in item['options'][-1]:
+            item['options'][-1]['why'] = text[4:].strip()
+            continue
         if inside and attr[0] == 'option':
-            refuse(f'A line under an option of item {item["id"]} starts no block: "{text[:80]}"', 'Under an option stand only the blocks it shows.',
-                   'Write the whole text of the option on its line, or start a block with code:, tree:, table:, before:, after: or picture:.', n)
+            refuse(f'A line under an option of item {item["id"]} starts no block: "{text[:80]}"', 'Under an option stand only one line "why:" and the blocks it shows.',
+                   'Write the whole text of the option on its line and the whole reason on the line "why:", or start a block with code:, tree:, table:, before:, after: or picture:.', n)
         if inside:
             name = attr[0]
             if name == 'code':
@@ -407,12 +425,20 @@ def compact(nums):
 
 def options_of(val, item_id, line=None):
     opts = []
+    # options written one on each line reach this with " | " before the first, and that is a form of its own
+    if val.startswith('|') or re.search(r'\|\s*$', val):
+        refuse(f'The options of item {item_id} begin or end with a |: "{one_line(val)[:60]}"', 'It stands only between two options, so one of them may be missing.', OPTIONS_FORM, line)
     for i, part in enumerate(p.strip() for p in val.split('|') if p.strip()):
         pick = bool(PICK.search(part))
         part = PICK.sub(' ', part).strip()
         m = re.match(r'^([A-Za-z0-9]{1,3})\)\s+(.+)$', part)
         key, text = (m.group(1), m.group(2).strip()) if m else (chr(ord('a') + i), part)
         opts.append({'key': key, 'text': text, **({'pick': True} if pick else {})})
+    told = [o['text'] for o in opts]
+    if len(told) > 1 and all(re.match(r'(?:[A-Za-z]|[0-9])[.:]\s', t) for t in told):
+        refuse(f'The options of item {item_id} have a letter with another sign than ): "{told[0][:60]}"', 'The letter would stand there twice, once as a word of the option.', OPTIONS_FORM, line)
+    if len(told) == 1 and re.search(r'[,;/]\s*b\)\s', told[0]):
+        refuse(f'The options of item {item_id} are read as one: "{told[0][:60]}"', 'Only a | parts them, so the reader could not pick between them.', OPTIONS_FORM, line)
     return opts
 
 
@@ -644,6 +670,9 @@ def item_of(it, base, approve, seen, slugs, labels, words, texts):
         opts = options_of(opts, iid, line)
     if opts:
         opts = [{'key': str(x.get('key', '')).strip() or chr(ord('a') + i), 'text': str(x.get('text', '')).strip(), **({'pick': True} if x.get('pick') else {})} for i, x in enumerate(opts)]
+        odd = next((x['text'] for x in opts if ODD_PICK.search(x['text'])), '')
+        if odd:
+            refuse(f'An option of item {iid} marks the pick in a form that is not read: "{odd[:60]}"', 'The mark would stand there as words of the option, and no option would be shown as yours.', OPTIONS_FORM, line)
         if any(not x['text'] for x in opts):
             refuse(f'An option of item {iid} has no text.', 'An option is something the reader can choose.', 'Write a text for every option, split by " | ".', line)
         if len({x['key'] for x in opts}) != len(opts) or any(x['key'] == 'other' for x in opts):
@@ -698,6 +727,41 @@ def item_hash(o):
     if o.get('links'):
         c['links'] = [[x['href'], x.get('label', '')] for x in o['links']]
     return hashlib.sha256(json.dumps(c, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()[:12]
+
+
+# ---------------------------------------------------------------- the questions of a design
+# The section of the data file that holds what a yes closes, as the engine names it. The sections before it are the engine's own too.
+OPEN_LIST = 'Open list'
+CONTRADICTION = 'contradiction'
+# The parts of an item that say how it was settled.
+SETTLED = ('answer', 'picked')
+
+
+def stands_of(data):
+    """How each question and each contradiction of the data stands, by its id: `asks` for a question, `answer` with the words that settled it, and `open` while it
+    has none. A question is an item of the kind question or one with options, but no promise and nothing of the engine's own sections, such as the open list. A
+    contradiction of a run that was moved stands in those too: the engine writes its proposal beside it and says that a yes takes it, so it is `taken` and not open.
+    One that a record holds is open. What the engine folds away is settled: an answered contradiction, or one that the later text decides."""
+    out, names = {}, [s['name'] for s in data['sections']]
+    own = names.index(OPEN_LIST) + 1 if OPEN_LIST in names else 0
+    for at, s in enumerate(data['sections']):
+        for it in (it for g in s['groups'] for it in g['items']):
+            kind = it['kind'].lower()
+            asks = at >= own and bool(it.get('options') or kind == 'question')
+            if it.get('approve') or not (asks or (kind == CONTRADICTION and at != own - 1)):
+                continue
+            answer = next((f['value'] for f in it.get('facts', []) if f['k'].lower() in SETTLED), '')
+            out[it['id']] = {**({'asks': True} if asks else {}), **({'answer': answer} if answer else {} if s.get('folded') else {'taken': True} if kind == CONTRADICTION and at < own else {'open': True})}
+    return out
+
+
+def open_ones(data, stands):
+    """The open questions and undecided contradictions, each with the start of its words."""
+    items = {it['id']: it for s in data['sections'] for g in s['groups'] for it in g['items']}
+    return [f'{i} "{one_line(items[i]["text"])[:70]}"' for i, x in stands.items() if x.get('open')]
+
+
+ASK_FIRST = 'Ask first, on a question page or in the question box, change the design by the answer, and open the gate again. An item that was answered says so in the part "answer:", or "picked:" for a contradiction.'
 
 
 # ---------------------------------------------------------------- versions
@@ -782,6 +846,8 @@ def with_history(data, hist_file):
 
 # ---------------------------------------------------------------- the buttons of a gate
 SENTENCE = 'I {what} the {gate}, content {content}.'
+# what stands before the note to a no, as the engine writes it
+NOTE = 'Note:'
 
 
 # the form of what a page sends
@@ -792,6 +858,10 @@ def sent_words():
     """The form of what a page sends, which the engine knows: the same on every page."""
     asked = json.loads((TEMPLATE / 'questions.json').read_text(encoding='utf-8'))
     return {k: asked[k] for k in SENT}
+
+
+def strings_named(keys):
+    return ', '.join(f'"string.{k}:"' for k in keys)
 
 
 def content_of(d):
@@ -809,13 +879,14 @@ def press_of(d):
     touched = sorted(k for k in own if re.match(r'^(press|send)', str(k)) and own[k] != words.get(k))      # data.json holds the template's own
     if touched:
         refuse(f'The data sets words of the buttons or of what they send: {", ".join(touched)}', 'A button that says something else than it sends would take an approval that nobody gave.',
-               'Take "string.' + touched[0] + ':" out of the records or the data file.')
+               f'Take {strings_named(touched)} out of the records or the data file.')
     p = d.get('press')
     if p is None or '_text' in d:
         return None
     whole = isinstance(p, dict) and all(isinstance(p.get(k), str) and p[k].strip() for k in ('gate', 'content', 'approve', 'reject', 'note')) and type(p.get('promises')) is int
     right = whole and all(p[k] == SENTENCE.format(what=k, gate=p['gate'], content=p['content']) for k in ('approve', 'reject'))
-    if not right or not p['gate'].endswith(f', round {d.get("version")}') or p['content'] != content_of(d):
+    one_each = whole and p['note'] == NOTE and len(p['gate'].splitlines()) == 1      # the engine reads each line that a press sends as the human's
+    if not right or not one_each or not p['gate'].endswith(f', round {d.get("version")}') or p['content'] != content_of(d):
         refuse('The part "press" of the data does not belong to this page.', 'Its buttons would answer for a page that says something else, or for another gate or round.',
                'Open the gate again and build from the file that `bf gate open` names, without an edit. The data.json of a built page is not that file.')
     return {k: p[k] for k in ('gate', 'content', 'promises', 'note', 'approve', 'reject')}
@@ -994,10 +1065,10 @@ def build_questions(d, opt, base, afresh=False):
     facts = [{'k': k, 'label': '', 'value': str(d.get(k, head.get(k, given.get(k, '')))).strip()} for k in ('date', 'author', 'source')]
     data['facts'] = [f for f in facts if f['value']] + [{'k': '', 'label': str(f.get('label', '')), 'value': str(f['value'])} for f in d.get('facts', []) if f.get('value') and not f.get('k')]
     words = json.loads((TEMPLATE / 'questions.json').read_text(encoding='utf-8'))
-    touched = sorted(k for k, v in (d.get('strings') or {}).items() if k in SENT and v != words.get(k))
+    touched = sorted(k for k, v in (d.get('strings') or {}).items() if re.match(r'send[A-Z]', str(k)) and v != words.get(k))
     if touched:
-        refuse(f'The data sets the first line of what the page sends: {", ".join(touched)}', 'The engine knows the answers by that line, and with other words it could take them for a press on the page of a gate.',
-               f'Take "string.{touched[0]}:" out of the data file.')
+        refuse(f'The data sets words of what the page sends: {", ".join(touched)}', 'The engine knows the answers by their first line and reads each other line as the words of the reader, who did not write these.',
+               f'Take {strings_named(touched)} out of the data file.')
     data['strings'] = words_of(words, dict(d.get('strings') or {}), 'questions.json')
 
     glossary, sections = d.get('glossary'), []
@@ -1020,7 +1091,7 @@ def build_questions(d, opt, base, afresh=False):
                 refuse(f'The group "{name}" holds a group of its own, "{g.get("name") or g.get("id")}".', 'A question page has one level of groups.', 'Make it a "## Group name" of its own.')
         items = list(s.get('items') or []) + [it for g in s.get('groups') or [] for it in g.get('items') or []]
         if items:
-            groups.append({'name': name, 'note': str(s.get('note', '')).strip(), 'items': [question_of(it, ids, seen, base) for it in items]})
+            groups.append({'name': name, 'note': str(s.get('note', '')).strip(), 'items': followed([question_of(it, ids, seen, base) for it in items], seen)})
     if not seen:
         refuse('The data has no question.', 'A question page gathers answers.', 'Add a group "## Group name" and under it "- 1 | question | The question?" with its parts.')
     data['sections'] = groups
@@ -1032,7 +1103,7 @@ def build_questions(d, opt, base, afresh=False):
     used = {k: v for k, v in ids.items() if k in said}
     if used:
         data['glossary'] = {'contract': CONTRACT, 'ids': used}
-    page = page_of(data, 'questions.html', ('system.css', 'page.css', 'tips.css', 'blocks.css', 'questions.css'), ('tips.js', 'blocks.js', 'send.js', 'questions.js'))
+    page = page_of(data, 'questions.html', ('system.css', 'page.css', 'tips.css', 'blocks.css', 'questions.css'), ('tips.js', 'blocks.js', 'send.js', 'answers.js', 'questions.js'))
 
     out = Path(opt.get('out') or 'out').resolve() / data['key']
     hist = numbers_kept(data, out / 'history.json', afresh)
@@ -1043,12 +1114,11 @@ def build_questions(d, opt, base, afresh=False):
     (out / 'preview.html').write_text(f'{SKELETON}{page}</body></html>', encoding='utf-8')
 
     print(f'{title} · version {version} · {len(groups)} groups · {len(items)} questions · {sum(1 for q in items if q.get("free-form"))} free-form · '
-          + (f'{sum(map(len, shows))} blocks · ' if shows else '') +
+          + (f'{sum(1 for q in items if q.get("follows"))} follow-ups · ' if any(q.get('follows') for q in items) else '') + (f'{sum(map(len, shows))} blocks · ' if shows else '') +
           f'{len(used)} ids with a tooltip · {len(page) / 1000:.0f} KB')
-    for part, lack in (('context', 'context'), ('now', 'line on what holds now')):
-        without = [q['id'] for q in items if not q.get(part)]
-        if without:
-            print(f'note: no {lack} in question {", ".join(without)}; add "{part}:"')
+    without = [q['id'] for q in items if not q.get('context')]
+    if without:
+        print(f'note: no context in question {", ".join(without)}; add "context:"')
     unknown = sorted(set(re.findall(r'(?<![A-Za-z0-9-])[A-Z]{1,4}-[0-9][0-9a-z]*(?:\.[0-9]+)*', said)) - set(ids))
     if unknown:
         print(f'note: ids with no tooltip, because the glossary does not hold them: {", ".join(unknown[:12])}')
@@ -1066,6 +1136,11 @@ def names(text, iid, e):
     return bool(re.search(rf'(?<![A-Za-z0-9_-]){before}{re.escape(iid)}' + r'(?![A-Za-z0-9_]|[.-][A-Za-z0-9])', text, re.I if plain else 0))
 
 
+def gate_named(texts, ids):
+    """The gate of the glossary that one of the texts of a question names, or nothing."""
+    return next((x for x, e in ids.items() if any(y['kind'].lower() == GATE for y in [e] + e.get('also', [])) and any(names(t, x, e) for t in texts)), None)
+
+
 def question_of(it, ids, seen, base):
     iid, line = str(it.get('id', '')).strip(), it.get('_line')
     kind, text = str(it.get('kind') or 'question').strip().lower(), str(it.get('text', '')).strip()
@@ -1081,10 +1156,11 @@ def question_of(it, ids, seen, base):
     if not NUMBER.match(iid):
         refuse(f'The id of a question is not a plain number: "{iid}"', 'It is sent with the answer, and an id of a record in the message could name that record.',
                'Number the questions 1, 2, 3, and name the record in "about:".', line)
-    opts = choices_of(it.get('options'), iid, line, base)
-    for x, e in ids.items():
-        if any(y['kind'].lower() == GATE for y in [e] + e.get('also', [])) and any(names(t, x, e) for t in [text] + [o['text'] for o in opts]):
-            refuse(f'Question {iid} names the gate {x}.', 'The answer to a gate is an approval, and nothing on a page or sent from it is one.', 'Take it off the page and ask it apart, in the question box.', line)
+    several = says_yes(it, 'several', iid, line)
+    opts = choices_of(it.get('options'), iid, line, base, several)
+    x = gate_named([text] + [o['text'] for o in opts], ids)
+    if x:
+        refuse(f'Question {iid} names the gate {x}.', 'The answer to a gate is an approval, and nothing on a page or sent from it is one.', 'Take it off the page and ask it apart, in the question box.', line)
     if iid in seen:
         refuse(f'The number {iid} is used twice.', 'Answers are kept by number, so two questions with one number would share their answer.', 'Give one of them another number.', line)
     seen[iid] = line
@@ -1105,10 +1181,9 @@ def question_of(it, ids, seen, base):
         o['blocks'] = blocks
     if about:
         o['about'] = about
-    free = it.get('free-form')
-    if isinstance(free, str) and free.strip().lower() not in ('yes', 'true', 'no', 'false', ''):
-        refuse(f'Question {iid} says "free-form: {free}".', 'It is either free-form or it is not.', 'Write "free-form: yes", or remove the line.', line)
-    free = free is True or str(free).strip().lower() in ('yes', 'true')
+    free = says_yes(it, 'free-form', iid, line)
+    if several and not opts:
+        refuse(f'Question {iid} says "several: yes" and has no options.', 'There is nothing to pick more than one of.', 'Add "options:", or remove "several:".', line)
     if opts and free:
         refuse(f'Question {iid} has options and says that it is free-form.', 'The page would have to leave one of the two out.', 'Remove "free-form:" or "options:". The page adds Other to options by itself.', line)
     if not opts and not free:
@@ -1121,10 +1196,47 @@ def question_of(it, ids, seen, base):
         o['options'] = opts
     else:
         o['free-form'] = True
+    if several:
+        o['several'] = True
+    follows = it.get('follows')
+    if follows:
+        of, _, text = follows.partition('|') if isinstance(follows, str) else (follows.get('question', ''), '', follows.get('option', '')) if isinstance(follows, dict) else ('', '', '')
+        o['follows'] = {'question': str(of).strip(), 'option': one_line(ADVISED.sub(' ', str(text)))}
     return o
 
 
-def choices_of(val, iid, line, base):
+def says_yes(it, part, iid, line):
+    """Whether a question says yes to a part that is either there or not."""
+    val = it.get(part)
+    if isinstance(val, str) and val.strip().lower() not in ('yes', 'true', 'no', 'false', ''):
+        refuse(f'Question {iid} says "{part}: {val}".', f'It is either {part} or it is not.', f'Write "{part}: yes", or remove the line.', line)
+    return val is True or str(val).strip().lower() in ('yes', 'true')
+
+
+def followed(items, lines):
+    """The questions of a group, each follow-up tied to the whole text of its option. It stands under the question it follows, so that it opens where the reader has just picked."""
+    by_id = {}
+    for at, q in enumerate(items):
+        if 'follows' in q:
+            iid, option, line = q['follows']['question'], q['follows']['option'], lines.get(q['id'])
+            above, x = [], items[at - 1]['id'] if at else ''
+            while x:
+                above.append(x)
+                x = by_id[x].get('follows', {}).get('question', '')
+            if iid not in above:
+                refuse(f'Question {q["id"]} follows question "{iid}", which does not stand right above it.', 'It opens when an option is picked, and the reader looks there.',
+                       'Write "follows: 1 | The text of the option", and put it in the same group right under that question or under its other follow-ups.', line)
+            texts = [o['text'] for o in by_id[iid].get('options', [])]
+            fits = [t for t in texts if t.lower() == option.lower()] or [t for t in texts if option and t.lower().startswith(option.lower())]
+            if len(fits) != 1:
+                refuse(f'Question {q["id"]} follows the option "{option[:60]}", and {len(fits) or "no"} options of question {iid} {"begin" if len(fits) > 1 else "begins"} with it.'.replace('no options', 'no option'),
+                       'It would never show, or at the wrong pick.', 'Write the text of one option as it stands there' + (': ' + ' | '.join(texts) if texts else '. A question without options has none to follow') + '.', line)
+            q['follows']['option'] = fits[0]
+        by_id[q['id']] = q
+    return items
+
+
+def choices_of(val, iid, line, base, several=False):
     """The options of a question, the advised one first. A letter written before a text is left out: the page gives the letters."""
     out = []
     for x in (val.split('|') if isinstance(val, str) else val or []):
@@ -1138,15 +1250,19 @@ def choices_of(val, iid, line, base):
         if text.lower().rstrip('.:') == 'other':
             refuse(f'Question {iid} lists "Other" as an option.', 'The page adds Other to every question with options.', 'Take it out of "options:".', line)
         blocks = blocks_of(x.get('blocks'), base, f'option "{text[:40]}" of question {iid}') if isinstance(x, dict) else []
-        out.append({'text': text, **({'advised': True} if advised else {}), **({'blocks': blocks} if blocks else {})})
+        why = one_line(x.get('why')) if isinstance(x, dict) else ''
+        out.append({'text': text, **({'advised': True} if advised else {}), **({'why': why} if why else {}), **({'blocks': blocks} if blocks else {})})
     if not out:
         return []
     if len({x['text'].lower() for x in out}) != len(out):
         refuse(f'Two options of question {iid} have the same text.', 'The answer is kept by the text of the option.', 'Give each option a text of its own.', line)
     if len(out) > 26:
         refuse(f'Question {iid} has {len(out)} options.', 'The options are lettered A to Z.', 'Offer fewer, or split the question.', line)
-    if sum(1 for x in out if x.get('advised')) != 1:
-        refuse(f'Question {iid} does not mark exactly one option as advised.', 'The page shows the advised option first.', 'Write "[advised]" after the one you advise.', line)
+    picks = sum(1 for x in out if x.get('advised'))
+    if several and not picks:
+        refuse(f'Question {iid} marks no option as advised.', 'The reader sees what you would pick first, and your reason for it.', 'Write "[advised]" after each one you advise.', line)
+    if not several and picks != 1:
+        refuse(f'Question {iid} does not mark exactly one option as advised.', 'The page shows the advised option first.', 'Write "[advised]" after the one you advise. When more than one can be picked, add "several: yes".', line)
     return sorted(out, key=lambda x: not x.get('advised'))
 
 
@@ -1182,6 +1298,7 @@ def build(argv):
     data = shape(d, src.parent, words)
     if press:
         data['press'] = press
+    data['stands'] = stands_of(data)
     ids = glossary_of(d.get('glossary'))
     name = data['key'] = name_of(d, opt, data['title'])
     out = Path(opt.get('out') or 'out').resolve() / name
@@ -1194,7 +1311,7 @@ def build(argv):
     ids = {k: v for k, v in ids.items() if k in said}
     if ids:
         data['glossary'] = {'contract': CONTRACT, 'ids': ids}
-    page = page_of(data, 'shell.html', ('system.css', 'page.css', 'tips.css'), ('tips.js', 'send.js', 'page.js'))
+    page = page_of(data, 'shell.html', ('system.css', 'page.css', 'tips.css'), ('tips.js', 'send.js', 'store.js', 'page.js'))
 
     (out / 'index.html').write_text(page, encoding='utf-8')
     (out / 'data.json').write_text(json.dumps(data, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
@@ -1215,6 +1332,9 @@ def build(argv):
         print(f'against version {hist["versions"][-2]["version"]}: new {len(now["new"])} {now["new"][:12]} · changed {len(now["changed"])} {now["changed"][:12]} · '
               f'removed {len(now["removed"])} {[r["id"] for r in now["removed"]][:12]}')
     warn_wording(data)
+    waits = open_ones(data, data['stands']) if press and not press['gate'].startswith('final gate') else []
+    if waits:
+        print(f'note: the page of a gate holds no open question, and this one has {len(waits)}: {"; ".join(waits)}. The page takes no answer to them and says so. {ASK_FIRST}')
     print(f'page: {out / "index.html"}')
     if press:
         print('publish it with the capabilities {"db": {}, "comments": {}}: without them no mark is stored and Approve and Reject cannot send')

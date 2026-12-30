@@ -99,15 +99,20 @@ fn write_switched(
     to: &Option<Place>,
     words: &Option<Words>,
     key: Option<(&str, &str, &str)>,
+    guess: Option<&Guess>,
 ) -> R<()> {
     let p = &cx.project().clone();
-    let data = json!({
+    let mut data = json!({
         "session": id,
         "from": place_json(from),
         "to": place_json(to),
         "log": words.as_ref().map(|w| w.log.clone()),
         "message": words.as_ref().map(|w| w.number),
     });
+    // The words that a guess rests on are named beside it, because it does not use the message up.
+    if let Some(Guess { said, .. }) = guess {
+        data["by_meaning"] = json!({"log": said.log, "turn": said.seq, "quote": said.quote});
+    }
     // The log a session with no intent leaves is the workspace log, where its messages lay.
     // An old run takes no line, and neither does a log that does not verify: what would go to one of them goes to the
     // workspace log. A session has to reach an intent whose log is damaged, or its human could never take that log.
@@ -198,11 +203,44 @@ fn switch_locked(
             });
         };
         let mut f = cur;
-        f.space = Some(to.space.clone());
-        f.intent = to.intent.clone();
-        write_switched(cx, id, &from, &Some(to.clone()), &Some(words), key)?;
+        f.goes_to(Some(to.space.clone()), to.intent.clone());
+        write_switched(cx, id, &from, &Some(to.clone()), &Some(words), key, None)?;
         write(p, id, &f)?;
         remove_old(p);
         Ok(read(p, id)?.unwrap_or(f))
     })
+}
+
+/// A tie on words that do not name the intent.
+pub struct Guess<'a> {
+    pub said: &'a Said,
+    /// It moves the session away from such a tie that was a mistake.
+    pub corrects: bool,
+    /// The message is used up where it lies.
+    pub uses_up: bool,
+    /// The line that the human is shown.
+    pub to_say: String,
+}
+
+/// Write such a tie. The caller holds the locks of the log that the message lies in.
+pub fn guess_cx(cx: &mut Cx, id: &str, to: &Place, guess: &Guess) -> R<()> {
+    let p = &cx.project().clone();
+    locked(p, || {
+        let mut f = read(p, id)?.unwrap_or_default();
+        let from = f.place();
+        let words = guess.uses_up.then(|| Words {
+            log: guess.said.log.clone(),
+            number: guess.said.seq,
+        });
+        f.goes_to(Some(to.space.clone()), to.intent.clone());
+        (f.by_meaning, f.moved_by_meaning) = (true, guess.corrects);
+        f.to_say = guess.to_say.clone();
+        let to = Some(to.clone());
+        write_switched(cx, id, &from, &to, &words, None, Some(guess))?;
+        write(p, id, &f)?;
+        remove_old(p);
+        Ok(())
+    })?;
+    let _ = crate::guardtable::write(cx);
+    Ok(())
 }

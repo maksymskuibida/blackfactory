@@ -71,6 +71,33 @@ pub struct Opened {
     pub page_data_hash: String,
 }
 
+/// The fields of the line of a link that hold what was checked of an article: the hash of the data it was built from, that of the
+/// built file, and that of the report of whoever read it.
+pub const SHOWS: &str = "shows";
+pub const PAGE_HASH: &str = "page_hash";
+pub const REPORT: &str = "report";
+/// The field of that line, and of the word of a yes to such a page, that holds the hash of the manifest.
+pub const MANIFEST: &str = "manifest";
+
+/// An article that is the page of a gate, as `bf page set --built` recorded it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Built {
+    pub page_hash: String,
+    /// The report of a reader is on it.
+    pub has_report: bool,
+}
+
+/// The article that a yes to a gate was about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LastYes {
+    /// The hash of its manifest, which was kept with the yes.
+    Kept(String),
+    /// There was one, and its manifest was not kept.
+    Lost,
+    /// None was recorded in that round when the human spoke.
+    NoArticle,
+}
+
 /// What the commands read of the log besides the events the function takes.
 #[derive(Clone, Debug, Default)]
 pub struct Decoded {
@@ -81,6 +108,12 @@ pub struct Decoded {
     pub opened: Vec<Opened>,
     /// The latest link of each gate's page, by gate name.
     pub urls: BTreeMap<String, String>,
+    /// The article that this link leads to, by gate name. None for a page that was linked without `--built`.
+    pub built: BTreeMap<String, Built>,
+    /// The hash of the article that each gate was approved on, by gate name, when it was on one.
+    pub approved_on: BTreeMap<String, String>,
+    /// What is kept of the article that the last yes to each gate was about, by gate name. It stays when the gate is opened again.
+    pub last_yes: BTreeMap<String, LastYes>,
     /// The words of each entry filed without the human, by entry id.
     pub entries: BTreeMap<String, EntryText>,
     /// The reasons of the judge's verdicts: (id, from, to) to the sentence and who gave it.
@@ -1085,5 +1118,34 @@ mod tests {
                 assert!(payload.get(reserved).is_none(), "{reserved}");
             }
         }
+    }
+
+    /// The word of an engine from before said nothing of an article when the yes came beside it.
+    #[test]
+    fn an_older_word_beside_an_article_reads_as_one_that_was_not_kept() {
+        let hash = "ab".repeat(32);
+        let opened = json!({"seq": 1, "kind": "gate.opened", "gate": "plan", "gate_kind": "design", "snapshot": [], "page_data_hash": hash});
+        let link = |seq: u64, shows: &str| json!({"seq": seq, "kind": "page.published", "name": "gate-plan", "url": "a link", "shows": shows, "page_hash": "cd"});
+        let own = json!({"seq": 3, "kind": "page.published", "name": "gate-plan", "url": "a link"});
+        let word = json!({"seq": 9, "kind": "word.recorded", "turn": 5, "quote": "Yes", "acts": [{"act": "approve_gate", "gate": "plan", "except": []}]});
+        let read = |lines: &[Value]| {
+            let counted = [9u64].into_iter().collect();
+            let got = decode_with(lines, &counted, &Default::default());
+            got.last_yes.get("plan").cloned()
+        };
+        let turn = json!({"seq": 5, "kind": "human.turn", "text": "Yes"});
+        let of = |links: &[Value]| {
+            read(&[&[opened.clone()][..], links, &[turn.clone(), word.clone()]].concat())
+        };
+        assert_eq!(of(&[link(2, &hash), own.clone()]), Some(LastYes::Lost));
+        assert_eq!(of(std::slice::from_ref(&own)), Some(LastYes::NoArticle));
+        // One of another round, by the data it shows, and one that a sync put before the message.
+        assert_eq!(of(&[link(2, "ef"), own.clone()]), Some(LastYes::NoArticle));
+        let mut moved = turn.clone();
+        moved["put_before"] = json!([{"from": 2, "to": 2}]);
+        assert_eq!(
+            read(&[opened.clone(), link(2, &hash), own, moved, word.clone()]),
+            Some(LastYes::NoArticle)
+        );
     }
 }

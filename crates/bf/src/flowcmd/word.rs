@@ -15,6 +15,7 @@ mod asked;
 mod by_gate;
 mod by_line;
 mod effect;
+mod elsewhere;
 pub(super) mod later;
 mod names;
 pub(crate) mod press;
@@ -23,8 +24,9 @@ mod sent;
 mod whole;
 
 pub(crate) use super::clauses::{says_keep, sentences_of};
-use super::events::{reminder_given, REMINDER_GIVEN, WORD_RECORDED};
+use super::events::{reminder_given, MANIFEST, PAGE_HASH, REMINDER_GIVEN, WORD_RECORDED};
 use super::gather::{append, gather_any, gather_log, Want};
+use super::kept_page;
 use super::said::Said;
 use super::yes::{closed_beside, closed_lines};
 use super::{declined, said};
@@ -117,6 +119,8 @@ pub struct WordDone {
     pub said: Said,
     /// The word is for a final gate, and the gate does not count: why.
     pub outdated: Option<Outdated>,
+    /// The yes is about an article, and what stood on it could not be kept: nothing can be compared with it later.
+    pub page_not_kept: bool,
     /// The message was sent with Done from a question page.
     pub by_done: bool,
     /// The lines around the answers that the engine does not know as the app's.
@@ -180,6 +184,9 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     }
     press::refuse_part(&m, w)?;
     asked.judge(cx, w, &m, &read, &all_ids, &names)?;
+    elsewhere::refuse_carried(cx, &asked, &asked.acts, &m)?;
+    elsewhere::refuse_named(cx, &asked, &m)?;
+    elsewhere::refuse_unnamed_after_a_guess(cx, &asked, &m)?;
 
     // A press on the page of a gate is about that gate alone.
     if !m.picked && !m.is_press {
@@ -245,10 +252,28 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     if by_done {
         payload["sent_with_done"] = json!(true);
     }
+    let mut kept = None;
+    let mut not_kept = false;
+    if let Some((gate, _)) = &w.gate {
+        if let Some(page) = press::article_of(&m, gate, &asked.lines) {
+            payload[PAGE_HASH] = json!(page);
+        }
+        // Wherever the yes was given, it is about the article of its round.
+        let press = m.is_press.then_some(m.text.as_str());
+        if let Some(article) = kept_page::article_at(&asked.lines, gate, m.turn, press) {
+            let hash = kept_page::hash_in(article).unwrap_or_default();
+            kept = kept_page::linked_text(cx.project(), gate, &hash).map(|text| (gate, text));
+            not_kept = kept.is_none();
+            payload[MANIFEST] = json!(kept.as_ref().map_or("", |_| &hash));
+        }
+    }
     if asked_too {
         payload["judged"] = json!(w.quote);
     }
     write(cx, w, &asked, &m, payload, &unsealed, reminder)?;
+    if let Some((gate, text)) = kept {
+        not_kept = !kept_page::keep_approved(cx.project(), gate, &text);
+    }
     Ok(WordDone {
         turn: m.turn,
         closed: closed_beside(&asked.g, acts, before, &then, &unsealed),
@@ -262,6 +287,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         handed: read.handed,
         uncounted: read.uncounted,
         outdated,
+        page_not_kept: not_kept,
         by_done,
         new_lines: m.new_lines.clone(),
         said,
@@ -396,6 +422,9 @@ pub fn done_text(d: &WordDone) -> String {
     }
     lines.extend(d.rules_left.lines());
     lines.extend(uncounted_lines(d));
+    if d.page_not_kept {
+        lines.push(t("flowcmd.kept_page.not_kept", &[]));
+    }
     if d.reminder {
         lines.push(t("flowcmd.word.done.reminder", &[]));
     }

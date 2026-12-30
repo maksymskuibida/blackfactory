@@ -222,7 +222,7 @@
 "sweep_core.gitx.must.1" = "git {v1} failed: {stderr}"
 "sweep_core.scan.scan_secrets_with.12" = "- rule {v1} at {v2}:{v3} commit {v4}\n"
 "sweep_core.scan.scan_licences_with.28" = "\n- {v1} ({v2}) in {v3}: {v4} package(s), {v5}"
-"sweep_core.doctor.doctor.guard_json_readable" = "readable .bf/guard.json"
+"sweep_core.doctor.doctor.guard_json_signed" = ".bf/guard.json signed with the project's key"
 "sweep_core.doctor.doctor.31_none" = "none"
 "sweep_core.gates.element_of" = "{what}, a <{name}> element"
 

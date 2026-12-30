@@ -10,6 +10,7 @@ use crate::state::fold::Turn;
 use crate::store::Project;
 use crate::words::done::{answers_of, SENT_WITH_DONE};
 use crate::words::host::typed_words;
+use crate::words::thread::FROM_THREAD;
 use held::{Ask, Held};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -116,6 +117,8 @@ pub struct Recorded<'a> {
     pub text: &'a str,
     /// It was picked in a question box, so it never waited as a message.
     pub is_picked: bool,
+    /// A session took it from the thread of a page, as the hook after that tool was given it.
+    pub is_from_thread: bool,
 }
 
 impl<'a> Recorded<'a> {
@@ -131,6 +134,7 @@ impl<'a> Recorded<'a> {
                 whole => whole,
             },
             is_picked: line["picked"].is_array(),
+            is_from_thread: line[FROM_THREAD].is_object(),
         }
     }
 
@@ -143,6 +147,7 @@ impl<'a> Recorded<'a> {
                 false => &turn.sent,
             },
             is_picked: turn.picked,
+            is_from_thread: turn.is_from_thread(),
         }
     }
 }
@@ -216,9 +221,27 @@ impl Transcripts {
     /// What was picked in a question box has no row of its own, so it counts unless a row with its id says otherwise.
     ///
     /// What the human sent with Done from a question page counts as typed ([`Transcripts::sent_with_done`]).
+    ///
+    /// A press from the thread of a page has no row either. The hook held each of its marks against those of the owner's press
+    /// before it wrote the line.
     pub fn why_untyped(&self, message: Recorded) -> Option<Untyped> {
+        if message.is_from_thread {
+            return None;
+        }
         self.why_unmarked(message)
             .filter(|_| !self.sent_with_done(message))
+    }
+
+    /// Whether a row of the session says that the human typed just these words, at `since` or later. Here the row has to be
+    /// there: on a machine without the key nothing else holds the message.
+    pub fn holds_typed(&self, session: &str, words: &str, since: &str) -> bool {
+        // To the second: the rows name parts of it.
+        let second = |at: &str| at.get(..19).unwrap_or(at).to_string();
+        let rows = self.rows(&self.files(session), Ask::OfAnyPrompt);
+        let mut own = rows.iter().filter(|r| !r.is_aside && r.is(words));
+        own.any(|r| {
+            r.says() == Some(Origin::Human) && (r.at.is_empty() || second(&r.at) >= second(since))
+        })
     }
 
     /// Whether the human sent this message with the Done button of a question page. It is the app's frame around the page's text ([`answers_of`]), and a row
@@ -730,6 +753,7 @@ mod tests {
             prompt: pid,
             text: words,
             is_picked: false,
+            is_from_thread: false,
         };
         refused_with(message, folders)
     }
@@ -1103,6 +1127,7 @@ mod tests {
             prompt: pid,
             text: WORDS,
             is_picked: false,
+            is_from_thread: false,
         };
         Transcripts::below(tmp.path().into()).why_untyped(message)
     }
@@ -1290,6 +1315,7 @@ mod tests {
             prompt: "p-1",
             text: WORDS,
             is_picked: false,
+            is_from_thread: false,
         };
         let all = Transcripts::below(tmp.path().into());
         assert_eq!(all.why_untyped(message), Some(Untyped::NoFile));
@@ -1323,6 +1349,7 @@ mod tests {
                 prompt: "p-1",
                 text: words,
                 is_picked: false,
+                is_from_thread: false,
             };
             why_untyped(message, |ask| match ask {
                 Ask::OfPrompt(_) => Vec::new(),
@@ -1372,6 +1399,7 @@ mod tests {
                 prompt: "p-1",
                 text: WORDS,
                 is_picked: false,
+                is_from_thread: false,
             };
             assert_eq!(all.marked_untyped(message).is_some(), never, "{session}");
         }

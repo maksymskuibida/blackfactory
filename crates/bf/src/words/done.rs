@@ -10,6 +10,9 @@ use crate::strings::{raw, t};
 /// The field of a line of the log that holds the whole message that Done sent.
 pub const SENT_WITH_DONE: &str = "sent_with_done";
 
+/// More blank characters than this around the sentence of a yes are no accident.
+const MOST_BLANKS: usize = 200;
+
 /// What Done sent, taken out of its frame.
 pub struct Sent {
     /// The answers, without the fixed line above them.
@@ -50,17 +53,10 @@ pub fn sent_in(message: &str) -> Option<Sent> {
         l => l.strip_prefix("> "),
     });
     let quoted: Vec<&str> = quoted.collect::<Option<_>>()?;
-    let (first, answers) = quoted.split_first()?;
     let whole = quoted.join("\n");
-    let is_press = is_press(&whole);
-    let answers = match is_press {
-        true => whole,
-        false if is_first_line(first) => answers.join("\n"),
-        false => return None,
-    };
-    if answers.trim().is_empty() {
-        return None;
-    }
+    let raw = message.trim().lines().skip(begin + 1).take(end - begin - 1);
+    let raw: Vec<&str> = raw.map(|l| l.strip_prefix('>').unwrap_or(l)).collect();
+    let (answers, is_press) = read_sent(&whole, raw.join("\n").len())?;
     let known = |l: &&&str| {
         let mut all = DATA.comment_before.iter().chain(DATA.comment_after);
         l.is_empty() || all.any(|k| is_the_apps(l, k))
@@ -72,6 +68,47 @@ pub fn sent_in(message: &str) -> Option<Sent> {
         new_lines: new_lines.collect(),
         is_press,
     })
+}
+
+/// What a button of the page sent, from the text of its comment, which has no frame. None for any other comment.
+pub fn sent_in_comment(text: &str) -> Option<Sent> {
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    let (answers, is_press) = read_sent(&lines.join("\n"), text.len())?;
+    Some(Sent {
+        answers,
+        new_lines: Vec::new(),
+        is_press,
+    })
+}
+
+/// What stands in the text that a page sent, and whether it is a press on a button of the page of a gate. `length` is that of the
+/// text with all its blanks.
+fn read_sent(whole: &str, length: usize) -> Option<(String, bool)> {
+    let (first, answers) = whole.split_once('\n').unwrap_or((whole, ""));
+    // An app or a hand can add an empty line to the sentence of a yes. Hundreds of blanks push something else out of the message.
+    let blanks = length - whole.trim().len();
+    let is_padded = blanks > MOST_BLANKS && is_said(APPROVE, whole.trim());
+    let is_press = is_press(whole) && !is_padded;
+    let answers = match is_press {
+        true => whole,
+        false if is_first_line(first) => answers,
+        false => return None,
+    };
+    (!answers.trim().is_empty()).then(|| (answers.to_string(), is_press))
+}
+
+/// The thread of the comment that a message brought, and when it was sent, by the first lines of the app.
+pub fn thread_in(message: &str) -> Option<(String, u64)> {
+    let [_, _, thread, sent_at, ..] = DATA.comment_before else {
+        return None;
+    };
+    let after = |known: &str| {
+        let start = known.strip_suffix("{id}")?;
+        let mut lines = message.trim_start().lines().take(4);
+        lines.find_map(|l| Some(l.strip_prefix(start)?.trim().to_string()))
+    };
+    let sent_at = crate::util::secs_of(&after(sent_at)?)?;
+    Some((after(thread)?.to_ascii_lowercase(), sent_at))
 }
 
 /// The answers that Done sent. None for any other message.
@@ -101,7 +138,10 @@ pub fn words_of(line: &serde_json::Value) -> (String, String) {
 pub fn is_press_of(text: &str, whole: &str, picked: bool) -> bool {
     match whole.is_empty() {
         true => !picked && is_press(text),
-        false => sent_in(whole).is_some_and(|sent| sent.is_press),
+        // A press that was taken from the thread of a page has no frame around it.
+        false => sent_in(whole)
+            .or_else(|| sent_in_comment(whole))
+            .is_some_and(|sent| sent.is_press),
     }
 }
 
@@ -183,6 +223,11 @@ pub fn is_press(message: &str) -> bool {
     is_said(APPROVE, message) || (is_note && is_said(REJECT, first.trim_end()))
 }
 
+/// Whether a message is the sentence of the button Approve.
+pub fn is_approval(message: &str) -> bool {
+    is_said(APPROVE, message.trim())
+}
+
 /// The contents that a message names as the sentence of a button does, also with other words around it.
 pub fn contents_in(message: &str) -> Vec<&str> {
     let words = message.split(|c: char| !c.is_alphanumeric());
@@ -198,21 +243,22 @@ fn is_content(x: &str) -> bool {
 }
 
 fn is_said(key: &str, line: &str) -> bool {
-    let Some((start, rest)) = raw(key).and_then(|x| x.split_once("{gate}")) else {
-        return false;
-    };
+    said_parts(key, line).is_some()
+}
+
+/// The gate and the content that a sentence of a button names. None for any other text.
+pub(crate) fn said_parts<'a>(key: &str, line: &'a str) -> Option<(&'a str, &'a str)> {
+    let (start, rest) = raw(key)?.split_once("{gate}")?;
     let (middle, end) = rest.split_once("{content}").unwrap_or((rest, ""));
-    let named = line.strip_prefix(start).and_then(|x| x.strip_suffix(end));
-    let parts = named.and_then(|x| x.rsplit_once(middle));
+    let named = line.strip_prefix(start)?.strip_suffix(end)?;
+    let (gate, content) = named.rsplit_once(middle)?;
     let is_one_line = !line.contains('\n');
-    parts.is_some_and(|(gate, content)| {
-        is_one_line && !gate.trim().is_empty() && is_content(content)
-    })
+    (is_one_line && !gate.trim().is_empty() && is_content(content)).then_some((gate, content))
 }
 
 /// "Questions answered. Picks:", or "Questions answered, part 2 of 3. Picks:". The page tool has the same words in
 /// `template/questions.json`, and a test holds the two together.
-fn is_first_line(line: &str) -> bool {
+pub(crate) fn is_first_line(line: &str) -> bool {
     let number = |x: &str| !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit());
     let middle = line
         .strip_prefix("Questions answered")
@@ -330,6 +376,34 @@ mod tests {
         ] {
             assert_eq!(answers_of(&bad), None, "{about}");
         }
+    }
+
+    #[test]
+    fn a_sentence_far_from_the_rest_of_its_message_is_no_press() {
+        let yes = "I approve the design gate plan of shop, round 2, content 01234567.";
+        assert!(sent_in(&frame(yes)).unwrap().is_press);
+        for by_hand in [
+            format!("{yes}\n\n"),
+            format!("{yes} \n \n  "),
+            format!("\n{yes}\n"),
+        ] {
+            assert!(sent_in(&frame(&by_hand)).unwrap().is_press, "{by_hand:?}");
+        }
+        for padded in [
+            format!("{yes}{}", "\n".repeat(400)),
+            format!("{yes}{}", " ".repeat(400)),
+            format!("{yes}\n{}", " ".repeat(400)),
+            format!("{}{yes}", "\n".repeat(400)),
+        ] {
+            assert!(sent_in(&frame(&padded)).is_none(), "{padded:?}");
+        }
+        let no = "I reject the design gate plan of shop, round 2, content 01234567.\nNote: too long\n\nand late";
+        assert!(sent_in(&frame(no)).unwrap().is_press);
+        let cut = format!("{no}{}", "\n".repeat(400));
+        assert!(
+            sent_in(&frame(&cut)).unwrap().is_press,
+            "a no counts with any blanks"
+        );
     }
 
     #[test]

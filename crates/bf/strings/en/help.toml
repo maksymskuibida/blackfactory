@@ -145,6 +145,12 @@ bf sync
   Commit the factory's own files, bring in what the remote has and push. It sends no commit with a product file to the main branch of the code.
 bf sync --check
   Say what the remote lacks and change nothing.
+bf sync --state-branch NAME
+  Change the branch that carries the factory's state. Without it a sync finds the branch by itself.
+bf sync --on-remote NAME
+  Take this remote, where several could hold the state.
+bf sync --send yes --quote "WORDS"
+  Note the human's yes to the first push to a branch of a remote, and go on. With `--state-branch NAME` it is a yes to that branch. `--send no` notes a no and sends nothing.
 bf sync --waiting
   Push to the waiting branch of this machine.
 bf sync --solved COMMIT
@@ -212,6 +218,8 @@ bf next [--json]
 "help.of.page" = """
 bf page set gate-NAME URL
   Tell the engine the link of the page of a gate.
+bf page set gate-NAME URL --built DIR
+  The same for an article that the page tool checked against the gate's data. DIR is the folder of the built page.
 bf page set gate-NAME --chat
   Say that the whole text of the gate was shown in the chat, where no page can be published.
 bf page list
@@ -289,8 +297,9 @@ bf policy [--all]
   The start of the policy text, or all of it."""
 
 "help.of.harness" = """
-bf harness check
-  Compare the harness files of this folder with what the engine ships. It changes nothing."""
+bf harness check [--files]
+  Compare the harness files of this folder with what the engine ships. It changes nothing.
+  With `--json --files` it also gives the hash of each shipped file, for the installer."""
 
 "help.of.absent" = """
 bf absent status

@@ -19,12 +19,15 @@ use crate::store::{layout, Project};
 use crate::strings::t;
 use crate::{events, gitx};
 use beside::Beside;
+use choose::{Choice, Found};
 use state_branch::{branch_to_carry, name_state_branch, record_branch};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub(super) mod attach;
+mod begin;
 pub(super) mod beside;
+mod choose;
 mod commit;
 mod guard;
 mod moved;
@@ -37,6 +40,8 @@ mod solved;
 mod state_branch;
 mod waiting_branches;
 
+pub use choose::named;
+pub(super) use choose::upstream;
 pub use report::{Ask, Joined, Kept, LeftOut, Report, Short, Waits};
 
 /// How often a push refused because the remote moved is tried again.
@@ -79,6 +84,12 @@ struct Run<'a, 'c> {
     short: Option<Vec<Short>>,
     /// What came is in, and only the push was held back.
     is_held_back: bool,
+    /// The state branch that a commit made beside it is to name in the configuration.
+    name: Option<String>,
+    /// Somebody picked that branch.
+    picked: bool,
+    /// The remote has no branch at all.
+    is_empty: bool,
 }
 
 impl Run<'_, '_> {
@@ -97,7 +108,11 @@ impl Run<'_, '_> {
         }
         let refs = waiting::refs(&seen.stdout);
         let Some(_) = refs.get(&self.up.merge) else {
-            return Ok(None);
+            // Where a push goes elsewhere, git noted here what the last one brought there.
+            return match notice::is_seen_again(&self.f, &self.up.remote)? {
+                true => Ok(None),
+                false => self.f.commit_of(&self.up.tracking),
+            };
         };
         let spec = format!("+{}:{}", self.up.merge, self.up.tracking);
         let mut args = vec!["fetch", "--quiet", &self.up.remote, &spec];
@@ -112,6 +127,44 @@ impl Run<'_, '_> {
             return Err(refuse(&got.stderr));
         }
         self.f.commit_of(&self.up.tracking)
+    }
+
+    /// The "no" when the branch says that the state moved to another one, which the remote has: what is written on this one
+    /// from here on would be read by nobody.
+    fn guard_moved(&self, tip: &str) -> R<()> {
+        if self.ask.state_branch.is_some() {
+            return Ok(());
+        }
+        let there = self.up.merge.trim_start_matches("refs/heads/");
+        let Some(to) = self.f.state_branch_in(tip)? else {
+            return Ok(());
+        };
+        if to == there || to == self.report.branch || !super::is_branch_name(&self.f, &to) {
+            return Ok(());
+        }
+        // The log of the branch tells a move, also one back: it named this branch once, and a newer line names the other.
+        let said = choose::said_in(&self.f, tip)?;
+        let left = said.last() == Some(&to) && said.iter().any(|name| name == there);
+        if !left {
+            // Where the branch said so before anything here parted from it, the other name is a change made here.
+            let meet = self.f.git(&["merge-base", "HEAD", tip])?;
+            let base = if meet.ok { &meet.stdout } else { "HEAD" };
+            if self.f.state_branch_in(base)?.as_ref() == Some(&to) {
+                return Ok(());
+            }
+        }
+        let name = format!("refs/heads/{to}");
+        let seen = self.f.git_remote(&["ls-remote", &self.up.remote, &name])?;
+        if !waiting::refs(&seen.stdout).contains_key(&name) {
+            return Ok(());
+        }
+        let of = [
+            ("was", there),
+            ("remote", &self.up.remote),
+            ("to", &to),
+            ("shown", &super::shown_name(&to)),
+        ];
+        Err(from_key("sync.refuse.moved", &of))
     }
 
     /// The files two commits differ in.
@@ -144,10 +197,14 @@ impl Run<'_, '_> {
     }
 
     /// Note the first push to a remote, and what went.
-    fn pushed(&mut self, went: BTreeMap<Kind, usize>, url: &str) -> R<()> {
-        self.report.went = went;
-        if !notice::pushed_before(self.f.p, url) {
-            notice::remember_push(self.f.p, url)?;
+    fn pushed(&mut self, went: BTreeMap<Kind, usize>, urls: &[String]) -> R<()> {
+        // A sync that names the state branch pushes once more, with the name.
+        for (kind, n) in went {
+            *self.report.went.entry(kind).or_insert(0) += n;
+        }
+        let (p, branch) = (self.f.p, begin::there(&self.up));
+        if !urls.iter().all(|url| notice::has_gone(p, url, branch)) {
+            notice::remember_push(p, urls, branch)?;
         }
         Ok(())
     }
@@ -231,11 +288,18 @@ impl Run<'_, '_> {
     /// Push, and once more after a fetch when the remote moved in between.
     fn exchange(&mut self, say: &mut dyn FnMut(&[String])) -> R<()> {
         let empty = self.empty()?;
-        let url = notice::push_url(&self.f, &self.up.remote)?;
+        let urls = notice::push_urls(&self.f, &self.up.remote)?;
         let ours = t("sync.commit.message", &[]);
         let mut tries = 0;
         loop {
             let tip = self.fetch()?;
+            match &tip {
+                Some(tip) => self.guard_moved(tip)?,
+                None => {
+                    let there = self.up.merge.trim_start_matches("refs/heads/");
+                    choose::guard_gone(&self.f, &self.up.remote, there, &self.ask)?;
+                }
+            }
             self.heads.extend(self.f.commit_of("HEAD")?);
             // Before anything comes in: the way back would take what came back too.
             if self.key && self.f.commit_of("HEAD")?.is_some() {
@@ -271,11 +335,11 @@ impl Run<'_, '_> {
                 say(&others);
             }
             let went = self.count(tip.as_deref().unwrap_or(&empty), &head)?;
-            self.report.first_push = !notice::told_before(&self.f, &self.up, &url)?;
+            self.report.first_push |= !notice::told_before(&self.f, &self.up, &urls)?;
             if self.ask.waiting {
                 if !waiting::holds(&self.f, &self.up, &head)? {
                     self.push_waiting(&head, None)?;
-                    self.pushed(went, &url)?;
+                    self.pushed(went, &urls)?;
                 }
                 return Ok(());
             }
@@ -289,7 +353,7 @@ impl Run<'_, '_> {
                 &spec,
             ])?;
             if pushed.ok {
-                self.pushed(went, &url)?;
+                self.pushed(went, &urls)?;
                 return self.delete_waiting(taken, tip.as_deref(), &head);
             }
             let refused: Vec<&str> = pushed
@@ -306,7 +370,7 @@ impl Run<'_, '_> {
                 // The remote answers and still stands where it stood: it is this push that it does not take.
                 if seen.ok && !moved {
                     self.push_waiting(&head, Some(why.trim().to_string()))?;
-                    return self.pushed(went, &url);
+                    return self.pushed(went, &urls);
                 }
                 return Err(from_key(
                     "sync.refuse.push",
@@ -446,7 +510,15 @@ fn told_what_goes(e: Fail, p: &Project) -> R<Fail> {
         None if unfinished => rebased_branch(&f)?,
         now => now,
     };
-    let state = f.state_branch();
+    // Before a name stands in the configuration it is the branch that a sync would take.
+    let state = match f.state_branch() {
+        None => match choose::find(&f, holds_key(p), &Ask::default(), false) {
+            Ok(Found::Picked(choice)) => Some(choice.branch),
+            Ok(_) => None,
+            Err(_) => return Ok(Fail::Refused(no)),
+        },
+        named => named,
+    };
     let branch = now.filter(|now| state.as_ref().is_none_or(|state| state == now));
     let up = match &branch {
         Some(branch) => f.upstream(branch)?,
@@ -483,17 +555,8 @@ fn rebased_branch(f: &Factory) -> R<Option<String>> {
     Ok(None)
 }
 
-/// What a sync needs before it begins, found out without a change and without the network.
-struct Ready<'a> {
-    f: Factory<'a>,
-    key: bool,
-    branch: String,
-    /// This sync names the state branch.
-    naming: bool,
-    beside: Option<Beside>,
-}
-
-fn ready(p: &Project) -> R<Ready<'_>> {
+/// The repository of the factory, when a sync can begin in it.
+fn opened(p: &Project) -> R<Factory<'_>> {
     let Some(f) = Factory::open(p)? else {
         let dir = p.root.display().to_string();
         return Err(from_key("sync.refuse.no_repo", &[("dir", &dir)]));
@@ -502,13 +565,32 @@ fn ready(p: &Project) -> R<Ready<'_>> {
         let dir = shown_dir(&f.top);
         return Err(from_key("sync.refuse.unfinished", &[("dir", &dir)]));
     }
-    let key = crate::reader::holds_key(p) || crate::upkeep::rebuild::waits_for_a_sync();
-    let (branch, naming, beside) = branch_to_carry(&f, key)?;
+    Ok(f)
+}
+
+fn holds_key(p: &Project) -> bool {
+    crate::reader::holds_key(p) || crate::upkeep::rebuild::waits_for_a_sync()
+}
+
+/// What a sync needs before it begins, found out without a change.
+struct Ready<'a> {
+    f: Factory<'a>,
+    key: bool,
+    branch: String,
+    /// What the sync found by itself, when the configuration does not say it all.
+    choice: Option<Choice>,
+    beside: Option<Beside>,
+}
+
+fn ready(p: &Project, choice: Option<Choice>) -> R<Ready<'_>> {
+    let f = opened(p)?;
+    let key = holds_key(p);
+    let (branch, beside) = branch_to_carry(&f, key, choice.as_ref())?;
     Ok(Ready {
         f,
         key,
         branch,
-        naming,
+        choice,
         beside,
     })
 }
@@ -516,10 +598,11 @@ fn ready(p: &Project) -> R<Ready<'_>> {
 impl Ready<'_> {
     /// What the state branch tracks, or the "no" with the commands that set it. Only a sync that `may_ask` reaches a
     /// remote to find that out.
-    fn upstream(&self, may_ask: bool) -> R<Upstream> {
+    fn upstream(&self, may_ask: bool, ask: &Ask) -> R<Upstream> {
         let (f, branch) = (&self.f, &self.branch);
+        let remote = self.choice.as_ref().map(|c| c.remote.as_str());
         let up = match self.beside {
-            Some(_) => beside::upstream(f, branch)?,
+            Some(_) => choose::upstream(f, branch, remote)?,
             None => f.upstream(branch)?,
         };
         if let Some(up) = up {
@@ -528,13 +611,51 @@ impl Ready<'_> {
         if self.beside.is_some() && remotes(f)?.len() > 1 {
             return Err(leave::which_remote(f, branch)?);
         }
+        if let Some(up) = self.tracked(may_ask)? {
+            return Ok(up);
+        }
+        // Its steps can print a push, and before the first one the human is asked.
+        let remote = match (remote, remotes(f)?.as_slice()) {
+            (Some(remote), _) => Some(remote.to_string()),
+            (None, [one]) => Some(one.clone()),
+            _ => None,
+        };
+        if let Some(remote) = remote.filter(|_| may_ask) {
+            may_go(self, &leave::on(remote, branch), ask)?;
+        }
         Err(self.no_upstream(may_ask)?)
     }
 }
 
-/// What a sync would do where no branch is checked out.
+/// The "no" of a factory with no remote. The branch that is checked out stands for the one of the state.
+fn no_remote(f: Factory) -> R<Fail> {
+    let branch = match f.current_branch()? {
+        Some(now) => now,
+        None => f.p.config.main_branch.clone(),
+    };
+    let ready = Ready {
+        key: false,
+        branch,
+        choice: None,
+        beside: None,
+        f,
+    };
+    ready.no_upstream(false)
+}
+
+/// What a sync would do that is not plain from what is checked out.
 #[derive(Clone, Debug, Default)]
 pub struct Would {
+    /// The remote that a sync found by itself.
+    pub remote: Option<String>,
+    /// A sync would name this branch, or ask about it, with the reason.
+    pub names: Option<(String, String)>,
+    /// No branch of this remote is known here, so nothing says which one a sync would take.
+    pub asks: Option<String>,
+    /// The remote holds nothing of the factory yet, so a sync first asks for a yes or no.
+    pub is_first: bool,
+    /// This clone does not know the branch that the configuration names, so only a sync finds out whether that holds.
+    pub is_unknown: bool,
     /// It checks this state branch out.
     pub uses: Option<String>,
     /// These files stand in the way, so only the lines of the logs would go.
@@ -549,12 +670,40 @@ pub struct Would {
 /// is as of the last fetch. A factory that git ignores is private to this machine, and there is no "no" for that here.
 pub fn would(p: &Project, ask: &Ask) -> R<Would> {
     let look = || {
-        let ready = ready(p)?;
-        let up = ready.upstream(false)?;
         let mut out = Would::default();
+        let found = choose::find(&opened(p)?, holds_key(p), ask, false)?;
+        let choice = match found {
+            Found::Named => None,
+            Found::Picked(choice) => Some(*choice),
+            Found::NoRemote => return Err(no_remote(opened(p)?)?),
+            Found::Unasked(remote) => {
+                out.asks = Some(remote);
+                return Ok(out);
+            }
+        };
+        out.remote = choice.as_ref().map(|c| c.remote.clone());
+        if let Some(choice) = choice.as_ref().filter(|c| c.naming) {
+            out.names = Some((choice.branch.clone(), choice.why.clone()));
+        }
+        let f = opened(p)?;
+        let asks = would_ask(&f, choice.as_ref(), ask)?;
+        if asks != Some(false) {
+            let named = f.state_branch().map(|b| (b, t("sync.why.named", &[])));
+            out.names = out.names.or(named);
+            out.is_first = asks.is_some();
+            out.is_unknown = asks.is_none();
+            return Ok(out);
+        }
+        if choice.as_ref().is_some_and(|c| !c.begins.is_empty()) {
+            return Ok(out);
+        }
+        let q = choice.as_ref().map(|c| named(p, &c.branch));
+        let ready = ready(q.as_ref().unwrap_or(p), choice)?;
+        let up = ready.upstream(false, ask)?;
         let (f, own) = (&ready.f, Own::read(&ready.f)?);
         // The waiting branch takes them.
-        if ready.beside.is_none() && !ask.waiting {
+        let waits = ask.waiting && !product::is_picked(f, &up)?;
+        if ready.beside.is_none() && !waits {
             out.product = match product::is_main(f, &own, &up, false)? {
                 Main::No => Vec::new(),
                 to_main => {
@@ -580,6 +729,36 @@ pub fn would(p: &Project, ask: &Ask) -> R<Would> {
     look().or_else(|e| Err(asked_again(told_what_goes(e, p)?, ask)))
 }
 
+/// The addresses that an answer of the human can be about: those of the remote that was named, of the one that the state
+/// branch tracks, or of all. No remote is asked, so that a no is noted also while one is out of reach.
+pub fn addresses(p: &Project, ask: &Ask) -> R<Vec<String>> {
+    let f = opened(p)?;
+    let mut all = remotes(&f)?;
+    let tracked = match f.state_branch() {
+        Some(branch) => f.upstream(&branch)?.map(|up| up.remote),
+        None => None,
+    };
+    if let Some(remote) = ask.on_remote.clone().or(tracked) {
+        if !all.contains(&remote) {
+            let of = [("remote", remote.as_str()), ("remotes", &all.join(", "))];
+            return Err(from_key("sync.refuse.no_such_remote", &of));
+        }
+        all = vec![remote];
+    }
+    if all.is_empty() {
+        return Err(no_remote(f)?);
+    }
+    let mut urls: Vec<String> = Vec::new();
+    for remote in all {
+        for url in notice::push_urls(&f, &remote)? {
+            if !urls.contains(&url) {
+                urls.push(url);
+            }
+        }
+    }
+    Ok(urls)
+}
+
 /// The same, as it is asked for.
 pub fn run_to(cx: &mut Cx, ask: Ask, say: &mut dyn FnMut(&[String])) -> R<Report> {
     run_as(cx, &ask, say).map_err(|e| asked_again(e, &ask))
@@ -592,6 +771,187 @@ fn run_as(cx: &mut Cx, ask: &Ask, say: &mut dyn FnMut(&[String])) -> R<Report> {
     run_held(&p, one, ask, say).or_else(|e| Err(told_what_goes(e, &p)?))
 }
 
+/// The "no" while this machine holds the key, and with it what the human said, in another state folder than the one in use.
+pub fn refuse_elsewhere(p: &Project) -> R<()> {
+    let dir = match crate::reader::is_reader(p) {
+        true => crate::key::elsewhere(p),
+        false => None,
+    };
+    let Some(dir) = dir else {
+        return Ok(());
+    };
+    let of = [("dir", &*shown_dir(&dir))];
+    Err(from_key("sync.send.key_elsewhere", &of))
+}
+
+/// What a sync finds before a push to one branch.
+enum Consent {
+    Settled,
+    /// The human said no, to the whole address or to this branch of it.
+    No {
+        url: String,
+        is_whole: bool,
+    },
+    Open {
+        url: String,
+        moves: bool,
+        /// What is known of the branch at this address.
+        known: begin::Known,
+    },
+}
+
+/// The human says once for each branch of an address whether the state may go there, and a no stands for this machine. A
+/// branch is settled by its own yes, by an earlier push of this machine, or when the address is the one that is fetched from
+/// and the state is on that branch already: a push can go elsewhere than a fetch, and to several places. `holds` tells whether
+/// the branch holds the state, and whether any does. A sync that names a branch after a no to another one asks once more.
+fn consent(
+    f: &Factory,
+    up: &Upstream,
+    by_name: bool,
+    holds: impl FnOnce() -> R<(bool, bool)>,
+) -> R<Consent> {
+    let (p, there) = (f.p, begin::there(up));
+    refuse_elsewhere(p)?;
+    let urls = notice::push_urls(f, &up.remote)?;
+    for url in &urls {
+        let is_whole = notice::said_no(p, url);
+        let is_shut = is_whole && !notice::may_push(p, url, there);
+        if !is_shut && !notice::said_no_on(p, url, there) {
+            continue;
+        }
+        let url = url.clone();
+        // Whatever lies there, it takes a yes to this branch now.
+        return Ok(match by_name && !notice::said_no_on(p, &url, there) {
+            true => Consent::Open {
+                moves: notice::is_agreed(p, &url),
+                url,
+                known: begin::Known::HadNo,
+            },
+            // With a yes to another branch since then it is about this one.
+            false => Consent::No {
+                is_whole: is_whole && !notice::is_agreed(p, &url),
+                url,
+            },
+        });
+    }
+    let mut open = urls;
+    open.retain(|url| !notice::may_push(p, url, there));
+    let fetched = notice::fetch_urls(f, &up.remote)?;
+    // An older `bf` pushed what the fetched address holds, and kept no branch.
+    let is_known = |url: &String| fetched.contains(url) || notice::is_of_old(p, url);
+    let mut is_held = false;
+    if open.iter().any(is_known) {
+        let is_there;
+        (is_there, is_held) = holds()?;
+        if is_there {
+            open.retain(|url| !is_known(url));
+        }
+    }
+    let Some(url) = open.into_iter().next() else {
+        return Ok(Consent::Settled);
+    };
+    let moves = match is_known(&url) {
+        true => is_held,
+        false => notice::pushed_before(p, &url),
+    };
+    let known = match fetched.contains(&url) {
+        true => begin::Known::Lacks,
+        false => begin::Known::Unseen,
+    };
+    Ok(Consent::Open { url, moves, known })
+}
+
+/// The "no" of a sync after the human's no.
+fn after_a_no(f: &Factory, up: &Upstream, url: &str, is_whole: bool, ask: &Ask) -> R<Fail> {
+    let key = match is_whole {
+        true => "sync.refuse.said_no",
+        false => "sync.refuse.said_no_on",
+    };
+    let own = begin::own_way(f, &up.remote, ask, url)?;
+    let of = [
+        ("remote", up.remote.as_str()),
+        ("address", &notice::shown_address(url)),
+        ("branch", begin::there(up)),
+        ("own", &own),
+        ("more", &ask.more()),
+    ];
+    Ok(from_key(key, &of))
+}
+
+/// How the records go to a branch of their own on the remote with this address, in words, for after a no.
+pub fn own_way(p: &Project, ask: &Ask, url: &str) -> R<String> {
+    let f = opened(p)?;
+    for remote in remotes(&f)? {
+        if notice::push_urls(&f, &remote)?.iter().any(|to| to == url) {
+            return begin::own_way(&f, &remote, ask, url);
+        }
+    }
+    Ok(String::new())
+}
+
+/// The "no" while the human has not said yes to this branch.
+fn may_go(ready: &Ready, up: &Upstream, ask: &Ask) -> R<()> {
+    let (f, there) = (&ready.f, begin::there(up));
+    let holds = || match &ready.choice {
+        Some(choice) if choice.naming => Ok((choice.is_there, choice.is_held)),
+        _ => choose::holds_state(f, &up.remote, there, true),
+    };
+    let by_name = ask.state_branch.is_some();
+    let (url, moves, known) = match consent(f, up, by_name, holds)? {
+        Consent::Settled => return Ok(()),
+        Consent::No { url, is_whole } => {
+            // A later yes answers this.
+            notice::note_asked(f.p, &url, there, (by_name, !is_whole))?;
+            return Err(after_a_no(f, up, &url, is_whole, ask)?);
+        }
+        Consent::Open { url, moves, known } => (url, moves, known),
+    };
+    let choice = ready.choice.as_ref();
+    let why = choice.map(|c| c.why.clone()).filter(|why| !why.is_empty());
+    let first = begin::First {
+        url: &url,
+        up,
+        why: &why.unwrap_or_else(|| t("sync.why.named", &[])),
+        moves,
+        known,
+        others: choice.map_or(&[], |c| &c.others),
+    };
+    Err(first.question(f, ask)?)
+}
+
+/// What a look says of the first push, as of the last fetch: whether the sync asks the human before it. None when this clone
+/// does not know the branch that the configuration names, so that only a sync finds out.
+fn would_ask(f: &Factory, choice: Option<&Choice>, ask: &Ask) -> R<Option<bool>> {
+    let naming = choice.filter(|c| c.naming);
+    let up = match (naming, f.state_branch()) {
+        (Some(choice), _) => leave::on(choice.remote.clone(), &choice.there),
+        (None, Some(name)) => {
+            let all = remotes(f)?;
+            let found = choice.map(|c| &c.remote);
+            let only = found.or(all.first().filter(|_| all.len() == 1));
+            match (f.upstream(&name)?, only) {
+                (Some(up), _) => up,
+                (None, Some(remote)) => leave::on(remote.clone(), &name),
+                _ => return Ok(Some(false)),
+            }
+        }
+        _ => return Ok(Some(false)),
+    };
+    let there = begin::there(&up);
+    let holds = || match naming {
+        Some(choice) => Ok((choice.is_there, choice.is_held)),
+        None => choose::holds_state(f, &up.remote, there, false),
+    };
+    // The state may lie there, or have to begin there.
+    let is_unknown = naming.is_none() && f.commit_of(&up.tracking)?.is_none();
+    Ok(match consent(f, &up, ask.state_branch.is_some(), holds)? {
+        Consent::No { url, is_whole } => return Err(after_a_no(f, &up, &url, is_whole, ask)?),
+        _ if is_unknown => None,
+        Consent::Settled => Some(false),
+        Consent::Open { .. } => Some(true),
+    })
+}
+
 /// The same with the lock of the sync held.
 fn run_held(
     p: &Project,
@@ -599,73 +959,210 @@ fn run_held(
     ask: &Ask,
     say: &mut dyn FnMut(&[String]),
 ) -> R<Report> {
-    let ready = ready(p)?;
-    if config_ignored(&ready.f)? {
-        let (top, file) = (
-            shown_dir(&ready.f.top),
-            shown_dir(&layout::config_file(&p.root)),
-        );
+    let f = opened(p)?;
+    if config_ignored(&f)? {
+        let (top, file) = (shown_dir(&f.top), shown_dir(&layout::config_file(&p.root)));
         let command = format!("git -C {top} check-ignore -v {file}");
         return Err(from_key("sync.refuse.ignored", &[("command", &command)]));
     }
-    // The name of the state branch counts for the rule files from now on: at once when the configuration names this
-    // branch, also where no remote is, and else when the sync went through.
-    if !ready.naming {
-        crate::rulefiles::watch::keep_branch(p, Some(&ready.branch));
+    let choice = match choose::find(&f, holds_key(p), ask, true)? {
+        Found::NoRemote => return Err(no_remote(f)?),
+        Found::Picked(choice) => Some(*choice),
+        Found::Named | Found::Unasked(_) => None,
+    };
+    // The clone may hold the remote's branch only since now, and a new machine is made from the logs with it.
+    if crate::store::machine::is_due(p) {
+        let _ = crate::upkeep::rebuild::run(p);
     }
-    let up = ready.upstream(true)?;
-    let Ready {
+    let olds = choice.as_ref().map(|c| c.olds.clone()).unwrap_or_default();
+    let left_on = choice.as_ref().and_then(|c| c.left_on.clone());
+    let untold: Vec<(String, String)> = left_on
+        .map(|(was, remote)| (was, t("sync.moved_off.remote", &[("remote", &remote)])))
+        .into_iter()
+        .collect();
+    if let Some(choice) = choice.as_ref().filter(|c| c.is_asked_for) {
+        notice::note_picked(p, &choice.there)?;
+    }
+    let begins = choice.as_ref().is_some_and(|c| !c.begins.is_empty());
+    let q = choice.as_ref().map(|c| named(p, &c.branch));
+    let p = q.as_ref().unwrap_or(p);
+    if !begins {
+        let (ready, up) = to_carry(p, choice, ask)?;
+        return carry(
+            ready,
+            up,
+            one,
+            (ask, &olds),
+            Report {
+                untold,
+                ..Report::default()
+            },
+            say,
+        );
+    }
+    // Nothing holds the state yet. It begins with a commit of its own, and then the sync is one of any clone.
+    let choice = choice.unwrap_or_default();
+    let up = leave::on(choice.remote.clone(), &choice.there);
+    let first = Ready {
         f,
-        key,
-        branch,
-        naming,
-        beside,
-    } = ready;
-    if naming {
-        name_state_branch(p, &branch)?;
+        key: holds_key(p),
+        branch: choice.branch.clone(),
+        choice: Some(choice.clone()),
+        beside: None,
+    };
+    may_go(&first, &up, ask)?;
+    let mut run = first.into_run(up, one, ask, Report::default())?;
+    let begun = {
+        let _may = crate::gitx::may_fetch();
+        run.begin(&choice)?
+    };
+    name_state_branch(p, &begun.branch, run.picked)?;
+    crate::rulefiles::watch::keep_branch(p, Some(&begun.branch));
+    if run.report.waits.is_none() {
+        run.go_on_from(&begun.branch)?;
     }
-    let own = Own::read(&f)?;
-    let report = Report {
-        remote: up.remote.clone(),
-        branch: branch.clone(),
-        named: naming,
+    if remotes(&run.f)?.len() > 1 {
+        choose::track(&run.f, &begun.branch, &run.up)?;
+    }
+    let refused = begun.refused.map(|why| {
+        let of = [("first", choice.there.as_str()), ("why", &why)];
+        t("sync.why.refused", &of)
+    });
+    let seed = Report {
+        named: true,
+        why: refused.unwrap_or(choice.why),
+        went: run.report.went,
+        kept_on: run.report.kept_on,
+        moved_from: run.report.moved_from,
+        untold,
         ..Report::default()
     };
-    let mut run = Run {
-        key,
-        own,
-        up,
-        report,
-        f,
-        one: Some(one),
-        ask: ask.clone(),
-        heads: Vec::new(),
-        short: None,
-        is_held_back: false,
-    };
-    // What a killed sync left behind stands in the way of the fetch too.
-    run.drop_copy(&run.copy_place()?);
+    // The remote lacks the branch, and the commits wait for a machine that may make it: there is nothing to go on with.
+    if !begun.is_there {
+        let mut report = Report {
+            remote: run.report.remote,
+            branch: begun.branch.clone(),
+            waits: run.report.waits,
+            ..seed
+        };
+        report.commit = run.f.must(&["rev-parse", "--short", "HEAD"])?;
+        record_branch(&named(p, &begun.branch), &begun.branch)?;
+        return Ok(report);
+    }
+    let one = run.one.take().expect("the lock of the sync is held");
+    drop(run.f);
+    let q = named(p, &begun.branch);
+    record_branch(&q, &begun.branch)?;
+    let line = said_name(&seed, &begun.branch);
+    let carried = to_carry(&q, None, ask);
+    let carried = carried.and_then(|(ready, up)| carry(ready, up, one, (ask, &olds), seed, say));
+    carried.map_err(|e| and_says(e, &[line]))
+}
+
+/// The one line that says which branch it is, why, and how to change it.
+pub fn said_name(r: &Report, branch: &str) -> String {
+    t("sync.named", &[("branch", branch), ("why", &r.why)])
+}
+
+/// What is ready to be carried and where to, once the human said yes where that was open.
+fn to_carry<'a>(p: &'a Project, choice: Option<Choice>, ask: &Ask) -> R<(Ready<'a>, Upstream)> {
+    let ready = ready(p, choice)?;
+    // The name of the state branch counts for the rule files from now on: at once when the configuration names this
+    // branch, also where no remote is, and else when the sync went through.
+    if !ready.is_naming() {
+        crate::rulefiles::watch::keep_branch(p, Some(&ready.branch));
+    }
+    let up = ready.upstream(true, ask)?;
+    may_go(&ready, &up, ask)?;
+    Ok((ready, up))
+}
+
+impl<'a> Ready<'a> {
+    fn is_naming(&self) -> bool {
+        self.choice.as_ref().is_some_and(|c| c.naming)
+    }
+
+    fn into_run<'c>(
+        self,
+        up: Upstream,
+        one: Held<'c, SyncHold>,
+        ask: &Ask,
+        report: Report,
+    ) -> R<Run<'a, 'c>> {
+        let own = Own::read(&self.f)?;
+        let picked = ask.state_branch.is_some() || product::is_picked(&self.f, &up)?;
+        let mut run = Run {
+            key: self.key,
+            own,
+            report: Report {
+                remote: up.remote.clone(),
+                branch: self.branch,
+                ..report
+            },
+            up,
+            f: self.f,
+            one: Some(one),
+            ask: ask.clone(),
+            heads: Vec::new(),
+            short: None,
+            is_held_back: false,
+            name: None,
+            picked,
+            is_empty: self.choice.is_some_and(|c| c.is_empty),
+        };
+        // What a killed sync left behind stands in the way of the fetch too.
+        run.drop_copy(&run.copy_place()?);
+        run.report.ignored = ignored(&run.f, &run.own)?;
+        Ok(run)
+    }
+}
+
+/// The exchange with the remote, on the state branch or beside it. A sync that names the branch does so after its first push
+/// went through, and pushes once more with the name.
+fn carry(
+    ready: Ready,
+    up: Upstream,
+    one: Held<SyncHold>,
+    (ask, olds): (&Ask, &[String]),
+    seed: Report,
+    say: &mut dyn FnMut(&[String]),
+) -> R<Report> {
+    let p = ready.f.p;
+    let naming = ready.is_naming();
+    let why = ready.choice.as_ref().map(|c| c.why.clone());
+    let (branch, beside) = (ready.branch.clone(), ready.beside.clone());
+    let mut run = ready.into_run(up, one, ask, seed)?;
     let on_none = beside.as_ref().is_some_and(|b| b.on_none);
     let beside = match on_none && run.attach()? {
         true => None,
         false => beside,
     };
-    record_branch(p, &branch)?;
-    run.report.beside = beside.as_ref().map(|b| b.now.clone());
-    run.report.ignored = ignored(&run.f, &run.own)?;
-    let before = sessions::standing(run.f.p);
-    if beside.is_none() {
-        if let Err(e) = run.commit_first() {
-            return Err(told_with(e, &run.report.unfinished));
-        }
+    if !naming {
+        record_branch(p, &branch)?;
     }
-    let exchanged = {
-        let _may = crate::gitx::may_fetch();
-        match &beside {
-            Some(beside) => run.carry_beside(beside),
-            None => run.exchange(say),
+    if naming {
+        run.take_the_name(&branch)?;
+    }
+    run.report.beside = beside.as_ref().map(|b| b.now.clone());
+    let before = sessions::standing(run.f.p);
+    let mut exchanged = run.round(&beside, naming.then_some(&branch), say)?;
+    if naming && exchanged.is_ok() && beside.is_none() && run.report.went.is_empty() {
+        exchanged = run.push_the_name(&branch);
+    }
+    if naming && exchanged.is_ok() {
+        run.report.named = true;
+        run.report.why = why.unwrap_or_default();
+        name_state_branch(p, &branch, run.picked)?;
+        if remotes(&run.f)?.len() > 1 {
+            choose::track(&run.f, &branch, &run.up)?;
         }
-    };
+        record_branch(p, &branch)?;
+        exchanged = run.round(&beside, None, say)?;
+    }
+    if exchanged.is_ok() && run.report.waits.is_none() && !olds.is_empty() {
+        let _may = crate::gitx::may_fetch();
+        run.tell_the_old(olds, &branch)?;
+    }
     // Also after a "no": what came is in the logs. What cannot be taken in now is by the next command.
     let _ = crate::upkeep::rebuild::run(run.f.p);
     let _ = events::takein::run(run.f.p);
@@ -688,4 +1185,39 @@ fn run_held(
         report.commit = run.f.must(&["rev-parse", "--short", "HEAD"])?;
     }
     Ok(report)
+}
+
+impl Run<'_, '_> {
+    /// The remote's branch names itself in a text that is the one here with the name: a first push went through, and nothing
+    /// was written here after it. The two texts would stand against each other.
+    fn take_the_name(&self, branch: &str) -> R<()> {
+        let there = self
+            .f
+            .blob_whole(&format!("{}:{}", self.up.tracking, self.config_path()))?;
+        let here = std::fs::read_to_string(layout::config_file(&self.f.p.root))?;
+        if there == Some(state_branch::with_name(&here, branch, self.picked)) {
+            name_state_branch(self.f.p, branch, self.picked)?;
+        }
+        Ok(())
+    }
+
+    /// One commit and one exchange. The outer answer is a "no" before anything was exchanged.
+    fn round(
+        &mut self,
+        beside: &Option<Beside>,
+        name: Option<&String>,
+        say: &mut dyn FnMut(&[String]),
+    ) -> R<R<()>> {
+        self.name = name.cloned();
+        if beside.is_none() {
+            if let Err(e) = self.commit_first() {
+                return Err(told_with(e, &self.report.unfinished));
+            }
+        }
+        let _may = crate::gitx::may_fetch();
+        Ok(match beside {
+            Some(beside) => self.carry_beside(beside),
+            None => self.exchange(say),
+        })
+    }
 }

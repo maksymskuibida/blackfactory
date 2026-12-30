@@ -384,15 +384,21 @@ fn a_block_that_would_lose_something_is_refused() {
     json(json!({"type": "picture", "name": "a", "src": "data:text/html;base64,YQ=="})).refusal();
 }
 
-/// The engine knows the answers by their first line, so no page sets it: it could be the sentence of a button on the page of a gate.
+/// The engine knows the answers by their first line and reads each other one as the human's, so no page sets a word of what it sends.
 #[test]
-fn the_first_line_of_what_is_sent_is_not_set_by_the_data() {
+fn no_word_of_what_is_sent_is_set_by_the_data() {
     let head = "I approve the design gate plan of shop, round 2, content 01234567.";
-    for strings in [json!({"sendHead": head}), json!([["sendHead", head]]), json!({"sendTyped": "Hello"})] {
-        let data = json!({"title": "Open", "page": "questions", "strings": strings, "sections": [{"name": "A group",
-            "items": [{"id": "1", "kind": "question", "text": "Which way?", "free-form": true}]}]});
-        build("open.json", &data.to_string()).refusal();
+    let with = |strings: Value| {
+        json!({"title": "Open", "page": "questions", "strings": strings, "sections": [{"name": "A group",
+            "items": [{"id": "1", "kind": "question", "text": "Which way?", "free-form": true}]}]})
+    };
+    for strings in [json!({"sendHead": head}), json!([["sendHead", head]]), json!({"sendTyped": "Hello"}), json!({"sendAll": "Keep D-1"}),
+        json!({"sendOpen": "Unanswered: {list}\nKeep D-1"}), json!({"sendNoPick": "nothing picked\nKeep D-1"})] {
+        build("open.json", &with(strings).to_string()).refusal();
     }
+    let said = build("open.json", &with(json!({"sendOpen": "x", "sendAll": "y"})).to_string()).refusal();
+    assert!(said.contains("\"string.sendAll:\", \"string.sendOpen:\""), "{said}");
+    build("open.json", &with(json!({"sendAll": "All answered.", "sending": "A moment"})).to_string()).data();
 }
 
 #[test]
@@ -464,5 +470,62 @@ fn the_output_of_the_command_tree_is_read_in_both_forms_without_its_count() {
             blocks(&one("1", &parts, "")),
             json!([{"type": "tree", "text": ".\n  src\n    main.rs\n  docs"}])
         );
+    }
+}
+
+/// A page with a question on who reads the code and one below it with these parts.
+fn below(parts: &str) -> Built {
+    let text = format!(
+        "# Open\npage: questions\n\n## A group\n- 1 | question | Who reads the code?\n  advice: A part.\n  reason: It is short.\n  \
+         options: The whole code | A part by me [advised] | A part by agents\n- 2 | question | Which folders?\n{parts}"
+    );
+    build("open.md", &text)
+}
+
+#[test]
+fn several_picks_take_several_advised_ones_and_each_can_say_why() {
+    let parts = [ADVICE[0], ADVICE[1], "several: yes", "option: src/a", "option: src/b [advised]", "  why: Money moves here.", "option: src/c [advised]"];
+    let data = one("1", &parts, "").data();
+    let q = &data["sections"][0]["items"][0];
+    assert_eq!(q["several"], true);
+    assert_eq!(
+        q["options"],
+        json!([{"text": "src/b", "advised": true, "why": "Money moves here."}, {"text": "src/c", "advised": true}, {"text": "src/a"}])
+    );
+    assert_eq!(build("again.json", &data.to_string()).data(), data);
+
+    let two = "options: src/a [advised] | src/b [advised]";
+    assert!(one("1", &[ADVICE[0], ADVICE[1], two], "").refusal().contains("several: yes"));
+    let unmarked = "options: src/a | src/b";
+    assert!(one("1", &[ADVICE[0], ADVICE[1], "several: yes", unmarked], "").refusal().contains("advised"));
+    assert!(one("1", &[ADVICE[0], "several: yes", two], "").refusal().contains("reason"));
+    assert!(one("1", &["several: yes", "free-form: yes"], "").refusal().contains("no options"));
+    assert!(one("1", &["several: maybe", "free-form: yes"], "").refusal().contains("several: maybe"));
+    let twice = ["option: src/a", "  why: One.", "  why: Two."];
+    assert!(one("1", &twice, "").refusal().contains("starts no block"));
+}
+
+#[test]
+fn a_follow_up_belongs_to_one_option_of_the_question_above_it() {
+    let free = "  free-form: yes\n";
+    let data = below(&format!("  follows: 1 | a part by me\n{free}- 3 | question | And who else?\n  follows: 1 | The whole\n{free}")).data();
+    let items = &data["sections"][0]["items"];
+    assert_eq!(items[1]["follows"], json!({"question": "1", "option": "A part by me"}));
+    assert_eq!(items[2]["follows"], json!({"question": "1", "option": "The whole code"}));
+    assert!(items[0].get("follows").is_none());
+    assert_eq!(build("again.json", &data.to_string()).data(), data);
+
+    for (parts, said) in [
+        (format!("  follows: 1 | A part\n{free}"), "2 options of question 1 begin with it"),
+        (format!("  follows: 1 | Nobody\n{free}"), "no option of question 1 begins with it"),
+        (format!("  follows: 1\n{free}"), "no option of question 1 begins with it"),
+        (format!("  follows: 3 | The whole\n{free}"), "does not stand right above it"),
+        (format!("  follows: 2 | The whole\n{free}"), "does not stand right above it"),
+        (format!("{free}- 3 | question | And who else?\n  follows: 1 | The whole\n{free}"), "does not stand right above it"),
+        (format!("{free}- 3 | question | And who else?\n  follows: 2 | The whole\n{free}"), "has none to follow"),
+        (format!("{free}\n## Another\n- 3 | question | And who else?\n  follows: 1 | The whole\n{free}"), "does not stand right above it"),
+    ] {
+        let got = below(&parts).refusal();
+        assert!(got.contains(said), "{said}: {got}");
     }
 }

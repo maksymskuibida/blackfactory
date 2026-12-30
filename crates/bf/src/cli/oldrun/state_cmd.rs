@@ -198,8 +198,7 @@ pub(super) fn cmd_start(args: &Args, cx: &mut Cx) -> R<()> {
     // run it leaves is history.
     if let Some(id) = &session {
         files::update(p, id, |f| {
-            f.space = Some(to_space.clone());
-            f.intent = Some(to_intent.clone());
+            f.goes_to(Some(to_space.clone()), Some(to_intent.clone()));
             Ok(())
         })?;
     }

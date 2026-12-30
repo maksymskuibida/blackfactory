@@ -522,6 +522,10 @@ fn names_nothing_else(thing: &Thing, kind: Kind, turn: &Turn) -> R<()> {
     Ok(())
 }
 
+fn intent_of<'a>(thing: &'a Thing) -> &'a str {
+    thing.intent.as_deref().unwrap_or(&thing.space)
+}
+
 /// The one judge. See the module's text.
 pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
     let q = quote.trim();
@@ -565,6 +569,22 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
     {
         return Err(refusal("tied_to_nothing", &[("space", &thing.space)]));
     }
+    // From before the tie: it can approve a gate that it names, and decides nothing else.
+    if turn.carried && kind != Kind::Gate {
+        return Err(refusal("before_the_tie", &[("intent", intent_of(thing))]));
+    }
+    // Where the engine was not told the intent by its name, "archive it" can mean another one.
+    if kind == Kind::Archive && turn.by_meaning {
+        let name = thing.intent.as_deref().unwrap_or(&thing.space);
+        let about = turn.about();
+        let is_named = match thing.about_space {
+            true => holds_space(&about, name),
+            false => holds_name(&about, name),
+        };
+        if !is_named {
+            return Err(refusal("archive_unnamed", &[("name", name)]));
+        }
+    }
     if kind == Kind::Unarchive && !thing.about_space {
         may_unarchive(thing, turn, tied_nothing)?;
     }
@@ -577,7 +597,8 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
     // The stricter setting.
     if thing.name_same_wait && thing.same_wait > 1 && kind.in_intent() {
         if let Some(i) = &thing.intent {
-            if !holds_name(&turn.text, i) {
+            // A pick names it by its question too, because the human types no name.
+            if !holds_name(&turn.about(), i) {
                 return Err(refusal("same_wait", &[("intent", i)]));
             }
         }

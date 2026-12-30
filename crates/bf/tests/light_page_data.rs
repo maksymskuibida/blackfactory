@@ -101,6 +101,37 @@ fn the_template_builds_the_page_with_an_engine_id_a_picture_and_a_record_that_sh
 }
 
 /// Every file below a folder with its bytes.
+#[test]
+fn an_article_is_checked_against_the_data_that_the_engine_wrote() {
+    let fx = Fx::light_intent();
+    write(&fx, "design.md", "# Design\n\n## Rules\n\n- N-1 | promise | It loads fast.\n- Q-1 | question | How fast?\n  options:\n    a) one second\n    b) two seconds [my pick]\n");
+    append(
+        &mut Cx::new(&fx.project()),
+        vec![("decision.added".into(), decision_added("D-1", true, "Chose the small plan.", "Cheaper.", "Revert.", "A day.", "s1"))],
+    )
+    .unwrap();
+    let (path, _) = open(&fx, &["plan", "--kind", "design"]);
+    let build = |body: &str| {
+        let page = fx.root.join("article.html");
+        fs::write(&page, format!("<title>Fast</title>{body}")).unwrap();
+        let tool = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page/article.py");
+        let o = Command::new("python3").arg("-I").arg(tool).args([&page, &path]).args(["--name", "fast", "--out"]).arg(fx.root.join("out")).output().unwrap();
+        (o.status.success(), String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).to_string())
+    };
+    let (built, said) = build("<p data-point=\"speed\">Fast.</p>");
+    for id in ["N-1", "Q-1", "D-1"] {
+        assert!(!built && said.contains(id), "{id}: {said}");
+    }
+    let (built, said) = build("<p data-point=\"speed\" data-promise=\"N-1\" data-question=\"Q-1\">Fast.</p><p data-item=\"D-1\"></p><div data-kit=\"everything\"></div>");
+    assert!(built, "{said}");
+    let asks = "<p data-point=\"speed\" data-promise=\"N-1\">Fast.</p><div data-point=\"q\"><div data-question=\"Q-1\" data-kit=\"answer\"></div></div><div data-kit=\"done\"></div><p data-item=\"D-1\"></p><div data-kit=\"everything\"></div>";
+    let (built, said) = build(asks);
+    assert!(built && !said.contains("no option is marked"), "{said}");
+    let manifest: Value = serde_json::from_str(&fs::read_to_string(fx.root.join("out/fast/manifest.json")).unwrap()).unwrap();
+    let log = fs::read(&path).unwrap();
+    assert_eq!(manifest["page_data_hash"], bf::util::sha256_hex(&log).as_str(), "the hash that the log keeps of the opening");
+}
+
 fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::new();
     for e in fs::read_dir(dir).unwrap() {

@@ -6,6 +6,7 @@
 //! no log.
 
 pub mod around;
+mod pressed;
 mod refuse;
 mod turn_end;
 mod unrecorded;
@@ -93,6 +94,10 @@ fn answer(
         let said = around::wider(&dir, session, event, payload, make_cx);
         return match event {
             "prompt" => turn_start(&dir, session, payload, said, make_cx),
+            "post-tool" => {
+                let said = with_message(said, pressed::taken(&dir, session, payload, make_cx));
+                with_message(said, tie_to_say(&dir, session))
+            }
             _ => said,
         };
     }
@@ -133,7 +138,8 @@ fn answer(
     let told = |v: Option<Value>| {
         let harness = behind.as_ref().map(|folder| {
             let folder = crate::remote::shown_dir(folder);
-            t("harness.start", &[("dir", &folder)])
+            let how = t("harness.update", &[("dir", &folder)]);
+            [t("harness.start", &[("dir", &folder)]), how].join(" ")
         });
         let lines = rebuilt
             .iter()
@@ -147,7 +153,8 @@ fn answer(
         crate::rulefiles::told::session_starts(&p, session, source);
     }
     if event == "stop" {
-        return turn_end::run(&p, payload, make_cx, warm);
+        let said = turn_end::run(&p, payload, make_cx, warm);
+        return with_message(said, tie_to_say(&dir, session));
     }
     // A machine without the key records nothing. The table's reminders are shown there.
     if crate::reader::is_reader(&p) {
@@ -155,6 +162,23 @@ fn answer(
     }
     crate::around::hooktable::mark_reached(&p.state_dir(), event);
     with_message(told(named_event(&p, event, payload, make_cx, warm)), said)
+}
+
+/// The line for the human about a tie of this session on words that do not name the intent, once. The engine says it itself, so
+/// that a wrong reading is seen by the one who can tell.
+fn tie_to_say(dir: &std::path::Path, session: &str) -> Option<Say> {
+    let root = crate::store::layout::project_root(dir)?;
+    let state = Project::state_dir_of_root(&root)?;
+    let owed = crate::session::files::read_in(&state, session).ok()??;
+    if owed.to_say.is_empty() {
+        return None;
+    }
+    let p = Project::discover_workspace(dir).ok()?;
+    let line = crate::session::files::take_to_say(&p, session)?;
+    Some(Say {
+        human: vec![line],
+        conductor: Vec::new(),
+    })
 }
 
 /// The answer with what a pick has to say: the text for the human, and the one for Claude in the context.
@@ -224,6 +248,7 @@ fn turn_start(
     let lines = changed.into_iter();
     let lines = lines.chain(turn_end::waiting(&p, session)).chain(gone);
     let lines = lines.chain(unrecorded::once(&p, session, prompt, make_cx));
+    let lines = lines.chain(pressed::at_a_notice(&p, prompt, make_cx));
     lines.fold(said, |said, line| {
         Some(around::also_in_context(said, "UserPromptSubmit", &line))
     })
