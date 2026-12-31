@@ -20,6 +20,7 @@ pub fn caution_of(p: &Project, message: &str, acts: &[Act]) -> String {
         matches!(
             a,
             Act::ApproveGate { .. }
+                | Act::Build { .. }
                 | Act::ApproveChanges { .. }
                 | Act::Seen
                 | Act::Keep { .. }

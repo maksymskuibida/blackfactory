@@ -33,6 +33,9 @@ pub(super) fn refuse_other_names(
     let mut left_out: BTreeSet<String> = BTreeSet::new();
     for a in acts {
         match a {
+            Act::BuildWaits { gate } | Act::Build { gate } => {
+                gates.insert(gate.clone());
+            }
             Act::ApproveGate { gate, except } => {
                 gates.insert(gate.clone());
                 left_out.extend(except.iter().cloned());
@@ -118,7 +121,12 @@ pub(super) fn refuse_seen_beyond(
             Act::Redo { entries } => left_out.extend(entries.iter().cloned()),
             Act::ApproveChanges { items } => agreed.extend(items.iter().map(|(id, _)| id)),
             Act::Keep { entries, .. } => agreed.extend(entries),
-            Act::TurnDown { .. } | Act::Seen | Act::LoosenMode | Act::SetAbsent { .. } => {}
+            Act::TurnDown { .. }
+            | Act::BuildWaits { .. }
+            | Act::Build { .. }
+            | Act::Seen
+            | Act::LoosenMode
+            | Act::SetAbsent { .. } => {}
         }
     }
     // Words that name the list itself speak of all of it, also beside an entry that the command keeps.
@@ -355,6 +363,7 @@ pub(super) fn agrees(acts: &[Act]) -> bool {
             a,
             Act::Redo { .. }
                 | Act::TurnDown { .. }
+                | Act::BuildWaits { .. }
                 | Act::RedoChanges { .. }
                 | Act::LeaveOpen { .. }
                 | Act::SetAbsent { .. }
@@ -383,12 +392,12 @@ impl Parts<'_> {
                     covers_rest = true;
                     left.extend(except);
                 }
-                Act::Seen | Act::LoosenMode => covers_rest = true,
+                Act::Seen | Act::LoosenMode | Act::Build { .. } => covers_rest = true,
                 Act::RedoChanges { items } => left.extend(items.iter().map(|(id, _)| id)),
                 Act::Redo { entries } | Act::LeaveOpen { entries } => left.extend(entries),
                 Act::ApproveChanges { items } => agreed.extend(items.iter().map(|(id, _)| id)),
                 Act::Keep { entries, .. } => agreed.extend(entries),
-                Act::TurnDown { .. } | Act::SetAbsent { .. } => {}
+                Act::TurnDown { .. } | Act::BuildWaits { .. } | Act::SetAbsent { .. } => {}
             }
         }
         Parts {
@@ -550,7 +559,12 @@ pub(super) fn refuse_part_only(
             Act::Redo { entries } | Act::LeaveOpen { entries } => {
                 carried.extend(off_page(entries.iter().collect()));
             }
-            Act::TurnDown { .. } | Act::Seen | Act::LoosenMode | Act::SetAbsent { .. } => {}
+            Act::TurnDown { .. }
+            | Act::BuildWaits { .. }
+            | Act::Build { .. }
+            | Act::Seen
+            | Act::LoosenMode
+            | Act::SetAbsent { .. } => {}
         }
     }
     let Some(gate) = gate_name else {

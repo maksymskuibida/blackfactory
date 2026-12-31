@@ -62,12 +62,12 @@ fn round_of<'a>(lines: &'a [Value], gate: &str) -> Option<(&'a Value, Vec<&'a Va
     Some((opened, lines[at..].iter().filter(is_article).collect()))
 }
 
-/// The article of the open round whose button Approve sends this sentence. The sentence names the page, so it does not matter
+/// The article of the open round with a button that approves by this sentence. The sentence names the page, so it does not matter
 /// where the line of its link came from.
 pub fn pressed<'a>(lines: &'a [Value], gate: &str, said: &str) -> Option<&'a Value> {
     let (_, articles) = round_of(lines, gate)?;
     let mut articles = articles.into_iter().rev();
-    articles.find(|l| l["press"]["approve"] == said.trim())
+    articles.find(|l| crate::words::done::approves(&l["press"], said))
 }
 
 /// The line of the article that a yes to this gate is about when the human gave it at `turn`: the one that a press names, else the

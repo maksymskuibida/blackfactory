@@ -149,7 +149,8 @@ def judge(claude):
     # A file at the path of an earlier flow is the factory's by its content, or by the list of an earlier install.
     for path, hashes in sorted(retired.items()):
         have = None if behind_a_link(claude, path) else installed(path)
-        if have is not None and digest(have) in hashes:
+        # An agent file is still the factory's when the human set nothing in it but the model or the effort.
+        if have is not None and (digest(have) in hashes or compared(path, have) in released.get(path, [])):
             print("release", "-", path)
         elif have is not None and path in listed:
             print("hand", "-", path)

@@ -136,14 +136,11 @@ fn every_role_and_skill_file_states_goal_fixed_things_and_what_is_the_readers_ca
 }
 
 #[test]
-fn no_instruction_file_or_script_of_the_harness_names_a_model_but_the_migrators() {
+fn no_instruction_file_or_script_of_the_harness_names_a_model() {
     let mut files = instruction_files();
     files.push(repo("harness/claude/settings.fragment.json"));
     files.push(repo("harness/claude/README.md"));
     for p in files {
-        if p.file_name().unwrap() == "migrator.md" {
-            continue;
-        }
         let t = fs::read_to_string(&p).unwrap().to_lowercase();
         for w in MODEL_WORDS {
             assert!(!t.contains(w), "{} names a model (`{w}`)", p.display());
@@ -235,7 +232,7 @@ fn the_settings_fragment_wires_one_guard_one_human_turn_and_no_human_act_in_the_
             "bf gate approve",
             "bf judge",
             "bf hooks add",
-            "bf oldrun aside",
+            "bf oldrun",
             "bf human-turn",
             "bf hook ",
             "bf guard",

@@ -6,6 +6,7 @@
 
 use crate::adapter::DATA;
 use crate::strings::{raw, t};
+use crate::words::thread::artifact_in;
 
 /// The field of a line of the log that holds the whole message that Done sent.
 pub const SENT_WITH_DONE: &str = "sent_with_done";
@@ -87,7 +88,7 @@ fn read_sent(whole: &str, length: usize) -> Option<(String, bool)> {
     let (first, answers) = whole.split_once('\n').unwrap_or((whole, ""));
     // An app or a hand can add an empty line to the sentence of a yes. Hundreds of blanks push something else out of the message.
     let blanks = length - whole.trim().len();
-    let is_padded = blanks > MOST_BLANKS && is_said(APPROVE, whole.trim());
+    let is_padded = blanks > MOST_BLANKS && is_approval(whole);
     let is_press = is_press(whole) && !is_padded;
     let answers = match is_press {
         true => whole,
@@ -119,7 +120,7 @@ pub fn answers_of(message: &str) -> Option<String> {
 /// Whether a press of Done, or of a button on the page of a gate, stands anywhere in a text, however much is beside it.
 pub fn holds_a_press(text: &str) -> bool {
     let mut lines = text.lines().map(str::trim);
-    let is_sent = |l: &str| is_first_line(l) || is_said(APPROVE, l) || is_said(REJECT, l);
+    let is_sent = |l: &str| is_first_line(l) || is_approval(l) || is_said(REJECT, l);
     let is_quoted = |l: &str| l.strip_prefix("> ").is_some_and(is_sent);
     text.contains(DATA.comment_begin) && lines.any(is_quoted)
 }
@@ -151,7 +152,10 @@ fn is_the_apps(line: &str, known: &str) -> bool {
         return is_stand_in(line) || crate::util::sha256_hex(line.as_bytes()) == hash;
     }
     if let Some(start) = known.strip_suffix("{id}") {
-        return line.strip_prefix(start).is_some_and(is_id);
+        // The link of a page can have a query, and the short form of its id can have no digit.
+        let is_link = |x: &str| !x.contains(char::is_whitespace) && artifact_in(x).is_some();
+        let is_known = |x: &str| is_id(x) || is_link(x);
+        return line.strip_prefix(start).is_some_and(is_known);
     }
     if let Some(start) = known.strip_suffix("{path}") {
         return line.strip_prefix(start).is_some_and(is_path);
@@ -209,8 +213,9 @@ fn only_line<'a>(lines: &[&'a str], start: &str) -> Option<(usize, &'a str)> {
     (all.next().is_none() && is_token).then_some((at, token))
 }
 
-/// The sentences of the two buttons on the page of a gate, with places for the gate and the content.
+/// The sentences of the buttons on the page of a gate, with places for the gate and the content.
 const APPROVE: &str = "flowcmd.press.approve";
+const APPROVE_LATER: &str = "flowcmd.press.approve_later";
 const REJECT: &str = "flowcmd.press.reject";
 
 /// Whether a message is a press on a button of the page of a gate: the whole of it is "I approve the design gate plan of shop,
@@ -220,12 +225,23 @@ pub fn is_press(message: &str) -> bool {
     let (first, below) = message.split_once('\n').unwrap_or((message, ""));
     let note = t("flowcmd.press.note", &[]);
     let is_note = below.is_empty() || below.starts_with(&note);
-    is_said(APPROVE, message) || (is_note && is_said(REJECT, first.trim_end()))
+    is_approval(message) || (is_note && is_said(REJECT, first.trim_end()))
 }
 
-/// Whether a message is the sentence of the button Approve.
+/// Whether a message is the sentence of a button that approves: Approve, or the one that lets the build wait.
 pub fn is_approval(message: &str) -> bool {
-    is_said(APPROVE, message.trim())
+    is_said(APPROVE, message.trim()) || is_approval_with_wait(message)
+}
+
+/// Whether a message is the sentence of the button that approves a design and lets its build wait.
+pub fn is_approval_with_wait(message: &str) -> bool {
+    is_said(APPROVE_LATER, message.trim())
+}
+
+/// Whether a line of the log with the sentences of buttons, in its field `press`, holds this one as a yes.
+pub fn approves(press: &serde_json::Value, said: &str) -> bool {
+    let of = |name: &str| press[name].as_str() == Some(said.trim());
+    of("approve") || of("approve_later")
 }
 
 /// The contents that a message names as the sentence of a button does, also with other words around it.

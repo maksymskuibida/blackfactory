@@ -98,18 +98,6 @@ pub(crate) fn note_policy_change(cx: &mut Cx) -> R<()> {
     notice(cx, &seen)
 }
 
-fn old_runs(p: &Project) -> Vec<(String, Option<String>)> {
-    let state = p.state_dir();
-    crate::standing::old_runs::unhandled(&p.root, &state)
-        .into_iter()
-        .map(|run| {
-            let started =
-                crate::oldrun::state::entry(&state, &run).map(|e| crate::util::rfc3339(e.at()));
-            (run, started)
-        })
-        .collect()
-}
-
 /// Whether the engine's settings file does not read, so that the defaults stand in for it.
 fn policy_broken(p: &Project) -> bool {
     let bad = |file: std::path::PathBuf| {
@@ -123,7 +111,7 @@ fn policy_broken(p: &Project) -> bool {
 }
 
 /// What the checklist needs besides the standing: the worktrees no entry names, what each cleanup key
-/// stands for, an old run nobody handled, and whether the advisor's text changed.
+/// stands for, and whether the advisor's text changed.
 fn extra(p: &Project, events: &[Value]) -> Extra {
     let list = own::whole_cleanup(p, events);
     if p.layout.has_intent() && crate::reader::holds_key(p) {
@@ -156,12 +144,6 @@ fn extra(p: &Project, events: &[Value]) -> Extra {
                 (e.key.clone(), what)
             })
             .collect(),
-        // How far an old run is moved stands in the state folder of the key machine only.
-        old_runs: if crate::reader::is_reader(p) {
-            Vec::new()
-        } else {
-            old_runs(p)
-        },
         policy_broken: policy_broken(p),
         ledger_fault: None,
         policy_edited: matches!(policy_seen(p, events).1, Seen::Edited { .. }),
@@ -300,9 +282,6 @@ pub(crate) fn view_for(cx: &mut Cx, who: &Who, lead: &Who) -> R<View> {
             false => crate::reader::mark(p, &line),
         });
     }
-    if crate::reader::is_reader(p) && !crate::standing::old_runs::old_runs(&p.root).is_empty() {
-        lines.push(t("reader.oldrun.unknown", &[]));
-    }
     lines.extend(own::read(p).left_out());
     lines.extend(crate::rulefiles::list::checklist(p));
     let mut data = data(p, &g, &standing, &extra, &lists);
@@ -384,6 +363,7 @@ fn data(p: &Project, g: &Gathered, s: &Standing, x: &Extra, lists: &openlist::Li
         "checked": crate::reader::holds_key(p),
         "absent": s.absent,
         "design_approved": s.design_approved,
+        "build_waits": s.builds_waiting(),
         "final_approved": s.final_approved,
         "finished": s.finished,
         "nothing_checked": s.final_of_nothing().is_some(),

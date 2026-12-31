@@ -877,16 +877,6 @@ const DATA: &[(&str, &[&str], &str)] = &[
         "the name of the notice of one remote, kept in the state and never shown",
     ),
     (
-        "oldrun/check.rs",
-        &["not carried"],
-        "a value that a record of the migration holds, matched against the file",
-    ),
-    (
-        "oldrun/facts.rs",
-        &["settled by judge"],
-        "a state that a record of the old engine holds, matched against the file",
-    ),
-    (
         "project/factory.rs",
         &["{{ test -e {copy} || cp -- {file} {copy}; }} && cmp {file} {copy}"],
         "a command that a printed step puts before another one",

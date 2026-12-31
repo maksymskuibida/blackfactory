@@ -15,7 +15,6 @@ use super::gather::{
 };
 use super::kept_page::{self, APPROVED_PAGE};
 use super::listing::shown_of;
-use super::moved::{proposed_rules, texts_of, Arrange, Moved};
 use super::on_commit::{jobs_section, may_open, JobsOn};
 use super::openlist::lists;
 use super::pagedata::{
@@ -83,17 +82,16 @@ pub fn open_at(
     files: Option<&[PathBuf]>,
     dirs: &[String],
 ) -> R<OpenedGate> {
-    open_with(cx, name, kind, files, dirs, None, None)
+    open_with(cx, name, kind, files, dirs, None)
 }
 
-/// `open_at`, with who puts the records of a moved run in order for the page, and who knows the jobs of the intent.
+/// `open_at`, with who knows the jobs of the intent.
 pub fn open_with(
     cx: &mut Cx,
     name: &str,
     kind: &str,
     files: Option<&[PathBuf]>,
     dirs: &[String],
-    arrange: Option<Arrange>,
     jobs: Option<JobsOn>,
 ) -> R<OpenedGate> {
     if !name_ok(name) {
@@ -102,6 +100,7 @@ pub fn open_with(
     let Some(gate_kind) = gate_kind_of(kind) else {
         return Err(from_key("flowcmd.gate.kind", &[("kind", kind)]));
     };
+    refuse_half_moved(cx, name)?;
     let is_final = gate_kind == GateKind::Final;
     if is_final && files.is_some() {
         return Err(from_key("flowcmd.gate.final_files", &[("name", name)]));
@@ -122,7 +121,7 @@ pub fn open_with(
     // The lines without a seal join the list after the function ran.
     crate::standing::own::join(cx, &mut g, &mut standing)?;
     let mut lists = lists(&g, &standing);
-    let (mut records, mut pages) = match files {
+    let (records, mut pages) = match files {
         Some(f) => {
             let records = read_records(cx.project(), Some(f))?;
             let (pages, _) = parse_records(&records)?;
@@ -141,19 +140,8 @@ pub fn open_with(
     };
     lists.open.extend(skipped_lines(cx.project()));
     let mut names = glossary::of_gate(cx, &g, &standing, &lists, (name, gate_kind), &pages)?;
-    // An id that stands twice is refused on the records as they are, before any item is moved to another section.
+    // An id that stands twice in the records is refused.
     let mut used = ids_of_records(&pages)?;
-    let mut moved = Moved::default();
-    if let Some(arrange) = arrange {
-        moved = arrange(&pages);
-        moved.first.extend(proposed_rules(&mut lists.open));
-        pages = std::mem::take(&mut moved.pages);
-        used = ids_of_records(&pages)?;
-        records = texts_of(&pages);
-        caution = std::mem::take(&mut moved.caution);
-        extra.append(&mut moved.last);
-    }
-    // On the page of a moved run it stands behind the lists of the run.
     extra.extend(of_checks);
     caution = after_a_word(&g, name, caution);
     caution = [&about.trunk[..], &[caution]]
@@ -163,16 +151,13 @@ pub fn open_with(
         .to_string();
     let (caution, reminder) = with_security(cx, &g, is_final.then_some(dirs), caution)?;
     extra.splice(0..0, jobs_section(&about.jobs));
-    for s in &mut moved.first {
-        set_apart(&mut used, "row", &mut s.entries);
-    }
     let closes = yes::Closes::of(cx.project(), &lists, &standing, &snapshot);
     let open_note = open_list(&closes, &mut used, &mut lists.open);
     for s in &mut extra {
         set_apart(&mut used, "row", &mut s.entries);
     }
     set_apart(&mut used, "note", &mut lists.notes);
-    let rows = moved.first.iter().chain(&extra).flat_map(|s| &s.entries);
+    let rows = extra.iter().flat_map(|s| &s.entries);
     for e in rows.chain(&lists.open).chain(&lists.notes) {
         names.add_row(e);
     }
@@ -190,9 +175,6 @@ pub fn open_with(
         notes: &lists.notes,
         promises: &promises,
         extra: &extra,
-        first: &moved.first,
-        labels: &moved.labels,
-        texts: &moved.texts,
     };
     let (data_md, data_json, json_form, press, no_page) =
         write_data(cx.project(), &data, &mut pages, names, &g.log)?;
@@ -261,6 +243,42 @@ fn add(payload: &mut Value, fields: [(&str, Value); 3]) {
     for (key, value) in fields {
         payload[key] = value;
     }
+}
+
+/// Refuses a gate of an intent to which an old run was not moved to the end: nobody held the new records against the
+/// approved words, and this engine cannot.
+pub(super) fn refuse_half_moved(cx: &mut Cx, name: &str) -> R<()> {
+    let to = [cx.project().space(), cx.project().intent()].join("/");
+    let runs = crate::standing::old_runs::half_moved(&cx.workspace_lines()?, &to);
+    if runs.is_empty() {
+        return Ok(());
+    }
+    // Without the log of the run the engine that can finish the move takes no command for it.
+    let root = &cx.project().root;
+    let gone = runs.iter().filter_map(|run| {
+        let (space, intent) = run.split_once('/')?;
+        let log = crate::project::runs::log_file(root, space, intent)?;
+        // The first intent of an older project lies beside those of the workspace, so there only the log is named.
+        let own = log.parent()?;
+        let own = match own.parent()?.ends_with(intent) {
+            true => own.parent()?,
+            false => own,
+        };
+        let folder = own.strip_prefix(root).ok()?;
+        (!log.is_file()).then(|| folder.to_string_lossy().into_owned())
+    });
+    let gone = gone.collect::<Vec<_>>().join(" ");
+    let key = match gone.is_empty() {
+        true => "flowcmd.gate.half_moved",
+        false => "flowcmd.gate.half_moved_gone",
+    };
+    let places = [
+        ("name", name),
+        ("runs", &*runs.join(", ")),
+        ("to", &*to),
+        ("gone", &*gone),
+    ];
+    Err(from_key(key, &places))
 }
 
 /// Refuses the name of a gate that differs from another one only in case or signs.

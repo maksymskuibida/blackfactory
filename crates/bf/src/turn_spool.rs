@@ -25,7 +25,6 @@ use crate::state::said_when::name_younger;
 use crate::store::Project;
 use crate::util;
 use crate::words::thread::FROM_THREAD;
-use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::Write;
@@ -403,10 +402,10 @@ pub(crate) fn place_waiting(p: &Project) -> R<()> {
 const OLD_RUN_TOLD: &str = "old-run-told";
 
 /// Whether a spooled entry is for a run of the old flow. Nothing is written to such a run, so the entry can go
-/// into no log: it stays where it is, `bf oldrun facts` lists its words, and it backs no command.
+/// into no log: it stays where it is and backs no command.
 pub(crate) fn for_old_run(p: &Project, v: &Value) -> bool {
     v["workspace"] != json!(true)
-        && crate::oldrun::is_old(
+        && crate::project::runs::is_old(
             &p.root,
             v["space"].as_str().unwrap_or(""),
             v["intent"].as_str().unwrap_or(""),
@@ -444,56 +443,9 @@ pub fn tell_old_runs(p: &Project) -> Vec<String> {
         .collect()
 }
 
-/// A message of the human for this run that never reached its log. The old engine kept it in its spool, and
-/// the new engine writes nothing to an old log, so this is the only place that has it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Unrecorded {
-    #[serde(skip)]
-    pub spool: String,
-    pub at: String,
-    pub words: String,
-    /// Whether the engine's seal on the message holds. Without it the words may not be the human's.
-    pub sealed: bool,
-}
-
-/// The messages of the human for a run of the old flow that lie in the spool.
-pub fn old_run_messages(p: &Project, space: &str, intent: &str) -> Vec<Unrecorded> {
-    let key = p.read_key();
-    let mac = key.map(|k| util::HmacKey::new(k.as_bytes()));
-    files(&dir(p), "turn-")
-        .iter()
-        .filter_map(|f| read_json(f))
-        .filter(|v| {
-            v["kind"] == "human.turn"
-                && v["workspace"] != json!(true)
-                && v["space"].as_str() == Some(space)
-                && v["intent"].as_str() == Some(intent)
-        })
-        .map(|v| Unrecorded {
-            spool: v["id"].as_str().unwrap_or("").to_string(),
-            at: v["at"].as_str().unwrap_or("").to_string(),
-            words: v["data"]["text"].as_str().unwrap_or("").to_string(),
-            sealed: mac.as_ref().is_some_and(|m| {
-                v["mac"].as_str() == Some(m.hex(sealed_text(&v).as_bytes()).as_str())
-            }),
-        })
-        .collect()
-}
-
 /// Whether any message waits in the spool folder to be written to a log.
 pub(crate) fn has_pending(p: &Project) -> bool {
     waiting_in(&dir(p))
-}
-
-/// Whether the spool of the state folder holds a message for the run `space/intent`.
-pub fn holds_for(state: &Path, run: &str) -> bool {
-    files(&dir_of_state(state), "turn-")
-        .iter()
-        .filter_map(|f| read_json(f))
-        .any(|v| {
-            v["workspace"] != json!(true)
-                && run.split_once('/') == v["space"].as_str().zip(v["intent"].as_str())
-        })
 }
 
 /// The spooled messages for the log of `place` in `p`, in order, whose seal holds, as (file, kind, data),

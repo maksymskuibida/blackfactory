@@ -333,7 +333,6 @@ fn the_sentences_for_a_lead_go_to_no_agent_and_no_session_under_another() {
     };
     for more in [&[][..], &["--json"]] {
         none("agent", next_of(&fx, "implementer", more).stdout, "");
-        none("migrator", next_of(&fx, "migrator", more).stdout, "You move an old run.");
         none("worker", call(&fx, OTHER, 0, &[&["next"], more].concat()).stdout, "");
     }
     // The agents took no word from the lead, which still hears that its watch is gone.

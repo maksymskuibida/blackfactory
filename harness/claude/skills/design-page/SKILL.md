@@ -14,7 +14,7 @@ This is knowledge and no form. Invent the structure, the order, the look and the
 The page tool checks an article against the data of its gate, and `bf page set gate-NAME <url> --built .bf/pages/NAME` tells the engine which built page that was. Then the article is the page of the gate.
 
 - Build it from the data file that `bf gate open` names, with `data-kit="everything"` on it, publish `index.html`, and record it with `--built`. After every new build publish and record it again: the engine refuses an article built from other data than the gate's, or changed after the build.
-- `data-kit="gate"` puts Approve and Reject on it. A press names the round, the data and the built page, so one on an old article, on one that was changed and built again, or on one that was never recorded answers nothing. Such a page runs no script of yours.
+- `data-kit="gate"` puts Approve and Reject on it, and for a design also Approve, build later. A press names the round, the data and the built page, so one on an old article, on one that was changed and built again, or on one that was never recorded answers nothing. Such a page runs no script of yours.
 - It claims no more than that. A file that is changed at its link after you recorded it still sends its sentence, and whoever writes the code of a page can send any message from it.
 - Without `--built` the engine knows nothing of the article. Then the gate's own page is what a yes stands on: build and publish that one too, record its link and never the article's, link it at the top and at the bottom, and say there that a yes covers it and not the article. So it is for a page without the kit.
 - A final gate has its own page only. An article about it links that page.

@@ -78,8 +78,6 @@ pub fn ident_of(args: &Args) -> Option<String> {
     let (word, sub) = command_of(args)?;
     let about = match (word, sub) {
         ("verify", "record") | ("verdict", "give") => vec![flag("token")],
-        // Several readers record with one token at once, each from a file of its own.
-        ("oldrun", "read") => vec![flag("token"), flag("file")],
         // The other words of a new entry may hold patterns, which nothing shows to be quoted.
         ("hooks", "add") => {
             // A text with a blank stood in quotes, where only a variable or a command changes it.
@@ -868,15 +866,6 @@ mod tests {
                 "bf verify record --token abc --file r.md 2>&1",
                 "verify record abc",
             ),
-            ("bf oldrun ask a/b --records dir", "oldrun ask "),
-            (
-                "bf oldrun read a/b --records dir --token abc --file v.md",
-                "oldrun read abc v.md",
-            ),
-            (
-                "bf oldrun clear a/b N-1 --records dir --why x",
-                "oldrun clear ",
-            ),
         ] {
             assert_eq!(named(line), [ident], "{line}");
             for longer in [
@@ -892,7 +881,6 @@ mod tests {
         }
         for line in [
             "bf verify show",
-            "bf oldrun check a/b --records dir",
             "bf space edit diff",
             "bf space edit",
             "bf verify record --token $T --file r.md",

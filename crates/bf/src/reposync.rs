@@ -11,7 +11,7 @@ use crate::events::{self, Event, Scope};
 use crate::lock::guards;
 use crate::project::worktrees;
 use crate::refusal::{from_key, refuse_owned, Fail, R};
-use crate::remote::shown_name;
+use crate::remote::{shown_dir, shown_name};
 use crate::state::workspace::{self};
 use crate::statecache::Cx;
 use crate::store::Repo;
@@ -153,6 +153,18 @@ fn all_stops(stops: Vec<(String, Fail)>) -> Fail {
     )
 }
 
+/// One line on a repository whose folder is not here, with the command that brings it back. None when it is here.
+pub fn is_gone(r: &Repo) -> Option<String> {
+    let path = r.path.display().to_string();
+    let of = [
+        ("name", r.name.as_str()),
+        ("path", &path),
+        ("shown", &shown_dir(&r.path)),
+        ("branch", &shown_name(&r.branch)),
+    ];
+    (!r.path.is_dir()).then(|| t("repo_sync.gone", &of))
+}
+
 fn sync_one(
     cx: &mut Cx,
     ctx: &crate::session::Ctx,
@@ -161,6 +173,15 @@ fn sync_one(
     (quote, took_word): (&str, &mut bool),
 ) -> R<Value> {
     let _repo_lock = guards::repo(cx, &r.name, &t("git.lock.step.sync", &[]))?;
+    if let Some(gone) = is_gone(r) {
+        let shown = shown_name(&r.name);
+        let of = [
+            ("repo", r.name.as_str()),
+            ("shown", &shown),
+            ("gone", &gone),
+        ];
+        return Err(from_key("repo_sync.no_folder", &of));
+    }
     // What can be told without the network is judged first, and a stop for it costs no word of the human.
     let local = gitx::must(&r.path, &["rev-parse", &format!("refs/heads/{}", r.branch)]).ok();
     let Some(local) = local else {

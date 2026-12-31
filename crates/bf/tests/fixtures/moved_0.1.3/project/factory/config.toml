@@ -1,0 +1,5 @@
+# Black Factory project config.
+project = "unitconv"
+project_id = "b66128d48104020c"
+main_branch = "main"
+branch_prefix = "bf/"

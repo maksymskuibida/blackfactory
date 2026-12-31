@@ -4,10 +4,11 @@
 use super::leave::on_it::{lines_alone, Sends};
 use super::leave::{is_private, upstream_of, way, Way};
 use super::own::{Kind, Own};
-use super::Factory;
+use super::{apart, Factory};
 use crate::log::lines::lacking;
 use crate::refusal::R;
 use crate::store::Project;
+use crate::strings::t;
 
 /// The way to `branch` on a machine with the key, on which a sync stands behind it, at the latest at the end of the turn.
 pub fn to(p: &Project, branch: &str) -> R<Way> {
@@ -27,6 +28,12 @@ pub fn to(p: &Project, branch: &str) -> R<Way> {
             carried: &carried,
         };
         return sends.without(f, &[]);
+    }
+    if apart::leaves_code(f, &up)? {
+        return Ok(Way {
+            command: apart::beside_the_code(f, &up),
+            left: t("leave.records", &[("branch", branch)]),
+        });
     }
     let here = f.commit_of(&format!("refs/heads/{branch}"))?;
     if let (Some(here), Some(there)) = (&here, &f.commit_of(&up.tracking)?) {

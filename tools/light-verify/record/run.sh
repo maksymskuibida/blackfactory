@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The verification of record: every script, one after the other, with one line for each and everything kept in one folder.
-# Usage: BF=/path/to/bf LV_OLD_BF=/path/to/old/bf LV_OLD_HARNESS=/path/to/old/harness/claude record/run.sh DIR
+# Usage: BF=/path/to/bf record/run.sh DIR
 # BF is a plain engine named `bf`, built with `cargo build -p bf --bin bf`. DIR must not exist yet. It takes a few minutes.
 set -u -o pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -48,6 +48,6 @@ if [ -n "$P" ]; then
   echo "speed, on the project of j1:" | tee -a "$DIR/summary.txt"
   (cd "$P/project" && BF_STATE_HOME=$P/state "$BF" doctor --perf 2>&1 | grep ' ms' | sed 's/^/    /') | tee -a "$DIR/summary.txt"
 fi
-grep -E '^(j[0-9]|tool|human|ordinary|old|other)[a-z0-9-]*: PASS' "$DIR/journeys.txt" | sed 's/^/    /' >>"$DIR/summary.txt"
+grep -E '^(j[0-9]|tool|human|ordinary|other)[a-z0-9-]*: PASS' "$DIR/journeys.txt" | sed 's/^/    /' >>"$DIR/summary.txt"
 echo "ended $(date -u '+%H:%M UTC'), $([ "$bad" -eq 0 ] && echo 'nothing failed' || echo 'something FAILED')" | tee -a "$DIR/summary.txt"
 exit "$bad"

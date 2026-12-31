@@ -26,6 +26,7 @@ pub fn progress(s: &Standing) -> String {
     if s.design_approved && !s.final_approved {
         match &s.verification {
             _ if s.under_way.is_some() => parts.push(t("around.progress.verify.under_way", &[])),
+            None if s.build_held => parts.push(t("around.progress.build_waits", &[])),
             None => parts.push(t("around.progress.verify.none", &[])),
             Some(v) if !v.current => parts.push(t("around.progress.verify.stale", &[])),
             Some(v) if !v.passing => parts.push(t("around.progress.verify.failing", &[])),

@@ -116,15 +116,4 @@ fn an_older_log_replays_to_the_same_states() {
     let st = bf::state::fold::replay(&fx.project()).unwrap();
     assert!(st.chain_ok, "{:?}", st.chain_error);
     assert!(st.ignored.is_empty(), "{:?}", st.ignored);
-    // What the run did is read from its log by the reader of old runs, with the same outcome as ever.
-    let log = fs::File::open(fx.project().log_path()).unwrap();
-    let none: Option<std::io::Empty> = None;
-    let f = bf::oldrun::facts::read("run", std::io::BufReader::new(log), none, "first");
-    assert_eq!(f.log.unreadable_lines, 0);
-    let names = |l: &[bf::oldrun::facts::Unit]| l.iter().map(|u| u.unit.clone()).collect::<Vec<_>>();
-    println!("{:?}", f.units);
-    // The approved amendment opened the landed unit again.
-    assert!(f.units.landed.is_empty());
-    assert_eq!(names(&f.units.started_not_landed), ["U-a", "U-b", "U-c"]);
-    assert_eq!(names(&f.units.parked), ["U-d"]);
 }

@@ -7,7 +7,7 @@
 use super::Run;
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::own::{Kind, Own};
-use crate::remote::{leave, shown_dir, shown_name, Factory, Upstream};
+use crate::remote::{apart, leave, shown_dir, shown_name, Factory, Upstream};
 use crate::strings::t;
 use std::collections::BTreeSet;
 use std::fs;
@@ -98,6 +98,9 @@ pub(super) fn in_the_way(
         };
         let way = match lines {
             Some(way) => way,
+            None if apart::leaves_code(f, up)? => {
+                return Ok(Some(apart::keeps_code(f, up, &short)));
+            }
             None => leave::way(f, state, Some(&carried))?,
         };
         return found("sync.no_branch.other_commit", &of, way);
@@ -138,6 +141,15 @@ pub(super) fn in_the_way(
         );
     }
     Ok(None)
+}
+
+/// Whether the head shares no commit with the state branch, `tip`. That one never goes to the commit of the head then, and only
+/// the lines of the logs go, as from another branch.
+pub(in crate::remote) fn is_apart(f: &Factory, tip: &str) -> R<bool> {
+    match f.commit_of("HEAD")? {
+        Some(head) => apart::are(f, &head, tip),
+        None => Ok(false),
+    }
 }
 
 /// The changes here that no sync carries and that stand in the way of what the remote brings: files that git tracks, and
@@ -229,6 +241,9 @@ impl Run<'_, '_> {
             return Err(from_key("sync.refuse.no_state_there", &of));
         };
         self.guard_moved(&tip)?;
+        if self.key && is_apart(&self.f, &tip)? {
+            return Ok(false);
+        }
         if let Some(no) = in_the_way(&self.f, &self.own, &self.up, &state, self.key)? {
             return Err(no);
         }

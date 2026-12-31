@@ -207,6 +207,7 @@ pub(super) fn acts_of(w: &WordIn, st: &Standing, g: &Gathered, unsealed: &[Strin
     if w.seen {
         acts.push(Act::Seen);
     }
+    acts.extend(super::build::acts(w, st)?);
     if w.loosen_mode {
         acts.push(Act::LoosenMode);
     }
@@ -279,8 +280,11 @@ pub(super) fn settles(acts: &[Act]) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     for a in acts {
         match a {
-            Act::ApproveGate { gate, .. } | Act::TurnDown { gate, .. } => {
-                out.push(vec![gate.clone()])
+            Act::ApproveGate { gate, .. }
+            | Act::TurnDown { gate, .. }
+            | Act::BuildWaits { gate } => out.push(vec![gate.clone()]),
+            Act::Build { gate } => {
+                out.push([vec![gate.clone()], words("flowcmd.word.build.asked")].concat())
             }
             Act::ApproveChanges { items } | Act::RedoChanges { items } => {
                 out.extend(items.iter().map(|(id, _)| id_forms(id)));

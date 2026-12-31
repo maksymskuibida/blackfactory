@@ -11,6 +11,8 @@ pub enum Wait {
     Gate(String),
     /// A gate whose page has no recorded link yet.
     GateNoLink(String),
+    /// The build of an approved design waits for the human's word.
+    Build(String),
     /// A change: keep it or redo it.
     Change(String),
     /// An entry of the open list.
@@ -26,7 +28,7 @@ pub fn waits_for_you(parts: &[(String, String)]) -> bool {
         .any(|(k, v)| k == "waits" && v.trim().eq_ignore_ascii_case("you"))
 }
 
-/// Gates, then changes, then entries of the open list, then the ledger items. A redo asked waits for Claude
+/// Gates, then builds that wait for the human's word, then changes, then entries of the open list, then the ledger items. A redo asked waits for Claude
 /// and is not listed. A run set aside is one of the entries.
 pub fn waiting(s: &Standing, ledger: Vec<Wait>) -> Vec<Wait> {
     let mut out = Vec::new();
@@ -35,7 +37,8 @@ pub fn waiting(s: &Standing, ledger: Vec<Wait>) -> Vec<Wait> {
         // One whose opening counts no more is Claude's to open again.
         // One whose page the human asked to change waits for the change.
         // One whose promises the human approved on a later page waits for nothing.
-        if !g.is_open() || g.turned_down.is_some() || g.answered_later {
+        // While the move of an old run is half done the engine takes no approval.
+        if !s.half_moved.is_empty() || !g.is_open() || g.turned_down.is_some() || g.answered_later {
             continue;
         }
         out.push(if g.page_linked {
@@ -44,6 +47,8 @@ pub fn waiting(s: &Standing, ledger: Vec<Wait>) -> Vec<Wait> {
             Wait::GateNoLink(g.name.clone())
         });
     }
+    let builds = s.builds_waiting().into_iter();
+    out.extend(builds.map(|gate| Wait::Build(gate.to_string())));
     for o in &s.open_list {
         match o {
             // A redo that was asked for waits for Claude.
@@ -62,6 +67,7 @@ pub fn sentence(w: &Wait, names: &Glossary) -> String {
     match w {
         Wait::Gate(g) => t("around.wait.gate", &[("gate", g)]),
         Wait::GateNoLink(g) => t("around.wait.gate.nolink", &[("gate", g)]),
+        Wait::Build(g) => t("around.wait.build", &[("gate", g)]),
         Wait::Change(id) => t("around.wait.change", &[("id", &names.named(id))]),
         Wait::Entry(id) => t("around.wait.entry", &[("id", &names.named(id))]),
         Wait::Ledger { id, sentence } => {

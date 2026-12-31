@@ -740,7 +740,7 @@ SETTLED = ('answer', 'picked')
 def stands_of(data):
     """How each question and each contradiction of the data stands, by its id: `asks` for a question, `answer` with the words that settled it, and `open` while it
     has none. A question is an item of the kind question or one with options, but no promise and nothing of the engine's own sections, such as the open list. A
-    contradiction of a run that was moved stands in those too: the engine writes its proposal beside it and says that a yes takes it, so it is `taken` and not open.
+    contradiction in the data of a gate over a moved run stands in those too: an engine up to v0.1.5 wrote its proposal beside it and said that a yes takes it, so it is `taken` and not open.
     One that a record holds is open. What the engine folds away is settled: an answered contradiction, or one that the later text decides."""
     out, names = {}, [s['name'] for s in data['sections']]
     own = names.index(OPEN_LIST) + 1 if OPEN_LIST in names else 0
@@ -846,6 +846,8 @@ def with_history(data, hist_file):
 
 # ---------------------------------------------------------------- the buttons of a gate
 SENTENCE = 'I {what} the {gate}, content {content}.'
+# the yes to a design that lets its build wait
+LATER = 'I approve the {gate}, content {content}, and the build waits for my word.'
 # what stands before the note to a no, as the engine writes it
 NOTE = 'Note:'
 
@@ -872,7 +874,8 @@ def content_of(d):
 
 
 def press_of(d):
-    """What the buttons Approve and Reject send, which `bf gate open` writes for the page of the gate it opened. Nothing else in the data
+    """What the buttons send, which `bf gate open` writes for the page of the gate it opened. For a design it also says whether the page has
+    the one that lets the build wait. Nothing else in the data
     can send to Claude or change what a button says: all of it is shown as text, and words of its own for them are refused."""
     own = d.get('strings') or {}
     words = {**json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8')), **sent_words()}
@@ -889,7 +892,13 @@ def press_of(d):
     if not right or not one_each or not p['gate'].endswith(f', round {d.get("version")}') or p['content'] != content_of(d):
         refuse('The part "press" of the data does not belong to this page.', 'Its buttons would answer for a page that says something else, or for another gate or round.',
                'Open the gate again and build from the file that `bf gate open` names, without an edit. The data.json of a built page is not that file.')
-    return {k: p[k] for k in ('gate', 'content', 'promises', 'note', 'approve', 'reject')}
+    # What a yes starts, shown beside the buttons: the line of the gate's data for this kind of gate where it has one, else the usual one.
+    # It is the only words of the data near the buttons. The content above covers it, and no sentence that is sent changes with it.
+    kind = p['gate'].split(' ')[0]
+    said = own.get(f'yesStarts{kind.capitalize()}')
+    starts = said.strip() if isinstance(said, str) and said.strip() else words.get(f'press_starts_{kind}', '')
+    later = {'approve_later': LATER.format(gate=p['gate'], content=p['content']), 'starts_later': words['press_starts_later']} if kind == 'design' and p.get('build_later') is True else {}
+    return {**{k: p[k] for k in ('gate', 'content', 'promises', 'note', 'approve', 'reject')}, 'starts': starts, **later}
 
 
 # ---------------------------------------------------------------- the page
@@ -1297,6 +1306,9 @@ def build(argv):
     words = {k[4:].lower(): v.strip() for k, v in base_words.items() if re.match(r'^fact[A-Z]', k) and isinstance(v, str) and v.strip()}
     data = shape(d, src.parent, words)
     if press:
+        data['yesStarts'] = press.pop('starts')
+        if 'starts_later' in press:
+            data['yesStartsLater'] = press.pop('starts_later')
         data['press'] = press
     data['stands'] = stands_of(data)
     ids = glossary_of(d.get('glossary'))

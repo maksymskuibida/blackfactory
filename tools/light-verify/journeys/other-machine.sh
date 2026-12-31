@@ -234,7 +234,6 @@ sealed_act verdict give --token some-token --file "$WORK/some-verdicts.md"
 sealed_act hooks add stop --reminder "Refresh the ledger"
 sealed_act hooks remove H-1
 sealed_act judge mode strict
-sealed_act oldrun start some-run --to unitconv
 expect_that "the log is as it was" same "$LOG_BEFORE" "$(log_sum)"
 
 step "init makes no second key: the project exists and this machine is a reader"

@@ -16,6 +16,12 @@
 "repo_sync.none.do_this.1" = "Add one with `bf repo add <name> <path>`."
 "repo_sync.none.worked_when" = "`bf repo list` shows the repository."
 
+"repo_sync.gone" = "{name}: its folder {path} is not on this machine. Bring it back with `git clone -b {branch} ADDRESS {shown}`, with the address of that repository in the place of ADDRESS: no file of the factory holds it, so ask the human for it."
+"repo_sync.no_folder.refused" = "@repo_sync.refused"
+"repo_sync.no_folder.because" = "there is nothing to bring it into. {gone}"
+"repo_sync.no_folder.do_this.1" = "Clone it with that command, and run `bf repo sync {shown}` again."
+"repo_sync.no_folder.worked_when" = "@repo_sync.worked_when"
+
 "repo_sync.no_branch.refused" = "@repo_sync.refused"
 "repo_sync.no_branch.because" = "the branch `{branch}` has no commit in {path}"
 "repo_sync.no_branch.do_this.1" = "Check the main branch named for `{repo}` with `bf repo list`."

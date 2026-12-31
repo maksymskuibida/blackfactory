@@ -95,6 +95,9 @@
   .bf-gate p { margin: 8px 0; }
   .bf-gate label { display: block; margin: 8px 0; }
   .bf-gate-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .bf-gate-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 20px 16px; margin-bottom: 20px; }
+  .bf-gate-ways .bf-btn { width: 100%; min-height: 44px; text-align: center; font-weight: 600; }
+  .bf-gate-ways p { margin: 8px 0 0; }
   .bf-entry { margin: 12px 0; overflow-wrap: anywhere; }
   .bf-entry > * { margin: 4px 0; }
   .bf-entry .bf-id-line { font-size: .8125em; font-weight: 600; }

@@ -17,10 +17,10 @@ use crate::flow::decide::{
     VerifyItem,
 };
 pub use crate::log::kinds::flow::{
-    BEGUN, CHANGE_FILED, CHECKS, CLEANUP_ADDED, CLEANUP_REMOVED, CLEANUP_STAYS, CLEARED,
-    DECISION_ADDED, ENTRY_REDONE, FAILS, GATE_OPENED, LIST_SHOWN, MODE_SET, OLD_RUN, OUTSIDE_GIT,
-    PAGE_PUBLISHED, POLICY_NOTICED, REMINDER_GIVEN, SETTLES, VERDICT_ASKED, VERDICT_GIVEN,
-    VERDICT_REFUSED, VERIFY_ABANDONED, VERIFY_RECORDED, VERIFY_STARTED, WORD_RECORDED,
+    BEGUN, CHANGE_FILED, CHECKS, CLEANUP_ADDED, CLEANUP_REMOVED, CLEANUP_STAYS, DECISION_ADDED,
+    ENTRY_REDONE, GATE_OPENED, LIST_SHOWN, MODE_SET, OUTSIDE_GIT, PAGE_PUBLISHED, POLICY_NOTICED,
+    REMINDER_GIVEN, SETTLES, VERDICT_ASKED, VERDICT_GIVEN, VERDICT_REFUSED, VERIFY_ABANDONED,
+    VERIFY_RECORDED, VERIFY_STARTED, WORD_RECORDED,
 };
 use crate::log::kinds::{Flow, Name};
 use serde_json::{json, Value};
@@ -386,6 +386,11 @@ fn ids_json(v: &[String]) -> Value {
     json!(v)
 }
 
+/// The acts that say when the build of an approved design starts. An engine up to 0.1.5 passes over both, because it reads no act
+/// whose name it does not know, and so takes a word with one as the approval alone.
+const BUILD_WAITS: &str = "build_waits";
+const BUILD: &str = "build";
+
 /// One act of the human's word as the log keeps it.
 pub fn act_json(a: &Act) -> Value {
     match a {
@@ -395,6 +400,8 @@ pub fn act_json(a: &Act) -> Value {
         Act::TurnDown { gate, why } => {
             json!({"act": "turn_down", "gate": gate, "why": why.word()})
         }
+        Act::BuildWaits { gate } => json!({"act": BUILD_WAITS, "gate": gate}),
+        Act::Build { gate } => json!({"act": BUILD, "gate": gate}),
         Act::ApproveChanges { items } => json!({
             "act": "approve_changes",
             "items": items.iter().map(|(id, fp)| json!({"id": id, "fp": fp})).collect::<Vec<_>>(),
@@ -440,6 +447,12 @@ pub fn act_from_json(v: &Value) -> Option<Act> {
             gate: s(v, "gate").to_string(),
             why: NoWhy::of_word(s(v, "why")).unwrap_or(NoWhy::Change),
         },
+        BUILD_WAITS => Act::BuildWaits {
+            gate: s(v, "gate").to_string(),
+        },
+        BUILD => Act::Build {
+            gate: s(v, "gate").to_string(),
+        },
         "approve_changes" => Act::ApproveChanges { items: items_of(v) },
         "redo_changes" => Act::RedoChanges { items: items_of(v) },
         "seen" => Act::Seen,
@@ -479,6 +492,7 @@ pub fn decide_of(acts: &[Act]) -> crate::words::decide::Decide {
         matches!(
             a,
             Act::ApproveGate { .. }
+                | Act::Build { .. }
                 | Act::ApproveChanges { .. }
                 | Act::Keep { .. }
                 | Act::Seen
@@ -499,6 +513,8 @@ pub(crate) fn are_by_id(acts: &[Act]) -> bool {
             a,
             Act::ApproveGate { .. }
                 | Act::TurnDown { .. }
+                | Act::BuildWaits { .. }
+                | Act::Build { .. }
                 | Act::LoosenMode
                 | Act::SetAbsent { on: true }
         )

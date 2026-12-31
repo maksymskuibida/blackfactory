@@ -286,7 +286,7 @@
     }).join('');
     const g = $('#dp-gate');
     g.innerHTML = lbl('gateLabel') + '<p class="d-gq">' + rich(D.gate || '') + '</p><ul class="d-tally">' + ['read', 'approve', 'answers', 'not', 'notes'].map(k => '<li data-t="' + k + '" hidden></li>').join('') + '</ul>' +
-      (D.press ? pressHtml() : '') + [D.press ? 'pressHow' : 'gateHow', 'gateMarks'].map(k => T(k) ? '<p class="d-gh">' + esc(T(k)) + '</p>' : '').join('');
+      (D.press ? pressHtml() : '') + [D.press ? (D.press.approve_later ? 'pressHowLater' : 'pressHow') : 'gateHow', 'gateMarks'].map(k => T(k) ? '<p class="d-gh">' + esc(T(k)) + '</p>' : '').join('');
     g.hidden = !D.gate;
   }
 
@@ -456,7 +456,8 @@
   }
 
   /* ---------------------------------------------------------------- Approve and Reject, on the page of a gate that is open
-     The engine wrote both sentences for this one page, and takes them only while it is the newest page of the gate. A first press
+     That of a design can have a third one between them, a yes that lets the build wait, and beside each yes stands what it starts.
+     The engine wrote the sentences for this one page, and takes them only while it is the newest page of the gate. A first press
      says what it does, and a second one sends. The answers on this page that were not sent yet go first, as a message of their
      own, so that a "no" in one of them is about its own line and not about the gate. The notes go with those before a yes, and with a no they go in its
      own message, each with its item. */
@@ -465,7 +466,11 @@
   const keepSent = v => { try { localStorage.setItem(SENT, JSON.stringify(Object.assign(sentHere(), v))); } catch (e) {} };
   function pressHtml() {
     const b = (what, word, cls) => '<button type="button" class="btn' + cls + '" data-press="' + what + '">' + esc(T(word)) + '</button>';
-    return '<div class="d-press" role="group" aria-label="' + esc(T('pressLabel')) + '"><div class="d-press-acts" id="dp-press-1">' + b('approve', 'pressApprove', ' primary') + b('reject', 'pressReject', '') + '</div>' +
+    const way = (what, word, cls, starts) => '<div class="d-press-way">' + b(what, word, cls).replace('>', ' aria-describedby="dp-starts-' + what + '">') + '<p class="d-gh" id="dp-starts-' + what + '">' + esc(starts) + '</p></div>';
+    const first = PRESS.approve_later
+      ? '<div class="d-press-ways" id="dp-press-1">' + way('approve', 'pressApprove', ' primary', D.yesStarts) + way('approve_later', 'pressApproveLater', '', D.yesStartsLater) + '<div class="d-press-no">' + b('reject', 'pressReject', '') + '</div></div>'
+      : '<p class="d-gh">' + esc(D.yesStarts) + '</p><div class="d-press-acts" id="dp-press-1">' + b('approve', 'pressApprove', ' primary') + b('reject', 'pressReject', '') + '</div>';
+    return '<div class="d-press" role="group" aria-label="' + esc(T('pressLabel')) + '">' + first +
       '<div class="d-press-ask" id="dp-press-2" hidden><p id="dp-press-says" tabindex="-1"></p>' +
       '<div class="d-jd-note" id="dp-press-n"><label class="d-lbl" for="dp-press-note">' + esc(T('pressNoteLabel')) + '</label><textarea id="dp-press-note" rows="3"></textarea></div>' +
       '<div class="d-press-acts"><button type="button" class="btn primary" data-press="send"></button>' + b('back', 'pressBack', '') + '</div></div>' +
@@ -495,17 +500,18 @@
     const post = bfSend.to(() => $('#dp-title')), ask = $('#dp-press-2'), first = $('#dp-press-1'), send = $('[data-press="send"]'), note = $('#dp-press-note');
     let what = '', busy = false;
     const state = (text, hand) => { $('#dp-press-state').textContent = text; $('#dp-press-hand').hidden = !hand; if (hand) $('#dp-press-copy').value = hand; };
-    const last = () => { const l = sentHere(); return l.content === PRESS.content && (l.what === 'approve' || l.what === 'reject') ? T(l.what === 'approve' ? 'pressWasApproved' : 'pressWasRejected') : ''; };
+    const WAS = { approve: 'pressWasApproved', approve_later: 'pressWasApprovedLater', reject: 'pressWasRejected' }, SEND = { approve: 'pressSendYes', approve_later: 'pressSendLater', reject: 'pressSendNo' }, GONE = { approve: 'pressSentYes', approve_later: 'pressSentLater', reject: 'pressSentNo' };
+    const last = () => { const l = sentHere(); return l.content === PRESS.content && WAS[l.what] ? T(WAS[l.what]) : ''; };
     const said = along => ({ sentence: PRESS[what], mark: PRESS.note, typed: what === 'reject' ? bfSend.clean(note.value).trim() : '', notes: along });
     /* one line on what the yes covers, and what stands against it on this page */
     const covers = () => {
       const no = what === 'reject', open = openQuestions(), not = ITEMS.filter(it => pickOf(it.id).value === 'not').length, go = unsent(no).length, own = no ? notes().length : 0;
-      return [what === 'approve' ? N('pressCovers', PRESS.promises, { gate: PRESS.gate }) + ' ' + (open ? N('pressOpen', open) : '') : T('pressRejects', { gate: PRESS.gate }), what === 'approve' && not ? N('pressNot', not) : '', go ? N('pressAnswers', go) : '', own ? N('pressNotes', own) : '', what === 'approve' ? T('pressRule') : ''].filter(Boolean).join(' ');
+      return [no ? T('pressRejects', { gate: PRESS.gate }) : N('pressCovers', PRESS.promises, { gate: PRESS.gate }), what === 'approve_later' ? T('pressLets') : !no && PRESS.approve_later ? D.yesStarts : '', !no && open ? N('pressOpen', open) : '', !no && not ? N('pressNot', not) : '', go ? N('pressAnswers', go) : '', own ? N('pressNotes', own) : '', no ? '' : T('pressRule')].filter(Boolean).join(' ');
     };
     const show = w => {
       what = w; first.hidden = !!w; ask.hidden = !w; if (!w) return;
       $('#dp-press-says').textContent = covers(); $('#dp-press-n').hidden = w !== 'reject';
-      send.textContent = T(w === 'approve' ? 'pressSendYes' : 'pressSendNo'); state('');
+      send.textContent = T(SEND[w]); state('');
       (w === 'reject' ? note : $('#dp-press-says')).focus();
     };
     async function go() {
@@ -515,7 +521,7 @@
       const { sent, code, sure } = await post.send(before.concat(says)), here = sent - before.length;
       if (sent >= before.length && lines.length) wentOut(lines);
       if (here > 0) keepSent({ content: PRESS.content, what: w });
-      if (here === says.length) { wentOut([], along); show(''); state([T(w === 'approve' ? 'pressSentYes' : 'pressSentNo'), along.length ? N('pressNotesSent', along.length) : ''].filter(Boolean).join(' ')); first.querySelector('button').focus({ preventScroll: true }); }
+      if (here === says.length) { wentOut([], along); show(''); state([T(GONE[w]), along.length ? N('pressNotesSent', along.length) : ''].filter(Boolean).join(' ')); first.querySelector('button').focus({ preventScroll: true }); }
       /* the text to copy holds all of the no, in one piece */
       else state([here > 0 ? T('pressSentSome', { i: here, n: says.length }) : T(sure ? 'pressFailed' : 'pressUnsure'), here < 1 && sent && before.length ? T('pressPart') : '', T('press_' + code)].filter(Boolean).join(' '), bfSend.noes(no, T, Infinity)[0]);
       busy = false; send.removeAttribute('aria-disabled');

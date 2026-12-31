@@ -70,7 +70,7 @@ pub const LINK_LATER: &str = "link_recorded_later";
 fn forgotten_link(press: &Value, before: &[&Value], at: u64) -> Option<usize> {
     let said = press["text"].as_str().filter(|text| is_approval(text))?;
     let artifact = press[FROM_THREAD]["artifact"].as_str()?;
-    let sends = |l: &Value| l["press"]["approve"].as_str() == Some(said.trim());
+    let sends = |l: &Value| crate::words::done::approves(&l["press"], said);
     let is_of_here = |l: &Value| l[PUT_BEFORE].is_null() && l[FIRST_SEAL].is_null();
     let found = |(opened, line): (usize, &&Value)| {
         let gate = line["gate"].as_str()?;

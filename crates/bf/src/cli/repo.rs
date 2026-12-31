@@ -178,13 +178,17 @@ fn repo_list(args: &Args, p: &Project) {
         .repos
         .iter()
         .zip(tips.iter())
-        .map(|(r, tip)| json!({"name": r.name, "path": r.path.to_string_lossy(), "branch": r.branch, "tip": tip}))
+        .map(|(r, tip)| json!({"name": r.name, "path": r.path.to_string_lossy(), "branch": r.branch, "tip": tip,
+            "missing": !r.path.is_dir()}))
         .collect::<Vec<_>>());
     out(args, &v, || {
         p.repos
             .iter()
             .zip(tips.iter())
             .map(|(r, tip)| {
+                if let Some(gone) = crate::reposync::is_gone(r) {
+                    return gone;
+                }
                 crate::strings::t(
                     "cli.repo.row",
                     &[

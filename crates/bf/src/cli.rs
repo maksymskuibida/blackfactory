@@ -42,7 +42,6 @@ mod init;
 mod job_cmd;
 pub(crate) mod ledger_cmd;
 mod log;
-mod oldrun;
 mod page;
 mod pulse_cmd;
 mod repo;
@@ -344,11 +343,21 @@ fn file_what_waits(args: &Args, make_cx: &MakeCx) {
         return;
     };
     tell_of_an_unread_table(args, &state, make_cx);
-    if !crate::oldrun::state::unfiled(&state).is_empty() {
-        if let Ok(p) = project_unchecked(args) {
-            oldrun::file_waiting_asides(&mut make_cx(&p));
-        }
-    }
+}
+
+/// Whether an entry for the human's list can go into the intent `cx` is open on. The list of an archived one is
+/// shown to nobody.
+fn takes_entries(cx: &mut Cx) -> bool {
+    let p = cx.project().clone();
+    let can =
+        p.layout.has_intent() && crate::hook::shape::writable(&p) && !crate::reader::is_reader(&p);
+    can && cx.registry().is_ok_and(|reg| {
+        let shut = reg.spaces.get(p.space()).is_some_and(|s| s.archived);
+        !shut
+            && !reg
+                .intent(p.space(), p.intent())
+                .is_some_and(|i| i.archived)
+    })
 }
 
 /// An old hook table that could not be carried over goes on the list for the human, with the first command that
@@ -362,7 +371,7 @@ fn tell_of_an_unread_table(args: &Args, state: &Path, make_cx: &MakeCx) {
         return;
     };
     let mut cx = make_cx(&p);
-    let Some((path, why)) = hooklog::unread(&p).filter(|_| oldrun::takes_entries(&mut cx)) else {
+    let Some((path, why)) = hooklog::unread(&p).filter(|_| takes_entries(&mut cx)) else {
         return;
     };
     let words = |part: &str| {

@@ -26,7 +26,7 @@ impl State {
 
 /// The form of the summary this engine writes. A summary of no `form` reads as form 0 and is never
 /// trusted.
-pub const FORM: u32 = 6;
+pub const FORM: u32 = 7;
 
 /// The sealed short form of one intent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

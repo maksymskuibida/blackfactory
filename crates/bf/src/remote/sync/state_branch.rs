@@ -5,7 +5,7 @@ use super::choose::{self, Choice};
 use crate::events::Place;
 use crate::refusal::{from_key, R};
 use crate::remote::own::{Kind, Own};
-use crate::remote::Factory;
+use crate::remote::{apart, Factory};
 use crate::store::{layout, Project};
 use crate::strings::t;
 use crate::{events, util};
@@ -40,6 +40,11 @@ pub(super) fn branch_to_carry(
             on_none,
         };
         return Ok((state, Some(beside)));
+    }
+    if let Some(up) = choose::upstream(f, &state, remote)? {
+        if f.commit_of(&up.tracking)?.is_some() && apart::leaves_code(f, &up)? {
+            return Err(apart::keeps_code(f, &up, &at));
+        }
     }
     let own = Own::read(f)?;
     let carried = |path: &str| own.kind(path).is_some_and(|k| key || k != Kind::Log);

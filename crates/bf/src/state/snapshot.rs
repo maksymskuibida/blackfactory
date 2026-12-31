@@ -47,19 +47,6 @@ pub fn also_json(also: &[Also]) -> Value {
     also.iter().map(of).collect()
 }
 
-/// Read back from an event. A gate that an older engine opened has none.
-pub fn also_from_json(v: &Value) -> Vec<Also> {
-    let text = |e: &Value, k: &str| e[k].as_str().unwrap_or("").to_string();
-    let all = v.as_array().into_iter().flatten();
-    all.map(|e| Also {
-        id: text(e, "id"),
-        kind: text(e, "kind"),
-        section: text(e, "section"),
-        fp: text(e, "fp"),
-    })
-    .collect()
-}
-
 /// The item written as a record writes it: the line of the item, then each part indented, a part with
 /// more than one line continuing on lines indented deeper.
 pub fn render_item(item: &Item) -> String {
@@ -176,12 +163,14 @@ mod tests {
     }
 
     #[test]
-    fn what_is_no_promise_is_kept_with_its_section_and_goes_through_json_unchanged() {
+    fn what_is_no_promise_is_kept_with_its_section() {
         let a = also(&[page(REC)]);
         let of: Vec<(&str, &str)> = a.iter().map(|x| (&*x.id, &*x.section)).collect();
         assert_eq!(of, [("N-3", "S")]);
-        assert_eq!(also_from_json(&also_json(&a)), a);
-        assert_eq!(also_from_json(&Value::Null), []);
+        let written = also_json(&a);
+        assert_eq!(written[0]["id"], "N-3");
+        assert_eq!(written[0]["section"], "S");
+        assert_eq!(written[0]["fp"], a[0].fp.as_str());
         let changed = also(&[page(&REC.replace("Not a promise", "No promise"))]);
         assert_ne!(a, changed);
     }

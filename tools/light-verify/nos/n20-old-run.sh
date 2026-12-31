@@ -5,7 +5,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$HERE/lib.sh"
 # shellcheck source=setup.sh
 . "$HERE/setup.sh"
-# N-20: a run of the old flow (its log does not begin as a new log does): the checklist names it, and the
+# N-20: a run of the old flow (its log does not begin as a new log does): the commands that show a run name it, and the
 # engine writes nothing to it, whichever command or hook runs: not its log, not its spool, not its records.
 # Hooks still exit 0.
 begin n20-old-run
@@ -20,10 +20,10 @@ BEFORE=$SC/tree-before
 AFTER=$SC/tree-after
 old_digest >"$BEFORE"
 
-step "N-20: the checklist names the old run"
+step "N-20: the commands that show a run name the old one"
 for c in "status" "next"; do
   bfx "$c"
-  expect_out 'old|migrat|rebuilt' "'$c' names the run of the old flow that is not migrated"
+  expect_out 'earlier flow' "'$c' says that the run is one of the earlier flow"
 done
 
 step "N-20: no command writes into an old run, whether it answers or refuses"
@@ -54,25 +54,22 @@ step "the hooks never fail and never write into the old run"
 human_says "A message in a chat whose run is of the old flow."
 expect_ok "the prompt hook exits 0"
 send_hook stop "$MAIN_SESSION" hook_event_name=Stop
-expect_ok "the stop hook exits 0 (the detector may speak; it never errors)"
+expect_ok "the stop hook exits 0 and says nothing of a move"
+expect_no_out 'migrat|earlier flow|old run' "the end of a turn asks for no move"
 guard_bash "$MAIN_SESSION" "" "" "ls"
 expect_guard_allows "the guard has an answer"
 
 old_digest >"$AFTER"
 if diff -q "$BEFORE" "$AFTER" >/dev/null; then ok "the old run is byte for byte as before"; else bad "something was written into the old run"; diff "$BEFORE" "$AFTER" | head -10; fi
 
-step "the main session of the old run starts the migration in its own chat"
+step "the words typed in the chat of the old run make a new intent"
 OLD_SUM=$(shasum <"$OLD_LOG")
 human_says "Yes, move this run to the rebuilt engine and call the new one moved."
 as_main intent new moved --quote "move this run to the rebuilt engine and call the new one moved"
 expect_ok "the new intent is made on the words typed in the old run's chat"
-as_main oldrun start default/main --to moved
-expect_ok "the migration is started"
 human_says "Go on."
 bfx status
 expect_out 'moved' "the session works on the new intent now"
-send_hook stop "$MAIN_SESSION" hook_event_name=Stop
-expect_no_out 'migrat' "the detector is silent once the migration started"
 if [ "$(shasum <"$OLD_LOG")" = "$OLD_SUM" ]; then ok "the old log is byte for byte as before"; else bad "the old log changed"; fi
 
 summary

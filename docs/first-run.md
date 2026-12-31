@@ -88,4 +88,4 @@ Nothing else is refused except a few plain input errors, and no command is stopp
 - The engine remembers six things: your word, the promises you approved, the final verification, one design gate before the final one, the absent flag with the list for you, and what the work put on your disk. The rest is the session's call.
 - Look at the words the engine took as your decision: each gate page and `bf gate show` print them.
 - Claude Code's own permission checks and auto mode stay on and are the layer against deceptive behaviour. The factory does not claim to stop a determined agent.
-- A run started on an earlier engine is detected when its main session ends a turn, and an agent migrates it. See [using.md](using.md).
+- A run started on an engine of the earlier flow is history, and this engine does not go on with it. See [using.md](using.md).

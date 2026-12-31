@@ -37,8 +37,6 @@ pub enum Copy {
     Sessions,
     /// `current.json`.
     CurrentIntent,
-    /// `old-runs.json`.
-    OldRuns,
     /// What `around::duties` keeps for the end of a turn.
     Duties,
 }
@@ -403,9 +401,9 @@ kinds! {
             .passed_over()
             .by_scope()
             .rests(Lies::Workspace, Copy::RuleFiles),
-    OldRun::Started = "oldrun.started" => line(row(NONE)).by_scope().rests(Lies::Workspace, Copy::OldRuns),
-    OldRun::Done = "oldrun.done" => line(row(NONE)).by_scope().rests(Lies::Workspace, Copy::OldRuns),
-    OldRun::Aside = "oldrun.aside" => line(row(NONE)).by_scope().rests(Lies::Workspace, Copy::OldRuns),
+    OldRun::Started = "oldrun.started" => line(row(NONE)).by_scope().rests(Lies::Workspace, Copy::None),
+    OldRun::Done = "oldrun.done" => line(row(NONE)).by_scope().rests(Lies::Workspace, Copy::None),
+    OldRun::Aside = "oldrun.aside" => line(row(NONE)).by_scope().rests(Lies::Workspace, Copy::None),
     OldRun::NumbersStart = NUMBERS_START => line(row(NONE)).rests(Lies::Intent, Copy::None),
     OldRun::ReadingAsked = READING_ASKED => line(row(NONE)).rests(Lies::Intent, Copy::None),
     OldRun::ReadingRecorded = READING_RECORDED => line(row(NONE)).rests(Lies::Intent, Copy::None),

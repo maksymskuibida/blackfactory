@@ -10,6 +10,17 @@ use std::path::Path;
 const SESSION: &str = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
 const OTHER: &str = "0b6f1c3e-dddd-bbbb-cccc-1234567890ab";
 pub const ARTIFACT: &str = "33333333-4444-4555-8666-777777777777";
+/// The link of that page as the platform prints it.
+const SHORT_LINK: &str = "https://claude.ai/artifact/7KhXzZCoEpQWsuCmKR1wf4";
+/// Each form in which the platform prints that link.
+const FORMS: [&str; 6] = [
+    SHORT_LINK,
+    "https://claude.ai/artifact/7KhXzZCoEpQWsuCmKR1wf4?v=2",
+    "https://claude.ai/artifact/33333333-4444-4555-8666-777777777777",
+    "https://claude.ai/code/artifact/33333333-4444-4555-8666-777777777777",
+    "https://claude.ai/code/artifact/33333333-4444-4555-8666-777777777777?v=2",
+    "https://claude.ai/code/artifact/7KhXzZCoEpQWsuCmKR1wf4",
+];
 const QUESTIONS: &str = "33333333-4444-4555-8666-aaaaaaaaaaaa";
 pub const THREAD: &str = "44444444-5555-4666-8777-888888888888";
 /// The page of a gate that was not recorded at first.
@@ -530,27 +541,29 @@ fn an_old_answer_moves_no_younger_setting() {
     }
 }
 
-/// A press is no easier to make than a typed word: a session that nobody typed in takes none, and does not use it up.
+/// A session that nothing says the app or a person started takes no press, and does not use it up: a script can bring a server
+/// of its own that makes up the answer.
 #[test]
-fn a_session_without_a_typed_word_takes_no_press() {
+fn a_session_that_a_script_started_takes_no_press() {
     let s = Story::new();
     let yes = s.button("approve");
     let mut p = s.thread(&[comment(1, "17:21", &yes)]);
     p["session_id"] = json!(OTHER);
-    let says = |clock: &str| {
+    let says = |clock: &str, why: &str| {
         let said = s.reads(clock, &p);
-        assert!(said.contains("one typed message here"), "{said}");
+        assert!(said.contains(why), "{said}");
+        assert!(s.turns().iter().all(|l| l["from_page_thread"].is_null()));
     };
     // Tied to the intent by the words of nobody.
     let tie = bf::session::files::SessionFile { space: Some("default".into()), intent: Some("first".into()), ..Default::default() };
     bf::session::files::write(&s.fx.project(), OTHER, &tie).unwrap();
-    says("18:00");
+    says("18:00", "one typed message here does");
     // The page is looked at first: a typed word would not help with one that has nothing to do with this intent.
     let mut other = s.thread(&[comment(9, "17:21", "Questions answered. Picks:\n1: A, A week")]);
     other["session_id"] = json!(OTHER);
     other["tool_input"]["slug"] = json!(THREAD);
     let said = s.reads("18:05", &other);
-    assert!(said.contains("is not recorded in this intent") && !said.contains("one typed message here"), "{said}");
+    assert!(said.contains("is not recorded in this intent") && !said.contains("one typed message here does"), "{said}");
     // The prompt of `claude -p`, as Claude Code 2.1.358 marks its row, and words of another session.
     let payload = json!({"session_id": OTHER, "cwd": s.fx.root, "hook_event_name": "UserPromptSubmit", "prompt": yes, "prompt_id": "p-1"});
     let now = at("18:10").to_string();
@@ -560,7 +573,7 @@ fn a_session_without_a_typed_word_takes_no_press() {
     let folder = s.fx.transcript_root().join("child");
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join(format!("{OTHER}.jsonl")), format!("{row}\n")).unwrap();
-    says("18:20");
+    says("18:20", "a script started this session");
     s.types_in("18:30", OTHER, "Look at the page.");
     let said = s.reads("18:40", &p);
     assert!(said.contains("--gate plan"), "{said}");
@@ -1004,4 +1017,534 @@ fn a_pasted_copy_of_the_answers_leaves_the_yes() {
         let o = s.approves("21:00", yes);
         assert_eq!(o.code == 0, stands, "{copy}: {}", o.all());
     }
+}
+
+/// The page of an approved design stays open, and its two yeses still say when the build starts, in both orders. An older press
+/// that is recorded later decides nothing, and the page takes nothing else.
+#[test]
+fn a_second_press_on_an_approved_design_says_when_it_is_built() {
+    let waits = |s: &Story| s.must("59:00", &["status", "--json"]).json()["build_waits"] == json!(["plan"]);
+    for (first, second, ends) in [("approve", "approve_later", true), ("approve_later", "approve", false)] {
+        let s = Story::new();
+        let (one, two) = (s.button(first), s.button(second));
+        s.reads("20:00", &s.thread(&[comment(1, "17:00", &one)]));
+        assert_eq!(s.approves("21:00", &one).code, 0);
+        assert!(s.is_approved() && waits(&s) != ends, "{first}");
+        let said = s.reads("25:00", &s.thread(&[comment(1, "17:00", &one), comment(2, "24:00", &two)]));
+        assert!(said.contains("--gate plan") && !said.contains("not taken"), "{first}: {said}");
+        let o = s.approves("26:00", &two);
+        assert_eq!(o.code, 0, "{first}: {}", o.all());
+        assert!(s.is_approved() && waits(&s) == ends, "{first}");
+        let before = s.turns().len();
+        let said = s.reads("28:00", &s.thread(&[comment(3, "27:00", &s.button("reject"))]));
+        assert!(said.contains("not taken") && s.turns().len() == before, "{first}: {said}");
+        // Both read at once, and the newer one recorded first.
+        let s = Story::new();
+        s.reads("20:00", &s.thread(&[comment(1, "17:00", &one), comment(2, "18:00", &two)]));
+        assert_eq!(s.approves("21:00", &two).code, 0);
+        assert_eq!(waits(&s), ends, "{first}");
+        assert_eq!(s.approves("22:00", &one).code, 2);
+        assert_eq!(waits(&s), ends, "{first}");
+    }
+}
+
+/// The platform prints the link of a page with the id in base 58, and the call that reads its thread names it by the long id.
+#[test]
+fn a_press_counts_when_the_page_was_recorded_by_its_short_link() {
+    for is_linked_first in [true, false] {
+        let s = Story::new();
+        s.must("12:00", &["gate", "open", "plan", "--kind", "design"]);
+        let yes = s.button("approve");
+        let set = |clock: &str| drop(s.must(clock, &["page", "set", "gate-plan", SHORT_LINK]));
+        let p = s.thread(&[comment(1, "17:21", &yes)]);
+        if is_linked_first {
+            set("13:00");
+        } else {
+            assert!(s.reads("18:00", &p).contains("bf page set gate-NAME <url>"));
+            set("19:00");
+        }
+        assert!(s.reads("20:00", &p).contains("--gate plan"), "{is_linked_first}");
+        let o = s.approves("21:00", &yes);
+        assert_eq!(o.code, 0, "{is_linked_first}: {}", o.all());
+        assert!(s.is_approved());
+    }
+    // The thread can be read by the short link too.
+    let s = Story::new();
+    let mut p = s.thread(&[comment(1, "17:21", &s.button("approve"))]);
+    p["tool_input"]["slug"] = json!(SHORT_LINK);
+    assert!(s.reads("20:00", &p).contains("--gate plan"));
+}
+
+#[test]
+fn a_link_names_one_page_or_none() {
+    use bf::words::thread::artifact_in;
+    let of = |text: &str| artifact_in(text);
+    let known = Some(ARTIFACT.to_string());
+    let short = SHORT_LINK.rsplit('/').next().unwrap();
+    for text in [
+        ARTIFACT.to_string(),
+        link(ARTIFACT),
+        format!("{SHORT_LINK}/"),
+        format!("{SHORT_LINK}/a-title"),
+        format!("{SHORT_LINK}?x=1#y"),
+    ] {
+        assert_eq!(of(&text), known, "{text}");
+    }
+    for text in FORMS {
+        assert_eq!(of(text), known, "{text}");
+    }
+    for text in [
+        short.to_string(),
+        format!("https://example.com/page/{short}"),
+        format!("{SHORT_LINK}x"),
+        SHORT_LINK.replace("7Kh", "7K0"),
+        "https://example.com/artifact/zzzzzzzzzzzzzzzzzzzzzz".to_string(),
+        "https://example.com/artifact/a-page".to_string(),
+        format!("{SHORT_LINK}/{ARTIFACT}"),
+        format!("{}/{QUESTIONS}", link(ARTIFACT)),
+    ] {
+        assert_eq!(of(&text), None, "{text}");
+    }
+}
+
+/// The first message of a session that another session started in the cloud, as Claude Code 2.1.358 writes its row. The hook
+/// takes it for no word of the human.
+fn seeded(s: &Story, clock: &str, session: &str) {
+    let brief = "Build the made-up thing.";
+    let payload = json!({"session_id": session, "cwd": s.fx.root, "hook_event_name": "UserPromptSubmit",
+        "prompt": format!("<task-notification>\n{brief}\n</task-notification>"), "prompt_id": "p-1"});
+    let now = at(clock).to_string();
+    s.fx.bf_env_unrecorded(&s.fx.root, &["human-turn"], &payload.to_string(), &[("BF_TEST_NOW", &now)]);
+    starts_with(s, session, json!({"origin": {"kind": "task-notification"}, "promptSource": "system", "turnOrigin": "task_notification",
+        "textNotTyped": true, "clientPlatform": "claude_code_mcp_seed"}));
+}
+
+/// The transcript of a session whose first row has these marks.
+fn starts_with(s: &Story, session: &str, marks: Value) {
+    let mut row = json!({"type": "user", "promptId": "p-1", "version": "2.1.358", "sessionId": session, "isSidechain": false,
+        "timestamp": "2026-12-28T09:10:30Z", "message": {"role": "user", "content": "Build the made-up thing."}});
+    for (key, value) in marks.as_object().unwrap() {
+        row[key] = value.clone();
+    }
+    let folder = s.fx.transcript_root().join("child");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(format!("{session}.jsonl")), format!("{row}\n")).unwrap();
+    let tie = bf::session::files::SessionFile { space: Some("default".into()), intent: Some("first".into()), ..Default::default() };
+    bf::session::files::write(&s.fx.project(), session, &tie).unwrap();
+}
+
+/// The two presses of a real trial, with invented words: nobody typed in the session, the notice does not say what waits, and the
+/// page is known by its short link, recorded before the press or after it. The second press answers the second round.
+#[test]
+fn both_presses_count_in_a_session_that_the_app_started_and_nobody_typed_in() {
+    for is_linked_first in [true, false] {
+        let s = Story { fx: Fx::light_intent() };
+        fs::create_dir_all(s.fx.project().records_dir()).unwrap();
+        fs::write(s.fx.project().records_dir().join("design.md"), DESIGN).unwrap();
+        seeded(&s, "10:30", OTHER);
+        let reads = |clock: &str, n: u32, pressed: &str, yes: &str| {
+            s.reads(clock, &with(s.thread(&[comment(n, pressed, yes)]), "session_id", json!(OTHER)))
+        };
+        let word = |clock: &str, yes: &str| {
+            let now = at(clock).to_string();
+            let env = [("BF_TEST_NOW", now.as_str()), ("CLAUDE_CODE_SESSION_ID", OTHER)];
+            s.fx.bf_env(&s.fx.root, &["word", "--quote", yes, "--gate", "plan"], "", &env)
+        };
+        let rounds = [(1, "12:00", "13:00", "17:21", "18:00", "19:00", "20:00", "21:00"), (2, "22:00", "23:00", "28:30", "29:00", "30:00", "31:00", "32:00")];
+        for (n, opened, linked, pressed, first, later, again, asked) in rounds {
+            let about = format!("{is_linked_first} {n}");
+            s.must(opened, &["gate", "open", "plan", "--kind", "design"]);
+            let yes = s.button("approve");
+            let set = |clock: &str| drop(s.must(clock, &["page", "set", "gate-plan", SHORT_LINK]));
+            if is_linked_first {
+                set(linked);
+            } else {
+                assert!(reads(first, n, pressed, &yes).contains("bf page set gate-NAME <url>"), "{about}");
+                set(later);
+            }
+            let prompt = json!({"session_id": OTHER, "cwd": s.fx.root, "hook_event_name": "UserPromptSubmit", "prompt": NOTICE, "prompt_id": "p-2"});
+            let told = s.call(again, &["hook", "prompt"], &prompt.to_string()).stdout;
+            assert!(told.contains("each thread of a page"), "{about}: {told}");
+            let said = reads(again, n, pressed, &yes);
+            assert!(said.contains("--gate plan"), "{about}: {said}");
+            assert_eq!(reads(asked, n, pressed, &yes), "", "{about}: one press is one word");
+            let o = word(asked, &yes);
+            assert_eq!(o.code, 0, "{about}: {}", o.all());
+            assert!(s.is_approved(), "{about}");
+        }
+        assert_eq!(s.fx.bf(&["log", "--verify"]).code, 0);
+    }
+}
+
+/// Without a typed word every other check of a press still holds.
+#[test]
+fn a_session_that_the_app_started_takes_no_other_press() {
+    let s = Story::new();
+    seeded(&s, "12:00", OTHER);
+    let old = s.button("approve");
+    fs::write(s.fx.project().records_dir().join("design.md"), DESIGN.replace("second", "minute")).unwrap();
+    s.open("13:00", "14:00");
+    let yes = s.button("approve");
+    let reads = |clock: &str, payload: Value| s.reads(clock, &with(payload, "session_id", json!(OTHER)));
+    let good = || comment(1, "17:21", &yes);
+    let (round, content) = (yes.replace("round 2", "round 3"), yes.replace(yes.rsplit(' ').next().unwrap(), "01234567."));
+    let before = s.turns().len();
+    for (about, forged) in [
+        ("a session wrote it", with(good(), "author_role", json!("assistant"))),
+        ("an editor", with(good(), "author_access", json!("editor"))),
+        ("never sent to Claude", without(good(), "to_claude_at")),
+        ("another round", comment(1, "17:21", &round)),
+        ("another content", comment(1, "17:21", &content)),
+        ("another gate", comment(1, "17:21", &yes.replace("gate plan", "gate look"))),
+    ] {
+        assert!(reads("20:00", s.thread(&[forged])).contains("not taken"), "{about}");
+        assert_eq!(s.turns().len(), before, "{about}");
+    }
+    let server = json!({"name": "claude-artifacts", "source": "project"});
+    assert!(reads("20:00", with(s.thread(&[good()]), "mcp_server", server)).contains("the platform set up"));
+    assert!(reads("20:00", with(s.thread(&[good()]), "agent_id", json!("a-1"))).contains("an agent"));
+    // The yes to the round before, and one from before the opening: each is a word that answers nothing.
+    assert!(reads("20:05", s.thread(&[comment(3, "17:00", &old)])).contains("not from the page of a gate that is open now"));
+    assert_eq!(s.approves("20:06", &old).code, 2);
+    reads("20:10", s.thread(&[comment(2, "12:30", &yes)]));
+    assert_eq!(s.approves("20:20", &yes).code, 2);
+    assert!(!s.is_approved());
+    // The real one counts after all of them, and once.
+    reads("21:00", s.thread(&[good()]));
+    assert_eq!(s.approves("22:00", &yes).code, 0);
+    s.open("23:00", "24:00");
+    assert_eq!(reads("25:00", s.thread(&[good()])), "");
+    assert_eq!(s.approves("26:00", &yes).code, 2);
+    assert!(!s.is_approved());
+}
+
+/// Only the first message says who started a session, and only by a mark that is known.
+#[test]
+fn the_first_message_says_who_started_a_session() {
+    let person = json!({"origin": {"kind": "human"}, "promptSource": "sdk", "turnOrigin": "human"});
+    let script = json!({"promptSource": "sdk", "turnOrigin": "sdk"});
+    for (about, marks, why) in [
+        ("the app", person.clone(), "--gate plan"),
+        ("another session", json!({"origin": {"kind": "peer"}}), "--gate plan"),
+        ("a script", script.clone(), "a script started this session"),
+        ("an origin nobody has seen", json!({"origin": {"kind": "x"}, "promptSource": "sdk"}), "one typed message here does"),
+        ("an origin that cannot be read", json!({"origin": "human"}), "one typed message here does"),
+        ("no mark", json!({}), "one typed message here does"),
+        ("a row beside the chat", with(person.clone(), "isSidechain", json!(true)), "one typed message here does"),
+        ("a row of another session", with(person.clone(), "sessionId", json!(SESSION)), "one typed message here does"),
+    ] {
+        let s = Story::new();
+        starts_with(&s, OTHER, marks);
+        let p = with(s.thread(&[comment(1, "17:21", &s.button("approve"))]), "session_id", json!(OTHER));
+        let said = s.reads("18:00", &p);
+        assert!(said.contains(why), "{about}: {said}");
+    }
+    // A later message of the app does not make up for a script's start.
+    let s = Story::new();
+    starts_with(&s, OTHER, script);
+    let file = s.fx.transcript_root().join(format!("child/{OTHER}.jsonl"));
+    let later = json!({"type": "user", "promptId": "p-2", "version": "2.1.358", "sessionId": OTHER, "timestamp": "2026-12-28T09:12:00Z",
+        "origin": {"kind": "task-notification"}, "message": {"role": "user", "content": "Invented notice."}});
+    fs::write(&file, format!("{}{later}\n", fs::read_to_string(&file).unwrap())).unwrap();
+    let yes = s.button("approve");
+    let p = s.thread(&[comment(1, "17:21", &yes)]);
+    assert!(s.reads("18:00", &with(p.clone(), "session_id", json!(OTHER))).contains("a script started this session"));
+    // The press is not used up: the main session takes it.
+    assert!(s.reads("19:00", &p).contains("--gate plan"));
+    assert_eq!(s.approves("20:00", &yes).code, 0);
+}
+
+/// The session that read the press first has it. Another one is told so in one sentence, as long as the yes waits.
+#[test]
+fn a_press_that_another_session_took_is_named_until_it_is_recorded() {
+    let s = Story::new();
+    seeded(&s, "12:00", OTHER);
+    let yes = s.button("approve");
+    let p = s.thread(&[comment(1, "17:21", &yes)]);
+    let by = |clock: &str, session: &str| {
+        let now = at(clock).to_string();
+        let env = [("BF_TEST_NOW", now.as_str()), ("CLAUDE_CODE_SESSION_ID", session)];
+        s.fx.bf_env(&s.fx.root, &["word", "--quote", &yes, "--gate", "plan"], "", &env)
+    };
+    let theirs = with(p.clone(), "session_id", json!(OTHER));
+    assert!(s.reads("18:00", &theirs).contains("--gate plan"));
+    assert_eq!(s.reads("18:10", &theirs), "", "its own press is no news");
+    let said = s.reads("19:00", &p);
+    assert!(said.contains("taken in another session") && said.contains("gate plan"), "{said}");
+    assert_eq!(by("20:00", SESSION).code, 2);
+    assert!(!s.is_approved());
+    let o = by("21:00", OTHER);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(s.is_approved());
+    assert_eq!(s.reads("22:00", &p), "");
+}
+
+/// Every form of a page's link is the same page: for its own gate, an article and a page of questions, recorded in one form and
+/// recorded again in another, and in the frame of the app.
+#[test]
+fn every_form_of_a_link_is_the_same_page() {
+    for (n, form) in FORMS.into_iter().enumerate() {
+        let other = FORMS[(n + 2) % FORMS.len()];
+        for built in [false, true] {
+            let s = Story::new();
+            fs::write(s.fx.project().records_dir().join("design.md"), article::DESIGN).unwrap();
+            s.must("12:00", &["gate", "open", "plan", "--kind", "design"]);
+            let mut yes = s.button("approve");
+            if built {
+                article::built(&s.fx, &[article::ARTICLE, article::BUTTONS].concat(), &[]);
+                yes = article::buttons(&s.fx).0;
+            }
+            for (clock, address) in [("13:00", form), ("19:00", other)] {
+                let mut args = vec!["page", "set", "gate-plan", address];
+                args.extend(if built { &["--built", "out/fast"][..] } else { &[] });
+                s.must(clock, &args);
+            }
+            assert!(s.reads("20:00", &s.thread(&[comment(1, "17:21", &yes)])).contains("--gate plan"), "{form} {built}");
+            let o = s.approves("21:00", &yes);
+            assert_eq!(o.code, 0, "{form} {built}: {}", o.all());
+        }
+        let s = Story { fx: Fx::light_intent() };
+        s.must("12:00", &["page", "set", "questions", form]);
+        let done = comment(1, "17:21", "Questions answered. Picks:\n1: A, A week");
+        assert!(s.reads("20:00", &s.thread(&[done])).contains("sent with Done"), "{form}");
+        // The line of the app that names the page is no line of the human.
+        let s = Story::new();
+        let yes = s.button("approve");
+        let message = framed(&yes);
+        let line = message.lines().find(|l| l.starts_with("Artifact: ")).unwrap();
+        s.types("17:22", &message.replace(line, &format!("Artifact: {form}")));
+        let o = s.approves("21:00", &yes);
+        assert!(o.code == 0 && !o.all().contains("new to the engine"), "{form}: {}", o.all());
+    }
+}
+
+/// The short id of a page can have no digit, and what stands behind a link is still shown.
+#[test]
+fn the_line_of_a_link_is_known_as_the_apps_and_nothing_behind_it() {
+    let message = framed("Questions answered. Picks:\n1: A, A week");
+    let line = message.lines().find(|l| l.starts_with("Artifact: ")).unwrap();
+    let new = |link: &str| bf::words::done::sent_in(&message.replace(line, &format!("Artifact: {link}"))).unwrap().new_lines;
+    let no_digit = "https://claude.ai/artifact/GbcdefghijkmnopqrstuvW";
+    assert!(new(no_digit).is_empty());
+    assert_eq!(new(&format!("{no_digit}?x No, wait.")).len(), 1);
+}
+
+/// What a session tells the human when a press does not count works: one typed word.
+#[test]
+fn a_typed_approved_counts_where_the_press_did_not() {
+    let s = Story::new();
+    starts_with(&s, OTHER, json!({}));
+    let p = with(s.thread(&[comment(1, "17:21", &s.button("approve"))]), "session_id", json!(OTHER));
+    let said = s.reads("18:00", &p);
+    assert!(said.contains("in one plain sentence") && said.contains("for a yes: approved"), "{said}");
+    s.types_in("19:00", OTHER, "approved");
+    let o = s.approves("20:00", "approved");
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+/// `fixtures/short_link_0.1.5` was made by the engine 0.1.5 in the layout with spaces: the intent opening-hours with a gate and a
+/// page of questions, both recorded by their short links. Its session file ties `SESSION`, and no other session has a tie.
+struct Shop {
+    p: crate::old_project::OldProject,
+}
+
+impl Shop {
+    fn new() -> Shop {
+        Shop { p: crate::old_project::OldProject::copy_of("short_link_0.1.5") }
+    }
+
+    fn base(&self) -> &Path {
+        self.p.state_base.parent().unwrap()
+    }
+
+    fn run(&self, clock: &str, session: &str, args: &[&str], stdin: &str) -> (i32, String) {
+        use std::io::Write;
+        use std::process::Stdio;
+        let mut c = std::process::Command::new(bin());
+        c.env("BF_STATE_HOME", &self.p.state_base).env("BF_TEST_ACCOUNT_HOME", self.base().join("account-home"));
+        c.env("BF_TEST_NOW", bf::util::secs_of(&format!("2026-12-31T{clock}:00Z")).unwrap().to_string());
+        c.env("CLAUDE_CODE_SESSION_ID", session).env_remove("BF_SESSION").env_remove("CLAUDE_CONFIG_DIR");
+        c.args(args).current_dir(&self.p.root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+        let o = child.wait_with_output().unwrap();
+        (o.status.code().unwrap(), [o.stdout, o.stderr].map(|x| String::from_utf8(x).unwrap()).concat())
+    }
+
+    fn must(&self, clock: &str, session: &str, args: &[&str]) -> String {
+        let (code, said) = self.run(clock, session, args, "");
+        assert_eq!(code, 0, "{args:?}: {said}");
+        said
+    }
+
+    /// A command as the main session runs it: the guard sees the call first and names the caller.
+    fn guarded(&self, clock: &str, session: &str, args: &[&str]) {
+        let words: Vec<String> = args.iter().map(|a| format!("'{a}'")).collect();
+        let mut call = json!({"session_id": session, "cwd": self.p.root, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "tool_use_id": "t-1", "tool_input": {"command": format!("bf {}", words.join(" "))}});
+        let root = self.p.root.to_str().unwrap();
+        let said = self.run(clock, session, &["guard", "--root", root], &call.to_string()).1;
+        assert!(!said.contains("\"deny\""), "{said}");
+        self.must(clock, session, args);
+        call["hook_event_name"] = json!("PostToolUse");
+        self.run(clock, session, &["hook", "post-tool"], &call.to_string());
+    }
+
+    /// A row of the transcript of a session.
+    fn row(&self, session: &str, marks: Value, text: &str) {
+        use std::io::Write;
+        let folder = self.base().join("account-home/.claude/projects/made-up");
+        fs::create_dir_all(&folder).unwrap();
+        let mut row = marks;
+        for (key, value) in [("type", json!("user")), ("promptId", json!("p-1")), ("version", json!("2.1.358")),
+            ("sessionId", json!(session)), ("message", json!({"role": "user", "content": text}))] {
+            row[key] = value;
+        }
+        let file = fs::OpenOptions::new().create(true).append(true).open(folder.join(format!("{session}.jsonl")));
+        writeln!(file.unwrap(), "{row}").unwrap();
+    }
+
+    fn seeded(&self, session: &str) {
+        let marks = json!({"origin": {"kind": "task-notification"}, "promptSource": "system", "clientPlatform": "claude_code_mcp_seed"});
+        self.row(session, marks, "Go on with the made-up thing.");
+    }
+
+    fn prompt(&self, clock: &str, session: &str, hook: &[&str], text: &str) -> String {
+        let payload = json!({"session_id": session, "cwd": self.p.root, "hook_event_name": "UserPromptSubmit", "prompt": text, "prompt_id": "p-1"});
+        self.run(clock, session, hook, &payload.to_string()).1
+    }
+
+    fn types(&self, clock: &str, session: &str, text: &str) {
+        self.prompt(clock, session, &["human-turn"], text);
+        self.row(session, json!({"origin": {"kind": "human"}, "promptSource": "typed", "turnOrigin": "human"}), text);
+    }
+
+    /// The sentence of the button Approve.
+    fn yes(&self) -> String {
+        let log = self.p.root.join("factory/spaces/default/intents/opening-hours/log/events.jsonl");
+        let text = fs::read_to_string(log).unwrap();
+        let opened: Value = serde_json::from_str(text.lines().find(|l| l.contains("gate.opened")).unwrap()).unwrap();
+        opened["press"]["approve"].as_str().unwrap().to_string()
+    }
+
+    /// What the hook says when a session reads this text, pressed at half past twelve.
+    fn reads(&self, clock: &str, session: &str, n: u32, artifact: &str, text: &str) -> String {
+        let mut pressed = comment(n, "17:21", text);
+        for key in ["created_at", "to_claude_at"] {
+            pressed[key] = json!("2026-12-31T12:30:00Z");
+        }
+        let mut payload = thread(&self.p.root, session, &[pressed]);
+        payload["tool_input"]["slug"] = json!(artifact);
+        let (code, said) = self.run(clock, session, &["hook", "post-tool"], &payload.to_string());
+        assert_eq!(code, 0, "{said}");
+        said
+    }
+
+    fn is_approved(&self) -> bool {
+        let said = self.must("14:00", SESSION, &["gate", "show", "plan", "--json", "--intent", "opening-hours"]);
+        serde_json::from_str::<Value>(&said).unwrap()["approved"] == true
+    }
+
+    /// A second intent, on the words of a person in a session of its own.
+    fn second_intent(&self, session: &str) {
+        let words = "Make an intent named blog for the made-up blog.";
+        self.types("12:00", session, words);
+        self.must("12:01", session, &["intent", "new", "blog", "--quote", words]);
+    }
+}
+
+const NOTICE: &str = "<task-notification>\n<task-type>queued-remote-notifications</task-type>\n<status>pending</status>\n</task-notification>";
+
+/// The new engine takes the press of such a page without a new link.
+#[test]
+fn a_page_that_0_1_5_recorded_by_its_short_link_counts_as_it_stands() {
+    let s = Shop::new();
+    s.seeded(SESSION);
+    assert!(s.reads("13:00", SESSION, 1, QUESTIONS, "Questions answered. Picks:\n1: A, A week").contains("sent with Done"));
+    let said = s.reads("13:00", SESSION, 2, ARTIFACT, &s.yes());
+    assert!(said.contains("--gate plan") && !said.contains("--intent"), "{said}");
+    s.must("13:01", SESSION, &["word", "--quote", &s.yes(), "--gate", "plan"]);
+    assert!(s.is_approved());
+    s.must("13:02", SESSION, &["log", "--verify"]);
+}
+
+/// A session that another one started works on no intent, because its brief is no word of the human. The page names the intent.
+#[test]
+fn a_press_counts_in_a_session_that_works_on_no_intent() {
+    let s = Shop::new();
+    s.second_intent(SESSION);
+    s.seeded(OTHER);
+    assert!(s.prompt("12:40", OTHER, &["hook", "prompt"], NOTICE).contains("each thread of a page"));
+    let said = s.reads("13:00", OTHER, 1, QUESTIONS, "Questions answered. Picks:\n1: A, A week");
+    assert!(said.contains("sent with Done") && said.contains("--intent opening-hours"), "{said}");
+    let said = s.reads("13:00", OTHER, 2, ARTIFACT, &s.yes());
+    assert!(said.contains("--gate plan") && said.contains("--intent opening-hours"), "{said}");
+    assert_eq!(s.reads("13:01", OTHER, 2, ARTIFACT, &s.yes()), "", "one press is one word");
+    s.guarded("13:02", OTHER, &["word", "--quote", &s.yes(), "--gate", "plan", "--intent", "opening-hours"]);
+    assert!(s.is_approved());
+    assert_eq!(s.reads("13:03", OTHER, 2, ARTIFACT, &s.yes()), "");
+    s.must("13:04", OTHER, &["log", "--verify", "--all"]);
+}
+
+/// When the press is not taken there, the words that the session is told to ask for count, typed in that session.
+#[test]
+fn the_words_that_are_asked_for_count_in_a_session_that_works_on_no_intent() {
+    let script = json!({"promptSource": "sdk", "turnOrigin": "sdk"});
+    for (about, marks, forged) in [("no mark", Some(json!({})), false), ("a script", Some(script), false), ("no transcript", None, false), ("an edited press", None, true)] {
+        let s = Shop::new();
+        if let Some(marks) = marks {
+            s.row(OTHER, marks, "Go on with the made-up thing.");
+        }
+        let (artifact, text) = match forged {
+            true => (ARTIFACT, s.yes().replace("round 1", "round 7")),
+            false => (ARTIFACT, s.yes()),
+        };
+        let said = s.reads("13:00", OTHER, 1, artifact, &text);
+        let words = match forged {
+            // Which intent it is about is not known from such a sentence, so the session puts the names in.
+            true => {
+                assert!(said.contains("Go on with INTENT. Yes, I approve the gate GATE."), "{about}: {said}");
+                "Go on with opening-hours. Yes, I approve the gate plan."
+            }
+            false => "Go on with opening-hours. Yes, I approve the gate plan.",
+        };
+        assert!(forged || said.contains(words), "{about}: {said}");
+        assert!(!said.contains("approved."), "{about}: {said}");
+        s.types("13:10", OTHER, words);
+        s.guarded("13:11", OTHER, &["intent", "use", "opening-hours", "--quote", words]);
+        // The session can quote the whole message or the yes in it.
+        let quote = if forged { words } else { "Yes, I approve the gate plan." };
+        s.must("13:12", OTHER, &["word", "--quote", quote, "--gate", "plan"]);
+        assert!(s.is_approved(), "{about}");
+    }
+}
+
+/// A page that two open intents recorded says nothing sure, and an archived intent takes nothing.
+#[test]
+fn a_press_that_no_single_open_intent_can_take_is_left() {
+    let s = Shop::new();
+    s.second_intent(SESSION);
+    s.must("12:02", SESSION, &["page", "set", "questions", &link(QUESTIONS)]);
+    s.seeded(OTHER);
+    let answers = "Questions answered. Picks:\n1: A, A week";
+    let said = s.reads("13:00", OTHER, 1, QUESTIONS, answers);
+    assert!(said.contains("not just one open intent"), "{said}");
+    // Nor is a page that nobody recorded.
+    assert!(s.reads("13:00", OTHER, 2, THREAD, answers).contains("not just one open intent"));
+    let words = "Archive the intent blog.";
+    s.types("13:10", SESSION, words);
+    s.must("13:11", SESSION, &["intent", "archive", "blog", "--quote", words]);
+    // The press was not used up.
+    assert!(s.reads("13:20", OTHER, 1, QUESTIONS, answers).contains("sent with Done"));
+}
+
+/// A session that works on another intent takes no press of this one, and asks for no short yes, which would answer its own gate.
+#[test]
+fn a_press_read_in_a_session_of_another_intent_is_left_for_its_own() {
+    let s = Shop::new();
+    s.second_intent(SESSION);
+    let said = s.reads("13:00", SESSION, 1, ARTIFACT, &s.yes());
+    assert!(said.contains("belongs to the intent opening-hours") && !said.contains("approved."), "{said}");
+    s.seeded(OTHER);
+    assert!(s.reads("13:10", OTHER, 1, ARTIFACT, &s.yes()).contains("--intent opening-hours"));
 }

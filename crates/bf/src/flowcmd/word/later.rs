@@ -121,10 +121,13 @@ fn agreed(acts: &[Act]) -> Vec<Act> {
             let named = own(named);
             (!entries.is_empty()).then_some(Act::Keep { entries, named })
         }
-        Act::ApproveGate { .. } | Act::ApproveChanges { .. } | Act::Seen | Act::LoosenMode => {
-            Some(a.clone())
-        }
+        Act::ApproveGate { .. }
+        | Act::Build { .. }
+        | Act::ApproveChanges { .. }
+        | Act::Seen
+        | Act::LoosenMode => Some(a.clone()),
         Act::TurnDown { .. }
+        | Act::BuildWaits { .. }
         | Act::LeaveOpen { .. }
         | Act::Redo { .. }
         | Act::RedoChanges { .. }
@@ -156,6 +159,11 @@ fn said_of(acts: &[Act]) -> String {
     if acts.contains(&Act::Seen) {
         all.push(t("flowcmd.word.taken_back_beside.seen", &[]));
     }
+    let builds = acts.iter().filter_map(|a| match a {
+        Act::Build { gate } => Some(gate.as_str()),
+        _ => None,
+    });
+    all.extend(builds.map(|gate| t("flowcmd.word.taken_back_beside.build", &[("name", gate)])));
     if acts.contains(&Act::LoosenMode) {
         all.push(t("flowcmd.word.taken_back_beside.loosen", &[]));
     }
@@ -247,6 +255,10 @@ fn newest_no(
         human,
     });
     let says_no = |x: &Turn| {
+        // Words that only let the build wait take no yes to the design back.
+        if gate.is_some_and(|gate| asked.is_only_of_the_build(gate, x)) {
+            return false;
+        }
         if let Some(press) = known_press(x, &asked.lines) {
             let is_no = !press.approves && gate == Some(&press.gate);
             return is_no || no_beside(&x.new_lines(), all_ids, names, human).is_some();

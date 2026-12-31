@@ -104,6 +104,38 @@ fn an_article_keeps_its_own_words_and_gets_the_kit_with_the_words_of_the_data_fi
 }
 
 #[test]
+fn beside_the_buttons_stands_what_a_yes_starts_or_the_line_of_the_gates_data() {
+    let usual = "Starts the build: Claude builds what this page says";
+    let own = "Nothing is built after your yes or your no: <b>the answer</b> ends it.";
+    let body = "<p data-point=\"slot\" data-promise=\"P-1\">A time is given once.</p><div data-kit=\"everything\"></div><div data-kit=\"gate\"></div>";
+    let line_of = |data: &Value| {
+        let kit = build(body, Some(data)).kit();
+        let article = kit["press"]["starts"].as_str().unwrap().to_string();
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("gate.json"), data.to_string()).unwrap();
+        let o = Command::new("python3")
+            .arg(tool("build.py"))
+            .args(["gate.json", "--name", "g", "--out", "."])
+            .current_dir(dir.path())
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let page = fs::read_to_string(dir.path().join("g/data.json")).unwrap();
+        let page: Value = serde_json::from_str(&page).unwrap();
+        assert_eq!(page["yesStarts"], json!(article), "the page of the gate");
+        article
+    };
+    // The buttons stand only where no question is open.
+    let mut data = answered(gate("A slot is given once."));
+    assert!(line_of(&data).starts_with(usual));
+    data["strings"] = json!({"yesStartsDesign": own, "yesStartsFinal": "Another."});
+    assert_eq!(line_of(&sealed(data.clone())), own);
+    data["strings"] = json!({"yesStartsLook": own});
+    assert!(line_of(&sealed(data)).starts_with(usual), "a line for another kind of gate");
+}
+
+#[test]
 fn a_page_that_uses_nothing_of_the_kit_and_one_without_a_gate_are_built() {
     assert!(build("<p>Hello.</p>", None).ok);
     let b = build("<!doctype html><html><head></head><body><p data-point=\"a\">One<p data-point=\"b\">Two</body></html>", None);
@@ -705,8 +737,9 @@ fn an_article_with_the_buttons_of_a_gate_holds_no_open_question() {
     let mut d = answered(gate("One slot."));
     let list = d["sections"].as_array_mut().unwrap();
     list.insert(0, json!({"name": bf::strings::t("flowcmd.page.open.title", &[]), "items": [{"id": "RP-1", "kind": "rule", "text": "Every list ends.", "options": "a) keep | b) drop"}]}));
-    // So is a contradiction of a moved run: the engine shows it before its list, with the proposal that a yes takes.
-    list.insert(0, json!({"name": bf::strings::t("oldrun.gate.pairs.title", &[]), "items": [{"id": "W-2", "kind": "contradiction", "text": "D-1 and D-2 differ. Proposed: D-2."}]}));
+    // So is a contradiction on the page data of a moved run: an engine up to v0.1.5 put it before the list, with the
+    // proposal that a yes takes.
+    list.insert(0, json!({"name": "Contradictions", "items": [{"id": "W-2", "kind": "contradiction", "text": "D-1 and D-2 differ. Proposed: D-2."}]}));
     list.push(json!({"name": "The later text holds (1)", "folded": true, "items": [open[2]]}));
     let b = run(&plain, Some(&sealed(d)), &[]);
     assert_eq!(b.kit()["stands"]["W-2"], json!({"taken": true}));

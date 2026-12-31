@@ -71,13 +71,6 @@ pub fn runs(root: &Path, state_dir: &Path, all: &[&Worktree]) -> BTreeMap<PathBu
     found
 }
 
-/// Where the copies of this one run lie, by what stands beside its log and by the log itself.
-pub(crate) fn of_run(root: &Path, state_dir: &Path, run: &str, log: &Path) -> Places {
-    let mut all = near(root, state_dir, run).unwrap_or_default();
-    from_log(log, &mut all);
-    all
-}
-
 /// What stands beside the log: the folder of the run, and the copies that its sessions made in worktrees.
 fn near(root: &Path, state_dir: &Path, run: &str) -> Option<Places> {
     let (space, intent) = run.split_once('/')?;
@@ -103,7 +96,7 @@ fn near(root: &Path, state_dir: &Path, run: &str) -> Option<Places> {
 
 /// The events of one kind in an old log. A log can hold tens of megabytes, and `bf next` waits for this, so the kind is
 /// searched in the bytes and only the lines that have it are read.
-pub(crate) fn events(log: &Path, kind: &str) -> Vec<Value> {
+fn events(log: &Path, kind: &str) -> Vec<Value> {
     let bytes = std::fs::read(log).unwrap_or_default();
     let mut out = Vec::new();
     let mut from = 0;

@@ -140,5 +140,5 @@
 "events.damaged_log.elsewhere.intent" = "one that works on another intent, whose log verifies."
 "events.old_run.refused" = "write to this run's log"
 "events.old_run.because" = "the run was started on the old flow, and the engine writes nothing to it"
-"events.old_run.do_this.1" = "Run `bf oldrun list`, then `bf oldrun start` to move the run to a new intent, and work there."
-"events.old_run.worked_when" = "`bf status` shows the new intent and the command succeeds."
+"events.old_run.do_this.1" = "Work in an intent of the new flow: `bf intent list` names them, and `bf intent new` makes one. The last engine that can move the run to a new intent is v0.1.5."
+"events.old_run.worked_when" = "`bf status` shows the other intent and the command succeeds."

@@ -8,7 +8,7 @@
 use super::compare::{config_ignored, ignored};
 use super::leave::on_it::Main;
 use super::own::{Kind, Own};
-use super::{join, leave, notice, remotes, sessions, shown_dir, waiting, Factory, Upstream};
+use super::{apart, join, leave, notice, remotes, sessions, shown_dir, waiting, Factory, Upstream};
 use crate::gitx::{How, Out};
 use crate::lock::guards;
 use crate::lock::guards::{Held, SyncHold};
@@ -18,6 +18,7 @@ use crate::statecache::Cx;
 use crate::store::{layout, Project};
 use crate::strings::t;
 use crate::{events, gitx};
+use begin::Took;
 use beside::Beside;
 use choose::{Choice, Found};
 use state_branch::{branch_to_carry, name_state_branch, record_branch};
@@ -90,6 +91,8 @@ struct Run<'a, 'c> {
     picked: bool,
     /// The remote has no branch at all.
     is_empty: bool,
+    /// Only the records may go there ([`Choice::is_shared`]).
+    is_shared: bool,
 }
 
 impl Run<'_, '_> {
@@ -203,6 +206,10 @@ impl Run<'_, '_> {
             *self.report.went.entry(kind).or_insert(0) += n;
         }
         let (p, branch) = (self.f.p, begin::there(&self.up));
+        let to = self.report.waits.as_ref().map_or(branch, |w| &w.branch);
+        self.report
+            .sent_to
+            .insert(format!("{}/{to}", self.up.remote));
         if !urls.iter().all(|url| notice::has_gone(p, url, branch)) {
             notice::remember_push(p, urls, branch)?;
         }
@@ -475,6 +482,25 @@ fn and_says(e: Fail, lines: &[String]) -> Fail {
     }
 }
 
+/// The "no" of a sync that pushed something before it stopped. It says what went where, and what of the "no" is left.
+fn after_a_push(e: Fail, report: &Report) -> Fail {
+    if report.sent_to.is_empty() {
+        return e;
+    }
+    let to: Vec<&str> = report.sent_to.iter().map(String::as_str).collect();
+    let refused = t("sync.after_push.refused", &[("to", &to.join(", "))]);
+    match e {
+        // Said by the first one that knew it.
+        Fail::Refused(no) if no.refused == refused => Fail::Refused(no),
+        Fail::Refused(mut no) => {
+            no.because = t("sync.after_push.because", &[("why", &no.because)]);
+            no.refused = refused;
+            Fail::Refused(no)
+        }
+        Fail::Error(what) => Fail::Error([refused, what].join("\n")),
+    }
+}
+
 /// The "no" with the steps that carry on as the sync was asked for: one that goes to the waiting branch says so again.
 fn asked_again(e: Fail, ask: &Ask) -> Fail {
     let Fail::Refused(mut no) = e else {
@@ -502,6 +528,10 @@ fn told_what_goes(e: Fail, p: &Project) -> R<Fail> {
     let Some(f) = Factory::open(p)? else {
         return Ok(Fail::Refused(no));
     };
+    // The question before the first push of a workspace names itself what goes along.
+    if no.refused == t("sync.first.refused", &[]) && apart::is_workspace(&f) {
+        return Ok(Fail::Refused(no));
+    }
     let unfinished = unfinished(&f)?;
     let now = f.current_branch()?;
     // While a rebase is under way no branch is checked out, and the one it began on comes back. The command acts on what is
@@ -715,6 +745,12 @@ pub fn would(p: &Project, ask: &Ask) -> R<Would> {
         if !ready.beside.as_ref().is_some_and(|b| b.on_none) {
             return Ok(out);
         }
+        let tip = f.commit_of(&up.tracking)?;
+        if let Some(tip) = tip.filter(|_| ready.key) {
+            if attach::is_apart(f, &tip)? {
+                return Ok(out);
+            }
+        }
         if let Some(no) = attach::in_the_way(f, &own, &up, &ready.branch, ready.key)? {
             return Err(no);
         }
@@ -914,6 +950,7 @@ fn may_go(ready: &Ready, up: &Upstream, ask: &Ask) -> R<()> {
         why: &why.unwrap_or_else(|| t("sync.why.named", &[])),
         moves,
         known,
+        is_shared: choice.is_some_and(|c| c.is_shared),
         others: choice.map_or(&[], |c| &c.others),
     };
     Err(first.question(f, ask)?)
@@ -1011,15 +1048,26 @@ fn run_held(
         beside: None,
     };
     may_go(&first, &up, ask)?;
+    // Said before the push, as the question said it.
+    let along = begin::go_along(&first.f, &up, choice.is_shared)?;
+    if first.f.commit_of(&up.tracking)?.is_none() && !along.is_empty() {
+        say(&along);
+    }
     let mut run = first.into_run(up, one, ask, Report::default())?;
     let begun = {
         let _may = crate::gitx::may_fetch();
         run.begin(&choice)?
     };
-    name_state_branch(p, &begun.branch, run.picked)?;
+    // From here on something is on the remote, and a "no" says so.
+    let sent = Report {
+        sent_to: run.report.sent_to.clone(),
+        ..Report::default()
+    };
+    let told = |e: Fail| after_a_push(e, &sent);
+    name_state_branch(p, &begun.branch, run.picked).map_err(told)?;
     crate::rulefiles::watch::keep_branch(p, Some(&begun.branch));
     if run.report.waits.is_none() {
-        run.go_on_from(&begun.branch)?;
+        run.go_on_from(&begun.branch).map_err(told)?;
     }
     if remotes(&run.f)?.len() > 1 {
         choose::track(&run.f, &begun.branch, &run.up)?;
@@ -1034,6 +1082,8 @@ fn run_held(
         went: run.report.went,
         kept_on: run.report.kept_on,
         moved_from: run.report.moved_from,
+        left_behind: run.report.left_behind,
+        sent_to: run.report.sent_to,
         untold,
         ..Report::default()
     };
@@ -1056,7 +1106,7 @@ fn run_held(
     let line = said_name(&seed, &begun.branch);
     let carried = to_carry(&q, None, ask);
     let carried = carried.and_then(|(ready, up)| carry(ready, up, one, (ask, &olds), seed, say));
-    carried.map_err(|e| and_says(e, &[line]))
+    carried.map_err(|e| and_says(told(e), &[line]))
 }
 
 /// The one line that says which branch it is, why, and how to change it.
@@ -1108,7 +1158,8 @@ impl<'a> Ready<'a> {
             is_held_back: false,
             name: None,
             picked,
-            is_empty: self.choice.is_some_and(|c| c.is_empty),
+            is_empty: self.choice.as_ref().is_some_and(|c| c.is_empty),
+            is_shared: self.choice.is_some_and(|c| c.is_shared),
         };
         // What a killed sync left behind stands in the way of the fetch too.
         run.drop_copy(&run.copy_place()?);
@@ -1137,6 +1188,13 @@ fn carry(
         true => None,
         false => beside,
     };
+    let mut beside = match beside {
+        None => run.beside_itself(&branch)?,
+        beside => beside,
+    };
+    if beside.is_some() {
+        run.refuse_a_link()?;
+    }
     if !naming {
         record_branch(p, &branch)?;
     }
@@ -1157,7 +1215,14 @@ fn carry(
             choose::track(&run.f, &branch, &run.up)?;
         }
         record_branch(p, &branch)?;
-        exchanged = run.round(&beside, None, say)?;
+        let next = run.round(&beside, None, say);
+        exchanged = next.map_err(|e| after_a_push(e, &run.report))?;
+    }
+    let may_go_on = exchanged.is_ok() && run.report.waits.is_none() && beside.is_some();
+    if may_go_on && run.key && run.goes_on(&branch)? {
+        beside = None;
+        let next = run.round(&beside, None, say);
+        exchanged = next.map_err(|e| after_a_push(e, &run.report))?;
     }
     if exchanged.is_ok() && run.report.waits.is_none() && !olds.is_empty() {
         let _may = crate::gitx::may_fetch();
@@ -1175,6 +1240,7 @@ fn carry(
         };
         let over = run.report.short.iter().filter(|s| s.is_over);
         let over: Vec<String> = over.map(Short::says).collect();
+        let e = after_a_push(e, &run.report);
         and_says(told_with(e, &run.report.unfinished), &over)
     })?;
     sessions::settle(run.f.p, &before, &run.report.joined);
@@ -1199,6 +1265,61 @@ impl Run<'_, '_> {
             name_state_branch(self.f.p, branch, self.picked)?;
         }
         Ok(())
+    }
+
+    /// The state branch is checked out in a workspace and shares no commit with the remote's, which holds this factory: the
+    /// lines go as from another branch first.
+    fn beside_itself(&self, branch: &str) -> R<Option<Beside>> {
+        let f = &self.f;
+        let Some(head) = f
+            .commit_of("HEAD")?
+            .filter(|_| self.key && apart::is_workspace(f))
+        else {
+            return Ok(None);
+        };
+        let tip = match f.commit_of(&self.up.tracking)? {
+            Some(tip) => Some(tip),
+            None => {
+                let _may = crate::gitx::may_fetch();
+                self.fetch()?
+            }
+        };
+        let Some(tip) = tip else {
+            return Ok(None);
+        };
+        let is_ours = choose::project_in(f, &tip)?.as_ref() == Some(&f.p.config.project_id);
+        let is_it = is_ours && apart::are(f, &head, &tip)?;
+        Ok(is_it.then(|| Beside {
+            state: branch.to_string(),
+            now: branch.to_string(),
+            on_none: false,
+        }))
+    }
+
+    /// After the lines went from a workspace that shares no commit with the state branch: whether it goes on there now. Else the
+    /// report says why not, and what to do.
+    fn goes_on(&mut self, branch: &str) -> R<bool> {
+        let Some(head) = self.f.commit_of("HEAD")? else {
+            return Ok(false);
+        };
+        match self.take_up(branch, &head, false)? {
+            Took::Up => {
+                self.report.beside = None;
+                self.report.stays.clear();
+                self.report.blocked.clear();
+                return Ok(true);
+            }
+            Took::Not => {}
+            Took::Code => {
+                self.report.on_the_code = Some(apart::free_branch(&self.f, &self.up.remote)?);
+            }
+            Took::Blocked(files) => {
+                let now = self.report.beside.clone().unwrap_or_default();
+                self.report.in_between = Some((now, files));
+                self.report.beside_command = apart::beside_the_code(&self.f, &self.up);
+            }
+        }
+        Ok(false)
     }
 
     /// One commit and one exchange. The outer answer is a "no" before anything was exchanged.

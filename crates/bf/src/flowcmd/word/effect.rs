@@ -39,6 +39,7 @@ pub(super) fn standing_with(g: &Gathered, events: &[Ev]) -> Standing {
 pub(super) fn no_effect(name: &str, before: &Standing) -> crate::refusal::Fail {
     let info = before.gates.iter().find(|i| i.name == name);
     let key = match info {
+        Some(i) if i.build_waits => "build_waits",
         Some(i) if i.approved => "approved",
         Some(i) if !i.page_linked => "not_linked",
         _ => "final",

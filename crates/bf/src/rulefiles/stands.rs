@@ -4,7 +4,7 @@ use super::quick::Quick;
 use super::watch::{advice_path, stands_for_other};
 pub use crate::state::rulefiles::stands::{
     above, bare, collapsed, comments_apart, find_in, has_a_rule, has_piece, mark_of, only_less,
-    stands_under, swapped, units, Stuck, Unit,
+    swapped, units, Stuck, Unit,
 };
 use crate::store::Project;
 

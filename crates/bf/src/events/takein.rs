@@ -196,8 +196,3 @@ fn lines_with(p: &Project, workspace: &Log) -> R<Lines> {
     }
     Ok(all)
 }
-
-/// The same from the logs as they lie here.
-pub(crate) fn is_filed_in(p: &Project, run: &str, at: u64) -> bool {
-    all_lines(p).is_ok_and(|lines| copies::is_filed(&lines, run, at))
-}

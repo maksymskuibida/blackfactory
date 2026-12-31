@@ -74,13 +74,40 @@ pub fn is_reading(payload: &Value) -> bool {
     payload["tool_name"] == DATA.comments_tool && payload["hook_event_name"] == "PostToolUse"
 }
 
-/// The id of the artifact that a call or a link names: the one id in it, or none where there are more.
+/// The id of the artifact that a call or a link names: the one id in it, or none where there are more. The platform prints a link
+/// with a short form of the id, and names the page by the long one everywhere else.
 pub fn artifact_in(text: &str) -> Option<String> {
     let place = text.split(['?', '#']).next().unwrap_or("");
     let is_of_id = |c: char| c.is_ascii_hexdigit() || c == '-';
-    let mut ids = place.split(|c: char| !is_of_id(c)).filter(|x| is_uuid(x));
-    let id = ids.next()?.to_ascii_lowercase();
+    let long = place.split(|c: char| !is_of_id(c)).filter(|x| is_uuid(x));
+    let mut ids = long.map(str::to_ascii_lowercase).chain(short_id_in(place));
+    let id = ids.next()?;
     ids.next().is_none().then_some(id)
+}
+
+/// The id in the part of a link right after `/artifact/`, where it is the same number written in base 58.
+fn short_id_in(link: &str) -> Option<String> {
+    const DIGITS: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let (_, path) = link.split_once("://")?;
+    let (_, rest) = path.split_once("/artifact/")?;
+    let short = rest.split('/').next()?;
+    // An id that begins with a small number is a little shorter. A word of the title is not that long.
+    if !(20..=22).contains(&short.len()) {
+        return None;
+    }
+    let number = short.bytes().try_fold(0u128, |sum, b| {
+        let digit = DIGITS.iter().position(|d| *d == b)?;
+        sum.checked_mul(58)?.checked_add(digit as u128)
+    })?;
+    let hex = format!("{number:032x}");
+    let parts = [
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    ];
+    Some(parts.join("-"))
 }
 
 fn is_uuid(x: &str) -> bool {

@@ -307,7 +307,7 @@ fn a_linked_worktree_is_checked_by_its_own_folder() {
             let v = fx.must_in(&dir, &["harness", "check", "--json"]).json();
             assert_eq!(v["current"], false, "{v}");
             assert_eq!(v["folder"], shown.as_str());
-            assert!(names(&v, "missing").contains(&"agents/migrator.md".to_string()));
+            assert!(names(&v, "missing").contains(&"agents/verifier.md".to_string()));
             assert_eq!(names(&v, "differs"), vec!["skills/factory/SKILL.md"]);
             assert!(!v["hooks_missing"].as_array().unwrap().is_empty());
         }
@@ -322,8 +322,8 @@ fn a_linked_worktree_is_checked_by_its_own_folder() {
         let v = fx.must_in(&wt, &["harness", "check", "--json"]).json();
         assert_eq!(v["current"], true, "{v}");
         assert!(!start_in(&fx, &wt).contains("out of date"));
-        fs::remove_file(fx.root.join(".claude/agents/migrator.md")).unwrap();
-        assert_eq!(names(&check(&fx), "missing"), vec!["agents/migrator.md"]);
+        fs::remove_file(fx.root.join(".claude/agents/verifier.md")).unwrap();
+        assert_eq!(names(&check(&fx), "missing"), vec!["agents/verifier.md"]);
         let v = fx.must_in(&wt, &["harness", "check", "--json"]).json();
         assert_eq!(v["current"], true, "{v}");
     }

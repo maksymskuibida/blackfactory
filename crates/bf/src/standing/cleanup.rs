@@ -240,7 +240,7 @@ pub fn still_there_note(size: Option<&Size>) -> String {
 /// Where the old runs of a worktree stand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OldRuns {
-    /// One of them is still to be moved to a new intent.
+    /// The move of one of them to a new intent is not finished, or nobody began it and the run was not closed.
     Waiting,
     /// None waits, and one was set aside: it can still be moved.
     SetAside,
@@ -249,8 +249,8 @@ pub enum OldRuns {
 }
 
 /// The line of a worktree that no entry names. `runs` are the old runs it belongs to. The clean-up of another intent
-/// leaves it alone while one of them waits to be moved or was set aside; of a run that is moved or closed nobody else
-/// takes it away.
+/// leaves it alone while one of them can still be moved, and one that was set aside can still be moved with the last
+/// engine that has that code. Of any other run nobody else takes it away.
 pub fn nobody_line(path: &str, runs: &[String], old: OldRuns) -> String {
     let shown = crate::remote::shown_dir(path.as_ref());
     let key = match runs {

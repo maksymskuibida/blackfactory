@@ -6,7 +6,7 @@ set -u -o pipefail
 P=${1:?name a project with the harness installed}
 C=$P/.claude
 MAIN=skills/factory/SKILL.md COND=skills/conductor/SKILL.md WAYS=skills/ways-to-build/SKILL.md
-AGENTS="agents/implementer.md agents/judge.md agents/migrator.md agents/reviewer.md agents/verifier.md"
+AGENTS="agents/implementer.md agents/judge.md agents/reviewer.md agents/verifier.md"
 pass=0
 fail=0
 has() { # SUBJECT REGEX FILE...
@@ -59,13 +59,6 @@ has rules-worth '--level (factory|space)' $MAIN
 has rules-worth 'it has no effect yet' $MAIN
 has rules-worth 'read the rules of the factory and of your space and the way of building again' $MAIN
 has rules-worth 'propose it then with .bf rule propose' $COND
-has rules-carried 'the move puts none of them in force' agents/migrator.md
-has rules-carried 'propose each such rule and text that .bf oldrun check. names' agents/migrator.md
-has rules-carried 'propose no other rule' agents/migrator.md
-has words-kept 'keep the approved words' agents/migrator.md
-has words-kept 'nothing is dropped silently' agents/migrator.md
-has words-kept 'keep the words unless one of these holds' agents/migrator.md
-has words-kept 'ends with the units of the old text it keeps' agents/migrator.md
 has wake 'say with .--wake. what ends it' $MAIN
 has wake 'prefer the scheduled task for the clock' $MAIN
 has wake 'a watch does not last' $MAIN $COND

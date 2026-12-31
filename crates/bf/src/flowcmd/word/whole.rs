@@ -183,7 +183,12 @@ pub(super) fn refuse_no_to_gate(cx: &mut Cx, w: &WordIn) -> R<()> {
     let half = half_of(w);
     let human = cx.project().policy.human.clone();
     let reader = asked.reader(&all_ids, &names, &human);
-    let Some(of_whole) = reader.no_in(&m.text, &half) else {
+    // Words that put the build off beside anything but a plain yes hold it back, also when no word of them refuses.
+    let unclear = || {
+        let words = m.text.trim().chars().take(300).collect();
+        m.is_unclear.then_some((NoWhy::HeldBack, words))
+    };
+    let Some(of_whole) = reader.no_in(&m.text, &half).or_else(unclear) else {
         return Ok(());
     };
     let of_gate = match m.picked {
@@ -245,6 +250,9 @@ pub(super) fn refuse_no_to_gate(cx: &mut Cx, w: &WordIn) -> R<()> {
         NoWhy::HeldBack => "flowcmd.word.held_back",
         NoWhy::Question | NoWhy::TakenBack => "flowcmd.word.questioned",
     };
-    let no = from_key(key, &[("name", gate), ("words", &words)]);
+    let mut no = from_key(key, &[("name", gate), ("words", &words)]);
+    if why == NoWhy::HeldBack && asked.is_design(gate) {
+        super::build::say_three(&mut no, gate, &m.whole);
+    }
     Err(refused_beside(no, &done.closed))
 }

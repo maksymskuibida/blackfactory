@@ -89,6 +89,7 @@ Write the example as a page of its own, with its styles and scripts in it, in a 
 
 `<div data-kit="gate"></div>`, once, on a page that the tool checked against the data file.
 
+- The article of a design has a third button, Approve, build later: a full yes whose build waits until they say so in the chat. Each yes stands with what it starts. A line of your own in `string.yesStartsDesign:` that says "nothing is built" leaves the third one out.
 - The first press says what the yes covers, the second sends. Reject takes a note of its own, and the notes on the points go along, word for word: `Note: reminders (A visit is not forgotten) | typed: too late for me`. Only what follows `typed:` is theirs, and a line end in it becomes a blank. A note on a text that changed since says so, and one that a Reject took along already is not sent again.
 - What one comment does not hold goes on in the next, each a Reject by itself with `Note: part 1 of 2`. Read all parts.
 - A yes takes no note along, because the engine takes its sentence only alone. The page says how many notes stay.
@@ -142,7 +143,7 @@ Keep collections of your own under other names.
 
 With the data file of the gate it refuses a page that leaves out what a yes covers or closes:
 
-- Each promise is tied to a point by `data-promise` or `data-item`. So is each question by `data-question` or `data-item`: an item of the kind `question`, or one with options. The fold with everything does not stand in for that. With the buttons of the gate it also has to be answered: say it in the item with `answer: ten minutes`, or `picked:` for a contradiction, and the page shows it, or turn the item into the choice it became, with `other:` and no `options:`. A contradiction of a moved run, which the engine shows with its proposal, is not open: a yes takes the proposal. Proposed rules and other entries of the open list stay as they are.
+- Each promise is tied to a point by `data-promise` or `data-item`. So is each question by `data-question` or `data-item`: an item of the kind `question`, or one with options. The fold with everything does not stand in for that. With the buttons of the gate it also has to be answered: say it in the item with `answer: ten minutes`, or `picked:` for a contradiction, and the page shows it, or turn the item into the choice it became, with `other:` and no `options:`. A contradiction that stood in the records of a moved run at the gate of the move was settled by the yes to that gate, which took its proposal: write the id that the proposal names into `picked:`, because without it the tool counts the item as open. Proposed rules and other entries of the open list stay as they are.
 - `data-kit="everything"` is on the page. Each entry of the open list stands there, and with `data-item` also where you want it.
 - What stands in `<template>`, `<noscript>` or `<del>` does not count, nor does a promise or a question tied to an element with nothing in it. When your script fills that element, add `data-item` or a sentence.
 

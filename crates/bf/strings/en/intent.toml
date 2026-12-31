@@ -64,6 +64,7 @@
 "cli.refusal.unarchive_names_space.worked_when" = "The intent is in the list again."
 
 "cli.intent.state.design" = "design"
+"cli.intent.state.build_waits" = "design approved"
 "cli.intent.state.building" = "building"
 "cli.intent.state.complete" = "complete"
 "cli.intents.nothing_checked" = "{state}, had no promises, nothing checked"
@@ -77,7 +78,10 @@
 "cli.intents.current" = "this session"
 "cli.intents.step.design" = "run `bf next` for the first step of its design"
 "cli.intents.step.building" = "run `bf next` to see what to build"
-"cli.intents.step.old" = "this engine does not go on with it; `bf oldrun list` shows the old runs and `bf oldrun start` moves one"
+"cli.old_run.said" = "The run {run} was started on the engine's earlier flow, so it is history and its state is not read here. The last engine that can move it to a new intent is v0.1.5."
+"cli.old_run.line" = "{run}: a run of the earlier flow, which is history"
+"cli.intents.step.old" = "a run of the earlier flow: it is history, and this engine does not go on with it"
+"cli.intents.step.build_waits" = "its design is approved, and nothing is built until the human says so"
 "cli.intents.step.complete" = "nothing is open; a small fix or a new piece can go on here, or start a new intent"
 
 "cli.intents.heading" = "Intents"
@@ -89,6 +93,7 @@
 "cli.intents.waits.nothing" = "nothing"
 "cli.intents.waits.other" = "something"
 "cli.intents.waits.kind.gate" = "the human's decision on a gate"
+"cli.intents.waits.kind.build" = "the human's word to build an approved design"
 "cli.intents.waits.kind.list" = "the human's look at the open list"
 "cli.intents.waits.kind.records" = "a record that cannot be read, which `bf status --intent NAME` names"
 "cli.intents.waits.kind.merge" = "the human's decision on a merge"

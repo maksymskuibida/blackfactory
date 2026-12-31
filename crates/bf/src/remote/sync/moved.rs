@@ -13,7 +13,7 @@ use crate::project::kept;
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::compare::over;
 use crate::remote::own::Kind;
-use crate::remote::{join, leave, taken};
+use crate::remote::{apart, join, leave, taken};
 use crate::rulefiles::carry;
 use crate::store::Project;
 use crate::{events, gitx};
@@ -36,14 +36,14 @@ impl Run<'_, '_> {
     /// The same, or false when a session committed here meanwhile: nothing was moved then.
     fn bring_in_once(&mut self, tip: &str) -> R<bool> {
         let Some(head) = self.f.commit_of("HEAD")? else {
-            return Err(from_key("sync.refuse.unrelated", &[]));
+            return Err(apart::refused(&self.f, &self.up)?);
         };
         if head == tip {
             return Ok(true);
         }
         let meet = self.f.git(&["merge-base", &head, tip])?;
         if !meet.ok {
-            return Err(from_key("sync.refuse.unrelated", &[]));
+            return Err(apart::refused(&self.f, &self.up)?);
         }
         let base = meet.stdout;
         self.guard_fetched(&base, &head, tip)?;

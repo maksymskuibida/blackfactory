@@ -2,9 +2,9 @@
 //! And what those lists leave out: the worktrees that no entry names.
 
 use super::cleanup::{self, Entry, OldRuns, Presence};
+use super::old_runs::Move;
 use super::own::{self, CleanupList};
 use super::sizes::Size;
-use crate::oldrun::state::Entry as RunState;
 use crate::project::worktrees;
 use crate::store::Project;
 use serde_json::{json, Value};
@@ -140,25 +140,27 @@ pub(crate) fn nobodys(p: &Project, named: &[PathBuf]) -> Vec<Nobodys> {
     }
     let asked: Vec<&worktrees::Worktree> = found.iter().collect();
     let mut runs = super::old_places::runs(&p.root, &p.state_dir(), &asked);
-    let waiting = match runs.is_empty() {
-        true => Vec::new(),
-        false => super::old_runs::unhandled(&p.root, &p.state_dir()),
+    let moves = match runs.is_empty() {
+        true => Default::default(),
+        false => super::old_runs::moves_of(p),
     };
-    let states = crate::oldrun::state::read(&p.state_dir());
-    let aside = |run: &String| matches!(states.get(run), Some(RunState::Aside { .. }));
     let one = |w: &worktrees::Worktree| {
         let runs: Vec<String> = runs.remove(&w.path).unwrap_or_default();
-        let old = if runs.iter().any(|run| waiting.contains(run)) {
-            OldRuns::Waiting
-        } else if runs.iter().any(aside) {
-            OldRuns::SetAside
-        } else {
-            OldRuns::Past
+        // One that nobody began to move can still be moved, unless the engine that wrote it closed it.
+        let waits = |run: &String| match moves.get(run) {
+            Some(state) => *state == Move::Started,
+            None => super::old_runs::is_unclosed(&p.root, run),
+        };
+        let is_aside = |run: &String| moves.get(run) == Some(&Move::SetAside);
+        let old = match (runs.iter().any(waits), runs.iter().any(is_aside)) {
+            (true, _) => OldRuns::Waiting,
+            (_, true) => OldRuns::SetAside,
+            _ => OldRuns::Past,
         };
         Nobodys {
             path: w.path.to_string_lossy().into_owned(),
-            old,
             runs,
+            old,
         }
     };
     found.iter().map(one).collect()

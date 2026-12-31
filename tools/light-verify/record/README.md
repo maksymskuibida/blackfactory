@@ -3,10 +3,8 @@
 One command runs every script of this folder's parent against one engine and keeps everything it saw.
 
 ```
-git worktree add --detach ../old main            # an engine of the old flow, for the journey of an old run
-(cd ../old && cargo build --bin bf)
 CARGO_TARGET_DIR=../plain cargo build -p bf --bin bf     # the engine under test, in a folder that no test run uses
-BF=$PWD/../plain/debug/bf LV_OLD_BF=$PWD/../old/target/debug/bf LV_OLD_HARNESS=$PWD/../old/harness/claude \
+BF=$PWD/../plain/debug/bf \
   tools/light-verify/record/run.sh /path/to/a/new/folder
 ```
 
@@ -21,4 +19,4 @@ BF=$PWD/../plain/debug/bf LV_OLD_BF=$PWD/../old/target/debug/bf LV_OLD_HARNESS=$
 - `lines.sh` builds pages from data that tries to add a line of its own to what a page sends, and sends from each in a browser (`lines.js`).
 - `texts.sh` looks for the sentences that live only in the installed instructions. It shows that they are there, not that a session acts on them.
 
-What it cannot show: a session of the harness with its real hooks, macOS, and the move of a large run.
+What it cannot show: a session of the harness with its real hooks and macOS.

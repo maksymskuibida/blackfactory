@@ -10,19 +10,16 @@ use crate::around::sizes::{self, Size};
 use crate::cli::context_of;
 use crate::flowcmd::events::{list_shown, LIST_SHOWN};
 use crate::hook::MakeCx;
-use crate::oldrun::outside_git::Folder;
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::join::IDS_BEFORE;
-use crate::standing::cleanup_kept::{
-    keep_sizes, keep_targets, kept_targets, named, nobodys, path_of,
-};
+use crate::standing::cleanup_kept::{keep_sizes, keep_targets, named, nobodys, path_of};
 use crate::standing::own::{self, CleanupList, PREFIX};
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 const MEASURE_CAP: Duration = Duration::from_secs(3);
@@ -421,54 +418,6 @@ fn refresh_targets(p: &Project, cx: &mut Cx) {
     }
 }
 
-/// The folders and files on this machine that the list names. An entry of the kind `other` can name one too, and keeps
-/// its path as it was typed: one that is not whole is looked for in the project, unless a branch has that name.
-fn folders(p: &Project, list: &CleanupList) -> Vec<Folder> {
-    let here = list.entries.iter().filter(|e| !own::elsewhere(p, list, e));
-    // Branches are entries of this kind too, and a branch can have the name of a folder of the project.
-    let is_branch = |name: &str| {
-        let branch = ["refs/heads/", name].concat();
-        let args = ["show-ref", "--verify", "--quiet", &branch];
-        let mut asked = p
-            .repos
-            .iter()
-            .map(|r| crate::gitx::run(&r.path, &args, &[]));
-        !Path::new(name).is_absolute() && asked.any(|o| o.is_ok_and(|o| o.ok))
-    };
-    let path =
-        |e: &&Entry| cleanup::names_a_path(&e.kind) || (e.kind == "other" && !is_branch(&e.target));
-    here.filter(path)
-        .map(|e| Folder {
-            path: p.root.join(&e.target),
-            build: e.kind == "build",
-        })
-        .collect()
-}
-
-/// The folders that the list of the intent in hand names.
-pub(crate) fn own_folders(cx: &mut Cx) -> Vec<Folder> {
-    let p = &cx.project().clone();
-    let lines = cx.log_lines().unwrap_or_default();
-    folders(p, &own::whole_cleanup(p, &lines))
-}
-
-/// The folders that the list of the intent in hand names, and those that the lists of the other intents named when they
-/// were read last. A list that cannot be read is left out: the commands of an old run stop at no log but their own.
-pub(crate) fn listed_folders(cx: &mut Cx) -> Vec<Folder> {
-    let p = &cx.project().clone();
-    let mut all = match p.layout.has_intent() {
-        true => own_folders(cx),
-        false => Vec::new(),
-    };
-    for path in kept_targets(p).into_values().flatten().map(PathBuf::from) {
-        if !all.iter().any(|x| x.path == path) {
-            let build = path.ends_with("target") || path.ends_with("node_modules");
-            all.push(Folder { path, build });
-        }
-    }
-    all
-}
-
 fn size_json(s: &Option<Size>) -> Value {
     match s {
         Some(s) => json!({"bytes": s.bytes, "files": s.files, "partial": s.partial}),
@@ -535,8 +484,6 @@ fn list(args: &Args, cx: &Cx, joined: &CleanupList, read: &own::Lines) -> R<()> 
         .iter()
         .map(|(key, who)| json!({"key": key, "who": who}))
         .collect();
-    let mut outside = super::oldrun::outside_git(cx, &folders(p, joined));
-    outside.first_few();
     let of_runs: Vec<Value> = nobodys
         .iter()
         .filter(|x| !x.runs.is_empty())
@@ -546,6 +493,9 @@ fn list(args: &Args, cx: &Cx, joined: &CleanupList, read: &own::Lines) -> R<()> 
             json!({"path": x.path, "runs": x.runs, "waits": waits, "set_aside": set_aside})
         })
         .collect();
+    // Nothing here looks for the approved files of an old run that a clean-up can lose, so the list says that it does not.
+    let holds_old = crate::standing::old_runs::holds_any(p);
+    let outside = holds_old.then(|| json!({"looked": false}));
     let paths: Vec<&String> = nobodys.iter().map(|x| &x.path).collect();
     let v = json!({"entries": rows, "nobodys": paths, "of_old_runs": of_runs, "outside_git": outside, "ignored": ignored, "skipped": read.skipped,
         "damaged": read.damaged,
@@ -563,7 +513,9 @@ fn list(args: &Args, cx: &Cx, joined: &CleanupList, read: &own::Lines) -> R<()> 
             lines.push(cleanup::empty_line());
         }
         // Before the entries: whoever takes them off one by one reads this first.
-        lines.splice(0..0, outside.lines(false, &super::oldrun::all_of(None)));
+        if holds_old {
+            lines.insert(0, t("around.cleanup.old_runs", &[]));
+        }
         for (key, who) in &joined.ignored {
             lines.push(t("reader.cleanup.ignored", &[("key", key), ("who", who)]));
         }

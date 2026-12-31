@@ -55,6 +55,55 @@
 "flowcmd.word.asked.absent" = "are you away|I am away|I'm away|set the absent flag"
 "flowcmd.word.asked.back" = "are you back|I am back|I'm back|I am here|I'm here|clear the absent flag"
 
+# A yes to a design that lets the build wait, "Approved, build later". `words/build_later.rs` says how these are read: a part of the
+# message counts when all its words stand in the first seven lists, one of them in `work`. `verbs` put off, `times` say when, `noes`
+# say no and `now` goes with them. `word` are phrases for "when I say so". `leads` can stand before such a part without a sign
+# between the two, and `starts` begin it then.
+"flowcmd.word.build_later.work" = "build|builds|building|built|start|starts|starting|started|begin|begins|beginning|implement|implementing|implementation|construction"
+"flowcmd.word.build_later.verbs" = "wait|waits|waiting|hold|postpone|postponed|delay|delayed|pause|paused|defer"
+"flowcmd.word.build_later.times" = "later"
+"flowcmd.word.build_later.noes" = "not|don't|dont|no|nothing|shouldn't|won't|isn't"
+"flowcmd.word.build_later.now" = "now|yet|today|tonight"
+"flowcmd.word.build_later.word" = "another day|another time|some other time|when i say|when i tell|once i say|once i tell|until i say|until i tell|before i say|before i tell|on my word|for my word"
+"flowcmd.word.build_later.beside" = "the|a|an|this|that|it|its|we|you|i|i'd|i'll|we'll|let's|let|us|will|can|could|should|has|have|to|be|is|are|am|do|does|just|only|please|so|for|right|still|with|on|off|of|at|any|anything|actual|full|whole|real|then|some|other|another|day|time|moment|bit|little|while|say|says|tell|until|till|before|when|once|my|word|go|need|comes|come|follows|happens|back|i'm|here|me|want|like"
+"flowcmd.word.build_later.joints" = "but|and|though|however"
+"flowcmd.word.build_later.leads" = "yes|yep|yeah|ok|okay|sure|approve|approved|agreed|accepted|fine|good|great|it|this|i|the|design|plan|is|looks"
+"flowcmd.word.build_later.starts" = "build|start|begin|wait|hold|postpone|pause|delay|don't|dont|do|not|no|just|please"
+# What may stand beside words that put the build off for the message to be a yes: these words, the name of the gate and that of the
+# intent, with one of `marks`, or one of `weak` beside one of `things`. With any other word the human is asked.
+"flowcmd.word.build_later.plain" = "the|gate|gates|design|plan|page|is|are|i|we|it|this|of|for|and|all|approve|approved|accept|accepted|agreed|yes|yep|lgtm|ok|okay|fine|good|great|perfect|looks|like|thanks|thank|you|please|to|me|work|everything"
+# Beside these the approval is still to come: "The plan is for me to approve."
+"flowcmd.word.build_later.to_come" = "to approve|to accept"
+# What a session writes behind the answer of a question box that it would pick.
+"flowcmd.word.build_later.pick" = "(recommended)"
+"flowcmd.word.build_later.marks" = "approve|approved|accept|accepted|agreed|yes|yep|lgtm"
+"flowcmd.word.build_later.weak" = "ok|okay|fine|good|great|perfect"
+"flowcmd.word.build_later.things" = "gate|design|plan|page"
+
+# Words to build that hold a word of putting off and say the opposite.
+"flowcmd.word.build.no_waiting" = "don't wait|do not wait|no need to wait|not wait any longer|not wait anymore|not wait any more|no more waiting|no longer wait|not later|why wait"
+"flowcmd.word.build.asked" = "build|start the build|begin the build"
+"flowcmd.word.build.not_waiting.refused" = "take these words as the start of the build of `{name}`"
+"flowcmd.word.build.not_waiting.because" = "no approved design gate with that name has a build that waits for the human's word"
+"flowcmd.word.build.not_waiting.do_this.1" = "Leave out `--build`. `bf status` names each design whose build waits. A design that is approved and named there no more can be built."
+"flowcmd.word.build.not_waiting.worked_when" = "`bf status` names no build that waits."
+"flowcmd.word.build.older.refused" = "take these words as the human's answer on the build of `{name}`"
+"flowcmd.word.build.older.because" = "the human decided when this design is built with newer words, so these are not their last word on it"
+"flowcmd.word.build.older.do_this.1" = "Go by what `bf status` says of this design. In doubt build nothing, and ask the human in the chat or in a question box that names the gate `{name}` whether the build starts now."
+"flowcmd.word.build.older.worked_when" = "`bf word` records an answer that is newer than the recorded one."
+"flowcmd.word.build.put_off.refused" = "take these words as the start of the build of `{name}`"
+"flowcmd.word.build.put_off.because" = "the message puts the build off"
+"flowcmd.word.build.put_off.do_this.1" = "Build nothing. The build waits as before, until the human says to build in words that put nothing off."
+"flowcmd.word.build.put_off.worked_when" = "`bf word --build {name}` records words that say to build now."
+"flowcmd.word.build.with_gate.refused" = "approve a gate and start a build that waits with one command"
+"flowcmd.word.build.with_gate.because" = "a plain yes to a design starts its build, and `--build` is only for a design that was approved before and whose build waits"
+"flowcmd.word.build.with_gate.do_this.1" = "Run `bf word` with `--gate NAME` alone for the yes to a design, or with `--build NAME` alone for the word to build one that waits."
+"flowcmd.word.build.with_gate.worked_when" = "`bf word` prints what the human's words decided."
+"flowcmd.word.build_later.no_design.refused" = "let a build wait with these words"
+"flowcmd.word.build_later.no_design.because" = "`--build-later` goes with `--gate` and the name of a design gate, and only the yes to a design starts a build"
+"flowcmd.word.build_later.no_design.do_this.1" = "Leave out `--build-later`, or name the design gate that the human's words are about."
+"flowcmd.word.build_later.no_design.worked_when" = "`bf word` prints what the human's words decided."
+
 "flowcmd.word.refusing.refused" = "take this message as a yes"
 "flowcmd.word.refusing.because" = "it holds a word of refusal or of putting off, \"{word}\", and the command does not leave out what stands beside that word"
 "flowcmd.word.refusing.do_this.1" = "A gate is approved by a message that says no to nothing on its page. For the list, name every id that stands beside such a word with `--redo ID`. `--change` and `--keep` agree to an id, so none of theirs may stand there. A rule can be left out of a gate with `--except ID`."
@@ -97,6 +146,8 @@
 "flowcmd.word.held_back.do_this.1" = "Tell the human in chat at once that the gate is not approved, which words were read as a no, and that a new yes is needed."
 "flowcmd.word.held_back.do_this.2" = "Answer them, or make the change that they ask for. After a change, open the gate again with `bf gate open {name}` and its kind, link the page and show it. Then ask for a yes in a message of its own."
 "flowcmd.word.held_back.do_this.3" = "When the policy file does not have that word in `refusal_words`, run `bf doctor`: it names a list that does not count as written, and what makes it count."
+"flowcmd.word.held_back.design_words" = "later|wait|hold|yet|now|today|build|building|start"
+"flowcmd.word.held_back.design" = "When the words can mean that the design is approved and only the build is to wait, ask in a question box that names the gate `{name}`, with these three answers: Approve, Approve and build later, Reject."
 "flowcmd.word.held_back.worked_when" = "`bf word` records a new yes that says no to nothing."
 
 "flowcmd.word.questioned.refused" = "take this message as a yes to the gate `{name}`"
@@ -275,6 +326,7 @@
 
 # The same for a yes that approves no gate.
 "flowcmd.word.taken_back_beside.seen" = "the list as seen"
+"flowcmd.word.taken_back_beside.build" = "the build of {name}"
 "flowcmd.word.taken_back_beside.loosen" = "a less strict judge"
 "flowcmd.word.taken_back_beside.refused" = "take this message as a yes to {what}"
 "flowcmd.word.taken_back_beside.because" = "the human wrote a newer message that takes it back: \"{words}\". Nothing of this command is recorded, and no yes from before the newer message counts for {what} any more"
@@ -361,9 +413,11 @@
 "flowcmd.word.no_effect.refused" = "approve the gate `{name}` with these words"
 "flowcmd.word.no_effect.because.not_linked" = "the page of the gate was not linked after the gate was opened, so the human has not been shown it"
 "flowcmd.word.no_effect.because.approved" = "the gate is approved already"
+"flowcmd.word.no_effect.because.build_waits" = "the gate is approved already, and only its build waits for the human's word"
 "flowcmd.word.no_effect.because.final" = "a final gate is approved only after a design gate was approved and a verification was recorded"
 "flowcmd.word.no_effect.do_this.not_linked" = "Publish the page, record its link with `bf page set gate-{name} URL`, show it to the human and ask again. Where no page can be published, show the whole text of the gate in the chat, run `bf page set gate-{name} --chat` and ask again."
 "flowcmd.word.no_effect.do_this.approved" = "Open the gate again with `bf gate open` if something changed since."
+"flowcmd.word.no_effect.do_this.build_waits" = "When these words say to build, record them with `bf word --quote \"..\" --build {name}`. When they only say yes once more, there is nothing to record: ask whether the build starts now."
 "flowcmd.word.no_effect.do_this.final" = "Approve a design gate and verify first."
 "flowcmd.word.no_effect.worked_when" = "`bf word` records the approval."
 
@@ -392,9 +446,15 @@
 "flowcmd.press.gate_of_kind" = "{kind} gate of {intent}, round {round}"
 # What stands for the gate in the sentence of a button on an article. `page/article.py` writes the same.
 "flowcmd.press.article" = "{gate}, page {page}"
-# `words/done.rs` knows a press by how these two sentences begin and end.
+# `words/done.rs` knows a press by how these three sentences begin and end.
 "flowcmd.press.approve" = "I approve the {gate}, content {content}."
+# The yes to a design that lets the build wait. It differs from the first sentence from the content on, so none is a part of the other.
+"flowcmd.press.approve_later" = "I approve the {gate}, content {content}, and the build waits for my word."
 "flowcmd.press.reject" = "I reject the {gate}, content {content}."
+# A line of the session's own beside the buttons that says one of these leaves out the button that lets the build wait, because
+# nothing is built after the yes anyway. A sentence with one of the second list speaks of the time before the yes.
+"flowcmd.press.builds_nothing" = "nothing is built|nothing gets built|nothing will be built|nothing is going to be built|no build starts|no build follows|starts no build|starts nothing|builds nothing|build nothing|does not start the build|does not start a build|do not start the build|without a build"
+"flowcmd.press.builds_nothing.before" = "before|until|unless"
 # The first word of the note to a no, which stands on a line below the sentence.
 "flowcmd.press.note" = "Note:"
 "flowcmd.press.not_alone.refused" = "take this message as a yes to the gate `{name}`"
@@ -444,6 +504,8 @@
 "flowcmd.word.done.closed_one" = "- {id}: {line}"
 "flowcmd.word.done.not_accepted" = "NOT in force: the change of the rule file behind {id}. The yes closed the question and accepted nothing: the engine goes on with the accepted text, and the file stays as it was changed. To put it in force, the human types `Keep {id}`, and you record it with `bf word --quote \"Keep {id}\" --keep {id}`."
 "flowcmd.word.done.turned_down" = "Recorded as a no to the gate {name}."
+"flowcmd.word.done.build_waits" = "The build of {name} waits for the human's word: build nothing of it until they say so. Record that word with `bf word --quote \"...\" --build {name}`."
+"flowcmd.word.done.build" = "The human said to build {name}, so its build waits no more."
 "flowcmd.word.done.changes" = "Approved the changes {ids}."
 "flowcmd.word.done.seen" = "The open list was seen."
 "flowcmd.word.done.keep" = "Kept {ids}."

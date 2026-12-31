@@ -51,6 +51,7 @@ flow/standing.rs
 
 [words]  # how a text of the human is read; no log, no file
 words/asks.rs
+words/build_later.rs
 words/clauses.rs
 words/decide.rs
 words/done.rs
@@ -152,7 +153,6 @@ remote/leave/on_it.rs
 state/summary.rs
 state/reached.rs
 events/hooklog.rs
-oldrun/state.rs
 session/current.rs
 session/files.rs
 session/state.rs
@@ -199,6 +199,7 @@ context/caller/origin.rs
 context/caller/origin/folders.rs
 context/caller/origin/held.rs
 context/caller/origin/spoken.rs
+context/caller/origin/started.rs
 context/caller/origin/typed.rs
 context/caller/table.rs
 context/caller/tools.rs
@@ -279,6 +280,7 @@ standing/own.rs
 standing/summary.rs
 
 [upkeep]  # state folder made again, a log taken as it stands
+remote/apart.rs
 remote/back.rs
 remote/own.rs
 upkeep/catch_up.rs
@@ -322,7 +324,6 @@ flowcmd/change.rs
 flowcmd/declined.rs
 flowcmd/decision.rs
 flowcmd/gate.rs
-flowcmd/moved.rs
 flowcmd/built.rs
 flowcmd/in_chat.rs
 flowcmd/listing.rs
@@ -334,6 +335,7 @@ flowcmd/verdict.rs
 flowcmd/word.rs
 flowcmd/word/acts.rs
 flowcmd/word/asked.rs
+flowcmd/word/build.rs
 flowcmd/word/by_gate.rs
 flowcmd/word/by_line.rs
 flowcmd/word/by_line/about.rs
@@ -445,39 +447,6 @@ guard/transfers.rs
 guard/variables.rs
 guard/writers.rs
 
-[oldrun]  # reads a run of the earlier flow
-oldrun/answers.rs
-oldrun/blind.rs
-oldrun/by_hand.rs
-oldrun/check.rs
-oldrun/closed.rs
-oldrun/coverage.rs
-oldrun/detect.rs
-oldrun/facts.rs
-oldrun/gatepage.rs
-oldrun/idea.rs
-oldrun/keeping.rs
-oldrun/kept.rs
-oldrun/mod.rs
-oldrun/narrow.rs
-oldrun/on_main.rs
-oldrun/outside_git.rs
-oldrun/outside_git/bare.rs
-oldrun/outside_git/commits.rs
-oldrun/outside_git/ends.rs
-oldrun/outside_git/ignored.rs
-oldrun/outside_git/made.rs
-oldrun/outside_git/names.rs
-oldrun/outside_git/settle.rs
-oldrun/outside_git/whose.rs
-oldrun/pairs.rs
-oldrun/plan_fields.rs
-oldrun/questions.rs
-oldrun/readback.rs
-oldrun/reading.rs
-oldrun/rules.rs
-oldrun/sentences.rs
-oldrun/units.rs
 
 [hooks]  # answers the harness
 hook/around.rs
@@ -516,20 +485,6 @@ cli/job_cmd.rs
 cli/glossary_cmd.rs
 cli/ledger_cmd.rs
 cli/log.rs
-cli/oldrun.rs
-cli/oldrun/carried.rs
-cli/oldrun/check_cmd.rs
-cli/oldrun/facts_cmd.rs
-cli/oldrun/files.rs
-cli/oldrun/gate_page.rs
-cli/oldrun/list_cmd.rs
-cli/oldrun/outside.rs
-cli/oldrun/readback_cmd.rs
-cli/oldrun/reading_cmd.rs
-cli/oldrun/state_cmd.rs
-cli/oldrun/units_cmd.rs
-cli/oldrun/waits.rs
-cli/oldrun/whose.rs
 cli/page.rs
 cli/pulse_cmd.rs
 cli/repo.rs

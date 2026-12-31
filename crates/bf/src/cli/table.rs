@@ -5,7 +5,7 @@
 use super::{
     absent, audit, check_cmd, cleanup_cmd, cloud, doctor, duty_cmd, flow_cmd, glossary_cmd, group,
     guard, handback_cmd, harness_cmd, head, hook, hooks_cmd, human_turn, init, intent, job_cmd,
-    ledger_cmd, log, oldrun, page, pulse_cmd, repo, rule_cmd, space, sync_cmd, verify, views_cmd,
+    ledger_cmd, log, page, pulse_cmd, repo, rule_cmd, space, sync_cmd, verify, views_cmd,
     watch_cmd, Args,
 };
 use crate::base::commands;
@@ -72,7 +72,6 @@ const TABLE: &[Row] = &[
     row("watch", &[], Context(watch_cmd::cmd_watch)),
     row("rule", &[], Opens(rule_cmd::cmd_rule)),
     row("harness", &[], Args(harness_cmd::cmd_harness)),
-    row("oldrun", &[], Opens(oldrun::cmd_oldrun)),
     row("cloud", &[], Args(cloud::cmd_cloud)),
     row("ledger", &[], Context(ledger_cmd::cmd_ledger)),
     row("glossary", &[], Context(glossary_cmd::cmd_glossary)),

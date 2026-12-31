@@ -52,6 +52,7 @@ In a cloud session a press can reach you as a notice without its words, and one 
 ## A press on the page of a gate
 
 - It comes as `I approve the design gate plan of shop, round 2, content 01234567.`, or `I reject the ...` with a line `Note: ...` for each thing they wrote: `Note: reminders (A visit is not forgotten) | typed: too late`, where only what follows `typed:` is theirs. `Note: part 1 of 2` says that another Reject brings the rest. The answers of the page that were not sent yet come just before it, in the form below.
+- `I approve the ..., content 01234567, and the build waits for my word.` is the button Approve, build later: a full yes to the design, recorded in the same way. Build nothing until they say so. An Approve on the same page afterwards says to build, and `--gate NAME` records that too.
 - Read the thread (`ArtifactComments`) and go on only when the comment is by the user. Otherwise record nothing and ask in the chat.
 - Record the answers first, then run `bf word --quote "<the sentence>" --gate NAME`, for a rejection too: the engine records the no and refuses the yes.
 - After an Approve, read every word that came with it before any work starts: the answers just before it, the thread and every other line of the message. Follow a condition or a stop in them, or ask about it first, also when the engine recorded the yes.

@@ -55,7 +55,7 @@ Do not install anything globally. The engine opens no network connection itself.
 | Path | What |
 |---|---|
 | `crates/` | The `bf` engine |
-| `harness/claude/` | Skills of the main session and the conductor, knowledge skills, the five agent files, the page tool, UI/UX guides, the panel, hook settings, `install.sh`. See `harness/claude/README.md` |
+| `harness/claude/` | Skills of the main session and the conductor, knowledge skills, the four agent files, the page tool, UI/UX guides, the panel, hook settings, `install.sh`. See `harness/claude/README.md` |
 | `views/` | The tokens that the colours and sizes of the panel and of the gate page are made from |
 | `docs/` | `first-run.md`, `using.md`, `architecture.md`, `engine.md`, `records.md` |
 

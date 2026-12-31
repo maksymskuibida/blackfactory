@@ -291,7 +291,6 @@ fn todays_engine_reads_the_old_project_and_changes_no_file() {
         &["waiting", "--json"],
         &["ledger", "--json"],
         &["intent", "list", "--json"],
-        &["oldrun", "list", "--json"],
     ] {
         let o = p.run(args);
         assert_eq!(o.code, 0, "{args:?}: {}", o.all());

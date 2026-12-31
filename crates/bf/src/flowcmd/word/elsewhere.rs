@@ -21,6 +21,8 @@ use crate::strings::t;
 struct Waits {
     gates: Vec<(String, GateKind)>,
     changes: Vec<String>,
+    /// The approved designs whose build waits for the human's word.
+    builds: Vec<String>,
     /// Its log or its records do not read, so nothing says that nothing waits.
     is_unread: bool,
 }
@@ -35,7 +37,11 @@ impl Waits {
             }
             let mut g = gather_any(&mut other, Want::default())?;
             let now = own::standing(&mut other, &mut g)?;
-            let mut out = Waits::default();
+            let builds = now.builds_waiting().into_iter().map(String::from);
+            let mut out = Waits {
+                builds: builds.collect(),
+                ..Waits::default()
+            };
             for one in waiting(&now, Vec::new()) {
                 match one {
                     Wait::Gate(name) => {
@@ -55,7 +61,10 @@ impl Waits {
     }
 
     fn is_nothing(&self) -> bool {
-        self.gates.is_empty() && self.changes.is_empty() && !self.is_unread
+        self.gates.is_empty()
+            && self.changes.is_empty()
+            && self.builds.is_empty()
+            && !self.is_unread
     }
 
     /// The first of it, as a choice in a question box.
@@ -63,6 +72,7 @@ impl Waits {
         match self.gates.first() {
             Some((gate, _)) => gate_of(gate, intent),
             None if !self.changes.is_empty() => changes_of(&self.changes, intent),
+            None if !self.builds.is_empty() => gate_of(&self.builds[0], intent),
             None => t("flowcmd.word.elsewhere.work", &[("intent", intent)]),
         }
     }
@@ -88,7 +98,7 @@ fn changes_of(ids: &[String], intent: &str) -> String {
 /// What the command approves, as a choice in a question box. None when it approves no gate and no change.
 fn approved(acts: &[Act], intent: &str) -> Option<String> {
     acts.iter().find_map(|a| match a {
-        Act::ApproveGate { gate, .. } => Some(gate_of(gate, intent)),
+        Act::ApproveGate { gate, .. } | Act::Build { gate } => Some(gate_of(gate, intent)),
         Act::ApproveChanges { items } => {
             let ids: Vec<String> = items.iter().map(|(id, _)| id.clone()).collect();
             Some(changes_of(&ids, intent))
@@ -112,7 +122,9 @@ struct Gates {
 impl Gates {
     fn of(asked: &Asked, acts: &[Act]) -> Gates {
         let of = |a: &Act| match a {
-            Act::ApproveGate { gate, .. } | Act::TurnDown { gate, .. } => Some(gate.clone()),
+            Act::ApproveGate { gate, .. } | Act::TurnDown { gate, .. } | Act::Build { gate } => {
+                Some(gate.clone())
+            }
             _ => None,
         };
         let names: Vec<String> = acts.iter().filter_map(of).collect();
@@ -258,6 +270,10 @@ pub(super) fn refuse_carried(cx: &mut Cx, asked: &Asked, acts: &[Act], m: &Messa
             let yes = plain_yes(&m.text, gate, &own, &known);
             yes.gate || (yes.intent && is_only)
         }
+        // "Go on with shop and build it."
+        Act::Build { gate } => {
+            holds_name(&m.text, gate) || names_own(&m.text, &own, &known) != Naming::No
+        }
         _ => false,
     };
     match !names_another && acts.iter().all(is_approved) {
@@ -350,6 +366,7 @@ pub(super) fn refuse_unnamed_after_a_guess(cx: &mut Cx, asked: &Asked, m: &Messa
     };
     let own_space = cx.project().space().to_string();
     let names_space = holds_space(&m.about, &own_space);
+    let builds = acts.iter().any(|a| matches!(a, Act::Build { .. }));
     let has_changes = acts.iter().any(|a| matches!(a, Act::ApproveChanges { .. }));
     for (space, name) in &others(cx)? {
         // One of the same name in another space is told apart by the space alone.
@@ -365,8 +382,10 @@ pub(super) fn refuse_unnamed_after_a_guess(cx: &mut Cx, asked: &Asked, m: &Messa
         let is_same = |gate: &String, kind: &GateKind| {
             gates.kinds.contains(kind) || gates.names.contains(gate)
         };
-        let same = waits.gates.iter().find(|(gate, kind)| is_same(gate, kind));
+        let mut same = waits.gates.iter().filter(|_| !builds);
+        let same = same.find(|(gate, kind)| is_same(gate, kind));
         let there = match same {
+            None if builds && !waits.builds.is_empty() => gate_of(&waits.builds[0], name),
             Some((gate, _)) => gate_of(gate, name),
             None if has_changes && !waits.changes.is_empty() => changes_of(&waits.changes, name),
             None if waits.is_unread => t("flowcmd.word.elsewhere.unread", &[("intent", name)]),

@@ -9,7 +9,7 @@ use crate::refusal::{from_key, Fail, Refusal, R};
 use crate::remote::leave::{self, on_it, on_it::Main};
 use crate::remote::own::Own;
 use crate::remote::told::{news_of, rules_of};
-use crate::remote::{notice, shown_dir, shown_name, Factory, Upstream};
+use crate::remote::{apart, notice, shown_dir, shown_name, Factory, Upstream};
 use crate::store::{layout, Project};
 use crate::strings::t;
 use std::collections::BTreeSet;
@@ -134,7 +134,11 @@ pub(crate) fn told_apart(p: &Project) -> R<BTreeSet<String>> {
     let is_product = |path: &str| own.is_product(path);
     let there = f.commit_of(&up.tracking)?;
     let base = match &there {
-        Some(there) => f.must(&["merge-base", "HEAD", there])?,
+        // Nothing of the head goes to a branch that shares no commit with it.
+        Some(there) => match apart::meet(&f, "HEAD", there)? {
+            Some(base) => base,
+            None => return Ok(BTreeSet::new()),
+        },
         None => f.must(&["hash-object", "-t", "tree", "/dev/null"])?,
     };
     let since = (there.as_deref(), base.as_str());

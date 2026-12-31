@@ -1,10 +1,9 @@
 # Journey scripts for the light flow
 
 Six scripts (`j1` to `j6`) walk six journeys on a scratch project and check what the engine does at each step.
-Five more look at one area each: `tool-hooks.sh` (the hook table), `human-word.sh` (where the human's word may come
-from and what it answers), `ordinary-commands.sh` (the guard refuses none of them), `old-run.sh` (a run of the old flow meets this engine) and `other-machine.sh` (a clone
-without the key). `old-run.sh` needs an engine of the old flow: `LV_OLD_BF` names the binary and `LV_OLD_HARNESS` its
-`harness/claude` folder. Without them it does nothing and says so.
+Four more look at one area each: `tool-hooks.sh` (the hook table), `human-word.sh` (where the human's word may come
+from and what it answers), `ordinary-commands.sh` (the guard refuses none of them) and `other-machine.sh` (a clone
+without the key).
 
 ```
 BF=/path/to/bf ./run-all.sh        # the fixture's tests, then every script, then the totals

@@ -42,6 +42,9 @@
 "leave.command.rename" = "git -C {top} branch -m {branch} {name}"
 "leave.command.track" = "git -C {top} config {for_remote} {remote} && git -C {top} config {for_merge} {merge}"
 "leave.command.back" = "git -C {top} switch --detach {commit}"
+"leave.command.records" = "git clone -b {branch} \"$(git -C {top} remote get-url {remote})\" {dir}"
+"leave.command.in_records" = "cd {dir} && bf sync"
+"leave.records" = "The code stays checked out here: the command makes a folder of its own for {branch}, or goes on in the one that is there."
 "leave.command.switch" = "git -C {top} switch {branch}"
 
 "leave.which.refused" = "Nothing was synced, and no branch and no file was changed."

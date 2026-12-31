@@ -104,6 +104,7 @@ pub fn join(cx: &mut Cx, g: &mut Gathered, st: &mut Standing) -> R<()> {
 pub fn standing(cx: &mut Cx, g: &mut Gathered) -> R<Standing> {
     let mut st = decide(&g.input());
     join(cx, g, &mut st)?;
+    st.half_moved = super::old_runs::half_moved_here(cx.project());
     Ok(st)
 }
 

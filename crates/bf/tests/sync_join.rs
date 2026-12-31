@@ -4111,7 +4111,7 @@ fn a_step_that_takes_a_solved_file_away_keeps_its_text() {
 /// Two machines carry the same rule of an old run over, and only one of them has that run, so the line on its layer
 /// differs. The human's word on the one proposal says something of the other one all the same.
 fn a_newer_keep_of_a_carried_rule(part: Part) {
-    use crate::oldrun_rules::{old_run, RULE, RUN};
+    const RULE: &str = "Run the tests before each push. Never push on a Friday.";
     const PATH: &str = "factory/spaces/default/rules.md";
     for (run_is_where_it_is_asked_for, accepted_first) in part.cells([(true, true), (true, false), (false, true), (false, false)]) {
         let n = net();
@@ -4120,14 +4120,23 @@ fn a_newer_keep_of_a_carried_rule(part: Part) {
         a.hook("prompt");
         a.sync();
         let b = n.machine("b");
-        // The run lies on one machine only, as when its folder was never committed.
-        let has_it = if run_is_where_it_is_asked_for { &a } else { &b };
-        old_run(&has_it.root);
-        fs::write(has_it.root.join(".git/info/exclude"), "factory/spaces/main\nnew-records\n").unwrap();
-        let carry = ["rule", "propose", "--level", "space", "--text", RULE, "--why", "It was accepted.", "--from-run",
-            RUN, "--old-id", "P-1", "--json"];
-        let id = |m: &Machine| m.must(&carry).json()["id"].as_str().unwrap().to_string();
-        let (on_a, on_b) = (id(&a), id(&b));
+        // The engine that moved old runs named the layer only on a machine that had the run.
+        let carry = |m: &Machine, has_it: bool| {
+            let layer = if has_it { "project" } else { bf::rulefiles::layer::UNKNOWN };
+            let new = format!("# Added rules\n\n- {RULE}\n  {}\n", bf::rulefiles::layer::sentence(layer));
+            let mut line = json!({"id": "RP-1", "path": PATH, "level": "space", "why": "It was accepted.", "rule": RULE,
+                "layer": layer, "carried": {"run": "main/before", "rule": "P-1"}, "session": m.session,
+                "old_sha256": "", "new_sha256": bf::util::sha256_hex(new.as_bytes()), "new": new});
+            if has_it {
+                line["carried_as"] = json!("accepted");
+            }
+            let place = bf::events::Place::Workspace;
+            let line = ("rulefile.proposed".to_string(), line);
+            bf::context::record::append_many_at(&m.project(), place, vec![line]).unwrap();
+            "RP-1".to_string()
+        };
+        let on_a = carry(&a, run_is_where_it_is_asked_for);
+        let on_b = carry(&b, !run_is_where_it_is_asked_for);
         for m in [&a, &b] {
             m.shows(&["decision", "list"]);
         }
@@ -4159,7 +4168,8 @@ in_parts! {
     a_newer_keep_of_a_carried_rule_wins_whatever_layer_the_other_machine_names [a b c d] => a_newer_keep_of_a_carried_rule;
 }
 
-/// A run that is started once more may move to another intent, and the other machine hears of that too.
+/// A run that is started once more may move to another intent, and the other machine hears of that too: a gate of an
+/// intent opens only while no move to it is half done.
 #[test]
 fn a_second_start_of_an_old_run_reaches_the_other_machine() {
     let n = net();
@@ -4172,10 +4182,36 @@ fn a_second_start_of_an_old_run_reaches_the_other_machine() {
         bf::context::record::append_many_at(&a.project(), place, vec![("oldrun.started".into(), line)]).unwrap();
         a.sync();
         b.sync();
-        let entry = bf::oldrun::state::entry(&b.project().state_dir(), "main/before");
-        let Some(bf::oldrun::state::Entry::Started { to: there, .. }) = entry else {
-            panic!("{entry:?}");
-        };
-        assert_eq!(there, to);
+        let o = b.bf(&["gate", "open", "plan", "--kind", "design"]);
+        assert_eq!(o.all().contains("v0.1.5"), to == "default/first", "{}", o.all());
+        assert_eq!(o.code == 2, to == "default/first", "{}", o.all());
+        b.sync();
+        a.sync();
+    }
+}
+
+/// "Approved, build later." on one machine: the other one sees that the build waits, and its word to build comes back. Each had
+/// a line of its own that the other did not know.
+#[test]
+fn the_mark_of_a_build_that_waits_goes_along_both_ways() {
+    let n = net();
+    let (a, b) = (n.first(), n.machine("b"));
+    a.gate("plan", "design");
+    a.human("Approved, build later.");
+    a.must(&["word", "--gate", "plan", "--quote", "Approved, build later."]);
+    b.decided("One list for both.");
+    a.sync();
+    b.sync();
+    assert_eq!(b.standing().builds_waiting(), ["plan"]);
+    assert!(b.standing().build_held && b.standing().design_approved);
+    a.decided("Two lists for each.");
+    b.human("Build it now.");
+    b.must(&["word", "--build", "plan", "--quote", "Build it now."]);
+    a.sync();
+    b.sync();
+    a.sync();
+    for m in [&a, &b] {
+        assert!(m.standing().builds_waiting().is_empty() && m.standing().design_approved);
+        m.verifies();
     }
 }

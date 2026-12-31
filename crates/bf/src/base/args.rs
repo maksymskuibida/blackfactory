@@ -65,8 +65,6 @@ const VALUE_FLAGS: &[&str] = &[
     "remove",
     "text",
     "new",
-    "from-run",
-    "old-id",
     "minutes",
     "slow-after",
     "wake",
@@ -78,6 +76,7 @@ const VALUE_FLAGS: &[&str] = &[
     "saw",
     "did",
     "built",
+    "build",
 ];
 
 #[derive(Clone, Debug)]

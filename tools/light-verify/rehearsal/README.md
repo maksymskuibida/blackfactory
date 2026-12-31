@@ -1,5 +1,7 @@
 # Rehearsal of the migration of an old run
 
+The engine moves no old run any more: v0.1.5 is the last one that does, so give these tools that engine.
+
 Tools to rehearse the migration on COPIES of stopped old runs, and to check the result with code that shares
 nothing with the engine or with the migrator. All of them read; none writes outside its scratch folder
 (`$VERIFY_SCRATCH`, default `${XDG_CACHE_HOME:-$HOME/.cache}/bf-light-verify/run`).

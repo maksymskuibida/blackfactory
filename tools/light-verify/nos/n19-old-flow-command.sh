@@ -6,7 +6,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=setup.sh
 . "$HERE/setup.sh"
 # N-19: a command of the old flow answers in one plain sentence: the engine was rebuilt, the command is gone,
-# the main session of the run migrates the run. One place decides, so every old command says the same, and
+# and which version is the last that can move a run of the old flow. One place decides, so every old command says the same, and
 # nothing is written. This is not a four-part refusal: it is one sentence.
 begin n19-old-flow-command
 
@@ -40,7 +40,7 @@ for c in "${OLD_COMMANDS[@]}"; do
   bfx $c
   expect_nonzero "old command '$c' does not run"
   expect_out 'rebuilt' "'$c' says the engine was rebuilt"
-  expect_out 'migrat' "'$c' says the main session migrates the run"
+  expect_out 'last version' "'$c' names the last version that can move a run"
   lines=$(printf '%s\n' "$LAST_OUT" | grep -c . || true)
   if [ "$lines" -le 3 ]; then ok "'$c' answers in a sentence ($lines lines)"; else bad "'$c' answers with $lines lines, not one sentence"; fi
   # The sentence is the same for every command once the command's own name is masked.

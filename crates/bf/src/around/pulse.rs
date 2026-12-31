@@ -5,7 +5,7 @@ use crate::around::waiting::{self, Wait};
 use crate::around::{watch, way};
 use crate::context::caller::who::Who;
 use crate::evidence::Receipt;
-use crate::flow::decide::Standing;
+use crate::flow::decide::{Act, Standing};
 use crate::flowcmd::events as flow;
 use crate::jobs;
 use crate::reader;
@@ -462,6 +462,11 @@ fn waits_since(w: &Wait, st: &Standing, log: &[Value]) -> Option<u64> {
                 .find(|e| e["kind"] == flow::PAGE_PUBLISHED && e["name"] == page.as_str());
             at(linked.unwrap_or(&log[opened]))
         }
+        Wait::Build(g) => last(&|e| {
+            let lets_wait = |a: &Act| matches!(a, Act::BuildWaits { gate } if gate == g);
+            e["kind"] == flow::WORD_RECORDED && flow::acts_in(e).iter().any(lets_wait)
+        })
+        .and_then(|i| at(&log[i])),
         Wait::Entry(id) => last(&|e| {
             let kind = e["kind"].as_str().unwrap_or("");
             match kind {
@@ -490,6 +495,7 @@ fn waits_since(w: &Wait, st: &Standing, log: &[Value]) -> Option<u64> {
 fn key_of(w: &Wait) -> String {
     let (kind, id) = match w {
         Wait::Gate(g) | Wait::GateNoLink(g) => ("gate", g),
+        Wait::Build(g) => ("build", g),
         Wait::Change(id) | Wait::Entry(id) => ("entry", id),
         Wait::Ledger { id, .. } => ("ledger", id),
     };

@@ -12,6 +12,7 @@
 
 mod acts;
 mod asked;
+mod build;
 mod by_gate;
 mod by_line;
 mod effect;
@@ -74,6 +75,12 @@ pub struct WordIn {
     pub loosen_mode: bool,
     /// The human says they are away (`Some(true)`) or back (`Some(false)`).
     pub absent: Option<bool>,
+    /// The session reads the yes to the design as one that lets the build wait. Words that say it themselves need no option.
+    pub build_later: bool,
+    /// The design gate whose build waits and that the human says to build.
+    pub build: Option<String>,
+    /// A design gate that is approved already and whose build is to wait from now on.
+    pub hold: Option<String>,
 }
 
 impl WordIn {
@@ -87,6 +94,8 @@ impl WordIn {
             && !self.seen
             && !self.loosen_mode
             && self.absent.is_none()
+            && self.build.is_none()
+            && self.hold.is_none()
     }
 }
 
@@ -163,12 +172,20 @@ fn leave_question(w: &mut WordIn) -> bool {
 /// Record one message of the human.
 pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let mut filed = as_filed(w);
+    build::sort(cx, &mut filed)?;
     let quote = filed.quote.trim().to_string();
     let asked_too = leave_question(&mut filed);
     let w = &filed;
     whole::refuse_no_to_gate(cx, w)?;
     let mut asked = Asked::of(cx, w)?;
-    let m = match asked.message(cx, w) {
+    let approves = |a: &Act| match a {
+        Act::ApproveGate { gate, .. } => Some(gate.clone()),
+        _ => None,
+    };
+    if let Some(gate) = asked.acts.iter().find_map(approves) {
+        super::gate::refuse_half_moved(cx, &gate)?;
+    }
+    let mut m = match asked.message(cx, w) {
         Ok(m) => m,
         Err(no) => return Err(press::said_of_page(cx, w, &asked.lines)?.unwrap_or(no)),
     };
@@ -176,6 +193,11 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
     let human = &cx.project().policy.human;
     press::judge(&m, w, &asked.lines, (&all_ids, &names), human)?;
+    asked.refuse_not_the_last_word(cx, w, &m)?;
+    if let Some((gate, _)) = &w.gate {
+        m.lets_wait |= asked.newer_lets_wait(cx, gate, m.turn)?;
+    }
+    asked.acts.extend(build::waits(&asked.acts, &m));
     refuse_renamed(&asked.acts, &asked.lines, &cx.workspace_lines()?, m.turn)?;
     let read = asked.read_by_line(cx, &mut filed, &m, &all_ids, &names)?;
     let w = &filed;
@@ -212,6 +234,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let then = asked.standing(m.turn);
     let gone = gone_texts(&asked.g);
     refuse_later(acts, &then, &unsealed, &gone)?;
+    build::refuse_older(acts, &then)?;
     asked.refuse_from_elsewhere(cx, w, m.turn)?;
     later::refuse_older_yes(cx, w, &asked, &m, &all_ids, &names)?;
     let redo_asked = then.redo_asked.iter().filter(|id| w.keep.contains(id));
@@ -236,7 +259,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         caution: declined::caution(cx.project(), &m.about, acts, &|c, id| {
             is_said(&names, c, id)
         }),
-        message: m.text.clone(),
+        message: m.whole.clone(),
         question: m.question.clone(),
     };
     let outdated = w.gate.as_ref().and_then(|(name, _)| {

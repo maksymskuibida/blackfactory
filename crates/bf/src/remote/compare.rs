@@ -213,7 +213,8 @@ pub fn compare_at(p: &Project, remote: Option<&str>) -> R<Option<Behind>> {
         return Ok(Some(out));
     };
     if key && now.is_none() {
-        beside = !super::sync::attach::not_carried(&f, &own, &there)?.is_empty();
+        use super::sync::attach::{is_apart, not_carried};
+        beside = is_apart(&f, &there)? || !not_carried(&f, &own, &there)?.is_empty();
     }
     if let Some(up) = &upstream {
         out.waiting = waiting::still(&f, up, &there)?

@@ -105,7 +105,7 @@ pub fn doctor(cx: &mut Cx) -> R<Value> {
         rows.add(
             &t("sweep_core.doctor.doctor.28"),
             true,
-            strings::t("oldrun.here.said", &[("run", &run)]),
+            strings::t("cli.old_run.said", &[("run", &run)]),
             false,
         );
     } else if p.layout.has_intent() {
