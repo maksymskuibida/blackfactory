@@ -475,3 +475,25 @@ fn a_session_on_no_intent_is_tied_before_the_yes_to_a_changed_promise() {
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(!shows(&["next"]).contains("N-3 is a change"));
 }
+
+/// The three answers on a design, with and without the mark that a session writes behind the one it would pick.
+#[test]
+fn the_answer_that_lets_the_build_wait_counts_with_the_mark_of_the_pick() {
+    let question = "Do you approve the design gate plan, and when is it built?";
+    for (answer, approved, waits) in [
+        ("Approve", true, false),
+        ("Approve (Recommended)", true, false),
+        ("Approve and build later", true, true),
+        ("Approve and build later (Recommended)", true, true),
+        ("Approve, build later (recommended)", true, true),
+        ("Do not build yet, I want to read it (Recommended)", false, false),
+    ] {
+        let fx = fixture();
+        hook(&fx, &payload(&fx, &[(question, json!(answer))]));
+        let o = fx.bf(&["word", "--gate", "plan", "--quote", answer]);
+        assert_eq!(o.code == 0, approved, "{answer}: {}", o.all());
+        let v = fx.must(&["status", "--json"]).json();
+        assert_eq!(v["design_approved"], approved, "{answer}");
+        assert_eq!(!v["build_waits"].as_array().unwrap().is_empty(), waits, "{answer}");
+    }
+}

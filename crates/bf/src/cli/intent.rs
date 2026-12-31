@@ -8,6 +8,7 @@ use crate::hook::MakeCx;
 use crate::intents::{self, Registry, Said, State};
 use crate::refusal::{from_key, R};
 use crate::session::Ctx;
+use crate::standing::stage::{Derived, BUILD};
 use crate::standing::summary::{self, IntentRow};
 use crate::statecache::Cx;
 use crate::store::layout::DEFAULT_SPACE;
@@ -51,15 +52,32 @@ pub(crate) fn state_text(s: State) -> String {
 
 /// The state of a row, with what stands beside it when nothing was checked.
 fn state_of(r: &IntentRow) -> String {
-    let state = state_text(r.state);
+    let state = match is_build_held(r.state, &r.waits) {
+        true => t("cli.intent.state.build_waits", &[]),
+        false => state_text(r.state),
+    };
     match r.nothing_checked {
         true => t("cli.intents.nothing_checked", &[("state", &state)]),
         false => state,
     }
 }
 
-fn step_text(s: State) -> String {
-    t(&format!("cli.intents.step.{}", s.word()), &[])
+/// Whether the design is approved and its build waits for the human's word.
+fn is_build_held(state: State, waits: &[String]) -> bool {
+    state == State::Building && waits.iter().any(|kind| kind == BUILD)
+}
+
+/// How far an intent is, and what comes next in it.
+fn state_and_step(d: &Derived) -> (String, String) {
+    if is_build_held(d.state, &d.waits) {
+        let of = [
+            "cli.intent.state.build_waits",
+            "cli.intents.step.build_waits",
+        ];
+        return (t(of[0], &[]), t(of[1], &[]));
+    }
+    let step = t(&format!("cli.intents.step.{}", d.state.word()), &[]);
+    (state_text(d.state), step)
 }
 
 fn quote_line(said: &Said) -> String {
@@ -364,8 +382,7 @@ fn cmd_use(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
         "quote": said.quote, "message": said.text, "by_meaning": by_meaning,
     });
     out(args, &v, || {
-        let st = state_text(d.state);
-        let step = step_text(d.state);
+        let (st, step) = state_and_step(&d);
         // The one flow gives no directive: its lines hold no next step.
         let mut lines = Vec::new();
         match &left {
@@ -501,13 +518,10 @@ fn cmd_unarchive(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
             quote_line(&said),
         ];
         if tied_nothing {
+            let (state, step) = state_and_step(&d);
             lines.push(t(
                 "cli.intents.unarchived.session_now.flow",
-                &[
-                    ("name", &name),
-                    ("state", &state_text(d.state)),
-                    ("step", &step_text(d.state)),
-                ],
+                &[("name", &name), ("state", &state), ("step", &step)],
             ));
         }
         lines.join("\n")

@@ -11,8 +11,7 @@ use crate::hook::MakeCx;
 use crate::refusal::{from_key, R};
 use crate::rulefiles::quick;
 use crate::rulefiles::rule::{
-    file_of_space, in_force, one_line, propose, proposed_above, Carried, Level, New, Proposed,
-    Step, What,
+    file_of_space, in_force, one_line, propose, proposed_above, Level, New, Proposed, Step, What,
 };
 use crate::session::Named;
 use crate::store::Project;
@@ -61,27 +60,6 @@ fn space_of(args: &Args) -> R<String> {
     match in_none {
         true => Err(from_key("rules.propose.which_space", &[])),
         false => Ok(works_in.space),
-    }
-}
-
-/// The space of the call for a rule of the old run `run`. Once the run was started to a new intent, its rules go to the
-/// space of that one.
-fn space_of_move(args: &Args, p: &Project, run: &str) -> R<String> {
-    let Some(to) = crate::oldrun::moves_to(p, run) else {
-        return space_of(args);
-    };
-    let space = to.split('/').next().unwrap_or("").to_string();
-    match words(args, "space").filter(|named| *named != space) {
-        Some(named) => {
-            let places = [
-                ("run", run),
-                ("to", &to),
-                ("space", &space),
-                ("named", &named),
-            ];
-            Err(from_key("rules.propose.carried_space", &places))
-        }
-        None => Ok(space),
     }
 }
 
@@ -135,17 +113,9 @@ fn propose_one(args: &Args, make_cx: &MakeCx) -> R<()> {
     let p = project_of(args, make_cx)?;
     // Who asks is taken first: a pass that a refused command leaves behind would name its caller to the next one.
     let asker = Asker::of(&p, args);
-    let from_run = words(args, "from-run");
     let level = match words(args, "level").as_deref() {
         None => return Err(from_key("rules.propose.no_level", &[])),
-        // Every rule of an earlier engine held for one space, and a move makes none of them wider.
-        Some("factory") if from_run.is_some() => {
-            return Err(from_key("rules.propose.carried_level", &[]))
-        }
         Some("factory") => Level::Factory,
-        Some("space") if from_run.is_some() => {
-            Level::Space(space_of_move(args, &p, from_run.as_deref().unwrap_or(""))?)
-        }
         Some("space") => Level::Space(space_of(args)?),
         Some("intent") => return set_one(args, make_cx, &asker),
         Some(word) => return Err(from_key("rules.propose.unknown_level", &[("given", word)])),
@@ -155,29 +125,12 @@ fn propose_one(args: &Args, make_cx: &MakeCx) -> R<()> {
     }
     let why = words(args, "why").ok_or_else(|| from_key("rules.propose.no_why", &[]))?;
     let what = what_of(args, &p)?;
-    let carried = match (from_run, words(args, "old-id")) {
-        (None, None) => None,
-        (Some(run), Some(rule)) => Some(Carried { run, rule }),
-        _ => return Err(from_key("rules.propose.half_carried", &[])),
-    };
-    let found = match (&carried, &what) {
-        (Some(from), What::One(step)) => match (&step.rule, &step.replaces) {
-            (Some(rule), None) => super::oldrun::found(&make_cx(&p), from, rule)?,
-            _ => return Err(from_key("rules.propose.carried_step", &[])),
-        },
-        // A whole text holds more than the one rule, and nothing says there which one was carried over.
-        (Some(_), What::Whole(_)) => return Err(from_key("rules.propose.carried_step", &[])),
-        _ => None,
-    };
     let new = New {
         spaces: make_cx(&p).registry()?.spaces.keys().cloned().collect(),
-        found: found.as_ref().map(|(found, _)| *found),
-        layer: found.map(|(_, layer)| layer),
         level,
         file: words(args, "file"),
         what,
         why,
-        carried,
     };
     let session = context_of(args).ok().and_then(|c| c.session_id);
     let done = propose(&p, session.as_deref().unwrap_or(""), &new)?;
@@ -219,7 +172,7 @@ fn set_one(args: &Args, make_cx: &MakeCx, asker: &Asker) -> R<()> {
         return Err(from_key("rules.propose.not_a_lead", &[]));
     }
     let given = |flag: &&str| args.flag(flag).is_some() || args.has(flag);
-    let others = ["file", "new", "change", "remove", "from-run", "old-id"];
+    let others = ["file", "new", "change", "remove"];
     if others.iter().any(given) {
         return Err(from_key("rules.propose.intent_form", &[]));
     }

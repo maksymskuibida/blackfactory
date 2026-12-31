@@ -1,0 +1,4 @@
+id = "R-1"
+kind = "requirement"
+text = "It is rounded half up. A result under 0.001 is written in full."
+title = "A result has three decimals"

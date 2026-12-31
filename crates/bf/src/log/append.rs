@@ -309,8 +309,7 @@ fn may_write(p: &Project, place: Place, items: &[Item]) -> R<()> {
         return Err(quiet_refused(&bad.kind));
     }
     let log_path = place.log_path(p);
-    // The engine writes nothing to a run of the old flow, whatever command asks: its log is history, and
-    // `bf oldrun` takes it over.
+    // The engine writes nothing to a run of the old flow, whatever command asks: its log is history.
     if place == Place::Intent {
         use crate::store::shape::{of_log, Shape};
         match of_log(&log_path) {

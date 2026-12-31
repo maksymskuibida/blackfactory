@@ -319,61 +319,66 @@ fn a_first_push_says_that_it_publishes() {
     assert!(no.stderr.contains("git could not reach origin") && printed(&no.stderr, "git -C").is_empty(), "{}", no.all());
 }
 
-/// The configuration of a cloud machine with the key names another branch than the sealed line, so its state folder is not
-/// made. The way back leads to a state branch with a private commit, and the end of a turn syncs.
-#[test]
-fn the_way_back_to_the_sealed_branch_publishes_no_private_commit() {
+in_parts! {
+    /// The configuration of a cloud machine with the key names another branch than the sealed line, so its state folder is not
+    /// made. The way back leads to a state branch with a private commit, and the end of a turn syncs.
+    the_way_back_to_the_sealed_branch_publishes_no_private_commit [a b c d e f g h] => check_the_way_back_to_the_sealed_branch;
+}
+
+fn check_the_way_back_to_the_sealed_branch(part: Part) {
+    let mut rows = Vec::new();
     for on_main in [false, true] {
         for lines in [false, true] {
-            for unnamed in [false, true] {
-                let what = format!("on main {on_main}, lines {lines}, unnamed {unnamed}");
-                let n = net();
-                let other = n.clone("other", true, &[]);
-                assert_eq!(other.run(LINE, "").code, 0);
-                assert_eq!(other.run(&["sync"], "").code, 0);
-                let c = n.clone("c", true, &[]);
-                // Lines that were written and committed here, beside a private commit.
-                if lines {
-                    let more: Vec<&str> = LINE.iter().map(|w| if *w == "/tmp/x" { "/tmp/y" } else { w }).collect();
-                    assert_eq!(c.run(&more, "").code, 0);
-                    c.git(&["add", "factory"]);
-                    c.git(&["commit", "-q", "-m", "Lines"]);
-                }
-                c.commit("private.txt", "mine\n", "Private work");
-                if !on_main {
-                    c.git(&["switch", "-q", "-c", "other", "origin/main"]);
-                }
-                let config = c.root.join("factory/config.toml");
-                let text = fs::read_to_string(&config).unwrap();
-                let name = if unnamed { "" } else { "state_branch = \"other\"" };
-                fs::write(&config, text.replace("state_branch = \"main\"", name)).unwrap();
-                if !on_main {
-                    c.git(&["commit", "-q", "-am", "Another name"]);
-                }
-                // A new machine: nothing but the clone is left of it.
-                fs::remove_dir_all(format!("{}-state", c.root.display())).ok();
-                n.first_writes("three.md");
-                c.git(&["fetch", "-q"]);
-                let tip = n.tip();
-                let no = c.run(&["hooks", "add", "stop", "--reminder", "x"], "");
-                assert_eq!(no.code, 2, "{what}: {}", no.all());
-                assert!(no.stderr.contains("newest sealed line about it says main"), "{what}: {}", no.all());
-                assert!(no.stderr.contains("Private work"), "{what}: {}", no.all());
-                assert!(!no.stderr.contains("`git switch "), "{what}: {}", no.all());
-                let command = &printed(&no.stderr, "git -C")[0];
-                runs(&c, command);
-                write_the_name(&c);
-                let o = c.run(&["hooks", "add", "stop", "--reminder", "x"], "");
-                assert_eq!(o.code, 0, "{what}: {}: {}", no.all(), o.all());
-                c.stop();
-                goes_through(&c, &no, &what);
-                only_the_factorys_went(&n.bare(), &tip, &what);
-                assert_ne!(n.tip(), tip, "{what}: the lines went");
-                if lines {
-                    let there = git(&n.bare(), &["grep", "-c", "/tmp/y", "main"]);
-                    assert!(there.contains("events.jsonl"), "{what}: {}", no.all());
-                }
-            }
+            rows.extend([false, true].map(|unnamed| (on_main, lines, unnamed)));
+        }
+    }
+    for (on_main, lines, unnamed) in part.cells(rows) {
+        let what = format!("on main {on_main}, lines {lines}, unnamed {unnamed}");
+        let n = net();
+        let other = n.clone("other", true, &[]);
+        assert_eq!(other.run(LINE, "").code, 0);
+        assert_eq!(other.run(&["sync"], "").code, 0);
+        let c = n.clone("c", true, &[]);
+        // Lines that were written and committed here, beside a private commit.
+        if lines {
+            let more: Vec<&str> = LINE.iter().map(|w| if *w == "/tmp/x" { "/tmp/y" } else { w }).collect();
+            assert_eq!(c.run(&more, "").code, 0);
+            c.git(&["add", "factory"]);
+            c.git(&["commit", "-q", "-m", "Lines"]);
+        }
+        c.commit("private.txt", "mine\n", "Private work");
+        if !on_main {
+            c.git(&["switch", "-q", "-c", "other", "origin/main"]);
+        }
+        let config = c.root.join("factory/config.toml");
+        let text = fs::read_to_string(&config).unwrap();
+        let name = if unnamed { "" } else { "state_branch = \"other\"" };
+        fs::write(&config, text.replace("state_branch = \"main\"", name)).unwrap();
+        if !on_main {
+            c.git(&["commit", "-q", "-am", "Another name"]);
+        }
+        // A new machine: nothing but the clone is left of it.
+        fs::remove_dir_all(format!("{}-state", c.root.display())).ok();
+        n.first_writes("three.md");
+        c.git(&["fetch", "-q"]);
+        let tip = n.tip();
+        let no = c.run(&["hooks", "add", "stop", "--reminder", "x"], "");
+        assert_eq!(no.code, 2, "{what}: {}", no.all());
+        assert!(no.stderr.contains("newest sealed line about it says main"), "{what}: {}", no.all());
+        assert!(no.stderr.contains("Private work"), "{what}: {}", no.all());
+        assert!(!no.stderr.contains("`git switch "), "{what}: {}", no.all());
+        let command = &printed(&no.stderr, "git -C")[0];
+        runs(&c, command);
+        write_the_name(&c);
+        let o = c.run(&["hooks", "add", "stop", "--reminder", "x"], "");
+        assert_eq!(o.code, 0, "{what}: {}: {}", no.all(), o.all());
+        c.stop();
+        goes_through(&c, &no, &what);
+        only_the_factorys_went(&n.bare(), &tip, &what);
+        assert_ne!(n.tip(), tip, "{what}: the lines went");
+        if lines {
+            let there = git(&n.bare(), &["grep", "-c", "/tmp/y", "main"]);
+            assert!(there.contains("events.jsonl"), "{what}: {}", no.all());
         }
     }
 }

@@ -157,36 +157,9 @@ for old in old_project old_project_fix old_project_flight; do
   cp -R "$LV_REPO/crates/bf/tests/fixtures/$old" "$WORK/$old"
   chmod -R u+w "$WORK/$old"
   git -C "$PROJECT" init -q -b main
-  RUN=default/first
-  # The stored runs approved nothing yet, so one of them gets an approval, an answer and a finding.
-  if [ "$old" = old_project ]; then
-    cat >"$PROJECT/factory/log/events.jsonl" <<'LOG'
-{"kind": "project.init", "seq": 1}
-{"kind": "gate.open", "seq": 2, "gate": "idea-r1", "gate_kind": "idea", "round": 1, "snapshot": {"R-1": {"h": "h-1", "rec": {"id": "R-1", "kind": "requirement", "title": "One thing"}}, "R-2": {"h": "h-2", "rec": {"id": "R-2", "kind": "requirement", "title": "Another thing"}}, "U-1": {"h": "h-3", "rec": {"id": "U-1", "kind": "unit", "title": "A piece of work"}}}}
-{"kind": "gate.approve", "seq": 3, "gate": "idea-r1", "quote": "approve", "turn": 1}
-{"kind": "question.answered", "seq": 4, "question": "Q-1", "answer": "yes", "turn": 1}
-LOG
-  fi
   human_in_plain "I want the new flow for this."
   plain intent new next --quote "I want the new flow for this."
   plain status
-  plain oldrun list
-  plain oldrun facts "$RUN"
-  plain oldrun facts "$RUN" --json
-  plain oldrun facts "$RUN" R-1
-  plain oldrun start "$RUN" --to next
-  mkdir -p "$WORK/$old/records"
-  printf '# Design\n\n## Promises\n\n- A-1 | promise | One thing.\n  from: R-1\n- A-2 | promise | Another thing.\n  from: new\n\n## Not carried\n\n- R-2 | note | It is not wanted.\n' >"$WORK/$old/records/design.md"
-  plain oldrun check "$RUN" --records "$WORK/$old/records"
-  plain oldrun check "$RUN" --records "$WORK/$old/records" --json
-  plain oldrun readback "$RUN" --records "$WORK/$old/records"
-  plain oldrun readback "$RUN" --records "$WORK/$old/records" --part 1/2
-  plain oldrun ask "$RUN" --records "$WORK/$old/records"
-  plain oldrun read "$RUN" --records "$WORK/$old/records" --token no-token --file "$WORK/$old/records/design.md"
-  plain oldrun clear "$RUN"
-  plain oldrun done "$RUN"
-  plain oldrun aside "$RUN" --why "It is finished."
-  plain oldrun list
 done
 PROJECT=$ONE STATE=$WORK/state
 summary

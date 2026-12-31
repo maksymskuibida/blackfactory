@@ -53,6 +53,7 @@ pub(super) fn standing(facts: Facts, input: &Input) -> Standing {
             moved: g.moved,
             turned_down: g.turned_down.last().map(|no| no.1).filter(|_| !g.approved),
             answered_later: facts.gates.is_answered_later(name, g),
+            build_waits: g.build_waits.is_some(),
         })
         .collect();
     let final_gate = facts.gates.last_final.clone();
@@ -64,11 +65,13 @@ pub(super) fn standing(facts: Facts, input: &Input) -> Standing {
     let ended = facts.absence.ended;
     Standing {
         design_approved: facts.gates.design_approved,
+        build_held: facts.gates.is_build_held(),
         final_approved,
         final_gate,
         absent: facts.absence.absent,
         mode: facts.judge.mode,
         loosen_allowed: facts.judge.loosen_allowed,
+        half_moved: Vec::new(),
         gates,
         needs_verdict: differences.needs_verdict,
         open_changes: differences.open,

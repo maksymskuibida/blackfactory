@@ -1,5 +1,6 @@
 # The words of a machine that does not hold the project's key.
 "reader.banner" = "This machine does not hold the project's key, so it is a reader: what the log says is not checked here. The variable BF_PROJECT_KEY is not set either."
+"reader.start" = "This machine does not hold the project's key, so what the human types or picks here is not recorded and approves nothing. Tell them that once, before they decide anything here: a decision counts in a session on the machine with the key. `bf doctor` says what it finds of the key."
 "reader.marked" = "{line} (not checked here)"
 "reader.unchecked" = "not checked here"
 "reader.sealed.refused" = "run `bf {act}` on this machine"
@@ -24,7 +25,6 @@
 "reader.verify.do_this.1" = "Read it with `bf log`: that works here."
 "reader.verify.do_this.2" = "To check it, run `bf log --verify` on the machine that holds the key."
 "reader.verify.worked_when" = "`bf log --verify` prints `chain ok` there."
-"reader.oldrun.unknown" = "This project holds runs of the old flow. How far each is moved is not known here."
 "reader.unsealed.line" = "{what} (said by {who}, not sealed)"
 "reader.unsealed.skipped" = "{n} lines without a seal have another format version and are not shown."
 "reader.unsealed.damaged" = "Damaged files of lines without a seal: {files}. What cannot be read in them is not shown."

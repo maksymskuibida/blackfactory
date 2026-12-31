@@ -1,0 +1,74 @@
+{
+  "approve": [],
+  "fact_labels": {
+    "before": "Text before",
+    "cost": "Cost of a redo",
+    "id": "Id",
+    "now": "Text now",
+    "now-part": "Now, detail",
+    "waits": "Waits for",
+    "was": "Approved text",
+    "was-part": "Approved, detail",
+    "who": "Who",
+    "why": "Why"
+  },
+  "gate": "Do you approve what this page lists as promises?",
+  "glossary": {
+    "contract": "glossary/1",
+    "ids": {
+      "N-1": {
+        "kind": "promise",
+        "label": "Promise",
+        "title": "The page shows the hours of today first."
+      },
+      "plan": {
+        "kind": "gate",
+        "label": "Gate",
+        "title": "The design gate, before the full build."
+      }
+    }
+  },
+  "intro": "This is the design gate plan, round 1. What you approve is kept exactly as it stands here.",
+  "name": "gate-plan-opening-hours-55dbf2b3",
+  "press": {
+    "approve": "I approve the design gate plan of opening-hours, round 1, content 256f8b58.",
+    "content": "256f8b58",
+    "gate": "design gate plan of opening-hours, round 1",
+    "note": "Note:",
+    "promises": 1,
+    "reject": "I reject the design gate plan of opening-hours, round 1, content 256f8b58."
+  },
+  "sections": [
+    {
+      "groups": [],
+      "name": "Open list",
+      "note": "Nothing waits for your word."
+    },
+    {
+      "groups": [],
+      "name": "Checks",
+      "note": "No check is registered."
+    },
+    {
+      "groups": [
+        {
+          "id": "",
+          "items": [
+            {
+              "approve": true,
+              "id": "N-1",
+              "kind": "promise",
+              "text": "The page shows the hours of today first."
+            }
+          ],
+          "name": "",
+          "note": ""
+        }
+      ],
+      "name": "Requirements",
+      "note": ""
+    }
+  ],
+  "title": "Gate plan",
+  "version": 1
+}

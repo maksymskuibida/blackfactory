@@ -8,6 +8,9 @@ pub use crate::state::summary::State;
 use crate::statecache::Cx;
 use crate::store::Project;
 
+/// The kind of wait of an approved design whose build waits for the human's word.
+pub const BUILD: &str = "build";
+
 /// What an intent's own log says about it.
 #[derive(Clone, Debug)]
 pub struct Derived {
@@ -47,6 +50,9 @@ fn derive_at_cx(cx: &mut Cx) -> R<Derived> {
     let mut waits = Vec::new();
     if on_human.iter().any(|w| matches!(w, Wait::Gate(_))) {
         waits.push("gate".to_string());
+    }
+    if now.build_held {
+        waits.push(BUILD.to_string());
     }
     if on_human.iter().any(|w| match w {
         Wait::Change(_) => !unread,

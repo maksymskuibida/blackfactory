@@ -16,6 +16,11 @@ use std::process::{Command, Stdio};
 const RULES: &str = ".claude/rules/factory.md";
 const OLD_RULES: &str = include_str!("fixtures/rules_factory_0.1.3.md");
 const OLD_ROLE: &str = include_str!("fixtures/agents_implementer_0.1.1.md");
+/// The two files that only the move of old runs used, as 0.1.5 shipped them.
+const OF_THE_MOVE: [(&str, &str); 2] = [
+    (".claude/agents/migrator.md", include_str!("fixtures/agents_migrator_0.1.5.md")),
+    (".claude/skills/factory/rewritten-lines.md", include_str!("fixtures/skills_rewritten_lines_0.1.5.md")),
+];
 
 fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -567,6 +572,52 @@ fn a_file_is_taken_out_only_when_the_engine_knows_its_text_as_released() {
     put_file(&fx.root, OLD_PATH, OLD_SKILL);
     let (code, said) = installs(&fx, &repo("harness/claude"), &[]);
     assert!(code == 0 && !fx.root.join(OLD_PATH).exists(), "{said}");
+}
+
+/// The settings that a release shipped.
+fn settings_of(version: &str) -> Value {
+    let all: Value = serde_json::from_str(&shipped("released-settings.json")).unwrap();
+    let all = all.as_array().unwrap();
+    let of = all.iter().find(|one| one["versions"].as_array().unwrap().contains(&json!(version)));
+    of.unwrap()["settings"].clone()
+}
+
+/// An install of 0.1.5 loses what only the move of old runs used, without a question, also where the human gave the agent
+/// another model. A file that somebody changed by hand waits for the answer. The installer takes no entry out of the settings, so
+/// the allow rules of the command stay, and they allow nothing but its one sentence.
+#[test]
+fn an_update_takes_out_what_only_the_move_of_old_runs_used() {
+    let fx = installed();
+    let file = fx.root.join(".claude/settings.json");
+    let read = || -> Value { serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap() };
+    let of_the_move = |v: &Value| v.to_string().matches("bf oldrun").count();
+    assert_eq!(of_the_move(&read()), 0);
+    let gone = |rel: &str| !fx.root.join(rel).exists() && !fx.root.join(format!("{rel}.bak")).exists();
+    for model in ["opus", "haiku"] {
+        for (rel, text) in OF_THE_MOVE {
+            put_file(&fx.root, rel, &text.replacen("\nmodel: opus\n", &format!("\nmodel: {model}\n"), 1));
+        }
+        fs::write(&file, settings_of("0.1.5").to_string()).unwrap();
+        let rules = of_the_move(&read());
+        assert!(rules > 0);
+        let v = check(&fx);
+        assert_eq!(v["retired_present"], json!(["agents/migrator.md", "skills/factory/rewritten-lines.md"]), "{v}");
+        assert_eq!(v["changed_by_hand"], json!([]), "{v}");
+        let said = update(&fx, &[]);
+        assert!(!said.contains("ask once"), "{said}");
+        for (rel, _) in OF_THE_MOVE {
+            assert!(gone(rel), "{model} {rel}: {said}");
+        }
+        assert_eq!(of_the_move(&read()), rules, "{model}: {said}");
+        assert_eq!(check(&fx)["current"], true, "{said}");
+    }
+    let (rel, text) = OF_THE_MOVE[0];
+    let own = format!("{text}\nAsk me before each step.\n");
+    put_file(&fx.root, rel, &own);
+    common::list_as_written(&fx.root.join(".claude"), &["agents/migrator.md".into()]);
+    let said = update(&fx, &[]);
+    assert!(said.contains("ask once") && said.contains(rel), "{said}");
+    assert_eq!(fs::read_to_string(fx.root.join(rel)).unwrap(), own);
 }
 
 /// A verification under way stops an update in every kind of folder.

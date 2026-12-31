@@ -45,7 +45,7 @@ A refusal says what is wrong, why it matters and how to fix it. Nothing is writt
   - a place for answers with no question, with more than one, or with one of another kind, a second place for one question, and answers with no Done
   - a question that names a gate, or an option that says what the buttons of a gate say
   - the two buttons at more than one place, without the data file, for a final gate, and beside anything that runs in the page itself
-  - beside the two buttons: a place for an answer, an open question of the data file, and a contradiction in a record that nobody decided. An answered one is shown with its answer, and one of a moved run with the proposal that a yes takes
+  - beside the two buttons: a place for an answer, an open question of the data file, and a contradiction in a record that nobody decided. An answered one is shown with its answer, and one that an engine up to v0.1.5 put before the open list with the proposal that a yes takes
   - data-unread-only with another word than "off"
   - a report with no place, a place with no report, and a report that holds the answer to a gate
 An example to try, data-kit="example" data-file="try.html" title="...", is a page of its own from a file beside the article. The kit shows it in a frame with
@@ -69,7 +69,7 @@ from urllib.parse import unquote
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build import ASK_FIRST, GATE, ID, OPEN_LIST, SENTENCE, SKELETON, TEMPLATE, Refusal, gate_named, glossary_of, json_file, name_of, one_line, open_ones, press_of, refuse, shape, stands_of, whole_letters  # noqa: E402
+from build import ASK_FIRST, GATE, ID, LATER, OPEN_LIST, SENTENCE, SKELETON, TEMPLATE, Refusal, gate_named, glossary_of, json_file, name_of, one_line, open_ones, press_of, refuse, shape, stands_of, whole_letters  # noqa: E402
 from ids import VOID, before_end, listed, look, used, with_block  # noqa: E402
 
 # What an open tag of these ends, as a browser does it when the closing tag is left out, and the tags it cannot reach out of.
@@ -118,7 +118,7 @@ ASKED = re.compile(r'(?:save|sent|why|copied)|(?:saved|saving|options|advised|ot
 SENDS = re.compile(r'send[A-Z]')
 # The words of template/strings.json that the two buttons use. They are nobody's to change, because a button has to say what it sends.
 PRESSES = re.compile(r'press[A-Z_]')
-# What stands for the page in the two sentences while its hash is taken. The engine takes the hash in the same way.
+# What stands for the page in the sentences while its hash is taken. The engine takes the hash in the same way.
 NO_PAGE = '0' * 8
 # Every place where a browser could see a tag begin, whatever stands around it, and the attributes behind it.
 OPENS = re.compile(r'<([a-zA-Z][^\t\n\f\r />]*)')
@@ -141,7 +141,7 @@ ANSWER = re.compile(r'\bI\s+(?:approve|reject)\s+the\s+\S+\s+gate\b', re.I)
 # The words of the gate's own buttons, alone or about the gate: "Approve", "Reject the plan of shop". "Approve leave" is something of the project.
 OF_GATE = r'(?:(?:design|look|final)\s+gate|gate|plan|round\s+[0-9]+)\b'
 FILL = r'(?:(?:the|this|that|my|your|our|whole|of|for|to)\s+)*'
-ANSWER_BUTTON = re.compile(r'\W*(?:(?:approve|reject)(?:\s+(?:the|this|that|it|all|my|design|look|final|gate|plan|page|promises|everything|and|send))*|send\s+(?:the|my)\s+(?:approval|rejection))\W*', re.I)
+ANSWER_BUTTON = re.compile(r'\W*(?:(?:approve|reject)(?:[\s,]+(?:the|this|that|it|all|my|design|look|final|gate|plan|page|promises|everything|and|send|build|later))*|send\s+(?:the|my)\s+(?:approval|rejection))\W*', re.I)
 ABOUT_GATE = re.compile(r'\W*(?:(?:yes|i)\b\W*)?(?:approve|reject|send\s+(?:the|my)\s+(?:approval|rejection))\s+' + FILL + OF_GATE, re.I)
 
 
@@ -719,9 +719,9 @@ def report_of(name, tree, press, draft):
 
 
 def named_after_itself(page, press):
-    """The page with its own name in the two sentences of the buttons, and that name: the start of the hash of the page with NO_PAGE in its place."""
+    """The page with its own name in the sentences of the buttons, and that name: the start of the hash of the page with NO_PAGE in its place."""
     page_id = sha(page.encode('utf-8'))[:8]
-    for k in ('approve', 'reject'):
+    for k in buttons_of(press):
         blank, own = (sentence_on(press, k, x) for x in (NO_PAGE, page_id))
         if page.count(blank) != 1:
             refuse('The sentence of a button does not stand once on the page.', 'The engine could not tell which page was pressed.', 'Take from the article what looks like it, and build again.')
@@ -729,8 +729,13 @@ def named_after_itself(page, press):
     return page, page_id
 
 
+def buttons_of(press):
+    return ('approve', 'reject', *(['approve_later'] if 'approve_later' in press else []))
+
+
 def sentence_on(press, what, page_id):
-    return SENTENCE.format(what=what, gate=f'{press["gate"]}, page {page_id}', content=press['content'])
+    form = LATER if what == 'approve_later' else SENTENCE
+    return form.format(what=what, gate=f'{press["gate"]}, page {page_id}', content=press['content'])
 
 
 def links_lead(tree, points):
@@ -966,7 +971,7 @@ def build(argv):
         kit['examples'] = {name: head + example for name, example in examples.items()}
     if buttons and not got.draft:
         said = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
-        kit['press'] = {'gate': press['gate'], 'promises': press['promises'], 'note': press['note'], **{k: sentence_on(press, k, NO_PAGE) for k in ('approve', 'reject')},
+        kit['press'] = {'gate': press['gate'], 'promises': press['promises'], 'note': press['note'], 'starts': press['starts'], **({'starts_later': press['starts_later']} if 'starts_later' in press else {}), **{k: sentence_on(press, k, NO_PAGE) for k in buttons_of(press)},
                         'words': {**{k: v for k, v in said.items() if PRESSES.match(k)}, 'sendTyped': question_words()['sendTyped']}}
     if report:
         kit['report'] = report

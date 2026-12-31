@@ -9,6 +9,7 @@ use crate::log::kinds::flow::{CLEANUP_ADDED, CLEANUP_REMOVED};
 pub use crate::state::who::Who;
 use crate::statecache::Cx;
 use crate::words::host::text_of_another_session;
+use crate::words::thread::FROM_THREAD;
 use serde_json::Value;
 
 /// The caller the guard named for a command.
@@ -24,7 +25,8 @@ pub fn of_caller(c: &Caller) -> Who {
 /// session sent it. The prompt hook leaves such a line in the log of the intent the session is tied to, or in the
 /// workspace log, also for a message it does not take as the human's.
 fn sent_by_another(line: &Value, session: &str) -> Option<bool> {
-    if line["session"].as_str() != Some(session) {
+    // A press on a page says who pressed it, and not who started the session that read it.
+    if line["session"].as_str() != Some(session) || line[FROM_THREAD].is_object() {
         return None;
     }
     let text = line["text"].as_str().unwrap_or("");
@@ -209,6 +211,17 @@ mod tests {
 
     fn started_by_another(lines: &[Value], session: &str, marked: &dyn Fn(&Value) -> bool) -> bool {
         first_sender(lines, session, marked) == First::Session
+    }
+
+    #[test]
+    fn a_press_that_a_worker_read_does_not_make_it_the_session_of_a_human() {
+        let of = |from: Value| serde_json::json!({"kind": "human.turn", "at": "1", "session": "w", "text": "x", FROM_THREAD: from});
+        let press = of(serde_json::json!({"comment": "c-1"}));
+        assert_eq!(first_sender(&[press], "w", &|_| false), First::Unknown);
+        assert_eq!(
+            first_sender(&[of(Value::Null)], "w", &|_| false),
+            First::Human
+        );
     }
 
     #[test]

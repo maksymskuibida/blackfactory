@@ -141,7 +141,7 @@ fn counts_value(of: &BTreeMap<Kind, usize>) -> Value {
 }
 
 fn value_of(r: &Report, also_pushed: &[String]) -> Value {
-    json!({
+    let mut v = json!({
         "remote": r.remote,
         "branch": r.branch,
         "commit": r.commit,
@@ -149,6 +149,7 @@ fn value_of(r: &Report, also_pushed: &[String]) -> Value {
         "why_state_branch": r.why,
         "kept_on": r.kept_on,
         "moved_from": r.moved_from,
+        "left_behind": r.left_behind,
         "told_branches": r.told,
         "untold_branches": r.untold.iter().map(|(b, why)| json!({"branch": b, "why": why})).collect::<Vec<_>>(),
         "went": counts_value(&r.went),
@@ -190,7 +191,10 @@ fn value_of(r: &Report, also_pushed: &[String]) -> Value {
         "stays": r.stays,
         "waits": r.waits.as_ref().map(|w| json!({"branch": w.branch, "why": w.why,
             "replaced": w.replaced, "was": w.was})),
-    })
+    });
+    v["in_between"] = json!(r.in_between.as_ref().map(|(_, files)| files));
+    v["on_the_code"] = json!(r.on_the_code);
+    v
 }
 
 fn text_of(r: &Report) -> String {

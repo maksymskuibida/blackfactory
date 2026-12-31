@@ -29,7 +29,7 @@ total_fail=0
 total_nb=0
 broken=0
 summary_lines=""
-JOURNEYS="j1-new-intent j2-away j3-change-of-mind j4-edit-a-promise j5-verification-fails j6-small-ask tool-hooks human-word ordinary-commands old-run other-machine"
+JOURNEYS="j1-new-intent j2-away j3-change-of-mind j4-edit-a-promise j5-verification-fails j6-small-ask tool-hooks human-word ordinary-commands other-machine"
 # Each journey has its own project and its own state folder, so they run side by side.
 RUN=$(mktemp -d "$VERIFY_SCRATCH/console.XXXXXX")
 for j in $JOURNEYS; do

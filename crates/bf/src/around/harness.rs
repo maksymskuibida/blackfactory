@@ -207,7 +207,9 @@ pub fn check(shipped: &Shipped, claude_dir: &Path) -> Report {
         if behind_a_link(claude_dir, rel) {
             continue;
         }
-        let is_shipped = hashes.contains(&crate::util::sha256_hex(&have));
+        // An agent file is still the factory's when the human set nothing in it but the model or the effort.
+        let is_shipped = hashes.contains(&crate::util::sha256_hex(&have))
+            || an_earlier_release_had(rel, &known_by(rel, &have));
         if is_shipped || listed.iter().any(|e| e["path"] == rel.as_str()) {
             r.retired_present.push(rel.clone());
             if !is_shipped {

@@ -167,6 +167,15 @@ impl Machine<'_> {
     fn on(&self) -> String {
         self.git(&["branch", "--show-current"]).trim().to_string()
     }
+    /// The folder beside the code that a "no" leads to, made with the command that it prints. The code stays checked out here.
+    fn beside_the_code(&self, said: &str) -> Machine<'_> {
+        assert!(!said.contains(" switch "), "{said}");
+        let was = (self.on(), rev(&self.root, "HEAD"));
+        run_printed(&self.root, &printed(said, "git clone")[0]);
+        assert_eq!((self.on(), rev(&self.root, "HEAD")), was);
+        let root = PathBuf::from(format!("{}-records", self.root.display()));
+        Machine { net: self.net, root, state: self.state.clone(), key: self.key.clone() }
+    }
     /// On no branch, with no branch of the clone left, as a cloud session begins.
     fn detach(&self, at: &str) {
         self.git(&["checkout", "-q", "--detach", at]);
@@ -1131,7 +1140,7 @@ fn of_two_logs_the_one_that_holds_the_other_is_taken() {
     let m = n.clone("work", true, &["--branch", "main"]);
     m.git(&["switch", "-q", "-c", "work"]);
     let said = m.no(&["sync"]);
-    run_printed(&m.root, &printed(&said, "git -C")[0]);
+    let m = m.beside_the_code(&said);
     m.ok(&["sync"]);
     assert_eq!(m.on(), "factory-state");
 }
@@ -1155,7 +1164,7 @@ fn parted() -> Net {
 fn parted_logs_are_a_pick_in_plain_words() {
     for branch in ["main", "factory-state"] {
         let n = parted();
-        let m = n.clone("new", true, &[]);
+        let mut m = n.clone("new", true, &[]);
         m.detach("HEAD");
         let refs = n.all_refs();
         let said = m.no(&["sync"]);
@@ -1169,9 +1178,9 @@ fn parted_logs_are_a_pick_in_plain_words() {
         let command = commands.iter().find(|c| c.ends_with(&format!(" {branch}"))).unwrap();
         let words: Vec<&str> = command.split(' ').skip(1).collect();
         let mut o = m.run(&words, "");
-        // The clone may have to leave the commit it stands on first, as the "no" prints.
+        // The clone may have to go on elsewhere first, as the "no" prints.
         if o.code == 2 {
-            run_printed(&m.root, &printed(&o.stderr, "git -C")[0]);
+            m = leads(&m, &o.stderr);
             o = m.run(&words, "");
         }
         assert_eq!(o.code, 0, "{}", o.all());
@@ -1314,10 +1323,10 @@ fn a_name_that_cannot_be_is_a_no() {
     for name in ["a..b", "-x", "a b"] {
         m.no(&["sync", &format!("--state-branch={name}")]);
     }
-    // A branch with the engine's own name that holds nothing of this factory.
+    // A branch with the engine's own name that holds files of somebody is asked about, and the question says that.
     m.git(&["push", "-q", "origin", "main~2:refs/heads/factory-state"]);
     let said = m.no(&["sync", "--state-branch", "factory-state"]);
-    assert!(said.contains("somebody's own"), "{said}");
+    assert!(said.contains("yes or no") && said.contains("holds files that are not the factory's"), "{said}");
     // The branch of another factory.
     let other = n.clone("foreign", false, &[]);
     other.git(&["switch", "-q", "-c", "foreign"]);
@@ -1427,7 +1436,7 @@ fn a_move_leads_the_other_machines_along() {
     assert_eq!(rev(&n.bare(), "main"), told);
     let c = n.clone("three", true, &[]);
     let said = c.no(&["sync"]);
-    run_printed(&c.root, &printed(&said, "git -C")[0]);
+    let c = c.beside_the_code(&said);
     c.ok(&["sync"]);
     c.writes("/tmp/of-a-new-clone");
     c.ok(&["sync"]);
@@ -1704,6 +1713,16 @@ fn a_new_machine_on_a_picked_branch_publishes_no_code_either() {
     }
 }
 
+/// Follow the command of a "no": where the next sync runs.
+fn leads<'a>(m: &Machine<'a>, said: &str) -> Machine<'a> {
+    let mut root = m.root.clone();
+    match printed(said, "git clone").is_empty() {
+        true => run_printed(&m.root, &printed(said, "git -C")[0]),
+        false => root = m.beside_the_code(said).root,
+    }
+    Machine { net: m.net, root, state: m.state.clone(), key: m.key.clone() }
+}
+
 /// The state moves to a branch and back. A second machine follows each printed command, and no line is lost.
 #[test]
 fn a_move_there_and_back_takes_the_other_machine_along() {
@@ -1711,7 +1730,7 @@ fn a_move_there_and_back_takes_the_other_machine_along() {
         let n = by_hand();
         let a = n.first();
         a.ok(&["sync"]);
-        let b = n.clone("two", key, &[]);
+        let mut b = n.clone("two", key, &[]);
         b.ok(&["sync"]);
         for (at, (from, to)) in [("main", "records"), ("records", "main"), ("main", "records")].iter().enumerate() {
             a.writes(&format!("/tmp/of-a-{at}"));
@@ -1737,10 +1756,10 @@ fn a_move_there_and_back_takes_the_other_machine_along() {
                         let o = b.run(&words, "");
                         said.push(o.all());
                         if o.code == 2 {
-                            run_printed(&b.root, &printed(&o.stderr, "git -C")[0]);
+                            b = leads(&b, &o.stderr);
                         }
                     }
-                    None => run_printed(&b.root, &printed(&o.stderr, "git -C")[0]),
+                    None => b = leads(&b, &o.stderr),
                 }
             }
             assert_eq!(rev(&n.bare(), from), old, "{key}, {at}: {}", said.join("\n"));

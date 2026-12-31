@@ -16,8 +16,6 @@ pub struct Extra {
     pub cleanup_names: std::collections::BTreeMap<String, String>,
     /// What each id stands for. An id that is not in it stands alone.
     pub names: Glossary,
-    /// The old runs neither migrated nor set aside, each with the time a migration of it started.
-    pub old_runs: Vec<(String, Option<String>)>,
     /// The engine's settings file does not read.
     pub policy_broken: bool,
     /// The sentence that says the ledger does not read.
@@ -135,6 +133,8 @@ pub enum Line {
         next: String,
     },
     GateNoLink(String),
+    /// An approved design whose build waits for the human's word.
+    BuildWaits(String),
     /// A final gate whose opening counts no more after a sync joined two logs.
     GateMoved(String),
     /// The human asked for a change to its page.
@@ -146,11 +146,8 @@ pub enum Line {
     /// The final gate is approved and something is still left.
     NotCleanedUp(Vec<String>),
     Nobodys(Vec<String>),
-    OldRun(String),
-    OldRunStarted {
-        run: String,
-        at: String,
-    },
+    /// An old run whose move to this intent is not finished.
+    HalfMoved(String),
     PolicyEdited,
     PolicyBroken,
     LedgerFault(String),
@@ -188,7 +185,8 @@ pub enum Line {
 
 /// The lines, in this order: the reminder, edited promises without a verdict, open changes, redo asked, the
 /// verification, the security pass, the open list, the gates, cleanup, old run, policy, jobs, the remote, the way of building, the watch, the rules.
-/// The verification is shown once the design gate is approved and until the final gate is.
+/// The verification is shown once the design gate is approved and until the final gate is. While the build waits for the human's
+/// word, no line names a step of it: not that one, not the way of building and not the watch.
 pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
     let mut out = Vec::new();
     if s.reminder.is_some() {
@@ -212,6 +210,7 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
     if s.design_approved && !s.final_approved {
         match &s.verification {
             _ if s.under_way.is_some() => out.extend(s.under_way.map(Line::VerificationUnderWay)),
+            None if s.build_held => {}
             None => out.push(Line::NoVerification),
             Some(v) if !v.current => out.push(Line::VerificationStale),
             Some(v) if !v.passing => out.push(Line::VerificationFailing),
@@ -231,6 +230,8 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
     if entries > 0 {
         out.push(Line::ListNotCovered(entries));
     }
+    let builds = s.builds_waiting().into_iter();
+    out.extend(builds.map(|gate| Line::BuildWaits(gate.to_string())));
     for g in &s.gates {
         if g.approved || g.answered_later {
             continue;
@@ -251,6 +252,8 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
         } else if let Some(why) = g.turned_down {
             let gate = g.name.clone();
             out.push(Line::GateTurnedDown { gate, why });
+        } else if !s.half_moved.is_empty() {
+            // The engine opens and approves none, and the line on the move says so.
         } else if g.page_linked {
             out.push(Line::GateWaits(g.name.clone()));
         } else {
@@ -271,17 +274,9 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
             Line::CleanupLeft(named.collect())
         });
     }
+    out.extend(s.half_moved.iter().cloned().map(Line::HalfMoved));
     if !x.nobodys.is_empty() {
         out.push(Line::Nobodys(x.nobodys.clone()));
-    }
-    for (run, started) in &x.old_runs {
-        out.push(match started {
-            Some(at) => Line::OldRunStarted {
-                run: run.clone(),
-                at: at.clone(),
-            },
-            None => Line::OldRun(run.clone()),
-        });
     }
     if x.policy_edited {
         out.push(Line::PolicyEdited);
@@ -307,10 +302,10 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
     if !x.two_sessions.is_empty() {
         out.push(Line::TwoSessions(x.two_sessions.clone()));
     }
-    if x.way_missing {
+    if x.way_missing && !s.build_held {
         out.push(Line::WayMissing);
     }
-    if x.nobody_watches {
+    if x.nobody_watches && !s.build_held {
         out.push(Line::NobodyWatches);
     }
     out.extend(x.rules_kept.map(Line::RulesWorthKeeping));
@@ -335,6 +330,7 @@ fn waits_for_the_human(s: &Standing, names: &Glossary) -> Vec<String> {
             && (!(g.moved || g.outdated.is_some()) || last == Some(&g.name))
     };
     let gates = s.gates.iter().filter(is_open);
+    let gates = gates.filter(|_| s.half_moved.is_empty());
     let gates = gates.map(|g| t("around.check.jobs.gate", &[("gate", &g.name)]));
     let changes = s.open_changes.iter();
     let changes = changes.map(|c| t("around.check.jobs.change", &[("id", &names.named(&c.id))]));
@@ -368,6 +364,7 @@ pub fn sentence(l: &Line) -> String {
         Line::VerificationFailing => t("around.check.verify.failing", &[]),
         Line::VerificationOfNothing => t("around.check.verify.nothing", &[]),
         Line::ListNotCovered(n) => t("around.check.list", &[("n", &n.to_string())]),
+        Line::BuildWaits(g) => t("around.check.build_waits", &[("gate", g)]),
         Line::GateWaits(g) => t("around.check.gate.waits", &[("gate", g)]),
         Line::GateOutdated { gate, why, next } => t(
             "around.check.gate.outdated",
@@ -377,10 +374,7 @@ pub fn sentence(l: &Line) -> String {
         Line::CleanupLeft(keys) => t("around.check.cleanup", &[("keys", &keys.join(", "))]),
         Line::NotCleanedUp(keys) => t("around.check.not_cleaned", &[("keys", &keys.join(", "))]),
         Line::Nobodys(paths) => t("around.check.nobodys", &[("paths", &paths.join(", "))]),
-        Line::OldRun(run) => t("around.check.oldrun", &[("run", run)]),
-        Line::OldRunStarted { run, at } => {
-            t("around.check.oldrun.started", &[("run", run), ("at", at)])
-        }
+        Line::HalfMoved(run) => t("around.check.half_moved", &[("run", run)]),
         Line::PolicyEdited => t("around.check.policy", &[]),
         Line::PolicyBroken => t("around.check.policy_broken", &[]),
         Line::LedgerFault(fault) => fault.clone(),
@@ -629,7 +623,6 @@ mod tests {
             &Extra {
                 nobodys: vec!["/w/a".into(), "/w/b".into()],
                 cleanup_names: Default::default(),
-                old_runs: vec![("s/a".into(), None), ("s/b".into(), Some("T".into()))],
                 policy_edited: true,
                 policy_broken: true,
                 ledger_fault: Some("L".into()),
@@ -643,11 +636,6 @@ mod tests {
             vec![
                 Line::CleanupLeft(vec!["C-1".into()]),
                 Line::Nobodys(vec!["/w/a".into(), "/w/b".into()]),
-                Line::OldRun("s/a".into()),
-                Line::OldRunStarted {
-                    run: "s/b".into(),
-                    at: "T".into()
-                },
                 Line::PolicyEdited,
                 Line::PolicyBroken,
                 Line::LedgerFault("L".into()),
@@ -684,11 +672,7 @@ mod tests {
             Line::GateNoLink("g".into()),
             Line::CleanupLeft(vec!["C-1".into(), "C-2".into()]),
             Line::Nobodys(vec!["/w/a".into()]),
-            Line::OldRun("s/a".into()),
-            Line::OldRunStarted {
-                run: "s/b".into(),
-                at: "T".into(),
-            },
+            Line::HalfMoved("s/a".into()),
             Line::PolicyEdited,
             Line::PolicyBroken,
             Line::LedgerFault("L".into()),

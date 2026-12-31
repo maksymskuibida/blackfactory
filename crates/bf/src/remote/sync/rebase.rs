@@ -155,9 +155,12 @@ impl Run<'_, '_> {
                         Some(_) => BTreeSet::new(),
                         None => self.solved_for(tip)?,
                     };
-                    let solved = self.rebase_in(&copy, base, head, tip, &logs, &solved)?;
+                    let asked = solved;
+                    let mut solved = self.rebase_in(&copy, base, head, tip, &logs, &asked)?;
                     let aim = self.put_logs(&copy, head, tip, &logs, &solved)?;
                     self.guard_merges(&copy, [base, head, tip], &aim, &logs, &solved)?;
+                    // The others end the same on both sides, and nobody has to hear of them.
+                    solved.retain(|path| asked.contains(path));
                     Ok((aim, solved))
                 } else {
                     Err(from_key("sync.refuse.blocked", &[("why", &made.stderr)]))
@@ -165,6 +168,13 @@ impl Run<'_, '_> {
             });
         self.drop_copy(&copy);
         done.map(|(aim, solved)| Onto { aim, logs, solved })
+    }
+
+    /// Whether both sides end with one text of the file.
+    fn is_same(&self, head: &str, tip: &str, path: &str) -> R<bool> {
+        let of = |commit: &str| self.f.blob_whole(&format!("{commit}:{path}"));
+        let here = of(head)?;
+        Ok(here.is_some() && here == of(tip)?)
     }
 
     /// The "no" for a merge commit whose own content the rebase does not carry. A rebase takes a merge apart, and
@@ -263,7 +273,8 @@ impl Run<'_, '_> {
 
     /// Rebase what the working copy stands on onto `tip`. A conflict in a log that the join wrote anew is settled
     /// with the remote's text, because the joined one goes in at the end. One in a file of `solved`
-    /// is settled with the text of `head`, and the answer names it. Any other one stops the sync, with the files of
+    /// is settled with the text of `head`, and the answer names it. So is one that ends with the same text on both sides, as the
+    /// configuration does when both name the state branch. Any other one stops the sync, with the files of
     /// every commit that conflicts.
     fn rebase_in(
         &self,
@@ -316,9 +327,16 @@ impl Run<'_, '_> {
             let on = if nothing { "--skip" } else { "--continue" };
             moved = git_in(copy, &["-c", "core.editor=true", "rebase", on])?;
         }
-        if !others.is_subset(solved) {
+        let mut open = Vec::new();
+        for path in others.difference(solved) {
+            if !self.is_same(head, tip, path)? {
+                open.push(path.clone());
+            }
+        }
+        if !open.is_empty() {
             let there = self.command(&format!("show {tip}:"));
-            let all: Vec<String> = others.into_iter().collect();
+            let shown = |path: &&String| solved.contains(*path) || open.contains(*path);
+            let all: Vec<String> = others.iter().filter(shown).cloned().collect();
             let mut no = refuse_listing(
                 "sync.refuse.conflict",
                 &[("command", &there), ("tip", tip)],

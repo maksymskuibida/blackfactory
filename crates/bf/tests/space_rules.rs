@@ -687,7 +687,6 @@ fn a_step_that_cannot_be_made_by_itself_is_refused() {
         &["--change", "Push nothing.", "--text", "Push nothing."],
         &["--change", "Push nothing.", "--text", "Write short sentences."],
         &["--change", "Write short sentences.", "--text", "Never do these:"],
-        &["--remove", "Push nothing.", "--from-run", "x/one", "--old-id", "P-1"],
         &["--change", "-", "--text", "-"],
     ] {
         no(step(&r, bad));

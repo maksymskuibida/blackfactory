@@ -1,6 +1,7 @@
 //! How a text of the human is read. Nothing here opens a log or a file.
 
 pub(crate) mod asks;
+pub(crate) mod build_later;
 pub(crate) mod clauses;
 pub mod decide;
 pub mod done;

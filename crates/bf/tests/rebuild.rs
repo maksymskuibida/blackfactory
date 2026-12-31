@@ -316,7 +316,6 @@ fn lines_reach_the_quick_copies(plain: bool) {
         let q = there.project();
         let tie = bf::session::files::read(&q, other).unwrap().unwrap();
         assert_eq!(tie.intent.as_deref(), Some(p.intent()));
-        assert_eq!(bf::oldrun::state::entry(&there.state(), "default/old").unwrap().word(), "aside");
         let current = bf::session::current::read_in(&there.state()).unwrap();
         assert_eq!(current, ("default".to_string(), "x".to_string()));
         for place in [Place::Workspace, Place::Intent] {
@@ -415,7 +414,7 @@ fn every_kind_of_sealed_line_is_in_the_shared_list() {
         ("session.switched", kinds::Copy::Sessions),
         ("duty.added", kinds::Copy::Duties),
         ("intent.current.set", kinds::Copy::CurrentIntent),
-        ("oldrun.done", kinds::Copy::OldRuns),
+        ("oldrun.done", kinds::Copy::None),
     ] {
         assert_eq!(kinds::copy_of(kind), copy, "{kind}");
     }
@@ -444,7 +443,6 @@ fn kept(m: &Machine) -> Value {
         "table": json_of(hooktable::COPY),
         "tie": [tie["space"], tie["intent"]],
         "current": json_of("current.json"),
-        "old runs": json_of("old-runs.json"),
         "rule files": rules(&state),
         "standing": next,
         "gates": m.bf(&["gate", "list", "--json"]).json(),
@@ -460,18 +458,6 @@ fn a_lost_state_folder_is_rebuilt_the_same() {
     m.bf(&["hooks", "add", "start", "--reminder", "Once.", "--end", "once"]);
     m.hook("start");
     n.line(json!({"run": "default/old", "to": "default/first"}), "oldrun.started");
-    // The time of the quick copy is the time of its line. A second clock reading may be a second later.
-    let log = fs::read_to_string(n.fx.project().workspace_log_path()).unwrap();
-    let last: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
-    bf::oldrun::state::set(
-        &m.state(),
-        "default/old",
-        bf::oldrun::state::Entry::Started {
-            to: "default/first".into(),
-            at: bf::util::secs_of(last["at"].as_str().unwrap()).unwrap(),
-        },
-    )
-    .unwrap();
     let policy = fs::read_to_string(n.fx.root.join("factory/policy.toml")).unwrap();
     n.line(
         json!({"path": "factory/policy.toml", "text": policy, "from": "first"}),
@@ -2297,38 +2283,6 @@ fn the_status_says_that_the_workspace_log_does_not_verify() {
     }
     fs::write(&log, whole).unwrap();
     assert_eq!(says(&m.bf(&["status"])), 0);
-}
-
-/// A run of the old flow that was set aside with no intent in hand waits for the list of the human, also on a machine
-/// that is made again before the entry was written.
-#[test]
-fn a_run_set_aside_and_not_filed_is_filed_after_a_rebuild() {
-    let n = net();
-    n.line(json!({"run": "default/old", "why": "It is over."}), "oldrun.aside");
-    n.sync();
-    let filed = |m: &Machine| {
-        let log = fs::read_to_string(m.project().log_path()).unwrap();
-        log.matches("default/old is set aside").count()
-    };
-    let there = n.cloud("two");
-    there.bf(&["status"]);
-    assert_eq!(filed(&there), 1);
-    there.bf(&["status"]);
-    there.sync();
-    assert_eq!(filed(&there), 1);
-    // The next machine finds the entry in the log and writes none.
-    let last = n.cloud("three");
-    last.bf(&["status"]);
-    assert_eq!(filed(&last), 1);
-    // The first one still held the run as not filed when the entry came.
-    let why = "It is over.".to_string();
-    let entry = bf::oldrun::state::Entry::Aside { why, at: 1, unfiled: true };
-    let first = n.first();
-    bf::oldrun::state::set(&first.state(), "default/old", entry).unwrap();
-    git(&first.root, &["pull", "-q", "--ff-only"]);
-    first.bf(&["status"]);
-    assert_eq!(filed(&first), 1);
-    assert!(bf::oldrun::state::unfiled(&first.state()).is_empty());
 }
 
 /// Two machines wrote at once, and the later one put its lines behind the other's. Gives the log of the intent on the
@@ -4163,11 +4117,11 @@ fn a_first_line_with_a_byte_that_is_no_text_is_damage_and_no_old_run() {
         fs::write(&log, &bad).unwrap();
         for command in [&["status"][..], &["next"], &["doctor"], &["log", "--verify"]] {
             let said = m.run(command, "").all();
-            assert!(!said.contains("oldrun") && !said.contains("earlier flow"), "{part} {command:?}: {said}");
+            assert!(!said.contains("v0.1.5") && !said.contains("earlier flow"), "{part} {command:?}: {said}");
         }
         m.human(TAKEN);
         let o = m.run(&TAKE, "");
-        assert!(!o.all().contains("oldrun"), "{part}: {}", o.all());
+        assert!(!o.all().contains("v0.1.5"), "{part}: {}", o.all());
         assert_eq!(o.code, 2, "{}", o.all());
         assert!(o.all().contains("cannot be read. It says which flow"), "{}", o.all());
         run_printed(&m, &o);
@@ -4209,7 +4163,7 @@ fn only_a_first_line_that_says_so_makes_an_old_run() {
         for command in [&["status"][..], &["next"], &["log", "--verify"], &["doctor"]] {
             let o = m.run(command, "");
             let said = o.all();
-            assert!(!said.contains("oldrun") && !said.contains("earlier flow"), "{name} {command:?}: {said}");
+            assert!(!said.contains("v0.1.5") && !said.contains("earlier flow"), "{name} {command:?}: {said}");
             let is_named = ["does not verify", "chain", "shorter than it was", "cannot be read"];
             assert!(is_named.iter().any(|w| said.contains(w)), "{name} {command:?}: {said}");
             assert!(command == ["doctor"] || o.code != 0, "{name} {command:?}: {said}");
@@ -4220,11 +4174,9 @@ fn only_a_first_line_that_says_so_makes_an_old_run() {
         assert_eq!(fs::read(&log).unwrap(), bad(&good), "{name}");
         let said = m.run(&["intent", "list", "--all"], "").all();
         assert!(!said.contains("earlier flow"), "{name}: {said}");
-        let said = m.run(&["oldrun", "list"], "").all();
-        assert!(said.contains("There is no run started on the old flow"), "{name}: {said}");
         m.human(TAKEN);
         let o = m.run(&TAKE, "");
-        assert!(!o.all().contains("oldrun"), "{name}: {}", o.all());
+        assert!(!o.all().contains("v0.1.5"), "{name}: {}", o.all());
         if is_unread {
             assert_eq!(o.code, 2, "{name}: {}", o.all());
             assert!(o.all().contains("cannot be read. It says which flow"), "{name}: {}", o.all());
@@ -4243,7 +4195,7 @@ fn only_a_first_line_that_says_so_makes_an_old_run() {
         let good = fs::read_to_string(&log).unwrap();
         fs::write(&log, text(&good)).unwrap();
         let said = m.run(&["status"], "").all();
-        assert_eq!(said.contains("oldrun"), is_old, "{said}");
+        assert_eq!(said.contains("v0.1.5"), is_old, "{said}");
     }
 }
 
@@ -4260,7 +4212,7 @@ fn a_log_whose_first_line_cannot_be_read_gets_the_way_back() {
     m.human(TAKEN);
     let no = m.run(&TAKE, "");
     assert_eq!(no.code, 2, "{}", no.all());
-    assert!(!no.all().contains("oldrun"), "{}", no.all());
+    assert!(!no.all().contains("v0.1.5"), "{}", no.all());
     assert_eq!(no.all().matches("cannot be read. It says which flow").count(), 1, "{}", no.all());
     run_printed(&m, &no);
     assert_eq!(fs::read_to_string(&log).unwrap(), good);

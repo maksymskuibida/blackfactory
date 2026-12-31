@@ -202,7 +202,5 @@ pub fn section(g: &Gathered, raw: &[Value], places: &[Place]) -> R<Option<Sectio
         name: t(title, &[]),
         note,
         entries,
-        folded: false,
-        face: String::new(),
     }))
 }

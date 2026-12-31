@@ -15,6 +15,24 @@ pub(crate) fn news_of(r: &Report) -> Vec<String> {
         let of = [("was", was.as_str()), ("branch", &r.branch)];
         lines.push(t("sync.moved_from", &of));
     }
+    if let Some(was) = &r.left_behind {
+        let of = [("was", was.as_str()), ("branch", &r.branch)];
+        lines.push(t("sync.left_behind", &of));
+    }
+    if let Some(name) = &r.on_the_code {
+        let of = [("name", name.as_str()), ("branch", &r.branch)];
+        lines.push(t("sync.on_the_code", &of));
+    }
+    if let Some((now, files)) = &r.in_between {
+        let files = files.join(", ");
+        let of = [
+            ("now", now.as_str()),
+            ("branch", &r.branch),
+            ("files", &files),
+            ("command", &r.beside_command),
+        ];
+        lines.push(t("sync.left_as_it_is", &of));
+    }
     for was in &r.told {
         let of = [("was", was.as_str()), ("branch", &r.branch)];
         lines.push(t("sync.moved_off", &of));

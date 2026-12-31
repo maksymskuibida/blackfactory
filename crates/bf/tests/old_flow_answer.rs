@@ -48,6 +48,11 @@ const OLD_CALLS: &[&[&str]] = &[
     &["roles", "claim"],
     &["view", "index"],
     &["render", "index"],
+    // They moved a run of the old flow to a new intent.
+    &["oldrun", "list"],
+    &["oldrun", "start", "default/old", "--to", "x"],
+    &["oldrun", "done", "default/old"],
+    &["oldrun"],
 ];
 
 /// Every file under a folder with its size, to show that a call changed nothing.
@@ -117,11 +122,11 @@ fn the_help_of_the_one_flow_names_the_new_words_and_none_of_the_old_flow() {
     assert_eq!(o.code, 0);
     let text = o.stdout.clone();
     for w in [
-        "word", "gate open", "verdict", "decision add", "verify start", "cleanup", "hooks add", "oldrun",
+        "word", "gate open", "verdict", "decision add", "verify start", "cleanup", "hooks add",
     ] {
         assert!(text.contains(w), "the help does not name `{w}`: {text}");
     }
-    for w in ["unit start", "checkpoint", "amend", "plan check", "test-mode", "review token"] {
+    for w in ["unit start", "checkpoint", "amend", "plan check", "test-mode", "review token", "oldrun"] {
         assert!(!text.contains(w), "the help names `{w}`: {text}");
     }
 }

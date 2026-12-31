@@ -212,6 +212,11 @@ impl<'a> Factory<'a> {
     }
 }
 
+/// Whether the clone lacks older commits.
+pub fn is_shallow(f: &Factory) -> R<bool> {
+    Ok(f.must(&["rev-parse", "--is-shallow-repository"])? == "true")
+}
+
 /// The remotes of a repository by their names.
 pub fn remotes(f: &Factory) -> R<Vec<String>> {
     let list = f.must(&["remote"])?;

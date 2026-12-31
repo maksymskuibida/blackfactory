@@ -4,7 +4,6 @@
 //! whoever compares passes over this line.
 
 use crate::strings::t;
-use std::collections::BTreeSet;
 
 /// The layers of the rules, one file each, in the fixed order of a brief.
 pub const LAYERS: [&str; 9] = [
@@ -37,21 +36,6 @@ pub fn name_of(layer: &str) -> String {
     let is_known = layer.split(BETWEEN).all(|name| place_of(name).is_some());
     let name = if is_known { layer } else { UNKNOWN };
     name.to_string()
-}
-
-/// The layer of words that stood in all of these. What stood in one for everyone was for everyone. For whom a file was
-/// that is no layer nobody knows.
-pub fn of_all(layers: impl IntoIterator<Item = String>) -> String {
-    let places: BTreeSet<Option<usize>> = layers.into_iter().map(|l| place_of(&l)).collect();
-    let mut known = places.iter().flatten();
-    if let Some(first) = known.clone().next().filter(|n| **n < FOR_EVERYONE) {
-        return LAYERS[*first].to_string();
-    }
-    if places.is_empty() || places.contains(&None) {
-        return UNKNOWN.to_string();
-    }
-    let names: Vec<&str> = known.by_ref().map(|n| LAYERS[*n]).collect();
-    names.join(BETWEEN)
 }
 
 fn key_of(layer: &str) -> &'static str {
@@ -115,17 +99,6 @@ mod tests {
             assert_eq!(name_of(odd), UNKNOWN, "{odd}");
         }
         assert!(!is_sentence("") && !is_sentence("Use `team` tabs."));
-    }
-
-    #[test]
-    fn words_that_stood_in_more_than_one_layer_name_them_all_or_are_for_everyone() {
-        let of = |all: &[&str]| of_all(all.iter().map(|l| l.to_string()));
-        assert_eq!(of(&["build"]), "build");
-        assert_eq!(of(&["build", "plan", "build"]), "plan, build");
-        assert_eq!(of(&["build", "team", "house"]), "team");
-        assert_eq!(of(&["house", "build"]), UNKNOWN);
-        assert_eq!(of(&[]), UNKNOWN);
-        assert!(sentence("plan, build").contains("the stages `plan, build` alone"));
     }
 
     #[test]

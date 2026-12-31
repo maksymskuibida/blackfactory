@@ -340,7 +340,6 @@ mod tests {
             &["duty", "run"],
             &["duty", "prove"],
             &["page", "list"],
-            &["oldrun", "list"],
             &["sync"],
             &["pulse"],
         ] {

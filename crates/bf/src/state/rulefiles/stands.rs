@@ -48,13 +48,6 @@ pub fn find_in(rule: &str, text: &str) -> Option<Vec<String>> {
     })
 }
 
-/// Whether a piece with just these words stands in the text under just these headings.
-pub fn stands_under(under: &[String], words: &str, text: &str) -> bool {
-    let words = super::step::one_line(words);
-    let same = |u: &Unit| u.under == under && super::step::one_line(&u.text) == words;
-    units(&comments_apart(text, true).0).iter().any(same)
-}
-
 /// Why a rule of a file cannot be changed or taken out by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stuck {
@@ -505,9 +498,6 @@ mod tests {
         );
         assert_eq!(of("Be kind.").as_deref(), Some("Rules > Now"));
         assert_eq!(of("Be loud.").as_deref(), Some("Rules > Now > Old"));
-        let under = ["Rules".to_string(), "Now".to_string()];
-        assert!(stands_under(&under, "- Be  kind.", text));
-        assert!(!stands_under(&under, "Use tabs.", text));
     }
 
     #[test]

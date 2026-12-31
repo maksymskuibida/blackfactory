@@ -46,6 +46,6 @@ tools/compare/a_same_log.py /tmp/old /tmp/new
 - What two calls of the engine at the same moment do to each other. That each takes and lets go of the same locks at the same places is compared.
 - A loss of power. A killed sync leaves what it wrote. That the same files are synced to the disk is compared.
 - The order of a list of seals or ids that the engine keeps sorted, because the order is as random as they are.
-- `scan secrets` beyond its refusal without the tool, and of the runs of the earlier flow: asking for a reading (`oldrun ask`), a verdict on one (`oldrun read`) and a move that ends well (`oldrun done`). `oldrun clear` runs, but with no reading to clear. `old-run.sh` runs the first three when `LV_OLD_BF` names an engine of the earlier flow and `LV_OLD_HARNESS` its harness, and `a_same_log.py` passes neither on.
+- `scan secrets` beyond its refusal without the tool.
 - The texts inside the program file, which one script lists. Its own checks of them count: they stand in its transcript.
 - How long anything takes, numbers of processes, the length of a log as a quick copy notes it, the caches of the state folder beyond that they are there, macOS, and a release build outside `a_same_log.py`.

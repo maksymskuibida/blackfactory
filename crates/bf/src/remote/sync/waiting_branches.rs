@@ -9,7 +9,7 @@ use crate::refusal::{from_key, Fail, R};
 use crate::remote::join::lines;
 use crate::remote::own::Kind;
 use crate::remote::waiting::Branch;
-use crate::remote::{shown_name, taken, waiting};
+use crate::remote::{apart, shown_name, taken, waiting};
 use crate::rulefiles::carry;
 use crate::store::Project;
 use crate::strings::t;
@@ -90,7 +90,7 @@ impl Run<'_, '_> {
         gitx::time_for(MOVE_MS)?;
         let meet = self.f.git(&["merge-base", &branch.commit, tip])?;
         if !meet.ok {
-            return Err(from_key("sync.refuse.unrelated", &[]));
+            return Err(apart::refused(&self.f, &self.up)?);
         }
         let base = meet.stdout;
         // Its new lines are lines from elsewhere: a log may only have grown, and each line has to carry a good seal.

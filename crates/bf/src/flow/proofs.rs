@@ -34,11 +34,13 @@ fn final_gate_from_any_standing() {
     };
     let st = Standing {
         design_approved: design,
+        build_held: kani::any(),
         final_approved: kani::any(),
         final_gate: None,
         absent: kani::any(),
         mode: JudgeMode::Normal,
         loosen_allowed: kani::any(),
+        half_moved: Vec::new(),
         gates: vec![],
         approved: BTreeMap::new(),
         needs_verdict: vec![],

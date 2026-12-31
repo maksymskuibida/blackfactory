@@ -4,7 +4,7 @@
 use crate::common;
 use bf::key::VARIABLE;
 use common::*;
-use serde_json::{json, Value};
+use serde_json::json;
 use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -102,55 +102,6 @@ impl Cloud {
         let file = self.fx.root.parent().unwrap().join("results.md");
         fs::write(&file, "- N-1 | pass | It works.\n  steps: Opened it.\n").unwrap();
         file.to_string_lossy().to_string()
-    }
-
-    /// The move of a run of the old flow: started, read by an agent that did not ask for it and that fails an item
-    /// first, and done.
-    fn moves_an_old_run(&self) {
-        let log = self.fx.root.join("factory/spaces/default/intents/before/log");
-        fs::create_dir_all(&log).unwrap();
-        fs::write(log.join("events.jsonl"), "{\"kind\":\"project.init\",\"seq\":1}\n").unwrap();
-        self.bf(&["oldrun", "start", "default/before", "--to", "first"]);
-        self.design(&DESIGN.replace("a second", "one second").replace("second.\n", "second.\n  from: new\n"));
-        // The judge calls the edit a fix, so the human's word still covers the promise.
-        let ask = self.seen(None, &["verdict", "ask", "--json", "--intent", "first"], "");
-        let token = ask.json()["token"].as_str().unwrap().to_string();
-        let give = ["verdict", "give", "--token", &token, "--file", "-", "--intent", "first"];
-        self.seen(Some(("judge-2", "judge")), &give, "- N-1 | fix | It says that it is new.");
-        let dir = self.fx.project().records_dir().to_string_lossy().to_string();
-        let of_run = ["default/before", "--records", &dir];
-        let ask = self.seen(None, &[&["oldrun", "ask"], &of_run[..], &["--json"]].concat(), "");
-        let token = ask.json()["token"].as_str().unwrap().to_string();
-        let items = self.bf(&[&["oldrun", "readback"], &of_run[..], &["--json"]].concat()).json();
-        let items = items["items"].as_array().unwrap();
-        let of = |i: &Value, k: &str| i[k].as_str().unwrap().to_string();
-        let verdicts = |word: &str| -> String {
-            let one = |i| format!("- {} | {word} | It is new.\n  mark: {}\n", of(i, "id"), of(i, "mark"));
-            items.iter().map(one).collect()
-        };
-        let file = self.fx.root.parent().unwrap().join("verdicts.md");
-        fs::write(&file, verdicts("fail")).unwrap();
-        let named = file.to_string_lossy().to_string();
-        let read = ["--token", &token, "--file", &named];
-        let reader = Some(("reader-1", "reviewer"));
-        let read = [&["oldrun", "read"], &of_run[..], &read[..]].concat();
-        self.seen(reader, &read, "");
-        for i in items {
-            let id = of(i, "id");
-            let clear = ["oldrun", "clear", "default/before", &id, "--records", &dir, "--why", "Wrong."];
-            self.seen(None, &clear, "");
-        }
-        fs::write(&file, verdicts("pass")).unwrap();
-        self.seen(reader, &read, "");
-        // A promise needs a second reader, and the design and the cleared fail need the human's word.
-        self.seen(Some(("reader-2", "reviewer")), &read, "");
-        self.seen(None, &["oldrun", "outside-ask", "default/before"], "");
-        self.bf(&["judge", "mode", "strict", "--intent", "first"]);
-        self.bf(&["gate", "open", "plan", "--kind", "design", "--intent", "first"]);
-        self.bf(&["page", "set", "gate-plan", "https://example.com/x", "--intent", "first"]);
-        self.human("Yes, I approve the plan of the move.");
-        self.bf(&["word", "--quote", "I approve the plan of the move", "--gate", "plan", "--intent", "first"]);
-        self.bf(&["oldrun", "done", "default/before"]);
     }
 
     /// Every kind of sealed act of an intent and of the workspace, with hooks and the guard between them.
@@ -266,7 +217,6 @@ impl Cloud {
                 session(&[what, act, name, "--quote", &words]);
             }
         }
-        self.moves_an_old_run();
         for intent in ["first", "second"] {
             self.bf(&["log", "--verify", "--intent", intent]);
             self.bf(&["status", "--intent", intent]);
@@ -308,8 +258,8 @@ fn a_key_from_the_environment_makes_a_key_machine() {
     let elsewhere = [
         // The human's own steps on a log or a key that was lost.
         "head accept",
-        // Of the old flow: the one flow has no such step, or needs a run of the old flow.
-        "absent on", "absent off", "policy accept", "oldrun aside",
+        // Of the old flow: the one flow has no such step.
+        "absent on", "absent off", "policy accept",
         // They write the same log through the same append, and need a remote, a long log or a filed change.
         "repo sync", "log rotate", "change",
         // It writes the workspace's list and seals the guard table, as `init` does here; a project folder has no list.

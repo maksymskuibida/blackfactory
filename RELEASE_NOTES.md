@@ -4,6 +4,31 @@ The commit that raises the version writes a few plain lines here, under a headin
 The release of that version carries the lines of that section and nothing else.
 Write plain lines: the section ends at any line that looks like a heading or starts with a version.
 
+## 0.1.6
+
+- A design has a third answer, "Approve, build later", on its page and in your own words: it records your full yes, and nothing is built until you say so in the chat.
+- Beside Approve and Reject, a page now says what a yes starts and what it does not: after a design it starts the build, and after a final result it starts no new build.
+- When your words set another end than that, such as to build nothing after your yes, the page says that in its place.
+- A press on Approve, Reject or Done that a cloud session reads in the comment thread now counts without a typed message from you in that session, also when another session started it and it works on no intent: the page says which one is meant.
+- Fixed: a press never counted this way when the page was recorded by the short link that the platform prints, and the session was told to record the page once more. Every form of the link now names the same page, also one that an older version recorded, and you have nothing to do for it.
+- When a press does not count, the session is asked to tell you so in one plain sentence, with what works: type "approved".
+- A session that a script started, such as with `claude -p`, takes no press and leaves it for the main session.
+- When another session has taken your yes and not recorded it, the session that reads the thread next now says so.
+- The first `bf sync` of a workspace no longer offers the main branch of the code: it takes the branch that is checked out when that holds the factory alone, and else makes `factory-state`.
+- In a workspace the branch `factory-state` that a sync makes now holds the factory's files alone and shares no commit with the code.
+- A project folder is still asked about its main branch first. When its records lie on another branch, no printed step leads away from your code any more: a machine without the key gets a command that makes a folder of its own for the records.
+- An empty `factory-state` that you made yourself is taken, and so is any branch that you name and that holds no other factory.
+- Fixed: a sync said "Nothing was pushed" after it had pushed. It now says what is on the remote and what is left to do.
+- Fixed: the first sync stopped over `factory/config.toml` when the factory was committed before it, as the README says to.
+- On a machine without the project's key a session now hears at its start that your words are not recorded there.
+- `bf repo list` and `bf repo sync` name a code repository whose folder is missing, with the command that brings it back.
+- `bf oldrun` is gone: a run from the engine's earlier flow can no longer be moved to a new intent, and it stays in its folder as history that nothing writes to.
+- A project whose runs were moved goes on as before, and you have nothing to do for it.
+- A move that was started and is not finished is named by `bf next` and `bf status`, and no gate of its new intent opens or takes a yes until an engine up to 0.1.5, with its harness, has finished it or set the run aside.
+- Going back to 0.1.5 for that, its installer takes the harness files of 0.1.6 for changed by hand: run it again with `--replace <file>` for each one that nobody edited.
+- An update of the harness takes out the two files that only such a move used, and asks you first about one that you changed by hand, other than its model or effort.
+- `bf cleanup list` no longer looks for approved files of such runs that no main branch holds, also after a finished move, and says so: look in each worktree, clone and branch before you remove it, or run `bf oldrun outside` with 0.1.5.
+
 ## 0.1.5
 
 - You never have to name an intent: a new session reads from your words which one you mean, and one line on your screen says where it works, why, and how to change it.

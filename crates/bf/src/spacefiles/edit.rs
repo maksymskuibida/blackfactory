@@ -26,7 +26,7 @@ mod stamps;
 
 pub use look::{
     look, look_cx, look_quiet, look_state, put_back, put_back_rows, put_back_rows_cx,
-    put_back_texts, removed_by_word, row_line, Looked, PutBack,
+    removed_by_word, row_line, Looked,
 };
 pub use read::invisible;
 use read::{

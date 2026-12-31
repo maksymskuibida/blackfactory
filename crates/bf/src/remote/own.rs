@@ -95,6 +95,12 @@ impl Own {
         !is_factory && self.kind(path).is_none() && path != self.ignore && !is_copy
     }
 
+    /// Whether the file at `path` is one that a sync carries, or the ignore file beside `factory/`. Anything else below `factory/`
+    /// is none: a person can have put it there.
+    pub fn is_carried(&self, path: &str) -> bool {
+        self.kind(path).is_some() || path == self.ignore
+    }
+
     /// The paths to give git to look at. What lies under them and is not the factory's own is left out by
     /// [`Own::kind`].
     pub fn roots(&self) -> Vec<String> {

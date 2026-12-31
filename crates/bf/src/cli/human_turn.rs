@@ -125,7 +125,7 @@ pub(crate) fn cmd_human_turn(args: &Args, make_cx: &crate::hook::MakeCx) -> R<()
     // to ask the human which intent to choose. A session tied to no intent has no run and no flag
     // to speak of.
     if !p.layout.has_intent() {
-        // A session on an old run is told of the run by the stop hook, not asked to choose an intent.
+        // A session on an old run is told of the run by its commands, not asked to choose an intent.
         let mut notice = String::new();
         if recorded && !on_old {
             let space = file.as_ref().and_then(|f| f.space.as_deref());

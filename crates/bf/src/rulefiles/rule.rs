@@ -6,7 +6,6 @@
 //! accepted text can change while the proposal waits, and the step is then made in the text of that moment, so that no
 //! other rule is lost with it.
 
-use super::layer;
 use super::propose::{next_number, own_proposals, payload, settle, Change, ACT};
 use super::quick::{self, Quick};
 use super::sha_of;
@@ -70,32 +69,8 @@ pub enum What {
     Whole(String),
 }
 
-/// What a look into the old run found of a carried rule, as the line of the proposal holds it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Found {
-    /// Its human accepted it there, in these words.
-    Accepted,
-    /// Its human accepted a rule of that id there, and the old log holds no words of it.
-    NoWords,
-    /// It was written by hand into a rule file of that run.
-    ByHand,
-    /// The same, and its human accepted some edit of that file by hand.
-    ByHandAccepted,
-}
-
-impl Found {
-    pub fn word(self) -> &'static str {
-        match self {
-            Found::Accepted => "accepted",
-            Found::NoWords => "no-words",
-            Found::ByHand => "by-hand",
-            Found::ByHandAccepted => "by-hand-accepted",
-        }
-    }
-}
-
-/// The key of the sentence for the human on where a carried rule comes from. Where nothing was found, as on a machine that
-/// does not have the run, the sentence says that nothing was checked.
+/// The key of the sentence for the human on where a carried rule comes from, by what an engine that moved old runs found of
+/// it there. Where the line names nothing, the sentence says that nothing was checked.
 pub fn from_key_of(found: Option<&str>) -> &'static str {
     match found {
         Some("accepted") => "rules.entry.carried",
@@ -122,12 +97,6 @@ pub struct New {
     pub spaces: Vec<String>,
     pub what: What,
     pub why: String,
-    /// The run of an earlier engine that the rule comes from.
-    pub carried: Option<Carried>,
-    /// What the old run says of it. None where this machine does not have the run.
-    pub found: Option<Found>,
-    /// The layer it stood in there, where the run says it.
-    pub layer: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -219,10 +188,7 @@ pub fn propose(p: &Project, session: &str, new: &New) -> R<Proposed> {
         What::One(step) => Step {
             rule: step.rule.as_deref().map(one_line),
             replaces: step.replaces.as_deref().map(stands::bare),
-            layer: new.carried.as_ref().map(|_| {
-                let layer = new.layer.as_deref().unwrap_or("");
-                layer::name_of(layer)
-            }),
+            layer: None,
         },
         What::Whole(_) => Step::default(),
     };
@@ -247,19 +213,9 @@ pub fn propose(p: &Project, session: &str, new: &New) -> R<Proposed> {
     let mut line = payload(p, &change, session);
     line["level"] = json!(level.word());
     line["why"] = json!(new.why);
-    for (name, words) in [
-        ("rule", &step.rule),
-        ("replaces", &step.replaces),
-        ("layer", &step.layer),
-    ] {
+    for (name, words) in [("rule", &step.rule), ("replaces", &step.replaces)] {
         if let Some(words) = words {
             line[name] = json!(words);
-        }
-    }
-    if let Some(from) = &new.carried {
-        line["carried"] = json!(from);
-        if let Some(found) = new.found {
-            line["carried_as"] = json!(found.word());
         }
     }
     let (id, known, closed) = match reader {

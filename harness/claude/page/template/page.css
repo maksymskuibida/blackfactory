@@ -160,6 +160,15 @@ div.d-opt { cursor: default; } div.d-opt:hover { background: var(--surface); }
 .d-press-state:empty { display: none; }
 .d-press-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .d-press-acts .btn { min-height: 44px; }
+/* the two yeses side by side, each with what it starts, and the no on a line of its own */
+.d-press-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.d-press-ways[hidden] { display: none; }
+.d-press-way { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--line-soft); border-radius: var(--r-box); background: var(--raised); }
+.d-press-way .btn { min-height: 44px; font-weight: 500; }
+.d-press-way .btn:not(.primary) { border-color: var(--accent); color: var(--accent); }
+.d-press-no { grid-column: 1 / -1; padding-top: 4px; }
+.d-press-no .btn { min-height: 44px; }
+@media (max-width: 600px) { .d-press-ways { grid-template-columns: minmax(0, 1fr); } }
 .d-press-acts .btn[aria-disabled="true"] { opacity: .5; cursor: default; }
 .d-gh { margin: 0; color: var(--fg-2); font-size: var(--fs-md); }
 

@@ -54,7 +54,7 @@ fn the_commands_that_show_a_run_name_an_old_one_and_replay_nothing_of_it() {
         let (o, replays) = loads(&fx, call, "");
         assert_eq!(o.code, 0, "{call:?}: {}", o.all());
         assert!(o.stdout.contains("default/first"), "{call:?}: {}", o.stdout);
-        assert!(o.stdout.contains("bf oldrun"), "{call:?}: {}", o.stdout);
+        assert!(o.stdout.contains("it is history"), "{call:?}: {}", o.stdout);
         assert_eq!(replays, 0, "{call:?} replayed a log");
         let mut with_json = call.to_vec();
         with_json.push("--json");
@@ -68,10 +68,10 @@ fn the_commands_that_show_a_run_name_an_old_one_and_replay_nothing_of_it() {
     assert_eq!(line.stdout.trim().lines().count(), 1, "{}", line.all());
     assert!(line.stdout.contains("default/first"), "{}", line.all());
     let doctor = fx.bf(&["doctor"]);
-    assert!(doctor.stdout.contains("bf oldrun"), "{}", doctor.all());
-    // A command that would act on it is told the way on.
+    assert!(doctor.stdout.contains("it is history"), "{}", doctor.all());
+    // A command that would act on it is told where to work, and which engine can still move the run.
     let o = fx.refused(&["gate", "open", "plan", "--kind", "design"]);
-    assert!(o.all().contains("bf oldrun start"), "{}", o.all());
+    assert!(o.all().contains("bf intent new") && o.all().contains("v0.1.5"), "{}", o.all());
     assert_eq!(fs::read(fx.project().log_path()).unwrap(), log);
 }
 
@@ -87,7 +87,7 @@ fn an_old_run_whose_log_is_ahead_of_its_head_is_not_read_either() {
     for call in [&["status"][..], &["next"], &["waiting"], &["gate", "list"], &["ledger"]] {
         let (o, replays) = loads(&fx, call, "");
         assert_eq!(o.code, 0, "{call:?}: {}", o.all());
-        assert!(o.stdout.contains("bf oldrun"), "{call:?}: {}", o.stdout);
+        assert!(o.stdout.contains("it is history"), "{call:?}: {}", o.stdout);
         assert_eq!(replays, 0, "{call:?} replayed a log");
     }
     assert_eq!(fs::read_to_string(&path).unwrap(), text);
@@ -290,7 +290,7 @@ fn a_workspace_log_with_every_old_kind_reads_with_no_error() {
     let written = fs::read_to_string(p.workspace_log_path()).unwrap();
     assert!(written.contains("a.kind.nobody_knows"), "{written}");
     assert!(written.lines().count() > 10, "{written}");
-    for args in [&["status"][..], &["next"], &["waiting"], &["intent", "list"], &["oldrun", "list"], &["doctor"]] {
+    for args in [&["status"][..], &["next"], &["waiting"], &["intent", "list"], &["doctor"]] {
         let o = fx.bf(args);
         assert_eq!(o.code, 0, "{args:?}: {}", o.all());
     }
@@ -349,8 +349,6 @@ fn init_makes_no_intent_that_nobody_asked_for() {
     let (code, _, err) = bf(&["decision", "add", "--note", "--what", "x", "--why", "y"], "");
     assert_eq!(code, 2);
     assert!(err.contains("bf intent new"), "{err}");
-    let oldrun = must(&["oldrun", "list"], "");
-    assert!(!oldrun.contains("first"), "{oldrun}");
     let words = json!({"session_id": SESSION, "cwd": root, "hook_event_name": "UserPromptSubmit",
         "prompt": "Make an intent named landing."});
     must(&["human-turn"], &words.to_string());

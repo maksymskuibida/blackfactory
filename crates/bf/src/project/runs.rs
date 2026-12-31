@@ -25,7 +25,7 @@ pub fn is_closed(root: &Path, space: &str, intent: &str) -> bool {
 }
 
 /// Where the human's words lie for a session in `place`. An old run and a damaged log take none, so a session on one has
-/// them in the workspace log, where the commands that take the run over read them.
+/// them in the workspace log, where the commands that make or choose another intent read them.
 pub fn words_place(
     root: &Path,
     place: Option<(String, Option<String>)>,

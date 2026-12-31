@@ -1,0 +1,14 @@
+{
+  "space": "default",
+  "intent": "converter",
+  "conductor": true,
+  "transcripts": {
+    "unknown_at": {
+      "intent": null,
+      "space": "default"
+    }
+  },
+  "unknown_counted": true,
+  "saved_at": 1798678208,
+  "first_seen": 1798678200
+}

@@ -44,29 +44,27 @@ fn who_asks(args: &Args, p: &Project) -> Who {
     }
 }
 
-/// The type of the agent that moves an old run, by the name of its file.
-const MIGRATOR: &str = "migrator";
-
 /// What `bf next` tells a lead beside the checklist: to propose rules worth keeping when it sees them, what to read
 /// again while an intent begins, that the way of building is its own to decide, how heavy the checks are, and what wakes it while a job is open.
-/// The migrator of an old run has a line of its own: it proposes what it carries over and nothing else.
 fn for_a_lead(cx: &mut Cx, who: &Who, s: &Standing) -> Vec<String> {
     let p = cx.project().clone();
-    if who.role == MIGRATOR {
-        return vec![t("rules.lead.migrator", &[])];
-    }
     if !p.layout.has_intent() || s.finished || under_another(cx, who) {
         return Vec::new();
     }
     let open = crate::jobs::list(&p).0;
     let open = open.iter().any(|j| crate::jobs::is_open(&j.head));
     let no_way = way::missing(&p) == Some(true);
+    // While the build waits for the human's word, nothing is said of how to build.
+    let builds = !s.build_held;
     let lines = [
         (true, "rules.lead.propose"),
         (!s.design_approved, "rules.lead.begin"),
-        (true, "around.way.own"),
-        (!s.design_approved || no_way, "around.way.decide"),
-        (s.design_approved || open, "around.way.checks"),
+        (builds, "around.way.own"),
+        (
+            builds && (!s.design_approved || no_way),
+            "around.way.decide",
+        ),
+        (builds && (s.design_approved || open), "around.way.checks"),
         (open, "around.wake.looks"),
         (open, "around.wake.loop"),
         (open, "around.wake.checkers"),
@@ -231,6 +229,7 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
         "trunk": trunk,
         "gates": gate_rows(&v.standing),
         "design_approved": v.standing.design_approved,
+        "build_waits": v.standing.builds_waiting(),
         "final_approved": v.standing.final_approved,
         "absent": v.standing.absent,
         "finished": v.standing.finished,
@@ -247,7 +246,11 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
         let commits = commit_lines(&v.data);
         let commits = commits.iter().chain(&trunk);
         all.extend(commits.map(|l| crate::reader::mark(&p, l)));
-        all.extend(v.waiting.iter().cloned());
+        // The checklist says of a build that waits what the list for the human does.
+        let builds = v.standing.builds_waiting().into_iter();
+        let builds = builds.map(|g| t("around.wait.build", &[("gate", g)]));
+        let builds: Vec<String> = builds.map(|l| crate::reader::mark(&p, &l)).collect();
+        all.extend(v.waiting.iter().filter(|l| !builds.contains(l)).cloned());
         all.extend(v.checklist.iter().cloned());
         all.extend(v.texts.iter().cloned());
         all.push(records_line(&p.records_dir()));
@@ -326,9 +329,9 @@ pub(crate) fn answered_for_old_run(args: &Args) -> bool {
     };
     let run = [p.space(), p.intent()].join("/");
     let key = if line {
-        "oldrun.here.line"
+        "cli.old_run.line"
     } else {
-        "oldrun.here.said"
+        "cli.old_run.said"
     };
     let said = t(key, &[("run", &run)]);
     if line && !args.has("json") {

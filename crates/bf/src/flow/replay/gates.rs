@@ -21,6 +21,11 @@ pub(in crate::flow) struct GateState {
     /// See [`super::super::standing::GateInfo::moved`].
     pub(in crate::flow) moved: bool,
     pub(in crate::flow) approved: bool,
+    /// Where the word stands that approved it.
+    pub(super) approved_at: usize,
+    /// Where the message stands that lets the build of this design wait for another word of the human. A new opening of the gate
+    /// has none.
+    pub(in crate::flow) build_waits: Option<usize>,
     /// Where the messages stand that said no to its page, and why. A yes counts only behind all of them.
     pub(in crate::flow) turned_down: Vec<(usize, NoWhy)>,
 }
@@ -45,6 +50,14 @@ impl Gates<'_> {
     pub(super) fn named(&mut self, name: &str) -> Option<&mut GateState> {
         let mut all = self.all.iter_mut();
         all.find(|(n, _)| n == name).map(|(_, g)| g)
+    }
+
+    /// Whether the build of the design gate that was approved last waits for the human's word.
+    pub(in crate::flow) fn is_build_held(&self) -> bool {
+        let gates = self.all.iter().map(|(_, g)| g);
+        let designs = gates.filter(|g| g.kind == GateKind::Design && g.approved);
+        let last = designs.max_by_key(|g| g.approved_at);
+        last.is_some_and(|g| g.build_waits.is_some())
     }
 
     /// Whether the human approved a later design gate of the same series, as design-2 after design-1, whose page held every

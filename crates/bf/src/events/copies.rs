@@ -1,11 +1,9 @@
 //! The quick copies of the state folder, written from the lines of the logs: which intent each session works on, the
-//! current intent, what was said about the runs of the old flow. The hook table and the rule files have a module of
+//! current intent. The hook table and the rule files have a module of
 //! their own.
 
 use super::hooklog;
 use super::kinds::{copy_of, Copy};
-use crate::flowcmd::events::{DECISION_ADDED, OLD_RUN};
-use crate::oldrun::state::{self as old_runs, Entry};
 use crate::refusal::R;
 use crate::session::{current, files, marks};
 use crate::state::rulefiles::in_force as rulefile;
@@ -52,7 +50,6 @@ pub(crate) const ALL: &[Copy] = &[
     Copy::RuleFiles,
     Copy::Sessions,
     Copy::CurrentIntent,
-    Copy::OldRuns,
     Copy::Duties,
 ];
 
@@ -66,7 +63,6 @@ pub(crate) fn write(p: &Project, all: &Lines, new: &Lines, which: &[Copy]) -> R<
             Copy::RuleFiles => rulefile::write_copies(p, &all.workspace)?,
             Copy::Sessions => write_sessions(p, all, new)?,
             Copy::CurrentIntent => write_current(p, &all.workspace)?,
-            Copy::OldRuns => write_old_runs(p, all)?,
             Copy::Duties => {
                 let put_away = put_away(&all.workspace);
                 for (q, events) in &all.intents {
@@ -244,51 +240,6 @@ fn write_current(p: &Project, workspace: &[Value]) -> R<()> {
     let (space, intent) = place_of(e);
     let named = e["set"] == true && !intent.is_empty();
     current::write(p, named.then_some((space.as_str(), intent.as_str())))
-}
-
-/// Whether the log of an intent holds the entry for the human's list of `run`, set aside at `at`.
-pub(crate) fn is_filed(lines: &Lines, run: &str, at: u64) -> bool {
-    let of_it = |e: &Value| {
-        e["kind"] == DECISION_ADDED
-            && text(e, OLD_RUN) == run
-            && util::secs_of(text(e, "at")).is_some_and(|filed| filed >= at)
-    };
-    lines
-        .intents
-        .iter()
-        .any(|(_, events)| events.iter().any(of_it))
-}
-
-fn write_old_runs(p: &Project, lines: &Lines) -> R<()> {
-    let mut runs: BTreeMap<String, Entry> = BTreeMap::new();
-    for e in &lines.workspace {
-        let at = util::secs_of(text(e, "at")).unwrap_or(0);
-        let own = |k: &str| text(e, k).to_string();
-        let entry = match text(e, "kind") {
-            "oldrun.started" => Entry::Started { to: own("to"), at },
-            "oldrun.done" => Entry::Done { at },
-            "oldrun.aside" => Entry::Aside {
-                why: own("why"),
-                at,
-                unfiled: !is_filed(lines, text(e, "run"), at),
-            },
-            _ => continue,
-        };
-        runs.insert(own("run"), entry);
-    }
-    let was = old_runs::read(&p.state_dir());
-    for (run, entry) in runs {
-        // A run that was started once more may move to another intent now.
-        let to = |e: &Entry| match e {
-            Entry::Started { to, .. } => Some(to.clone()),
-            _ => None,
-        };
-        let same = |old: &Entry| old.word() == entry.word() && to(old) == to(&entry);
-        if !was.get(&run).is_some_and(same) {
-            old_runs::set(&p.state_dir(), &run, entry)?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

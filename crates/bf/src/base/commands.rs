@@ -402,13 +402,6 @@ pub static ROWS: &[Row] = &[
     row("page", &["set"]).sealed(),
     row("page", &["list"]).shows_a_run(),
     row("page", &[]),
-    row("oldrun", &["ask", "read", "clear", "outside-ask"])
-        .sealed()
-        .pass(PassKind::Needed),
-    // It says no to an agent only where it would close an entry of the human.
-    row("oldrun", &["done"]).sealed().pass(PassKind::Tool),
-    row("oldrun", &["start", "aside"]).sealed(),
-    row("oldrun", &[]),
     row("audit", &[]).shows_a_run(),
     row("harness", &[]),
     row("scan", &[]),
@@ -432,6 +425,8 @@ pub static ROWS: &[Row] = &[
     gone("legal"),
     gone("map"),
     gone("mockup"),
+    // It moved runs of the old flow to new intents.
+    gone("oldrun"),
     gone("plan"),
     gone("preset"),
     gone("questions"),
@@ -571,7 +566,7 @@ pub fn is_work(args: &Args) -> bool {
 }
 
 /// Whether the command shows how a run stands. On a run of the old flow it answers with one sentence that names the
-/// run and the way on, and reads none of its log.
+/// run, and reads none of its log.
 pub fn shows_a_run(args: &Args) -> bool {
     row_for(args).shows_a_run
 }

@@ -77,7 +77,7 @@ fn shell(asked: &Value) -> Value {
 /// What a path is: a file of the factory, a rule file, the name of a job, a word of a command. Or, for the text of a
 /// log, which flow wrote it. `top` is a project on the disk, and `run` one of its intents.
 fn paths(asked: &Value) -> Value {
-    use bf::{hook::shape, jobs, oldrun, remote, remote::own};
+    use bf::{hook::shape, jobs, project::runs, remote, remote::own};
     let text = |key: &str| asked[key].as_str().unwrap_or("");
     if let Some(log) = asked["log"].as_str() {
         return json!(format!("{:?}", shape::of_text(log.as_bytes())));
@@ -87,9 +87,9 @@ fn paths(asked: &Value) -> Value {
         let part = |i: usize| run.get(i).and_then(Value::as_str).unwrap_or("");
         let place = Some((part(0).to_string(), Some(part(1).to_string())));
         return json!({
-            "old": oldrun::is_old(top, part(0), part(1)),
-            "words": oldrun::words_place(top, place),
-            "log": oldrun::detect::log_file(top, part(0), part(1)),
+            "old": runs::is_old(top, part(0), part(1)),
+            "words": runs::words_place(top, place),
+            "log": runs::log_file(top, part(0), part(1)),
         });
     }
     let (path, factory) = (text("path"), text("factory"));

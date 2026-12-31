@@ -29,7 +29,6 @@ pub mod loadstats;
 pub mod lock;
 pub mod log;
 mod missing;
-pub mod oldrun;
 pub mod policy;
 pub mod programs;
 pub mod project;

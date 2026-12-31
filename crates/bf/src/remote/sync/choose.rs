@@ -8,15 +8,15 @@ use crate::events::{self, Place};
 use crate::log::lines::{lines, seals};
 use crate::log::place::log_at;
 use crate::refusal::{from_key, refuse_owned, Fail, R};
+pub(super) use crate::remote::apart::OWN_BRANCH;
+use crate::remote::own::Own;
 use crate::remote::{
-    is_branch_name, leave, notice, remotes, shown_dir, shown_name, waiting, Factory, Upstream,
+    apart, is_branch_name, leave, notice, remotes, shown_dir, shown_name, waiting, Factory,
+    Upstream,
 };
 use crate::store::{layout, Project};
 use crate::strings::t;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// The branch that is made for the state where the first one takes no push.
-pub(super) const OWN_BRANCH: &str = "factory-state";
 
 /// The branch that a sync takes, and why.
 #[derive(Clone, Debug, Default)]
@@ -33,6 +33,8 @@ pub struct Choice {
     pub begins: Vec<String>,
     /// The remote has no branch at all.
     pub is_empty: bool,
+    /// It is the remote of a workspace, and its first branch holds code: others read it, and only the records go there.
+    pub is_shared: bool,
     /// This branch of the remote holds state of this factory, and whether any branch does.
     pub is_there: bool,
     pub is_held: bool,
@@ -148,7 +150,7 @@ fn waits_for(name: &str) -> Option<&str> {
 }
 
 /// The id of the project that the configuration of a commit names. None when it holds no factory.
-fn project_in(f: &Factory, commit: &str) -> R<Option<String>> {
+pub(super) fn project_in(f: &Factory, commit: &str) -> R<Option<String>> {
     let Some(text) = f.blob(commit, &f.config_path())? else {
         return Ok(None);
     };
@@ -657,11 +659,6 @@ fn asked_for(f: &Factory, look: &Look, name: &str, key: bool) -> R<Choice> {
         }
     }
     let holds = look.holder(name).is_some_and(|h| !h.is_absent);
-    // The name that the engine gives by itself is never taken over from somebody.
-    if name == OWN_BRANCH && !holds && look.heads.contains_key(name) {
-        let of = [("name", name), ("remote", &look.remote)];
-        return Err(from_key("sync.refuse.taken_name", &of));
-    }
     if !holds {
         guard_begin(f, look)?;
     }
@@ -700,6 +697,10 @@ fn guard_begin(f: &Factory, look: &Look) -> R<()> {
     if id.is_empty() || id == f.p.config.project_id {
         return Ok(());
     }
+    // A workspace never goes to the first branch of the code, so what lies there is no matter to it.
+    if first_of_the_code(f, look, &Own::read(f)?)?.is_some() {
+        return Ok(());
+    }
     let of = [("branch", first.as_str()), ("remote", &look.remote)];
     Err(from_key("sync.refuse.factory_there", &of))
 }
@@ -725,6 +726,84 @@ fn begins_anew(
         others = may_begin(f, look, (name, true), may_ask, ask)?;
     }
     Ok((vec![name.to_string()], others))
+}
+
+/// The first branch of the remote where that is no place for the records: a workspace keeps the code in repositories of its
+/// own, and this branch holds code.
+fn first_of_the_code(f: &Factory, look: &Look, own: &Own) -> R<Option<String>> {
+    let Some(first) = look.first.as_ref().filter(|_| apart::is_workspace(f)) else {
+        return Ok(None);
+    };
+    let there = format!("refs/remotes/{}/{first}", look.remote);
+    let is_code = match f.commit_of(&there)? {
+        Some(there) => apart::has_code(f, own, &there)?,
+        None => false,
+    };
+    Ok(is_code.then(|| first.clone()))
+}
+
+/// The branch of the remote that the one checked out stands for.
+pub(super) fn stands_for(f: &Factory, remote: &str) -> R<Option<String>> {
+    let Some(now) = f.current_branch()? else {
+        return Ok(None);
+    };
+    let up = f.upstream(&now)?.filter(|up| up.remote == remote);
+    let there = up.map(|up| up.merge.trim_start_matches("refs/heads/").to_string());
+    Ok(Some(there.unwrap_or(now)))
+}
+
+/// The same when it can carry the records: it holds this factory and no code, and so does what the remote has of it, if
+/// anything. The first branch of the remote is none.
+fn checked_out(f: &Factory, look: &Look, own: &Own) -> R<Option<String>> {
+    let there = stands_for(f, &look.remote)?;
+    let there = there.filter(|there| look.first.as_ref() != Some(there));
+    let (Some(there), Some(head)) = (there, f.commit_of("HEAD")?) else {
+        return Ok(None);
+    };
+    if project_in(f, &head)?.as_ref() != Some(&f.p.config.project_id)
+        || apart::has_code(f, own, &head)?
+    {
+        return Ok(None);
+    }
+    let is_free = match look.heads.contains_key(&there) {
+        true => is_free(f, own, &look.remote, &there)?,
+        false => may_take(f, &look.remote, &there)?,
+    };
+    Ok(is_free.then_some(there))
+}
+
+/// Whether a branch of the remote, as of the last fetch, holds neither code nor another factory.
+pub(super) fn is_free(f: &Factory, own: &Own, remote: &str, name: &str) -> R<bool> {
+    let Some(there) = f.commit_of(&format!("refs/remotes/{remote}/{name}"))? else {
+        return Ok(true);
+    };
+    let id = project_in(f, &there)?.unwrap_or_default();
+    let is_other = !id.is_empty() && id != f.p.config.project_id;
+    Ok(!is_other && !apart::has_code(f, own, &there)?)
+}
+
+/// The same of the branch that a sync makes by itself.
+pub(super) fn is_own_free(f: &Factory, own: &Own, remote: &str) -> R<bool> {
+    is_free(f, own, remote, OWN_BRANCH)
+}
+
+/// Whether the state begins on the branch that the configuration of a workspace names and that the remote has: it holds no
+/// factory yet, and what is checked out does not stand on it or has files of a person that no shared remote gets, so the
+/// records have to begin there first.
+fn begins_on_the_named(f: &Factory, look: &Look, there: &str) -> R<bool> {
+    if !apart::is_workspace(f) || !look.holders.is_empty() {
+        return Ok(false);
+    }
+    let tip = f.commit_of(&format!("refs/remotes/{}/{there}", look.remote))?;
+    let (Some(tip), Some(head)) = (tip, f.commit_of("HEAD")?) else {
+        return Ok(false);
+    };
+    if !look.heads.contains_key(there) || project_in(f, &tip)?.is_some() {
+        return Ok(false);
+    }
+    let own = Own::read(f)?;
+    let is_shared = first_of_the_code(f, look, &own)?.is_some();
+    Ok(apart::are(f, &head, &tip)? || (is_shared && !apart::is_clean(f, &own, &head, Some(&tip))?))
 }
 
 /// The branch that the look at the remote gives.
@@ -763,25 +842,39 @@ fn from_the_remote(f: &Factory, look: &Look, ask: &Ask, may_ask: bool) -> R<Choi
     }
     match holders.as_slice() {
         [] => {
-            let new = look.first.as_deref().unwrap_or(OWN_BRANCH);
-            let others = may_begin(f, look, (new, false), may_ask, ask)?;
-            let mut begins: Vec<String> = look.first.iter().cloned().collect();
-            // A branch of that name without this factory's log is somebody's own.
-            let is_free = !look.heads.contains_key(OWN_BRANCH);
-            if is_free && (begins.is_empty() || may_take(f, remote, OWN_BRANCH)?) {
+            let own = Own::read(f)?;
+            // The first branch of the code is no place for the records of a workspace.
+            let shut = first_of_the_code(f, look, &own)?;
+            let (new, why) = match (&shut, &look.first) {
+                (Some(_), _) => (checked_out(f, look, &own)?, "sync.why.checked_out"),
+                (None, Some(first)) => (Some(first.clone()), "sync.why.first"),
+                (None, None) => (None, "sync.why.new"),
+            };
+            let is_named = new.is_some();
+            let others = new.as_deref().unwrap_or(OWN_BRANCH);
+            let others = may_begin(f, look, (others, false), may_ask, ask)?;
+            let mut begins: Vec<String> = new.into_iter().collect();
+            // One of that name with files of somebody is their own.
+            let is_free = !look.heads.contains_key(OWN_BRANCH) || is_own_free(f, &own, remote)?;
+            let is_new = !begins.iter().any(|name| name == OWN_BRANCH);
+            if is_new && is_free && (begins.is_empty() || may_take(f, remote, OWN_BRANCH)?) {
                 begins.push(OWN_BRANCH.to_string());
             }
             let Some(first) = begins.first().cloned() else {
                 return Err(from_key("sync.refuse.no_first", &[("remote", remote)]));
             };
-            let why = match look.first.is_some() {
-                true => "sync.why.first",
-                false => "sync.why.new",
-            };
-            Ok(Choice {
+            let mut choice = Choice {
                 others,
                 ..one(&first, why, begins)
-            })
+            };
+            if let Some(code) = &shut {
+                let key = match is_named {
+                    true => why,
+                    false => "sync.why.apart",
+                };
+                choice.why = t(key, &[("remote", remote), ("code", code)]);
+            }
+            Ok(choice)
         }
         [holder] => Ok(one(&holder.name, "sync.why.log", at(holder))),
         all => match all
@@ -885,7 +978,11 @@ fn for_the_named(
     if may_ask && !is_settled {
         let look = look_at(f, &remote, true, also)?;
         if look.away.is_none() {
-            let (mut begins, others) = begins_anew(f, &look, &there, true, ask)?;
+            let (mut begins, mut others) = begins_anew(f, &look, &there, true, ask)?;
+            if begins.is_empty() && begins_on_the_named(f, &look, &there)? {
+                others = may_begin(f, &look, (&there, true), true, ask)?;
+                begins.push(there.clone());
+            }
             // A push that goes elsewhere than a fetch keeps its branch there, and the ordinary sync goes on with it.
             if !notice::is_seen_again(f, &remote)? {
                 begins.clear();
@@ -898,6 +995,7 @@ fn for_the_named(
                 if let Found::Picked(choice) = &mut found {
                     choice.others = others;
                     choice.is_empty = look.is_empty();
+                    choice.is_shared = first_of_the_code(f, &look, &Own::read(f)?)?.is_some();
                     choice.under_head = under_head(f, &look)?;
                 }
                 return Ok(found);
@@ -966,8 +1064,14 @@ pub(super) fn find(f: &Factory, key: bool, ask: &Ask, may_ask: bool) -> R<Found>
     let sealed = crate::remote::witness::recorded_branch(f.p)?;
     let also = wanted.into_iter().chain(&named).chain(&sealed);
     let also: Vec<String> = also.cloned().collect();
-    let looks: R<Vec<Look>> = all.iter().map(|r| look_at(f, r, may_ask, &also)).collect();
-    let looks = looks?;
+    let mut looks = Vec::new();
+    for remote in &all {
+        let mut also = also.clone();
+        if apart::is_workspace(f) {
+            also.extend(stands_for(f, remote)?);
+        }
+        looks.push(look_at(f, remote, may_ask, &also)?);
+    }
     let blank = looks.iter().filter(|look| look.heads.is_empty());
     let blank: Vec<&str> = blank.map(|look| look.remote.as_str()).collect();
     if !may_ask && !blank.is_empty() {
@@ -1012,6 +1116,7 @@ pub(super) fn find(f: &Factory, key: bool, ask: &Ask, may_ask: bool) -> R<Found>
     out.naming = true;
     out.is_there = look.holder(&out.there).is_some();
     out.is_held = !look.holders.is_empty();
+    out.is_shared = first_of_the_code(f, &look, &Own::read(f)?)?.is_some();
     // Where the head stands is asked with every branch at hand, and only for a state that begins.
     if may_ask && !out.begins.is_empty() && f.commit_of("HEAD")?.is_some() {
         out.under_head = under_head(f, &look)?;
@@ -1020,9 +1125,9 @@ pub(super) fn find(f: &Factory, key: bool, ask: &Ask, may_ask: bool) -> R<Found>
     Ok(Found::Picked(Box::new(out)))
 }
 
-/// The newest commit that the head stands on and that the remote holds, by the branches it has. Its first branch when the
-/// two have nothing in common that this clone can see.
-pub(super) fn newest_held(f: &Factory, remote: &str) -> R<Option<String>> {
+/// The newest commit that the head stands on and that the remote holds, by the branches it has. When the two have nothing in
+/// common that this clone can see, it is the first branch of the remote, and the second answer is false.
+pub(super) fn newest_held(f: &Factory, remote: &str) -> R<Option<(String, bool)>> {
     let seen = f.git_remote(&["ls-remote", "--symref", remote, "HEAD", "refs/heads/*"])?;
     let (first, heads) = listed(&seen.stdout);
     let mut here = Vec::new();
@@ -1043,13 +1148,14 @@ pub(super) fn newest_held(f: &Factory, remote: &str) -> R<Option<String>> {
             None => Some(head.clone()),
             Some(oldest) => f.commit_of(&format!("{oldest}^"))?,
         };
-        if base.is_some() {
-            return Ok(base);
+        if let Some(base) = base {
+            return Ok(Some((base, true)));
         }
     }
     Ok(first
         .and_then(|first| heads.get(&first).cloned())
-        .filter(|c| here.contains(c)))
+        .filter(|c| here.contains(c))
+        .map(|c| (c, false)))
 }
 
 /// The commands that set what a branch tracks, for a branch that a sync found by itself.

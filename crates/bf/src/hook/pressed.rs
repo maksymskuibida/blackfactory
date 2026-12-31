@@ -5,8 +5,8 @@
 
 use super::MakeCx;
 use crate::absent::Say;
-use crate::context::caller::origin::{Recorded, Transcripts};
-use crate::flowcmd::word::press::{gate_named, taken_text};
+use crate::context::caller::origin::{Recorded, Start, Transcripts};
+use crate::flowcmd::word::press::{gate_named, is_of_an_open_page, taken_text};
 use crate::log::kinds::flow::{GATE_OPENED, PAGE_PUBLISHED};
 use crate::log::load::whole_text;
 use crate::state::delivered::Delivered;
@@ -26,14 +26,18 @@ use std::path::Path;
 const LIMIT_MS: u64 = 2_000;
 
 /// The pages whose presses count now, by the id of the artifact: the gates that wait for a word and were linked there since they
-/// were opened last, and nothing for a page of questions.
+/// were opened last, and nothing for a page of questions. The second part names those that have nothing but an approved design with
+/// the button that lets the build wait: there the human can still say with either yes when it is built, and nothing else.
 #[derive(Default)]
-struct Pages(BTreeMap<String, BTreeSet<String>>);
+struct Pages(BTreeMap<String, BTreeSet<String>>, BTreeSet<String>);
 
 impl Pages {
     fn of(cx: &mut Cx) -> Option<Pages> {
         let st = cx.state().ok()?;
-        let open: Vec<String> = st.flow_positions.unapproved.keys().cloned().collect();
+        let positions = &st.flow_positions;
+        let open: BTreeSet<String> = positions.unapproved.keys().cloned().collect();
+        let opened = positions.linked_after_open.keys();
+        let approved: Vec<String> = opened.filter(|g| !open.contains(*g)).cloned().collect();
         let mut out = Pages::default();
         let questions = st
             .pages
@@ -43,15 +47,24 @@ impl Pages {
             out.0.entry(id).or_default();
         }
         let lines = cx.log_lines().ok()?;
-        for gate in open {
+        for gate in open.iter().chain(&approved) {
             let is_opening = |l: &Value| l["kind"] == GATE_OPENED && l["gate"] == gate.as_str();
             let Some(at) = lines.iter().rposition(is_opening) else {
                 continue;
             };
-            let name = crate::state::flow::page_name(&gate);
+            let is_open = open.contains(gate);
+            if !is_open && !lines[at]["press"]["approve_later"].is_string() {
+                continue;
+            }
+            let name = crate::state::flow::page_name(gate);
             let links = lines[at..].iter();
             let links = links.filter(|l| l["kind"] == PAGE_PUBLISHED && l["name"] == name.as_str());
             for id in links.filter_map(|l| artifact_in(l["url"].as_str()?)) {
+                if is_open {
+                    out.1.remove(&id);
+                } else if !out.0.contains_key(&id) {
+                    out.1.insert(id.clone());
+                }
                 out.0.entry(id).or_default().insert(gate.clone());
             }
         }
@@ -62,12 +75,72 @@ impl Pages {
 /// The text for the notice that something waits for the session: it can be a press, and the notice does not say so. None while
 /// no page of the intent can send one.
 pub(super) fn at_a_notice(p: &Project, prompt: &str, make_cx: &MakeCx) -> Option<String> {
-    let is_asked = thread::is_queue_notice(prompt) && p.layout.has_intent();
-    if !is_asked || crate::reader::is_reader(p) {
+    if !thread::is_queue_notice(prompt) || crate::reader::is_reader(p) {
         return None;
     }
-    let pages = Pages::of(&mut make_cx(p))?;
-    (!pages.0.is_empty()).then(|| t("hook.pressed.notice", &[]))
+    let mut cx = make_cx(p);
+    let can_send = |cx: &mut Cx| Pages::of(cx).is_some_and(|pages| !pages.0.is_empty());
+    let is_asked = match p.layout.has_intent() {
+        true => can_send(&mut cx),
+        // A session that another one started works on no intent, and the press can be about any.
+        false => open_intents(&mut cx).iter_mut().any(can_send),
+    };
+    is_asked.then(|| t("hook.pressed.notice", &[]))
+}
+
+/// The intents that are not archived, but for the runs of the old flow.
+fn open_intents(cx: &mut Cx) -> Vec<Cx> {
+    let Ok(all) = cx.registry() else {
+        return Vec::new();
+    };
+    let shut = |space: &String| all.spaces.get(space).is_some_and(|s| s.archived);
+    let open = all.intents.iter();
+    let open = open.filter(|((space, _), info)| !info.archived && !shut(space));
+    let names: Vec<(String, String)> = open.map(|(at, _)| at.clone()).collect();
+    let open = names
+        .iter()
+        .filter_map(|(space, name)| cx.of_intent(space, name).ok());
+    open.filter(|other| !super::shape::of(other.project()).is_closed())
+        .collect()
+}
+
+/// The open intents that have the page as their own now: a press has to name a gate whose page it is.
+fn homes(cx: &mut Cx, payload: &Value, found: &thread::Found) -> Vec<Cx> {
+    let Some(artifact) = thread::artifact_read(payload) else {
+        return Vec::new();
+    };
+    let is_home = |other: &mut Cx| {
+        let (Some(pages), Ok(lines)) = (Pages::of(other), other.log_lines()) else {
+            return false;
+        };
+        let Some(gates) = pages.0.get(&artifact) else {
+            return false;
+        };
+        let is_of_here = |press: &Press| match press.sent() {
+            Some(sent) if sent.is_press => {
+                gate_named(&sent.answers, &lines).is_some_and(|gate| gates.contains(&gate))
+            }
+            sent => sent.is_some(),
+        };
+        found.presses.iter().chain(&found.cut).any(is_of_here)
+    };
+    let mut open = open_intents(cx);
+    open.retain_mut(is_home);
+    open
+}
+
+/// The words of a yes that count in a session that works on no intent. Without an intent the names are for the session to put in.
+fn whole_yes(home: Option<&mut Cx>, payload: &Value) -> String {
+    let names = home.and_then(|cx| {
+        let pages = Pages::of(cx)?;
+        let gate = pages.0.get(&thread::artifact_read(payload)?)?.first()?;
+        Some((cx.project().intent().to_string(), gate.clone()))
+    });
+    let (intent, gate) = names.unwrap_or(("INTENT".into(), "GATE".into()));
+    t(
+        "hook.pressed.yes.whole",
+        &[("intent", &intent), ("gate", &gate)],
+    )
 }
 
 /// Records the presses in what the session read, and says what was taken and what was not.
@@ -83,12 +156,25 @@ pub(super) fn taken(dir: &Path, session: &str, payload: &Value, make_cx: &MakeCx
     let found = thread::read(payload);
     let mut not: BTreeSet<String> = found.not.iter().map(why).collect();
     let mut said = Vec::new();
+    let mut yes = t("hook.pressed.yes.short", &[]);
     if !found.presses.is_empty() || !found.cut.is_empty() {
         let _cap = crate::lock::cap_wait(LIMIT_MS);
         let mut cx = make_cx(&p);
-        match take(&mut cx, payload, &found) {
+        // A session that another one started is tied to nothing, and no words of a human can tie it. The press names its gate,
+        // and the page the intent, so it goes into the log of that one.
+        if !p.layout.has_intent() {
+            let mut at = homes(&mut cx, payload, &found);
+            if let (Some(home), true) = (at.pop(), at.is_empty()) {
+                cx = home;
+            }
+            yes = whole_yes(cx.project().layout.has_intent().then_some(&mut cx), payload);
+        }
+        match take(&mut cx, payload, &found, &yes) {
             Ok((texts, left)) => {
                 said = texts;
+                if !p.layout.has_intent() && cx.project().layout.has_intent() && !said.is_empty() {
+                    said.push(named_on_the_command(cx.project()));
+                }
                 not.extend(left);
             }
             Err(key) => {
@@ -98,12 +184,23 @@ pub(super) fn taken(dir: &Path, session: &str, payload: &Value, make_cx: &MakeCx
     }
     if !not.is_empty() {
         let list: Vec<String> = not.into_iter().collect();
-        said.push(t("hook.pressed.not_taken", &[("why", &list.join("; "))]));
+        let of = [("why", list.join("; ")), ("yes", yes)];
+        let of = of.each_ref().map(|(k, v)| (*k, v.as_str()));
+        said.push(t("hook.pressed.not_taken", &of));
     }
     Some(Say {
         human: Vec::new(),
         conductor: said,
     })
+}
+
+/// What a session that works on no intent adds to a command.
+fn named_on_the_command(p: &Project) -> String {
+    let of = [("name", p.intent()), ("space", p.space())];
+    match p.space() == layout::DEFAULT_SPACE {
+        true => t("hook.pressed.add_intent", &of),
+        false => t("hook.pressed.add_intent_in_space", &of),
+    }
 }
 
 fn why(not: &Not) -> String {
@@ -122,6 +219,7 @@ fn take(
     cx: &mut Cx,
     payload: &Value,
     found: &thread::Found,
+    yes: &str,
 ) -> Result<(Vec<String>, Vec<String>), &'static str> {
     let p = cx.project().clone();
     let mut held = Held::of(cx).ok_or("hook.pressed.not.log")?;
@@ -129,10 +227,14 @@ fn take(
     let cut: Vec<&Press> = found.cut.iter().filter(is_new).collect();
     let new: Vec<&Press> = found.presses.iter().filter(is_new).collect();
     if cut.is_empty() && new.is_empty() {
-        return Ok(Default::default());
+        let said = taken_elsewhere(cx, payload_session(payload), &found.presses, yes);
+        return Ok((said, Vec::new()));
     }
     if !p.layout.has_intent() {
-        return Err("hook.pressed.not.no_intent");
+        return Ok((
+            vec![t("hook.pressed.no_intent", &[("yes", yes)])],
+            Vec::new(),
+        ));
     }
     if crate::gates::takes_no_press(&p, payload) {
         return Err("hook.pressed.not.typed_only");
@@ -141,6 +243,11 @@ fn take(
     let pages = Pages::of(cx).ok_or("hook.pressed.not.log")?;
     let lines = cx.log_lines().map_err(|_| "hook.pressed.not.log")?;
     let Some(gates) = pages.0.get(&artifact) else {
+        // A short yes here would answer the gate of this intent, and not the one that the human pressed for.
+        if let Some(other) = homes(cx, payload, found).first() {
+            let of = [("name", other.project().intent())];
+            return Ok((vec![t("hook.pressed.other_intent", &of)], Vec::new()));
+        }
         // A page that was forgotten can still be recorded. Nothing was written, so the press is taken when it is read again. The
         // rounds of a gate have one address, so a link from before the gate was opened again is a forgotten one too.
         let open = &cx.state().map_err(|_| "hook.pressed.not.log")?;
@@ -159,13 +266,29 @@ fn take(
         let is_done = links.peek().is_some() && !links.any(waits);
         return match is_done {
             true => Err("hook.pressed.not.page"),
-            false => Ok((vec![t("hook.pressed.not_recorded", &[])], Vec::new())),
+            false => Ok((
+                vec![t("hook.pressed.not_recorded", &[("yes", yes)])],
+                Vec::new(),
+            )),
         };
     };
-    // A press is no easier to make than a typed word, which counts by the same mark: a session that no person typed in, such as
-    // one that a script started, takes none.
-    if !held.has_typed_words(&p, payload_session(payload)) {
-        return Ok((vec![t("hook.pressed.no_typed", &[])], Vec::new()));
+    // The platform's answer says who pressed. That the answer is the platform's is known of a session that the app started, or
+    // in which a person typed. One that a script started can bring a server of its own, so it takes none and uses none up.
+    let session = payload_session(payload);
+    if !held.has_typed_words(&p, session) {
+        let key = match Transcripts::of(&p).started_by(session) {
+            Some(Start::App) => None,
+            Some(Start::Script) => Some("hook.pressed.by_script"),
+            None => Some("hook.pressed.no_typed"),
+        };
+        // The human types in a session of their own then, which works on no intent yet.
+        let yes = match key {
+            Some("hook.pressed.by_script") => &whole_yes(Some(cx), payload),
+            _ => yes,
+        };
+        if let Some(key) = key {
+            return Ok((vec![t(key, &[("yes", yes)])], Vec::new()));
+        }
     }
     let mut not = Vec::new();
     if let Some(newest) = cut.iter().max_by_key(|x| x.at) {
@@ -178,6 +301,11 @@ fn take(
         let is_yes = sent.is_press && is_approval(&sent.answers);
         if is_yes && !gate_named(&sent.answers, &lines).is_some_and(|g| gates.contains(&g)) {
             not.push(t("hook.pressed.not.other_gate", &[]));
+            continue;
+        }
+        let is_second = is_yes && is_of_an_open_page(&sent.answers, &lines);
+        if pages.1.contains(&artifact) && !is_second {
+            not.push(t("hook.pressed.not.page", &[]));
             continue;
         }
         if held.is_again(press, &sent.answers, &artifact) {
@@ -203,6 +331,32 @@ fn take(
     }
     texts.extend(own_words_before_a_yes(&lines, &new_ids));
     Ok((texts, not))
+}
+
+/// What is said of a yes that another session took and nobody recorded, while its page is still open: only that session can
+/// quote it, and this one would wait for a press that never comes.
+fn taken_elsewhere(cx: &mut Cx, session: &str, presses: &[Press], yes: &str) -> Vec<String> {
+    let Ok(lines) = cx.log_lines() else {
+        return Vec::new();
+    };
+    let Ok(st) = cx.state() else {
+        return Vec::new();
+    };
+    let is_read = |comment: &str| presses.iter().any(|press| press.comment == comment);
+    let waits = st.turns.iter().filter(|turn| {
+        is_read(&turn.comment) && turn.session != session && !turn.used && is_approval(&turn.text)
+    });
+    let open = waits.filter(|turn| is_of_an_open_page(&turn.text, &lines));
+    let gates = open.filter_map(|turn| gate_named(&turn.text, &lines));
+    let gates = gates.filter(|gate| st.flow_positions.unapproved.contains_key(gate));
+    let gates: BTreeSet<String> = gates.collect();
+    let said = |gate: &String| {
+        t(
+            "hook.pressed.other_session",
+            &[("name", gate), ("yes", yes)],
+        )
+    };
+    gates.iter().map(said).collect()
 }
 
 /// What is said when the human sent answers in their own words and then a yes to a gate, seconds later: they can change the

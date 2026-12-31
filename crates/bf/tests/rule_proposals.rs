@@ -327,26 +327,39 @@ fn a_reader_s_proposal_goes_to_its_own_file() {
     assert_eq!(again["closed"], true, "{again}");
 }
 
+/// An engine that moved old runs wrote which run and which old rule a proposal carried over. Its list still says so.
 #[test]
 fn a_carried_rule_names_its_run_and_no_other_proposal_hides_it() {
     let r = rules();
     r.hook("prompt", SESSION, &[]);
     propose(&r, "space", RULE);
-    no(r.fx.bf(&[args("space", RULE), vec!["--old-id", "P-1"]].concat()));
-    let carry = |id: &str| {
-        let from = vec!["--from-run", "main/shop", "--old-id", id, "--json"];
-        r.fx.must(&[args("space", RULE), from].concat()).json()
-    };
-    let made = carry("P-1");
-    assert_eq!((&made["id"], &made["known"]), (&json!("RP-2"), &json!(false)));
-    assert_eq!(carry("P-1")["known"], true);
+    let mut line = r.lines("rulefile.proposed").remove(0);
+    let fields = line.as_object_mut().unwrap();
+    for own in ["seq", "at", "h", "prev", "kind", "_in"] {
+        fields.remove(own);
+    }
+    let sentence = bf::rulefiles::layer::sentence(bf::rulefiles::layer::UNKNOWN);
+    let new = format!("{}  {sentence}\n", fields["new"].as_str().unwrap());
+    fields.insert("new_sha256".into(), json!(bf::util::sha256_hex(new.as_bytes())));
+    fields.insert("new".into(), json!(new));
+    fields.insert("id".into(), json!("RP-2"));
+    fields.insert("layer".into(), json!(bf::rulefiles::layer::UNKNOWN));
+    fields.insert("carried".into(), json!({"run": "main/shop", "rule": "P-1"}));
+    let place = bf::events::Place::Workspace;
+    let carried = vec![("rulefile.proposed".to_string(), line)];
+    bf::context::record::append_many_at(&r.fx.project(), place, carried).unwrap();
+    assert!(r.row("RP-1").is_some());
     assert_eq!(propose(&r, "space", RULE)["known"], true);
-    let line = r.lines("rulefile.proposed").remove(1);
-    assert_eq!(line["carried"], json!({"run": "main/shop", "rule": "P-1"}));
     let said = words_of(&r.row("RP-2").unwrap());
     assert!(said.contains("main/shop") && said.contains("P-1"), "{said}");
-    // This machine does not have that run, so nobody says that the human accepted it.
+    // The machine that wrote it did not have that run, so nobody says that the human accepted it.
     assert!(said.contains("not checked") && !said.contains("You accepted"), "{said}");
+    let line = json!({"id": "RP-3", "path": "factory/spaces/default/rules.md", "level": "space", "why": "It held.",
+        "rule": "Be short.", "layer": "build", "carried": {"run": "main/shop", "rule": "P-2"}, "carried_as": "accepted",
+        "session": SESSION, "old_sha256": "", "new_sha256": bf::util::sha256_hex(b"- Be short.\n"), "new": "- Be short.\n"});
+    bf::context::record::append_many_at(&r.fx.project(), place, vec![("rulefile.proposed".into(), line)]).unwrap();
+    let said = words_of(&r.row("RP-3").unwrap());
+    assert!(said.contains("You accepted it") && said.contains("P-2"), "{said}");
 }
 
 #[test]

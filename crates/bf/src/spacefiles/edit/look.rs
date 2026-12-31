@@ -742,32 +742,7 @@ pub fn removed_by_word(cx: &Cx, space: &str) -> R<BTreeSet<String>> {
     Ok(out)
 }
 
-/// A text put back: its path, the number of its line in the workspace log, and the text where it is whole.
-pub type PutBack = (String, u64, Option<Vec<u8>>);
-
-/// Each text put back since a space's latest accepted change. The text is missing on a machine that did not put it back, and where it was cut or removed.
-pub fn put_back_texts(cx: &Cx, space: &str) -> R<Vec<PutBack>> {
-    let p = cx.project();
-    let log = cx.workspace_log()?;
-    let rows = put_back_rows_in(p, space, &log);
-    let mut out = Vec::new();
-    for row in rows {
-        let word = row["word"].as_str().unwrap_or("");
-        if !matches!(word, "changed" | "new") {
-            continue;
-        }
-        let seq = row["n"].as_u64().unwrap_or(0);
-        let line = log.events.iter().find(|e| e["seq"].as_u64() == Some(seq));
-        let hash = line.and_then(|e| e["hash"].as_str()).unwrap_or("");
-        let whole = row["cut"] == false && row["removed"] == false;
-        let bytes = whole.then(|| std::fs::read(found_dir(p, space).join(hash)).ok());
-        let path = row["path"].as_str().unwrap_or("").to_string();
-        out.push((path, seq, bytes.flatten()));
-    }
-    Ok(out)
-}
-
-/// The same, from a workspace log already loaded.
+/// Each text put back since a space's latest accepted change, from a workspace log already loaded.
 fn put_back_rows_in(p: &Project, space: &str, log: &events::Log) -> Vec<Value> {
     let last = log
         .events

@@ -15,7 +15,6 @@ use crate::absent::Say;
 use crate::around::wake;
 use crate::base::args::{pretty, read_stdin, start_dir, Args};
 pub(crate) use crate::context::open::MakeCx;
-use crate::oldrun::detect;
 use crate::refusal::R;
 pub use crate::store::shape;
 use crate::store::Project;
@@ -135,6 +134,12 @@ fn answer(
     let behind = (event == "start")
         .then(|| crate::store::layout::own_checkout(&dir, &p.root))
         .filter(|folder| crate::around::harness::out_of_date(folder));
+    // Nothing else says that the hooks here write down no word of the human. Its reason, when the state folder could not be
+    // made, is said already.
+    let goes_on = matches!(payload["source"].as_str(), Some("resume" | "compact"));
+    let is_new = event == "start" && !goes_on;
+    let keyless = (is_new && failed.is_none() && crate::reader::is_reader(&p))
+        .then(|| t("reader.start", &[]));
     let told = |v: Option<Value>| {
         let harness = behind.as_ref().map(|folder| {
             let folder = crate::remote::shown_dir(folder);
@@ -145,7 +150,8 @@ fn answer(
             .iter()
             .map(|done| done.line())
             .chain(failed.clone())
-            .chain(harness);
+            .chain(harness)
+            .chain(keyless.clone());
         lines.fold(v, |v, line| Some(around::also_at_start(v, &line)))
     };
     if event == "start" {
@@ -264,13 +270,12 @@ fn named_event(
     make_cx: &MakeCx,
     warm: &MakeCx,
 ) -> Option<Value> {
-    // A run of the old flow is never written to; the detector may still say that it is waiting to be
-    // taken over. What the hook table lists for everyone is said there too, with no run in hand.
+    // A run of the old flow is never written to. What the hook table lists for everyone is said there too, with no run in
+    // hand.
     if shape::of(p).is_closed() {
         let mut none = p.clone();
         none.layout.intent = None;
-        return old_run(p, event, payload)
-            .or_else(|| around::reminders(&mut make_cx(&none), event, payload));
+        return around::reminders(&mut make_cx(&none), event, payload);
     }
     // A session tied to no intent has no flag to speak of.
     let own = match p.layout.has_intent() {
@@ -338,26 +343,5 @@ fn picked(dir: &std::path::Path, session: &str, payload: &Value, make_cx: &MakeC
         }
         Ok(false) => None,
         Err(_) => Some(told_human("hook.picked.not_written")),
-    }
-}
-
-/// Call-out of the old-run detector: what the end of a turn says to the main session of a run of the
-/// old flow. It reads the state folder only and writes its own told mark there, never the run's log.
-fn old_run(p: &Project, event: &str, payload: &Value) -> Option<Value> {
-    if event != "stop" {
-        return None;
-    }
-    let state_dir = p.state_dir();
-    let outcome = detect::decide(&detect::Input {
-        payload,
-        root: Some(&p.root),
-        state_dir: &state_dir,
-        now: crate::util::now_secs(),
-    });
-    match outcome {
-        detect::Outcome::Fire { reason, .. } => {
-            Some(serde_json::json!({"decision": "block", "reason": reason}))
-        }
-        detect::Outcome::Silent(_) => None,
     }
 }

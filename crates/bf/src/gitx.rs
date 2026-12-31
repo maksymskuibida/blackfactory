@@ -90,6 +90,21 @@ pub fn run_at_index(dir: &Path, index: &Path, args: &[&str]) -> R<Out> {
     run_git(dir, args, &envs, Call::Sync(How::default()))
 }
 
+/// A commit of this tree with no parent, which is the same on every machine: it names no person and no time of a machine.
+pub fn commit_of_no_time(dir: &Path, tree: &str, message: &str) -> R<Out> {
+    let (who, at) = ("bf", "946684800 +0000");
+    let envs = [
+        ("GIT_AUTHOR_NAME", who),
+        ("GIT_AUTHOR_EMAIL", who),
+        ("GIT_AUTHOR_DATE", at),
+        ("GIT_COMMITTER_NAME", who),
+        ("GIT_COMMITTER_EMAIL", who),
+        ("GIT_COMMITTER_DATE", at),
+    ];
+    let args = ["commit-tree", tree, "-m", message];
+    run_git(dir, &args, &envs, Call::Sync(How::default()))
+}
+
 // ---- answers kept while one piece of work reads the history ----
 
 type Question = (std::path::PathBuf, Vec<String>, bool);

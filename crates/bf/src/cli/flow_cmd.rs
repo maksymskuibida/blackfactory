@@ -161,6 +161,9 @@ fn word_in(args: &Args) -> R<WordIn> {
         seen: args.has("seen"),
         loosen_mode: args.has("loosen-judge"),
         absent: absent_of(args),
+        build_later: args.has("build-later"),
+        build: args.flag("build").map(String::from),
+        hold: None,
     })
 }
 
@@ -179,14 +182,9 @@ pub(crate) fn cmd_gate(args: &Args, make_cx: &MakeCx) -> R<()> {
             // An edit of the policy is noted first, so that the gate's page lists it.
             crate::around::view::note_policy_edit(&mut cx)?;
             crate::around::wake::list_what_is_left(&mut cx);
-            let moved = super::oldrun::Move::into(&mut cx, name)?;
-            let order = |pages: &[_]| moved.as_ref().map(|m| m.arrange(pages)).unwrap_or_default();
-            let order = moved
-                .is_some()
-                .then_some(&order as crate::flowcmd::moved::Arrange);
             let dirs = super::verify::dirs(args);
             let jobs = |on: &[&_]| crate::around::job_work::for_a_gate(&p, on);
-            let o = gate::open_with(&mut cx, name, kind, files, &dirs, order, Some(&jobs))?;
+            let o = gate::open_with(&mut cx, name, kind, files, &dirs, Some(&jobs))?;
             out(
                 args,
                 &json!({

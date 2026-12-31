@@ -1,0 +1,43 @@
+# Black Factory policy.
+[repo]
+# How `bf repo sync` brings a code repository's main branch in from its remote, by a fast-forward that
+# cannot lose work: "auto" lets the engine do it whenever the command is run; "ask" takes the
+# human's word once, with --quote, and then goes on as "auto".
+sync = "auto"
+
+[evidence]
+tail_bytes = 4000     # how much of a run's output a receipt keeps
+
+[human]
+sessions = []         # session ids that count as the human's own; empty means any session
+# A decision is the quote the conductor names from the human's message; the engine stores both. A message
+# that holds a word of refusal, or of putting off, approves nothing as a whole: the command has to leave out
+# what stands beside that word, and the rest is approved only with a word of approval in the message. The
+# harmless phrases are taken out of the message before the words of refusal are looked for.
+approval_words = ["approve", "approved", "yes", "ok", "okay", "go ahead", "lgtm", "agreed", "accept", "accepted", "fine", "good", "proceed", "merge it", "ja", "genehmigt", "freigegeben", "einverstanden", "okay", "passt", "gut", "weiter", "los", "oui", "bon", "approuve", "approuvé", "d'accord", "sí", "si", "vale", "bien", "aprobado", "adelante"]
+refusal_words = ["not", "no", "nope", "don't", "dont", "never", "cannot", "nobody", "reject", "rejected", "stop", "wait", "hold", "cancel", "disapprove", "revise", "redo", "fix", "restore", "revert", "undo", "rework", "wrong", "unclear", "unsure", "confused", "confusing", "doubt", "doubts", "question", "questions", "problem", "problems", "instead", "later", "nicht", "nein", "kein", "keine", "nie", "niemals", "ablehnen", "abgelehnt", "stopp", "warte", "halt", "später", "ändern", "falsch", "non", "pas", "jamais", "rejeter", "arrêtez", "attendez", "tard", "changer", "nunca", "rechazo", "rechazar", "espera", "luego", "tarde", "cambiar", "incorrecto", "change it", "change this", "change that", "needs changes", "needs a change", "throw away", "throw it away", "discard"]
+harmless_phrases = ["no problem", "no problems", "no worries", "no objection", "no objections", "no changes", "no changes needed", "nothing to change", "nothing to fix", "not bad"]
+# A rule or a duty is taken off only by a message that has one of these right beside its name: "drop ..." stands before
+# the name, "... off" after it, and one with no dots on either side. Add the words of your own language here. A message
+# that also holds a word of refusal takes nothing off.
+removal_words = ["remove ...", "drop ...", "lift ...", "delete ...", "skip ...", "scrap ...", "disable ...", "take off ...", "turn off ...", "... off", "... can go", "... may go", "... should go", "... must go", "... can be removed", "... may be removed", "... should be removed", "... can be dropped", "... may be dropped", "... should be dropped", "... can be lifted", "... may be lifted", "... should be lifted", "... can be deleted"]
+# A log that does not verify is taken as it stands (`bf head accept`) only when the human's whole message is one of
+# these sentences, with the log's name behind it or without. Add those of your own language here.
+taking_words = ["take the log", "take the logs", "yes, take the log", "yes, take the logs", "accept the log", "accept the logs"]
+transcript_root = "~/.claude/projects"   # where the harness keeps its transcripts
+# "soft" records the turn from the hook payload and only notes what the transcript says (match, differs,
+# unparsed, absent). "strict" refuses a turn unless the transcript, under the root above, already ends
+# with the prompt; the harness may write the transcript only after the hook runs.
+transcript_match = "soft"
+
+[exec]
+# Checks run through /bin/sh with exactly this PATH and `git` is this program, whatever the caller's
+# environment says. Captured at `bf init`; only the human edits it.
+path = "/usr/bin:/bin"
+git = "/usr/bin/git"
+sandbox = true        # run checks and git under sandbox-exec where it works (macOS); see `bf doctor`
+network = false       # true lets checks reach the network under the sandbox
+env = []              # extra environment variable names a check may see, e.g. ["JAVA_HOME"]
+
+[guard]
+allow = "abstain"     # "abstain" prints {} and leaves the decision to the harness's own prompts; "allow" approves

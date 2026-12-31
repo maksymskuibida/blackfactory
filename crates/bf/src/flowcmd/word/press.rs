@@ -1,6 +1,7 @@
 //! The answer that a button on the page of a gate sent: "I approve the design gate plan of shop, round 2, content 01234567."
 //!
-//! The engine writes both sentences of an opening into the data of the page and into the log. So a press is known by its whole
+//! The engine writes the sentences of an opening into the data of the page and into the log. The one that approves a design and
+//! lets its build wait stands in the data as `build_later: true` alone, so that a page tool from before it builds the other two. So a press is known by its whole
 //! sentence, and no word in the name of a gate or an intent is read as a yes or a no.
 
 use super::asked::Message;
@@ -8,6 +9,8 @@ use super::names::Names;
 use super::sent::no_beside;
 use super::whole::is_gate_alone;
 use super::WordIn;
+use crate::decisions::first_hit;
+use crate::flowcmd::clauses::{phrases, split_at};
 use crate::flowcmd::events::{GATE_OPENED, PAGE_HASH, PAGE_PUBLISHED};
 use crate::flowcmd::kept_page;
 use crate::policy::HumanPol;
@@ -16,16 +19,17 @@ use crate::state::fold::Turn;
 use crate::statecache::Cx;
 use crate::strings::t;
 use crate::util;
-use crate::words::done::{contents_in, said_parts, Sent};
+use crate::words::done::{approves, contents_in, said_parts, Sent};
 use crate::words::thread::FROM_THREAD;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
-/// The field that holds the two sentences: in the line of an opening, in that of the link of an article and in the data of a page.
+/// The field that holds the sentences: in the line of an opening, in that of the link of an article and in the data of a page.
 pub const PRESS: &str = "press";
 
 /// What the page of a gate sends, and what it says before it does. `content` is the start of the hash of the page data with this
 /// part in it, but for the content itself and the two sentences. The page tool takes the same hash and builds no other data.
+/// Only a design has the third button, and none where the session's own line says that nothing is built after a yes.
 pub fn of_page(
     (gate, kind): (&str, &str),
     intent: &str,
@@ -50,6 +54,9 @@ pub fn of_page(
         "promises": promises,
         "note": t("flowcmd.press.note", &[]),
     });
+    if kind == "design" && !builds_nothing(page["strings"]["yesStartsDesign"].as_str()) {
+        press[BUILD_LATER] = json!(true);
+    }
     let mut shown = page.clone();
     shown[PRESS] = press.clone();
     let hash = util::sha256_hex(shown.to_string().as_bytes());
@@ -60,9 +67,30 @@ pub fn of_page(
     press
 }
 
-/// What the log keeps of it: the two sentences.
+/// The part of the page data that says that the page has the button that lets the build wait.
+const BUILD_LATER: &str = "build_later";
+/// The sentence of that button, in a line of the log.
+const APPROVE_LATER: &str = "approve_later";
+
+/// Whether the session's own line on what a yes starts says that nothing is built after it.
+fn builds_nothing(own: Option<&str>) -> bool {
+    let says = |sentence: &str, key: &str| first_hit(sentence, &phrases(key)).is_some();
+    let sentences = split_at(own.unwrap_or_default(), ".!?;").into_iter();
+    sentences.map(|(_, sentence)| sentence).any(|sentence| {
+        says(sentence, "flowcmd.press.builds_nothing")
+            && !says(sentence, "flowcmd.press.builds_nothing.before")
+    })
+}
+
+/// What the log keeps of it: the sentences.
 pub fn for_log(press: &Value) -> Value {
-    json!({"approve": press["approve"], "reject": press["reject"]})
+    let mut kept = json!({"approve": press["approve"], "reject": press["reject"]});
+    if press[BUILD_LATER] == true {
+        let of = |field: &str| press[field].as_str().unwrap_or_default();
+        let of = [("gate", of("gate")), ("content", of("content"))];
+        kept[APPROVE_LATER] = json!(t("flowcmd.press.approve_later", &of));
+    }
+    kept
 }
 
 /// A press on the page of a gate of this intent.
@@ -70,15 +98,17 @@ pub fn for_log(press: &Value) -> Value {
 pub(super) struct Press {
     pub(super) gate: String,
     pub(super) approves: bool,
+    /// It approves a design and lets its build wait.
+    pub(super) lets_wait: bool,
     /// The page is the one of the opening that is the newest now, or the article that is linked for it.
     pub(super) is_open: bool,
     /// The sentence, as the log holds it.
     said: String,
 }
 
-/// The two sentences that the buttons on an article send. They name the page too, by `id`: the start of the hash of the file with
+/// The sentences that the buttons on an article send. They name the page too, by `id`: the start of the hash of the file with
 /// zeros in the place of that name. So an article that was edited and built again sends others. None when the file does not hold
-/// both, or has another hash.
+/// Approve and Reject, or has another hash. A page tool from before the third button builds an article without it.
 pub fn of_article(lines: &[Value], gate: &str, id: &str, html: &str) -> Option<Value> {
     let is_opening = |l: &&Value| l["kind"] == GATE_OPENED && l["gate"] == gate;
     let opened = &lines.iter().rev().find(is_opening)?[PRESS];
@@ -90,10 +120,16 @@ pub fn of_article(lines: &[Value], gate: &str, id: &str, html: &str) -> Option<V
     };
     let mut blank = html.to_string();
     let mut press = json!({});
-    for what in ["approve", "reject"] {
-        let said = sentence(what, id)?;
-        if blank.matches(&said).count() != 1 {
-            return None;
+    for what in ["approve", "reject", APPROVE_LATER] {
+        let is_there = what != APPROVE_LATER || opened[what].is_string();
+        let Some(said) = is_there.then(|| sentence(what, id)) else {
+            continue;
+        };
+        let said = said?;
+        match blank.matches(&said).count() {
+            1 => {}
+            0 if what == APPROVE_LATER => continue,
+            _ => return None,
         }
         blank = blank.replace(&said, &sentence(what, NO_PAGE)?);
         press[what] = json!(said);
@@ -117,7 +153,8 @@ fn gate_of(l: &Value) -> Option<&str> {
 fn press_of(message: &str, lines: &[Value], turn: u64) -> Option<Press> {
     let said = message.trim().lines().next().unwrap_or("").trim_end();
     let of = |l: &Value, what: &str| l[PRESS][what].as_str() == Some(said);
-    let sends = |l: &Value| gate_of(l).is_some() && (of(l, "approve") || of(l, "reject"));
+    let approves = |l: &Value| approves(&l[PRESS], said);
+    let sends = |l: &Value| gate_of(l).is_some() && (approves(l) || of(l, "reject"));
     let at = lines.iter().rposition(sends)?;
     let gate = gate_of(&lines[at])?;
     let is_of_gate = |kind: &str| {
@@ -144,7 +181,8 @@ fn press_of(message: &str, lines: &[Value], turn: u64) -> Option<Press> {
     };
     Some(Press {
         gate: gate.to_string(),
-        approves: of(&lines[at], "approve"),
+        approves: approves(&lines[at]),
+        lets_wait: of(&lines[at], APPROVE_LATER),
         is_open,
         said: said.to_string(),
     })
@@ -199,17 +237,27 @@ pub(super) fn judge(
     (all_ids, names): (&BTreeSet<String>, &Names),
     human: &HumanPol,
 ) -> R<()> {
-    let Some((gate, _)) = &w.gate else {
+    let of_build = w.build.as_ref().or(w.hold.as_ref());
+    let Some(gate) = w.gate.as_ref().map(|(gate, _)| gate).or(of_build) else {
         return Ok(());
     };
     let name = [("name", gate.as_str())];
     if m.is_press {
         return match press_in(m, lines) {
+            // A press on a page that is approved already says only whether the build waits.
+            Some(press)
+                if of_build.is_some()
+                    && !(press.approves && press.lets_wait == w.hold.is_some()) =>
+            {
+                Err(from_key("decisions.turn.press", &[]))
+            }
             Some(press) if !press.is_open || &press.gate != gate => {
                 Err(from_key("flowcmd.press.other_page", &name))
             }
             None => Err(from_key("flowcmd.press.other_page", &name)),
-            Some(_) if !is_gate_alone(w) => Err(from_key("decisions.turn.press", &[])),
+            Some(_) if of_build.is_none() && !is_gate_alone(w) => {
+                Err(from_key("decisions.turn.press", &[]))
+            }
             // Any no in the message beats the sentence of the yes, also one that stands beside the page's text.
             Some(press) if press.approves => match no_beside(&m.new_lines, all_ids, names, human) {
                 Some(line) => {

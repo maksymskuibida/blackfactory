@@ -55,7 +55,7 @@
 "install.bf_found" = "bf found at {path}."
 "install.records_untouched" = "Nothing of the factory's records was changed."
 "install.warning.no_ux" = "  warning    no ux folder found in harness/claude/ux/; the UI/UX contracts are not installed"
-"install.next" = "Next: commit the new files in the workspace, start Claude Code in the workspace folder (not in a code repository) and type /factory, then say what you want built. An older run that this folder holds is migrated when its main session ends a turn."
+"install.next" = "Next: commit the new files in the workspace, start Claude Code in the workspace folder (not in a code repository) and type /factory, then say what you want built. A run of the earlier flow that this folder holds stays as it is, as history."
 "install.next.project" = "Next: cd into the project, run 'bf init --name <project>', commit the new files, start Claude Code there, type /factory, then say what you want built."
 
 "install.building" = "Building the engine. This takes a few minutes."

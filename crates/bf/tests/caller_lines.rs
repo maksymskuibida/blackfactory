@@ -193,21 +193,21 @@ fn a_refused_ask_and_a_refused_answer_say_how_to_run_them() {
     assert!(ask.contains("one caller at a time"), "{ask}");
 }
 
-/// The shell turns `~/v.md` into the path that a reader wrote out, so a call that hides its file takes away the pass that
-/// the reader left behind.
+/// The shell turns `$T` into the token that a verifier wrote out, so a call that hides its token takes away the pass that
+/// the verifier left behind.
 #[test]
-fn a_reading_that_hides_its_file_takes_no_pass_left_behind() {
-    const READ: &str = "bf oldrun read a/b --records r --token T-1 --file /root/v.md";
-    for file in ["~/v.md", "$HOME/v.md", "/root/v.m?", "/root/{v,}.md"] {
+fn a_record_that_hides_its_token_takes_no_pass_left_behind() {
+    const READ: &str = "bf verify record --token T-1 --file /root/v.md";
+    for token in ["$T", "${T}", "T-?", "{T-1,}"] {
         let fx = Fx::light_intent();
         guard(&fx, VERIFIER, READ);
-        guard(&fx, LEAD, &READ.replace("/root/v.md", file));
-        assert!(said(&fx, READ).contains(NONE), "{file}");
+        guard(&fx, LEAD, &READ.replace("T-1", token));
+        assert!(said(&fx, READ).contains(NONE), "{token}");
     }
-    // Another reader with a file of its own spoils nothing.
+    // Another verifier with a token of its own spoils nothing.
     let fx = Fx::light_intent();
     guard(&fx, VERIFIER, READ);
-    guard(&fx, OTHER, &READ.replace("/root/v.md", "/root/w.md"));
+    guard(&fx, OTHER, &READ.replace("T-1", "T-2"));
     assert!(!said(&fx, READ).contains("know who runs it"));
 }
 

@@ -305,23 +305,6 @@ fn a_changed_file_of_a_space_waits_for_a_whole_log_and_is_then_put_back_with_a_l
     assert_eq!(fs::read_to_string(&rule).unwrap(), "Be kind.\n");
 }
 
-#[test]
-fn an_old_run_is_started_finished_and_set_aside_only_on_a_whole_workspace_log() {
-    let fx = Fx::new().old_run();
-    fs::create_dir_all(fx.root.join("factory/spaces/default/intents/next")).unwrap();
-    grow(&fx);
-    must(&fx, &["oldrun", "list"]);
-    refused_then_done(&fx, &["oldrun", "start", "default/first", "--to", "next"]);
-    // A move is done once every item of the new files was read and the design is approved.
-    let records = fx.root.join("factory/spaces/default/intents/next/records");
-    fs::create_dir_all(&records).unwrap();
-    fs::write(records.join("design.md"), "# D\n\n## Promises\n\n- N-1 | promise | One.\n  from: new\n- L-1 | unit | In flight.\n  from: U-1\n").unwrap();
-    crate::oldrun_reading::read_all(&fx, "default/first", &records.to_string_lossy());
-    crate::oldrun_reading::approve_design(&fx, "default/first", "next");
-    refused_then_done(&fx, &["oldrun", "done", "default/first"]);
-    refused_then_done(&fx, &["oldrun", "aside", "default/first", "--why", "Not needed."]);
-}
-
 /// A session reaches an intent whose log is broken, or its human could never take that log. The line that says so goes
 /// to the workspace log.
 #[test]

@@ -247,6 +247,15 @@ fn without_the_key(fx: &Fx) {
     fs::remove_file(fx.project().key_path()).unwrap();
 }
 
+/// What the start of a session says on a machine without the key, without its last line: that the human's words are not
+/// recorded there.
+fn said_to_a_reader(fx: &Fx) -> String {
+    let all = said(&hook(fx, "start"));
+    let last = bf::strings::raw("reader.start").unwrap();
+    let rest = all.strip_suffix(last).expect("the line on the human's words comes last");
+    rest.trim_end().to_string()
+}
+
 #[test]
 fn a_reader_shows_reminders_and_runs_nothing() {
     let fx = fixture();
@@ -267,12 +276,11 @@ fn a_reader_shows_reminders_and_runs_nothing() {
     without_the_key(&fx);
     let log = fs::read(fx.project().workspace_log_path()).unwrap();
 
-    let first = said(&hook(&fx, "start"));
     assert_eq!(
-        first,
+        said_to_a_reader(&fx),
         "Read the ledger. (not checked here)\n\nOnly once. (not checked here)"
     );
-    assert_eq!(said(&hook(&fx, "start")), "Read the ledger. (not checked here)");
+    assert_eq!(said_to_a_reader(&fx), "Read the ledger. (not checked here)");
     let stop = hook(&fx, "stop");
     // Handed to Claude once, and then the turn ends.
     assert_eq!(stop["decision"], "block", "{stop}");
@@ -302,7 +310,7 @@ fn a_reader_hears_of_an_entry_that_came_with_a_pull() {
     let key = fs::read(fx.project().key_path()).unwrap();
     fx.must(&["hooks", "add", "start", "--reminder", "One."]);
     without_the_key(&fx);
-    assert_eq!(said(&hook(&fx, "start")), "One. (not checked here)");
+    assert_eq!(said_to_a_reader(&fx), "One. (not checked here)");
     let copy = fx.root.join(".bf/hooks.copy.json");
     let kept = fs::read(&copy).unwrap();
     hook(&fx, "start");
@@ -311,7 +319,7 @@ fn a_reader_hears_of_an_entry_that_came_with_a_pull() {
     fx.must(&["hooks", "add", "start", "--reminder", "Two."]);
     without_the_key(&fx);
     assert!(fs::read_to_string(&log).unwrap().contains("Two."));
-    assert!(said(&hook(&fx, "start")).ends_with("Two. (not checked here)"));
+    assert!(said_to_a_reader(&fx).ends_with("Two. (not checked here)"));
 }
 
 /// A project that was cloned from elsewhere: a new key is made and the human takes its log as it stands. That seals

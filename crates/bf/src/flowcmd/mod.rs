@@ -14,7 +14,6 @@ pub mod in_chat;
 mod kept_page;
 pub mod listing;
 pub mod mode;
-pub mod moved;
 pub mod on_commit;
 pub use crate::facts::numbered;
 pub use crate::facts::reasons;

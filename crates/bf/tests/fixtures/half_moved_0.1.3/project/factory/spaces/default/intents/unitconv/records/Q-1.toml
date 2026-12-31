@@ -1,0 +1,23 @@
+answer_kind = "single"
+answered_at = "2026-12-31T00:51:18Z"
+answered_turn = 7
+id = "Q-1"
+kind = "question"
+stage = "idea"
+title = "How many decimals?"
+
+[answer]
+choice = "B"
+note = "enough for a kitchen scale"
+
+[[options]]
+key = "A"
+proposed = false
+text = "Two decimals"
+why = "short"
+
+[[options]]
+key = "B"
+proposed = true
+text = "Three decimals"
+why = "precise"

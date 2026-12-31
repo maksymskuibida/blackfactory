@@ -55,7 +55,14 @@ pub(super) struct Read {
 /// The message of the human that a word rests on.
 pub(super) struct Message {
     pub(super) turn: u64,
+    /// Its words, without those of a yes to a design that let the build wait.
     pub(super) text: String,
+    /// All of its words.
+    pub(super) whole: String,
+    /// It lets the build of the design that it approves wait.
+    pub(super) lets_wait: bool,
+    /// It puts the build of the design off, and what else it says is no plain yes. Then nobody can tell what it holds back.
+    pub(super) is_unclear: bool,
     /// The question that a picked answer answers.
     pub(super) question: String,
     /// The question and the answer.
@@ -79,6 +86,9 @@ impl Message {
         Message {
             turn: x.seq,
             text: x.text.clone(),
+            whole: x.text.clone(),
+            lets_wait: false,
+            is_unclear: false,
             question: x.asked.clone(),
             about: x.about(),
             picked: x.picked,
@@ -170,9 +180,15 @@ impl Asked {
                 settles: settles(acts),
                 reads_refusal: agrees(acts) || is_no,
                 is_gate: acts.iter().any(|a| matches!(a, Act::ApproveGate { .. })),
-                takes_press: acts
-                    .iter()
-                    .any(|a| matches!(a, Act::ApproveGate { .. } | Act::TurnDown { .. })),
+                takes_press: acts.iter().any(|a| {
+                    matches!(
+                        a,
+                        Act::ApproveGate { .. }
+                            | Act::TurnDown { .. }
+                            | Act::Build { .. }
+                            | Act::BuildWaits { .. }
+                    )
+                }),
                 ..Judging::default()
             };
             let (kind, what) = (decide_of(acts), Kind::Gate);
@@ -209,12 +225,16 @@ impl Asked {
                 });
             }
         };
+        let intent = cx.project().intent().to_string();
         if let Some(x) = st.turns.iter().find(|x| x.seq == turn) {
-            return Ok(Message::of_turn(x));
+            return Ok(self.without_build(w, Message::of_turn(x), &intent));
         }
-        Ok(Message {
+        let message = Message {
             turn,
             about: text.clone(),
+            whole: text.clone(),
+            lets_wait: false,
+            is_unclear: false,
             text,
             question: String::new(),
             picked: false,
@@ -224,7 +244,8 @@ impl Asked {
             is_press: false,
             by_meaning: false,
             carried: false,
-        })
+        };
+        Ok(self.without_build(w, message, &intent))
     }
 
     /// The gates that wait for the human's word.

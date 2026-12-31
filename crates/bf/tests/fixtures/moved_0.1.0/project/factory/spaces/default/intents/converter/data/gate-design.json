@@ -1,0 +1,272 @@
+{
+  "approve": [],
+  "fact_labels": {
+    "added": "New here, in no text you approved",
+    "before": "Text before",
+    "cost": "Cost of a redo",
+    "first-text": "First text",
+    "found": "From a message of yours",
+    "id": "Id",
+    "message": "Your message",
+    "now": "Text now",
+    "now-part": "Now, detail",
+    "said": "Quoted by the session as yours, not checked",
+    "second-text": "Second text",
+    "was": "Approved text",
+    "was-part": "Approved, detail",
+    "who": "Who",
+    "why": "Why"
+  },
+  "gate": "Do you approve what this page lists as promises?",
+  "intro": "This is the design gate design, round 1. What you approve is kept exactly as it stands here.\n3 of 4 lines are your approved words, unchanged. 1 line was rewritten, and a closed section below shows it beside the words it stands for.",
+  "name": "gate-design-converter-4a5760a5",
+  "sections": [
+    {
+      "groups": [
+        {
+          "id": "",
+          "items": [
+            {
+              "facts": [
+                {
+                  "k": "why",
+                  "value": "The approved text names no exit code either."
+                },
+                {
+                  "k": "who",
+                  "value": "bf oldrun clear"
+                },
+                {
+                  "k": "cost",
+                  "value": "One item is written and read again."
+                }
+              ],
+              "id": "D-1",
+              "kind": "decision",
+              "text": "A reader failed A-2, a part of the move of default/unitconv, and the main session lets it stand. The reader said: It names no exit code.",
+              "undo": "Ask to redo this entry: the fail counts again, and the move is not done before A-2 is mended and read."
+            },
+            {
+              "facts": [
+                {
+                  "k": "why",
+                  "value": "Whoever takes the old working copies away loses these files, and the move of default/unitconv ends the old run."
+                },
+                {
+                  "k": "who",
+                  "value": "bf oldrun outside-ask"
+                },
+                {
+                  "k": "cost",
+                  "value": "A few files are committed. After the working copies are gone the files cannot be brought back."
+                }
+              ],
+              "fold": [
+                "Files in /tmp/bf-gen/0.1.0-done/moved/project, not committed there: 1\nIn notes/ (1):\nnotes/units.md",
+                "Not listed, only counted\nOther uncommitted files in /tmp/bf-gen/0.1.0-done/moved/project: 176. No approved record names their path, so look at them before you take it away."
+              ],
+              "id": "D-2",
+              "kind": "decision",
+              "text": "Approved files of the old run default/unitconv, or files that may be, that no branch of the project has: 1. Places: 1, each behind a fold of its own that names the files by folder. `bf oldrun outside default/unitconv --all` names the files in the terminal.",
+              "undo": "Ask to redo this entry: the files you want are brought to a main branch before the move is done."
+            },
+            {
+              "id": "RF-d301a349",
+              "kind": "rules",
+              "text": "These rule files were taken as accepted as they stand: factory/policy.toml. From now on a change of them needs your words.\nKeep leaves each of these files as it stands."
+            }
+          ],
+          "name": ""
+        }
+      ],
+      "name": "Open list",
+      "note": "These are the changes and decisions that wait for your word. A yes to this gate keeps all of them as they stand here and closes them. If you want one of them otherwise, say that instead of a yes."
+    },
+    {
+      "face": "Promises with such lines: 1. Lines that say one text in other words: 1.",
+      "folded": true,
+      "groups": [
+        {
+          "id": "",
+          "items": [
+            {
+              "fold": [
+                {
+                  "marks": "2",
+                  "name": "1. The last decimal is rounded half up.",
+                  "of": "R-1",
+                  "open": true,
+                  "shown": "1-2"
+                }
+              ],
+              "id": "lines.A-1",
+              "kind": "rewritten",
+              "text": "A-1 says 1 line in other words."
+            }
+          ],
+          "name": ""
+        }
+      ],
+      "name": "Rewritten lines (1)",
+      "note": "These lines of the promises are not your approved words. Under each stand the approved words that it is to say the same as."
+    },
+    {
+      "groups": [],
+      "name": "Checks",
+      "note": "No check is registered."
+    },
+    {
+      "groups": [
+        {
+          "id": "",
+          "items": [
+            {
+              "approve": true,
+              "fold": [
+                {
+                  "marks": "1-3",
+                  "name": "What you approved as R-1 (A result has three decimals) on 2026-12-31",
+                  "of": "R-1",
+                  "shown": "1-3"
+                }
+              ],
+              "id": "A-1",
+              "kind": "promise",
+              "more": "1. The last decimal is rounded half up. [R-1 2]\n2. A result under 0.001 is written in full. [R-1 3]",
+              "text": "A result has three decimals. [R-1 1]"
+            },
+            {
+              "approve": true,
+              "facts": [
+                {
+                  "k": "see",
+                  "value": "A-1"
+                }
+              ],
+              "fold": [
+                {
+                  "marks": "1",
+                  "name": "What you approved as R-2 (An unknown unit is refused) on 2026-12-31",
+                  "of": "R-2",
+                  "shown": "1"
+                }
+              ],
+              "id": "A-2",
+              "kind": "promise",
+              "text": "An unknown unit is refused. [R-2 1]"
+            }
+          ],
+          "name": "",
+          "note": ""
+        }
+      ],
+      "name": "1. Promises",
+      "note": ""
+    },
+    {
+      "groups": [
+        {
+          "id": "",
+          "items": [
+            {
+              "facts": [
+                {
+                  "k": "from",
+                  "value": "I-1"
+                }
+              ],
+              "fold": [
+                {
+                  "marks": "1-2",
+                  "name": "What you approved as I-1 (A small unit converter) on 2026-12-31",
+                  "of": "I-1",
+                  "shown": "1-2"
+                }
+              ],
+              "id": "B-1",
+              "kind": "idea",
+              "text": "A small unit converter for lengths and masses, listed in notes/units.md. [I-1 all]"
+            }
+          ],
+          "name": "",
+          "note": ""
+        }
+      ],
+      "name": "2. Background",
+      "note": ""
+    },
+    {
+      "groups": [
+        {
+          "id": "",
+          "items": [
+            {
+              "facts": [
+                {
+                  "k": "from",
+                  "value": "Q-1"
+                }
+              ],
+              "id": "W-1",
+              "kind": "answer",
+              "text": "Asked how many decimals, they picked three decimals and wrote: enough for a kitchen scale."
+            },
+            {
+              "facts": [
+                {
+                  "k": "from",
+                  "value": "P-1"
+                }
+              ],
+              "id": "W-2",
+              "kind": "rule",
+              "text": "Accepted: Errors go to the error stream."
+            },
+            {
+              "facts": [
+                {
+                  "k": "from",
+                  "value": "P-2"
+                }
+              ],
+              "id": "W-3",
+              "kind": "rule",
+              "text": "Declined: Every number is a float."
+            },
+            {
+              "facts": [
+                {
+                  "k": "from",
+                  "value": "by-hand-project-ee6ba4b6"
+                }
+              ],
+              "id": "W-4",
+              "kind": "rule",
+              "text": "Written by hand: Names of units are lower case."
+            }
+          ],
+          "name": "",
+          "note": ""
+        }
+      ],
+      "name": "3. What was said",
+      "note": ""
+    }
+  ],
+  "texts": {
+    "I-1": [
+      "1 (title): A small unit converter",
+      "2 (text): Lengths and masses, listed in notes/units.md."
+    ],
+    "R-1": [
+      "1 (title): A result has three decimals",
+      "2 (text): It is rounded half up.",
+      "3 (text): A result under 0.001 is written in full."
+    ],
+    "R-2": [
+      "1 (title): An unknown unit is refused"
+    ]
+  },
+  "title": "Gate design",
+  "version": 1
+}

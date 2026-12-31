@@ -3,6 +3,7 @@
 mod folders;
 mod held;
 pub(crate) mod spoken;
+mod started;
 pub(crate) mod typed;
 
 use crate::refusal::{from_key, Fail};
@@ -13,6 +14,7 @@ use crate::words::host::typed_words;
 use crate::words::thread::FROM_THREAD;
 use held::{Ask, Held};
 use serde_json::Value;
+pub(crate) use started::Start;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 

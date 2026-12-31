@@ -89,6 +89,8 @@ pub struct GateInfo {
     pub turned_down: Option<NoWhy>,
     /// A design gate that is not approved, and a later one of its series (design-2 after design-1) that is held all it asked.
     pub answered_later: bool,
+    /// A design gate that is approved, and the human's word to build what it shows has not come.
+    pub build_waits: bool,
 }
 
 impl GateInfo {
@@ -143,6 +145,12 @@ impl Standing {
         (gate.promises == 0).then_some(name)
     }
 
+    /// The approved design gates whose build waits for the human's word.
+    pub fn builds_waiting(&self) -> Vec<&str> {
+        let waiting = self.gates.iter().filter(|g| g.build_waits);
+        waiting.map(|g| g.name.as_str()).collect()
+    }
+
     /// Whether the newest verification is current and verified nothing, because there was no promise.
     pub fn verified_nothing(&self) -> bool {
         let last = self.verification.as_ref();
@@ -175,6 +183,8 @@ impl Outdated {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Standing {
     pub design_approved: bool,
+    /// The build waits for the human's word: that of the design gate they approved last does.
+    pub build_held: bool,
     /// The final gate that was opened last is approved.
     pub final_approved: bool,
     /// The name of the final gate that was opened last.
@@ -221,4 +231,7 @@ pub struct Standing {
     pub cleanup_stays: Vec<String>,
     /// The final gate opened last is approved and nothing is left to clean up.
     pub finished: bool,
+    /// The old runs whose move to this intent was started and not finished, by the workspace log, which the function never
+    /// sees. While there is one, no gate opens or is approved.
+    pub half_moved: Vec<String>,
 }

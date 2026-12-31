@@ -16,7 +16,7 @@ use crate::refusal::{from_key, R};
 use crate::remote::compare::{held, uncommitted};
 use crate::remote::join::lines;
 use crate::remote::own::Kind;
-use crate::remote::{join, notice, shown_dir, shown_name, taken, waiting, Factory};
+use crate::remote::{apart, join, notice, shown_dir, shown_name, taken, waiting, Factory};
 use crate::store::{layout, Project};
 use crate::strings::t;
 use crate::{events, gitx, util};
@@ -239,9 +239,12 @@ impl Run<'_, '_> {
         let is_first = self.f.blob(tip, &self.config_path())?.is_none();
         let base = match self.f.commit_of("HEAD")?.filter(|_| !is_first) {
             Some(head) => {
-                let meet = self.f.git(&["merge-base", &head, tip])?;
-                let shallow = ["rev-parse", "--is-shallow-repository"];
-                if !meet.ok && self.f.must(&shallow)? == "true" {
+                let base = match apart::meet(&self.f, &head, tip)? {
+                    // The state branch has a history of its own, and each line is known by its seal.
+                    None if apart::are(&self.f, &head, tip)? => Some(apart::first(&self.f)?),
+                    base => base,
+                };
+                let Some(base) = base else {
                     let command = t(
                         "rebuild.command.unshallow",
                         &[
@@ -250,11 +253,8 @@ impl Run<'_, '_> {
                         ],
                     );
                     return Err(from_key("sync.refuse.shallow", &[("command", &command)]));
-                }
-                if !meet.ok {
-                    return Err(from_key("sync.refuse.unrelated", &[]));
-                }
-                meet.stdout
+                };
+                base
             }
             None => tip.to_string(),
         };
@@ -417,6 +417,14 @@ impl Run<'_, '_> {
                 && (path.starts_with(&folder) || !there.contains(path))
                 && self.f.top.join(path).symlink_metadata().is_ok()
         });
+        // `bf init` writes the ignore file and the person commits it. In a workspace it goes along.
+        if apart::is_workspace(&self.f) {
+            let ignore = format!("{}.gitignore", self.f.prefix);
+            let is_here = self.f.top.join(&ignore).is_file();
+            if is_here && !there.contains(&ignore) && self.f.blob("HEAD", &ignore)?.is_some() {
+                all.insert(ignore);
+            }
+        }
         let stay = crate::rulefiles::carry::held(self.f.p, all.iter())?;
         all.retain(|path| !stay.contains(path));
         self.report.rules_update = crate::rulefiles::carry::taken_up_alone(self.f.p, &stay)?;
@@ -562,7 +570,10 @@ impl Run<'_, '_> {
     fn stays(&self, aim: &str) -> R<Vec<String>> {
         let mut changed: BTreeSet<String> = uncommitted(&self.f, &self.own)?.into_keys().collect();
         if self.f.commit_of("HEAD")?.is_some() {
-            let base = self.f.must(&["merge-base", "HEAD", aim])?;
+            let base = match apart::meet(&self.f, "HEAD", aim)? {
+                Some(base) => base,
+                None => self.empty()?,
+            };
             changed.extend(self.between(&base, "HEAD")?);
         }
         let other = |p: &String| self.own.kind(p).is_some_and(|k| k != Kind::Log);

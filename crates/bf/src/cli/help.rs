@@ -117,7 +117,7 @@ mod tests {
         let whole = t(super::super::table::help_key(), &[]);
         let lines = whole.lines().filter_map(|l| l.split_once(": "));
         let mut seen = 0;
-        for (_, line) in lines.filter(|(group, _)| !group.contains(' ') || *group == "Old runs") {
+        for (_, line) in lines.filter(|(group, _)| !group.contains(' ')) {
             for item in line.split(" | ") {
                 let word = item.trim().split([' ', '|']).next().unwrap_or("");
                 if word.starts_with('-') || matches!(word, "help" | "the") {

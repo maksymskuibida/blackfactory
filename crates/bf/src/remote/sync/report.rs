@@ -3,7 +3,7 @@
 use crate::remote::own::Kind;
 use crate::remote::shown_name;
 use crate::strings::t;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How a sync is asked for.
 #[derive(Clone, Debug, Default)]
@@ -76,8 +76,18 @@ pub struct Report {
     /// The branches that held the state before and name the new one now, and those that could not be told, each with why.
     pub told: Vec<String>,
     pub untold: Vec<(String, String)>,
-    /// The branch of a workspace that was left for the state branch, because it takes no push.
+    /// The branch of a workspace that was left for the state branch, because the state goes to that one.
     pub moved_from: Option<String>,
+    /// The branch that keeps the commits of a workspace from before it went on with the state branch, which shares none with them.
+    pub left_behind: Option<String>,
+    /// Files that keep a workspace from going on with the state branch, and what is checked out there meanwhile.
+    pub in_between: Option<(String, Vec<String>)>,
+    /// The command that makes a folder of its own for the records.
+    pub beside_command: String,
+    /// The state branch of a workspace holds code. The name for one that does not.
+    pub on_the_code: Option<String>,
+    /// The branches of the remote that a push of this sync went to.
+    pub sent_to: BTreeSet<String>,
     /// What went to the remote and what came from it, by kind: files, and for a log its new lines.
     pub went: BTreeMap<Kind, usize>,
     pub came: BTreeMap<Kind, usize>,

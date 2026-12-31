@@ -72,6 +72,8 @@ impl<'a> Facts<'a> {
         match act {
             Act::ApproveGate { gate, except } => self.approve_gate(word, gate, except),
             Act::TurnDown { gate, why } => self.turn_down(word, gate, *why),
+            Act::BuildWaits { gate } => self.build_waits(word, gate),
+            Act::Build { gate } => self.build(word, gate),
             Act::ApproveChanges { items } => self.texts.approve(word, &self.parts, items),
             Act::RedoChanges { items } => self.texts.take_back(items),
             Act::Seen => self.list.cover_seen(word, &self.parts),
@@ -108,6 +110,28 @@ impl<'a> Facts<'a> {
         self.texts.turn_down(word.spoken, &g.snapshot);
     }
 
+    /// The mark on an approved design: its build waits. A word that did not know this opening says nothing of it.
+    fn build_waits(&mut self, word: &Word, gate: &str) {
+        let parts = &self.parts;
+        let Some(g) = self.gates.named(gate) else {
+            return;
+        };
+        if g.kind == GateKind::Design && g.approved && !word.hides(parts, g.opened) {
+            g.build_waits = Some(word.spoken);
+        }
+    }
+
+    /// The human's word to build. One that was written before the mark, or did not know it, is about something else.
+    fn build(&mut self, word: &Word, gate: &str) {
+        let parts = &self.parts;
+        let Some(g) = self.gates.named(gate) else {
+            return;
+        };
+        if g.build_waits.is_some_and(|at| word.stood(parts, at)) {
+            g.build_waits = None;
+        }
+    }
+
     fn approve_gate(&mut self, word: &Word, gate: &'a str, except: &[Id]) {
         let parts = &self.parts;
         let read = self.gates.reread.get(&(word.turn, gate));
@@ -142,9 +166,17 @@ impl<'a> Facts<'a> {
             g.outdated = differs.any().then_some(differs);
         }
         g.approved = g.outdated.is_none();
+        g.approved_at = word.at;
         self.list.cover_page(word, parts, g);
+        let is_over = is_final && g.approved;
         if g.kind == GateKind::Design {
             self.gates.design_approved = true;
+        }
+        // The human took the finished work, so no build of it waits.
+        if is_over {
+            for (_, g) in &mut self.gates.all {
+                g.build_waits = None;
+            }
         }
     }
 }

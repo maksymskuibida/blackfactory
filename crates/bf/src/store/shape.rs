@@ -1,6 +1,5 @@
 //! The shape of an intent's log: one of the one flow, which says so on its first line, or one the old
-//! flow wrote. A hook of the one flow writes nothing to a log of the old shape: the run it belongs to
-//! is taken over by the migration, never by a hook.
+//! flow wrote. The engine writes nothing to a log of the old shape: the run it belongs to is history.
 
 use super::Project;
 use std::io::{BufRead, BufReader};

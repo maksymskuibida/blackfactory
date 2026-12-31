@@ -106,14 +106,7 @@ map: gone
 mockup: gone
 next: needs-no-intent, answers-for-no-intent, work, shows-a-run, caller(next: list)
     next --json: no caller(next: list), caller(next --json: list)
-oldrun: as nosuch
-oldrun aside: sealed
-oldrun ask: sealed, caller(oldrun ask: needed)
-oldrun clear: sealed, caller(oldrun clear: needed)
-oldrun done: sealed, caller(oldrun done: )
-oldrun outside-ask: sealed, caller(oldrun outside-ask: needed)
-oldrun read: sealed, caller(oldrun read: needed)
-oldrun start: sealed
+oldrun: gone
 page: as nosuch
 page list: shows-a-run
 page set: sealed

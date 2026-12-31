@@ -103,6 +103,13 @@ After each copy the helper runs `git worktree repair` with every working copy's 
 A file that builds states keeps at least one test that builds its state through the full `bf` calls, and adds each state that follows the environment's switch to `fixture_state_copy::required_sandbox_is_met_for_state_copy`.
 A script a state commits finds its folders from where it runs, never by an absolute path.
 
+## Shapes of the platform
+
+What Claude Code or claude.ai hands to the engine (a link, a frame, a field of a hook, a row of a transcript) is taken from what it prints today, in every form that it prints, and not from one sample.
+A page's link has two forms: a short id (`https://claude.ai/artifact/<22 characters>`) and the long one (`https://claude.ai/code/artifact/<uuid>`), each with or without a query, and both name one page.
+Copy the shape and invent the ids and the words. When you find a new form, add it to the list in the test (`FORMS` in `press_from_thread.rs`) before you change the code.
+`fixtures/short_link_0.1.5` is a project that the engine 0.1.5 wrote, with two pages recorded by their short links.
+
 ## Measured times
 
 Same machine, whole `bf` package, tests already built (336 tests including the library's own):

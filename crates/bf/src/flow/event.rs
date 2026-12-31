@@ -113,6 +113,11 @@ pub enum Act {
     /// Say no to a gate, because the message asks for a change to its page. No yes from before it covers the gate or a change
     /// of one of its promises.
     TurnDown { gate: String, why: NoWhy },
+    /// The build of what this design gate shows waits until the human says to build. It counts only while the gate is
+    /// approved, and takes nothing from the approval.
+    BuildWaits { gate: String },
+    /// The human says to build what this design gate shows, so its build waits no more.
+    Build { gate: String },
     /// Approve changes by id: the fingerprint the human covered, or `None` for a removal.
     ApproveChanges { items: Vec<(Id, Option<Fp>)> },
     /// The open list was seen. It means Keep for every entry that a list or a page had shown before the message

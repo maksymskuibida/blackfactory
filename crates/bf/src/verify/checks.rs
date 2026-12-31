@@ -430,8 +430,6 @@ pub fn section(
         }
     }
     Section {
-        folded: false,
-        face: String::new(),
         name: t("checks.title", &[]),
         note: match entries.is_empty() {
             true => t("checks.none", &[]),

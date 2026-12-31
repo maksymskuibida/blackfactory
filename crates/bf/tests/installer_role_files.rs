@@ -165,9 +165,13 @@ fn an_update_keeps_the_model_and_the_effort_the_human_set() {
     fs::create_dir_all(harness.parent().unwrap()).unwrap();
     let copy = Command::new("cp").arg("-R").arg(repo("harness/claude")).arg(&harness).status();
     assert!(copy.unwrap().success());
+    // One role is shipped with an effort.
+    let shipped = harness.join("agents/reviewer.md");
+    let text = fs::read_to_string(&shipped).unwrap();
+    fs::write(&shipped, text.replacen("model: opus\n", "model: opus\neffort: high\n", 1)).unwrap();
     install(&root, &proj, &harness);
     let judge = proj.join(".claude/agents/judge.md");
-    let migrator = proj.join(".claude/agents/migrator.md");
+    let reviewer = proj.join(".claude/agents/reviewer.md");
     let edit = |file: &Path, from: &str, to: &str| {
         let text = fs::read_to_string(file).unwrap();
         assert!(text.contains(from), "{from:?} is not in {}", file.display());
@@ -175,7 +179,7 @@ fn an_update_keeps_the_model_and_the_effort_the_human_set() {
     };
     // The human sets one model with an effort, and takes the effort of another role away.
     edit(&judge, "model: opus\n", "model: sonnet\neffort: low\n");
-    edit(&migrator, "effort: high\n", "");
+    edit(&reviewer, "effort: high\n", "");
     let mine = fs::read_to_string(&judge).unwrap();
     let said = install(&root, &proj, &harness);
     assert!(said.contains("unchanged  .claude/agents/judge.md"), "{said}");
@@ -203,7 +207,7 @@ fn an_update_keeps_the_model_and_the_effort_the_human_set() {
         assert!(judge.contains("\nmodel: sonnet\neffort: low\n---\n"), "{judge}");
         assert!(judge.ends_with("One more line.\n"));
         // What the human left alone follows the harness.
-        let migrator = fs::read_to_string(&migrator).unwrap();
-        assert!(migrator.contains("\nmodel: haiku\n---\n"), "{migrator}");
+        let reviewer = fs::read_to_string(&reviewer).unwrap();
+        assert!(reviewer.contains("\nmodel: haiku\n---\n"), "{reviewer}");
     }
 }
