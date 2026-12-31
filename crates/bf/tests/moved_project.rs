@@ -33,6 +33,7 @@ const HALF: &str = "half_moved_0.1.3";
 fn copy(name: &str) -> OldProject {
     let p = OldProject::copy_of(name);
     git(&p.root, &["init", "-q", "-b", "main"]);
+    no_auto_maintenance(&p.root);
     git(&p.root, &["add", "-A"]);
     git(&p.root, &["commit", "-q", "-m", "all"]);
     p

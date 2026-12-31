@@ -940,7 +940,7 @@ impl Fx {
 
 /// Switch off git's automatic maintenance in a fixture repository, so no detached `git gc` writes in
 /// a build folder while its template is copied or after it is removed.
-fn no_auto_maintenance(dir: &Path) {
+pub fn no_auto_maintenance(dir: &Path) {
     git(dir, &["config", "gc.auto", "0"]);
     git(dir, &["config", "maintenance.auto", "false"]);
 }

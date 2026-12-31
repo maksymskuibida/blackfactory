@@ -3,6 +3,7 @@
 //! is printed on the way is followed as it stands. Each remote is a bare repository in a temporary folder.
 
 use crate::common;
+use crate::parts::{in_parts, Part};
 use crate::sync_no_branch::{put, rev};
 use crate::sync_remote::{printed, run_printed};
 use common::*;
@@ -26,8 +27,10 @@ fn remote() -> Place {
     let base = fx.root.parent().unwrap().to_path_buf();
     let (bare, code) = (base.join("shop.git"), base.join("code"));
     git(&base, &["init", "-q", "--bare", "-b", "trunk", "shop.git"]);
+    no_auto_maintenance(&bare);
     fs::create_dir_all(&code).unwrap();
     git(&code, &["init", "-q", "-b", "trunk"]);
+    no_auto_maintenance(&code);
     for n in ["one", "two"] {
         put(&code, "app.txt", &format!("{n}\n"));
         put(&code, "src/lib.txt", n);
@@ -52,8 +55,10 @@ fn workspace() -> Place {
     let (root, bare) = (place.root.clone(), place.bare.to_str().unwrap().to_string());
     with_policy(&place);
     git(&root, &["init", "-q", "-b", "main"]);
+    no_auto_maintenance(&root);
     place.ok(&["init", "--workspace", "--name", "shop"]);
     git(&root, &["clone", "-q", &bare, "app"]);
+    no_auto_maintenance(&root.join("app"));
     place.ok(&["repo", "add", "app", "./app"]);
     place.installs(&["--workspace"]);
     git(&root, &["add", "-A"]);
@@ -67,6 +72,7 @@ fn project_folder() -> Place {
     let place = remote();
     let root = place.root.clone();
     git(root.parent().unwrap(), &["clone", "-q", place.bare.to_str().unwrap(), "shop-factory"]);
+    no_auto_maintenance(&root);
     with_policy(&place);
     place.installs(&[]);
     place.ok(&["init", "--name", "shop"]);
@@ -174,6 +180,7 @@ fn seed(place: &Place, files: &[(&str, &str)]) {
     let at = place.root.parent().unwrap().join("seed");
     fs::create_dir_all(&at).unwrap();
     git(&at, &["init", "-q", "-b", "factory-state"]);
+    no_auto_maintenance(&at);
     for (path, text) in files {
         put(&at, path, text);
     }
@@ -236,42 +243,44 @@ fn what_is_not_the_factorys_stays_out_of_the_new_branch() {
     place.goes_on("factory-state");
 }
 
-/// A seed that holds no log is no circle: it is taken by itself where it is the pick, when somebody names it, and when the
-/// configuration does.
-#[test]
-fn a_seeded_branch_is_taken() {
+in_parts! {
+    /// A seed that holds no log is no circle: it is taken by itself where it is the pick, when somebody names it, and when the
+    /// configuration does.
+    a_seeded_branch_is_taken [a b c d e f g h] => check_a_seeded_branch;
+}
+
+fn check_a_seeded_branch(part: Part) {
     let plain: &[(&str, &str)] = &[("README.md", "The records.\n")];
-    for files in [&[][..], plain] {
-        for by in ["itself", "name", "config", "tracked"] {
-            let place = workspace();
-            seed(&place, files);
-            let mut words = vec!["sync"];
-            match by {
-                "itself" => drop(place.git(&["branch", "-q", "-m", "main", "trunk"])),
-                "name" => words.extend(["--state-branch", "factory-state"]),
-                "config" => {
-                    let file = place.root.join("factory/config.toml");
-                    let text = fs::read_to_string(&file).unwrap();
-                    fs::write(&file, format!("state_branch = \"factory-state\"\n{text}")).unwrap();
-                }
-                _ => {
-                    // The workspace was committed on the seed itself.
-                    place.git(&["fetch", "-q", "origin", "factory-state:refs/remotes/origin/factory-state"]);
-                    place.git(&["rebase", "-q", "origin/factory-state"]);
-                    place.git(&["branch", "-q", "-m", "main", "factory-state"]);
-                    place.git(&["branch", "-q", "-u", "origin/factory-state"]);
-                }
+    let rows = [&[][..], plain].into_iter().flat_map(|files| ["itself", "name", "config", "tracked"].map(|by| (files, by)));
+    for (files, by) in part.cells(rows) {
+        let place = workspace();
+        seed(&place, files);
+        let mut words = vec!["sync"];
+        match by {
+            "itself" => drop(place.git(&["branch", "-q", "-m", "main", "trunk"])),
+            "name" => words.extend(["--state-branch", "factory-state"]),
+            "config" => {
+                let file = place.root.join("factory/config.toml");
+                let text = fs::read_to_string(&file).unwrap();
+                fs::write(&file, format!("state_branch = \"factory-state\"\n{text}")).unwrap();
             }
-            let question = place.no(&words);
-            let o = place.yes(&question, "factory-state");
-            assert_eq!(o.code, 0, "{by}: {}", o.all());
-            assert_eq!(place.heads(), ["factory-state", "trunk"], "{by}");
-            place.trunk_is_untouched();
-            assert_eq!(place.on(), "factory-state", "{by}: {}", o.all());
-            assert_eq!(place.git(&["status", "--porcelain"]), "", "{by}: {}", o.all());
-            assert_eq!(place.root.join("README.md").exists(), !files.is_empty(), "{by}");
-            place.goes_on("factory-state");
+            _ => {
+                // The workspace was committed on the seed itself.
+                place.git(&["fetch", "-q", "origin", "factory-state:refs/remotes/origin/factory-state"]);
+                place.git(&["rebase", "-q", "origin/factory-state"]);
+                place.git(&["branch", "-q", "-m", "main", "factory-state"]);
+                place.git(&["branch", "-q", "-u", "origin/factory-state"]);
+            }
         }
+        let question = place.no(&words);
+        let o = place.yes(&question, "factory-state");
+        assert_eq!(o.code, 0, "{by}: {}", o.all());
+        assert_eq!(place.heads(), ["factory-state", "trunk"], "{by}");
+        place.trunk_is_untouched();
+        assert_eq!(place.on(), "factory-state", "{by}: {}", o.all());
+        assert_eq!(place.git(&["status", "--porcelain"]), "", "{by}: {}", o.all());
+        assert_eq!(place.root.join("README.md").exists(), !files.is_empty(), "{by}");
+        place.goes_on("factory-state");
     }
 }
 
@@ -341,11 +350,14 @@ fn a_project_folder_stays_on_its_code_beside_a_second_branch() {
     assert_eq!((place.on().as_str(), rev(&place.root, "HEAD")), ("trunk", was));
 }
 
-/// A machine without the key that stands on the code is not led away from it, whatever the state branch holds: the printed
-/// step makes a folder of its own for the records, and a sync there brings what is new.
-#[test]
-fn without_the_key_no_step_leaves_the_code() {
-    for seeded in [false, true] {
+in_parts! {
+    /// A machine without the key that stands on the code is not led away from it, whatever the state branch holds: the printed
+    /// step makes a folder of its own for the records, and a sync there brings what is new.
+    without_the_key_no_step_leaves_the_code [a b] => check_without_the_key;
+}
+
+fn check_without_the_key(part: Part) {
+    for seeded in part.cells([false, true]) {
         let place = project_folder();
         if seeded {
             seed(&place, &[]);
@@ -487,11 +499,14 @@ fn from_elsewhere(place: &Place, branch: &str, path: &str, text: &str) {
     git(&at, &["push", "-q", "origin", branch]);
 }
 
-/// A workspace needs no step: the engine goes on with the records itself, with each file as the side has it that wrote it
-/// last. Where nothing tells which side that is, nothing is written over, and both texts are there after the printed step.
-#[test]
-fn a_workspace_takes_up_records_with_another_history() {
-    for parted in [false, true] {
+in_parts! {
+    /// A workspace needs no step: the engine goes on with the records itself, with each file as the side has it that wrote it
+    /// last. Where nothing tells which side that is, nothing is written over, and both texts are there after the printed step.
+    a_workspace_takes_up_records_with_another_history [a b] => check_another_history;
+}
+
+fn check_another_history(part: Part) {
+    for parted in part.cells([false, true]) {
         let place = workspace();
         place.git(&["branch", "-q", "-m", "main", "trunk"]);
         let question = place.no(&["sync"]);
@@ -577,11 +592,14 @@ fn a_shut_remote_offers_a_workspace_no_branch_with_code() {
     assert_eq!(place.heads(), ["trunk"]);
 }
 
-/// A file that a person once committed below `factory/`, or beside it, is in no commit that a shared remote gets, also when
-/// a later commit took it out. A seed that the workspace was committed on changes nothing in that.
-#[test]
-fn a_commit_with_a_file_of_the_person_stays_here() {
-    for seeded in [false, true] {
+in_parts! {
+    /// A file that a person once committed below `factory/`, or beside it, is in no commit that a shared remote gets, also when
+    /// a later commit took it out. A seed that the workspace was committed on changes nothing in that.
+    a_commit_with_a_file_of_the_person_stays_here [a b] => check_a_commit_with_a_file;
+}
+
+fn check_a_commit_with_a_file(part: Part) {
+    for seeded in part.cells([false, true]) {
         let place = workspace();
         if seeded {
             seed(&place, &[]);

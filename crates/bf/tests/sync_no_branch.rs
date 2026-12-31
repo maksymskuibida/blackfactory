@@ -604,42 +604,47 @@ fn a_branch_that_another_working_copy_rebases_is_left_alone() {
     }
 }
 
-/// The state branch tracks a branch of another name or of another remote than `origin`. The printed way keeps that.
-#[test]
-fn the_printed_way_keeps_what_the_state_branch_tracks() {
+in_parts! {
+    /// The state branch tracks a branch of another name or of another remote than `origin`. The printed way keeps that.
+    the_printed_way_keeps_what_the_state_branch_tracks [a b c d e f g h i j k l] => check_what_is_tracked;
+}
+
+fn check_what_is_tracked(part: Part) {
+    let mut rows = Vec::new();
     for (remote, there) in [("upstream", "main"), ("origin", "trunk"), ("upstream", "trunk")] {
         for head in ["ahead", "elsewhere"] {
-            for key in [false, true] {
-                let n = net();
-                if there == "trunk" {
-                    git(&n.bare(), &["branch", "-m", "main", "trunk"]);
-                }
-                let c = n.clone("c", key, &["--origin", remote, "--branch", there]);
-                if there == "trunk" {
-                    c.git(&["branch", "-m", "trunk", "main"]);
-                }
-                if remote == "upstream" {
-                    let fork = n.tmp.path().join("fork.git");
-                    git(n.tmp.path(), &["clone", "-q", "--bare", "bare.git", "fork.git"]);
-                    c.git(&["remote", "add", "origin", fork.to_str().unwrap()]);
-                    c.git(&["fetch", "-q", "origin"]);
-                }
-                let what = format!("{remote}/{there}, {head}, key {key}");
-                c.commit("private.txt", "mine\n", "Private work");
-                let at = if head == "ahead" { "main~1" } else { "main" };
-                c.git(&["checkout", "-q", "--detach", at]);
-                let mine = n.record("mine.md");
-                put(&c.root, &mine, "# Mine\n");
-                c.no_and_on(&["sync"], "Private work");
-                let files = git(&n.bare(), &["ls-tree", "-r", "--name-only", there]);
-                assert!(files.contains(&mine) && !files.contains("private.txt"), "{what}: {files}");
-                assert_eq!(c.git(&["config", "branch.main.remote"]).trim(), remote, "{what}");
-                assert_eq!(c.git(&["config", "branch.main.merge"]).trim(), format!("refs/heads/{there}"));
-                if remote == "upstream" {
-                    let fork = n.tmp.path().join("fork.git");
-                    assert!(!git(&fork, &["ls-tree", "-r", "--name-only", there]).contains(&mine), "{what}");
-                }
-            }
+            rows.extend([false, true].map(|key| (remote, there, head, key)));
+        }
+    }
+    for (remote, there, head, key) in part.cells(rows) {
+        let n = net();
+        if there == "trunk" {
+            git(&n.bare(), &["branch", "-m", "main", "trunk"]);
+        }
+        let c = n.clone("c", key, &["--origin", remote, "--branch", there]);
+        if there == "trunk" {
+            c.git(&["branch", "-m", "trunk", "main"]);
+        }
+        if remote == "upstream" {
+            let fork = n.tmp.path().join("fork.git");
+            git(n.tmp.path(), &["clone", "-q", "--bare", "bare.git", "fork.git"]);
+            c.git(&["remote", "add", "origin", fork.to_str().unwrap()]);
+            c.git(&["fetch", "-q", "origin"]);
+        }
+        let what = format!("{remote}/{there}, {head}, key {key}");
+        c.commit("private.txt", "mine\n", "Private work");
+        let at = if head == "ahead" { "main~1" } else { "main" };
+        c.git(&["checkout", "-q", "--detach", at]);
+        let mine = n.record("mine.md");
+        put(&c.root, &mine, "# Mine\n");
+        c.no_and_on(&["sync"], "Private work");
+        let files = git(&n.bare(), &["ls-tree", "-r", "--name-only", there]);
+        assert!(files.contains(&mine) && !files.contains("private.txt"), "{what}: {files}");
+        assert_eq!(c.git(&["config", "branch.main.remote"]).trim(), remote, "{what}");
+        assert_eq!(c.git(&["config", "branch.main.merge"]).trim(), format!("refs/heads/{there}"));
+        if remote == "upstream" {
+            let fork = n.tmp.path().join("fork.git");
+            assert!(!git(&fork, &["ls-tree", "-r", "--name-only", there]).contains(&mine), "{what}");
         }
     }
 }
@@ -828,25 +833,27 @@ fn keeps_both(c: &Clone, file: &str, state: (&str, Option<&str>, Option<&str>)) 
     }
 }
 
-/// A product file in the way without the key, in every state that the index and the disk can have.
-#[test]
-fn a_product_file_is_set_aside_with_what_is_staged_and_what_is_on_the_disk() {
-    for beside in [false, true] {
-        for state in STATES {
-            let n = net();
-            let c = n.clone("c", false, &[]);
-            c.git(&["checkout", "-q", "--detach"]);
-            n.first_writes("three.md");
-            c.git(&["fetch", "-q"]);
-            put_in_the_index(&c, "app.txt", *state, beside);
-            c.no_and_on(&["sync"], "app.txt");
-            assert_eq!(c.on(), "main", "{}", state.0);
-            assert_eq!(fs::read_to_string(c.root.join("app.txt")).unwrap(), "app\n", "{}", state.0);
-            keeps_both(&c, "app.txt", *state);
-            if beside {
-                keeps_the_others(&c, state.0);
-                assert_eq!(git(&n.bare(), &["show", &format!("main:{}", n.record("mine.md"))]), "# Mine", "{}", state.0);
-            }
+in_parts! {
+    /// A product file in the way without the key, in every state that the index and the disk can have.
+    a_product_file_is_set_aside_with_what_is_staged_and_what_is_on_the_disk [a b c d e f g h i j k l m n] => check_a_product_file;
+}
+
+fn check_a_product_file(part: Part) {
+    let rows = [false, true].into_iter().flat_map(|beside| STATES.iter().map(move |state| (beside, state)));
+    for (beside, state) in part.cells(rows) {
+        let n = net();
+        let c = n.clone("c", false, &[]);
+        c.git(&["checkout", "-q", "--detach"]);
+        n.first_writes("three.md");
+        c.git(&["fetch", "-q"]);
+        put_in_the_index(&c, "app.txt", *state, beside);
+        c.no_and_on(&["sync"], "app.txt");
+        assert_eq!(c.on(), "main", "{}", state.0);
+        assert_eq!(fs::read_to_string(c.root.join("app.txt")).unwrap(), "app\n", "{}", state.0);
+        keeps_both(&c, "app.txt", *state);
+        if beside {
+            keeps_the_others(&c, state.0);
+            assert_eq!(git(&n.bare(), &["show", &format!("main:{}", n.record("mine.md"))]), "# Mine", "{}", state.0);
         }
     }
 }

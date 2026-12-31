@@ -88,7 +88,7 @@ impl OldProject {
     /// the project as it is (a mixed reset moves the index only).
     fn restore_repository(&self) {
         git(&self.root, &["init", "-q", "-b", "main"]);
-        git(&self.root, &["config", "gc.auto", "0"]);
+        no_auto_maintenance(&self.root);
         let bundle = self.fixture.join("repo.bundle");
         git(
             &self.root,
