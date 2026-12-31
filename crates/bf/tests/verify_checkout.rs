@@ -69,7 +69,7 @@ fn named_everywhere(fx: &Fx, token: &str, receipt: &serde_json::Value, gap: &str
     assert!(!sound(), "it is part of the seal");
     fs::write(&path, &text).unwrap();
     let caution = caution_with(fx, token, &format!("receipts: {id}"));
-    assert!(caution.starts_with("Caution") && caution.contains(gap), "{caution}");
+    assert!(caution.starts_with("Part of the product was not on the machine") && caution.contains(gap), "{caution}");
     // A start says it before anything runs.
     let by = bf::context::caller::Caller {
         session: "asker".into(),
@@ -377,7 +377,7 @@ fn what_was_fetched_before_the_runs_is_no_caution_and_a_start_with_no_run_is_one
     fs::remove_file(&kept).unwrap();
     let token = start(&fx);
     let said = caution_with(&fx, &token, "steps: Opened it.");
-    assert!(said.contains("when the verification was started") && said.contains("a.bin"), "{said}");
+    assert!(said.contains("when the final check began") && said.contains("a.bin"), "{said}");
 }
 
 #[test]

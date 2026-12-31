@@ -1,8 +1,9 @@
 /* The plain look of what the kit adds to an article. All of it stands in the layer "bf-kit", so every rule that the page writes itself
-   wins, whatever its selector. Text and lines take the colour and the type of the page. Only three colours are the kit's own:
-   --kit-changed (changed since the last yes), --kit-look (changed since the reader last looked) and --kit-needs (waits for the reader). */
+   wins, whatever its selector. Text and lines take the colour and the type of the page. Only five colours are the kit's own:
+   --kit-changed (changed since the last yes), --kit-look (changed since the reader last looked), --kit-needs (waits for the reader), and on a final
+   page --kit-gone and --kit-fresh (the grounds of the words that an edit took out and put in). */
 @layer bf-kit {
-  :root { --kit-changed: #C77D00; --kit-look: #7C8594; --kit-needs: #3D6BE0; }
+  :root { --kit-changed: #C77D00; --kit-look: #7C8594; --kit-needs: #3D6BE0; --kit-gone: #C2452D; --kit-fresh: #2E8B57; }
   [data-bf][hidden], [data-bf] [hidden], [data-point][hidden], [data-part][hidden], [data-kit][hidden] { display: none !important; }
   [data-point], [data-part], [data-question] { scroll-margin-top: 12px; }
 
@@ -90,6 +91,28 @@
   /* a page of its own, so it does not take the colours of this one */
   .bf-example { display: block; box-sizing: border-box; width: 100%; height: 24rem; border: 1px solid; border-radius: 6px; background: #fff; color-scheme: light; }
   .bf-example-note { margin: 4px 0; font-size: .875em; }
+  /* a final page: what the reader has to know first, on a ground made from the colour of the text, the exact words of promises and edits, and the checks */
+  .bf-cautions { margin: 16px 0; padding: 12px 16px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 6px; background: color-mix(in srgb, currentColor 6%, transparent); overflow-wrap: anywhere; }
+  .bf-cautions > p { margin: 6px 0; }
+  .bf-cautions .bf-lbl { font-weight: 600; }
+  .bf-exact { font-size: .9em; line-height: 1.5; overflow-wrap: anywhere; }
+  .bf-exact p { margin: 6px 0; }
+  .bf-exact .bf-lbl { font-weight: 600; }
+  .bf-exact ol { margin: 8px 0; padding-left: 2.2em; }
+  .bf-proved { margin: 0 0 14px; }
+  .bf-rest { font-size: .9em; }
+  .bf-rest > summary { min-height: 28px; align-content: center; cursor: pointer; }
+  .bf-edit { margin: 18px 0; }
+  .bf-edit-name { font-weight: 600; }
+  :is(.bf-exact, .bf-cautions) .bf-id-line { font-size: .8125em; font-weight: 400; }
+  .bf-word-gone, .bf-word-new { padding: 0 .15em; border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .bf-word-gone { text-decoration: line-through; background: color-mix(in srgb, var(--kit-gone) 18%, transparent); }
+  .bf-word-new { font-weight: 600; background: color-mix(in srgb, var(--kit-fresh) 24%, transparent); }
+  .bf-checks { width: 100%; border-collapse: collapse; }
+  .bf-checks :is(th, td) { padding: 8px 12px 8px 0; border-bottom: 1px solid; border-color: color-mix(in srgb, currentColor 25%, transparent); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+  .bf-checks th { font-size: .875em; }
+  .bf-checks td + td { width: 40%; }
+  .bf-checks .bf-odd td + td { font-weight: 600; }
   .bf-report { white-space: pre-wrap; overflow-wrap: anywhere; }
   .bf-gate { margin: 16px 0; padding: 12px; border: 1px solid; border-radius: 6px; }
   .bf-gate p { margin: 8px 0; }

@@ -52,6 +52,20 @@ impl Kept {
 
     /// One sentence for each thing that is wrong, and one for what was let go.
     pub fn sentences(&self) -> Vec<String> {
+        let said = self.wrong().into_iter();
+        said.map(|(key, names)| t(&format!("verify.kept.{key}"), &[("names", &some(names))]))
+            .collect()
+    }
+
+    /// The same for a page: each sentence in words, without the names, with the sentence that has them.
+    pub fn page_lines(&self) -> Vec<(String, String)> {
+        let words = self.wrong().into_iter();
+        let words = words.map(|(key, _)| t(&format!("verify.kept.page.{key}"), &[]));
+        words.zip(self.sentences()).collect()
+    }
+
+    /// What there is something to say of, each with its names.
+    fn wrong(&self) -> Vec<(&'static str, &Vec<String>)> {
         let said = [
             ("missing", &self.missing),
             ("unread", &self.unread),
@@ -64,8 +78,7 @@ impl Kept {
             ("let_go", &self.let_go),
         ];
         let said = said.into_iter().filter(|(_, names)| !names.is_empty());
-        said.map(|(key, names)| t(&format!("verify.kept.{key}"), &[("names", &some(names))]))
-            .collect()
+        said.collect()
     }
 }
 

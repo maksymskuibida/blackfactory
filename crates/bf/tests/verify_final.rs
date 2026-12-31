@@ -507,7 +507,7 @@ fn over_no_promise_the_engine_says_that_nothing_was_verified_and_the_yes_ends_th
     let o = gate::open(&mut Cx::new(&p), "done", "final", None).unwrap();
     build_page(&o.data_json).unwrap();
     let text = fs::read_to_string(&o.data_json).unwrap();
-    assert!(text.contains("This page holds no promise, so nothing was verified."), "{text}");
+    assert!(text.contains("Nothing was checked, because this work holds no promise."), "{text}");
     let data: Value = serde_json::from_str(&text).unwrap();
     let row = items(&data, "Verification")[0]["text"].as_str().unwrap().to_string();
     assert!(row.starts_with("There was no promise, so nothing was verified."), "{row}");

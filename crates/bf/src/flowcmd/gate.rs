@@ -9,6 +9,7 @@ use super::events::{
     content_json, gate_kind_name, gate_kind_of, gate_opened, list_shown, page_name, Built, Decoded,
     CHECKS, GATE_OPENED, LIST_SHOWN, PAGE_HASH, REPORT, VERIFY_RECORDED,
 };
+use super::final_facts::{self, FINAL};
 use super::gather::{
     append, data_dir, gather_at, gather_log, parse_records, parse_refusal, read_records, Gathered,
     Want,
@@ -18,7 +19,8 @@ use super::listing::shown_of;
 use super::on_commit::{jobs_section, may_open, JobsOn};
 use super::openlist::lists;
 use super::pagedata::{
-    built_name, group_of, render, render_json, set_apart, slug, Entry, GateData, Section,
+    built_name, group_of, render, render_json, set_apart, slug, which_json, Entry, Folded,
+    GateData, Section, WHICH,
 };
 use super::said::{self, Said};
 use super::snapshot::{also, also_json, take};
@@ -134,10 +136,11 @@ pub fn open_with(
     let round = g.log.opened.iter().filter(|o| o.gate == name).count() as u64 + 1;
     let (of_checks, seals) = checks_of(cx, &standing, is_final.then_some(dirs))?;
     let mut of_checks = Some(of_checks);
-    let (mut caution, mut extra) = match is_final {
+    let (mut caution, mut folded, mut extra) = match is_final {
         true => final_sections(cx, &g, &standing, dirs, of_checks.take())?,
-        false => (String::new(), Vec::new()),
+        false => Default::default(),
     };
+    folded.extend(about.page);
     lists.open.extend(skipped_lines(cx.project()));
     let mut names = glossary::of_gate(cx, &g, &standing, &lists, (name, gate_kind), &pages)?;
     // An id that stands twice in the records is refused.
@@ -150,6 +153,7 @@ pub fn open_with(
         .trim()
         .to_string();
     let (caution, reminder) = with_security(cx, &g, is_final.then_some(dirs), caution)?;
+    let top: Vec<String> = caution.lines().map(str::to_string).collect();
     extra.splice(0..0, jobs_section(&about.jobs));
     let closes = yes::Closes::of(cx.project(), &lists, &standing, &snapshot);
     let open_note = open_list(&closes, &mut used, &mut lists.open);
@@ -165,6 +169,7 @@ pub fn open_with(
     let (page, caution) = own_page(cx.project(), name, round, caution);
     let data = GateData {
         caution: &caution,
+        folded: &folded,
         name,
         page: &page,
         kind,
@@ -176,8 +181,23 @@ pub fn open_with(
         promises: &promises,
         extra: &extra,
     };
+    let facts = match is_final {
+        true => {
+            // The article shows the words in the open and the names under them.
+            let in_words = |line: String| {
+                let found = folded.iter().find(|f| f.full == line);
+                found.map_or(line, |f| f.words.clone())
+            };
+            let top = top.into_iter().map(in_words);
+            let top: Vec<String> = top.chain(about.jobs.clone()).collect();
+            let mut facts = final_facts::of(cx, &g, &standing, &top, &extra)?;
+            facts[WHICH] = which_json(&folded);
+            Some(facts)
+        }
+        false => None,
+    };
     let (data_md, data_json, json_form, press, no_page) =
-        write_data(cx.project(), &data, &mut pages, names, &g.log)?;
+        write_data(cx.project(), &data, &mut pages, names, (&g.log, facts))?;
     let mut payload = gate_opened(
         name,
         gate_kind,
@@ -387,14 +407,14 @@ fn final_sections(
     standing: &Standing,
     dirs: &[String],
     of_checks: Option<Section>,
-) -> R<(String, Vec<Section>)> {
-    let (caution, mut parts) = super::final_page::final_parts(cx, g, standing)?;
+) -> R<(String, Vec<Folded>, Vec<Section>)> {
+    let (caution, folded, mut parts) = super::final_page::final_parts(cx, g, standing)?;
     let at = parts.len() - 2;
     parts.splice(at..at, of_checks);
     let places = places_of(cx.project(), dirs)?;
     let since = super::since::section(g, &cx.log_lines()?, &places)?;
     parts.splice(0..0, since);
-    Ok((caution, parts))
+    Ok((caution, folded, parts))
 }
 
 /// The caution with the line on the security pass, and what to remind the session of. It stops nothing. `dirs`: the folders
@@ -443,7 +463,7 @@ fn write_data(
     data: &GateData,
     pages: &mut [Page],
     names: Glossary,
-    log: &Decoded,
+    (log, facts): (&Decoded, Option<Value>),
 ) -> R<(PathBuf, PathBuf, String, Value, Vec<String>)> {
     let md = render(data);
     let dir = data_dir(p);
@@ -451,12 +471,17 @@ fn write_data(
     place_pictures(pages, &p.records_dir(), &dir);
     let mut json_form = render_json(data, pages);
     json_form["glossary"] = names.used_in(&json_form.to_string()).json();
-    // An article is never the page of a final gate, so there is none to compare with.
-    let is_final = gate_kind_of(data.kind) == Some(GateKind::Final);
-    let last_yes = log.last_yes.get(data.name).filter(|_| !is_final);
+    // The page of a result is not the next version of the page of a design that had its name.
+    let is_final = |kind: GateKind| kind == GateKind::Final;
+    let before = log.opened.iter().rfind(|o| o.gate == data.name);
+    let is_alike = before.map(|o| is_final(o.kind)) == gate_kind_of(data.kind).map(is_final);
+    let last_yes = log.last_yes.get(data.name).filter(|_| is_alike);
     let (approved, no_page) = kept_page::for_data(p, data.name, last_yes);
     if let Some(page) = approved {
         json_form[APPROVED_PAGE] = page;
+    }
+    if let Some(facts) = facts {
+        json_form[FINAL] = facts;
     }
     // The buttons of the page name its data, so they are made last.
     let of = (data.name, data.kind);

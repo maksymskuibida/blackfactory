@@ -113,13 +113,13 @@ fn each_damage_is_named_with_what_it_is() {
         (|fx| fs::remove_file(receipt(fx, 3)).unwrap(), "are missing", ": rc-00003."),
         (|fx| (1..4).for_each(|n| fs::remove_file(receipt(fx, n)).unwrap()), "are missing", ": rc-00001, rc-00002, rc-00003."),
         (|fx| fs::remove_dir_all(fx.project().receipts_dir()).unwrap(), "are missing", ": rc-00001, rc-00002, rc-00003."),
-        (|fx| linked(&receipt(fx, 1)), "a link stands in the place", "rc-00001"),
-        (|fx| linked(&evidence(fx)), "was changed after", "shot.txt"),
-        (|fx| linked(&fx.project().layout.intent_git().join("evidence")), "in the place of these folders", "/evidence."),
-        (another_intents, "written for another intent", "rc-00001"),
-        (passed, "seal of these receipts", "rc-00001"),
-        (|fx| fs::remove_file(evidence(fx)).unwrap(), "evidence is gone", "shot.txt"),
-        (|fx| fs::write(evidence(fx), "other\n").unwrap(), "was changed after", "shot.txt"),
+        (|fx| linked(&receipt(fx, 1)), "a link stands in their place", "rc-00001"),
+        (|fx| linked(&evidence(fx)), "were changed afterwards", "shot.txt"),
+        (|fx| linked(&fx.project().layout.intent_git().join("evidence")), "in the place of their folder", "/evidence."),
+        (another_intents, "belong to another intent", "rc-00001"),
+        (passed, "their seal does not hold", "rc-00001"),
+        (|fx| fs::remove_file(evidence(fx)).unwrap(), "kept as evidence are gone", "shot.txt"),
+        (|fx| fs::write(evidence(fx), "other\n").unwrap(), "were changed afterwards", "shot.txt"),
     ];
     for (harm, said, name) in cases {
         let fx = fixture();
@@ -134,6 +134,15 @@ fn each_damage_is_named_with_what_it_is() {
         assert!(done.passing, "{done:?}");
         assert_eq!(done.kept, std::slice::from_ref(&all));
         assert!(final_page(&fx).contains(&all), "{all}");
+        // On the page the warning stands in words and in the open, and the names in the fold under it.
+        let data = fs::read_to_string(gate::data_path(&fx.project(), "final")).unwrap();
+        let data: Value = serde_json::from_str(&data).unwrap();
+        let which = data["which"].as_array().unwrap().iter().find(|w| w["of"] == "records").unwrap();
+        let words = which["under"].as_str().unwrap();
+        assert!(which["lines"] == all.as_str() && words.contains(said) && !words.contains(name), "{which}");
+        let intro = data["intro"].as_str().unwrap();
+        assert!(intro.lines().any(|l| l == words) && !intro.contains(&all), "{intro}");
+        assert_eq!(data["final"]["which"], data["which"]);
     }
 }
 
@@ -205,7 +214,7 @@ fn a_long_gap_is_named_by_its_ends() {
     fs::write(stray, "x").unwrap();
     let begun = std::time::Instant::now();
     let (_, all) = verified_all(&fx);
-    assert!(all.contains("are missing, and what they said is not known: rc-00004 to rc-3999999999."), "{all}");
+    assert!(all.contains("are missing, and nobody can tell what they said: rc-00004 to rc-3999999999."), "{all}");
     assert!(begun.elapsed().as_secs() < 30);
 }
 

@@ -13,7 +13,7 @@ const DESIGN: &str = "# Design\n\n- N-1 | promise | The page loads in a second.\
 const PASS: &str = "- N-1 | pass | It loads.\n  steps: Opened it.\n";
 const CLEAN: [&str; 5] = ["check", "security", "clean", "--saw", "The login."];
 const OPEN: [&str; 5] = ["check", "security", "open", "--saw", "A token stands in the log."];
-const NONE: &str = "No security pass is recorded, so none stands on this content.";
+const NONE: &str = "Nobody has looked at this content for security faults yet.";
 
 fn commits(dir: &Path, name: &str, text: &str) {
     fs::write(dir.join(name), text).unwrap();
@@ -42,7 +42,7 @@ fn told(fx: &Fx) -> Option<String> {
     let of = |command: &str| {
         let data = fx.must(&[command, "--json"]).json();
         let lines = data["checklist"].as_array().unwrap().clone();
-        let lines = lines.iter().filter_map(Value::as_str).filter(|l| l.contains("ecurity pass"));
+        let lines = lines.iter().filter_map(Value::as_str).filter(|l| l.contains("ecurity fault"));
         lines.map(String::from).collect::<Vec<_>>()
     };
     let (status, next) = (of("status"), of("next"));
@@ -62,7 +62,7 @@ fn page_line(fx: &Fx, name: &str) -> String {
     build_page(&file).unwrap();
     let data: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
     let intro = data["intro"].as_str().unwrap();
-    let lines: Vec<&str> = intro.lines().filter(|l| l.contains("ecurity pass")).collect();
+    let lines: Vec<&str> = intro.lines().filter(|l| l.contains("ecurity fault")).collect();
     assert_eq!(lines.len(), 1, "{intro}");
     lines[0].to_string()
 }
@@ -172,7 +172,7 @@ fn a_design_gate_says_nothing_of_a_pass() {
     let o = fx.must(&["gate", "open", "more", "--kind", "look"]);
     assert!(!o.all().contains("ecurity"), "{}", o.all());
     let file = bf::flowcmd::gate::data_path(&fx.project(), "more");
-    assert!(!fs::read_to_string(file).unwrap().contains("ecurity pass"));
+    assert!(!fs::read_to_string(file).unwrap().contains("ecurity fault"));
 }
 
 // The gate and the page.
@@ -300,8 +300,8 @@ fn a_finding_on_this_content_is_not_said_to_be_on_other_content() {
     commits(&fx.repo_dir("api"), "new.txt", "x");
     on(&fx, "api", &OPEN);
     let said = told(&fx).unwrap();
-    assert!(said.contains("still open") && said.contains("no security pass saw web"), "{said}");
-    assert!(!said.contains("It saw other content than this"), "it saw this content of api: {said}");
+    assert!(said.contains("still open") && said.contains("nobody has looked at web"), "{said}");
+    assert!(!said.contains("They saw other content than this"), "it saw this content of api: {said}");
 }
 
 #[test]
@@ -310,7 +310,7 @@ fn a_finding_in_both_is_closed_in_each_by_its_own_pass() {
     let id = finds(&fx, &[]);
     on(&fx, "api", &CLEAN);
     let said = told(&fx).unwrap();
-    assert!(said.contains(&id) && said.contains("The security pass of web by"), "{said}");
+    assert!(said.contains(&id) && said.contains("A security fault of web is still open"), "{said}");
     on(&fx, "web", &CLEAN);
     assert_eq!(told(&fx), None);
     // Set aside in one, the finding of the other stays.

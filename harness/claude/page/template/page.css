@@ -108,6 +108,16 @@ a.d-ref .bf-id, .rv-go .bf-id { border-bottom: 0; }
 .d-was { border-color: var(--warn-dot); border-style: dashed; }
 .d-was > summary { color: var(--warn-fg); }
 
+/* the changed words of an edited promise */
+.d-chgt { margin: 0; color: var(--muted); font-size: var(--fs-sm); max-width: 82ch; overflow-wrap: anywhere; }
+.d-chg { max-width: 82ch; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--raised); border-radius: 0 var(--r-ctl) var(--r-ctl) 0; line-height: 1.6; overflow-wrap: anywhere; }
+.d-chg del { background: var(--crit-bg); color: var(--crit-fg); }
+.d-chg ins { background: var(--ok-bg); color: var(--ok-fg); text-decoration: none; font-weight: 600; }
+.d-chgn { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* the lines under the title, a warning above the commits it is about */
+.d-top { display: block; }
+
 /* code, pictures, links */
 .d-code { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--raised); overflow-x: auto; font: 12px/1.5 var(--mono); tab-size: 4; color: var(--fg); max-width: 100%; }
 .d-code code { white-space: pre; overflow-wrap: normal; font-size: inherit; }

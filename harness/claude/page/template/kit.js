@@ -22,6 +22,11 @@
      data-kit="key"             what the signs of a change mean
      data-kit="everything"      a fold with all that the data file holds, word for word
      data-kit="example"         with data-file="try.html" and a title: that page to try, in a frame that cannot reach this one
+   On the page of a final gate, also on empty elements. final.py says what stands there and what has to be on the page
+     data-kit="cautions"        the lines of the top of the engine's own page and each promise that did not pass, in the open
+     data-kit="promises"        a fold with all promises, each with what was seen when it was checked
+     data-kit="edits"           with data-edit="P-1 P-4": a fold with the changed words of the edits of these promises, and of no others
+     data-kit="checks"          each check with what it proves and its result
    Answering, also on empty elements, in a page that has no script of its own. answers.js does it, as on a question page
      data-kit="answer"          on the element with data-question or inside it: the question in the words of the data file, its options, Other and a text
      data-kit="done"            Done, which sends the answers to Claude, and what became of them
@@ -31,7 +36,7 @@
    Inside a point data-kit="state", "read" and "note" place these three. A point with none of them gets all three at its end. A point takes
    the attribute data-only-read when it wants no note.
    The page opens with only what is unread or changed. A point with an unfinished note, an open question or an entry that waits for an answer is never hidden, nor
-   is one that holds the buttons of the gate, Done or everything. data-unread-only="off" on any element of the kit: the page opens with all of it. What the reader
+   is one that holds the buttons of the gate, Done, everything or cautions. data-unread-only="off" on any element of the kit: the page opens with all of it. What the reader
    chose last is kept and comes before that.
 
    To restyle: everything of the kit stands in the layer "bf-kit", so any rule of the page wins. A point has data-state="unread", "changed" or "read",
@@ -88,7 +93,11 @@
       if (flat(was) === flat(words(said).text)) told.push(yesTag('entryYesChanged')); else colour(said, was, n => told.push(n), YES);
       said.append(...told);
     }
-    e.append(...said.childNodes);
+    e.append(...said.childNodes); rest(it, e);
+    return e;
+  }
+  /* all of an entry but its first text */
+  function rest(it, e) {
     (it.facts || []).forEach(f => e.append(el('p', '', el('span', 'bf-lbl', f.label + ': '), ...rich(f.value))));
     if (it.quote) e.append(label('entryQuote') || '', el('blockquote', '', ...paras(it.quote)));
     if (it.problem) e.append(label('entryProblem') || '', ...paras(it.problem));
@@ -331,7 +340,7 @@
   const typing = id => { const a = document.activeElement; return !!a && a.matches('.bf-answer textarea') && P[id].el.contains(a); };
   /* What waits for the reader in a point: a question of it that is not answered, also one that only its entry shows and that the page asks nowhere else, an entry
      that needs an answer of its own (the part "waits: you"), and what the page ends with. */
-  const ENDS = '[data-kit="gate"], [data-kit="done"], [data-kit="everything"], [data-kit="bar"]';
+  const ENDS = '[data-kit="gate"], [data-kit="done"], [data-kit="everything"], [data-kit="cautions"], [data-kit="bar"]';
   const stand = id => (D.stands || {})[id] || {}, forYou = id => (ITEMS[id].facts || []).some(f => f.k === 'waits' && /^you$/i.test(f.value));
   const waiting = id => openQs().some(q => P[id].el.contains(q.el)) || P[id].ties.some(i => forYou(i) || (stand(i).open && !ASKED.has(i))) || holdsEnd(P[id].el);
   const holdsEnd = e => e.matches(ENDS) || !!e.querySelector(ENDS);
@@ -599,6 +608,46 @@
     up.before(n); n.setAttribute('role', 'status');
     ups.push(() => { const all = IDS.every(id => stateOf(id) === 'read') && hidden() > 0, left = IDS.filter(id => !P[id].el.hidden && (unfinished(id) || (waiting(id) && !holdsEnd(P[id].el)))).length; show(n, all); show(also, left); say(also, left ? N('allReadBut', left) : ''); });
   }
+
+  /* ---- what a final gate shows from its data. final.py found it, and changed.py the changed words */
+  const F = D.final || {}, PIECE = { same: t => t, gone: t => el('s', 'bf-word-gone', t), new: t => el('b', 'bf-word-new', t) };
+  const failed = { fail: 'promiseFailed', unproven: 'promiseUnproven', unchecked: 'promiseUnchecked' };
+  /* one promise: its exact words, what was seen, and the rest of it behind a fold. The first two are no <p>, so that the space that the page gives its paragraphs
+     does not make a wall of a long list */
+  function proved(p, tag) {
+    const it = ITEMS[p.id], n = el(tag, 'bf-proved', ...(it ? paras(it.text).map(p => el('div', '', ...p.childNodes)) : [el('div')])), more = el('div');
+    n.lastChild.append(' ', el('span', 'bf-id-line', p.id));
+    if (failed[p.result]) n.append(el('p', '', el('strong', '', T(failed[p.result]))));
+    if (p.seen) n.append(el('div', 'bf-seen', el('span', 'bf-lbl', T('promiseSeen') + ' '), ...rich(p.seen)));
+    if (p.steps) more.append(el('p', '', el('span', 'bf-lbl', T('promiseSteps') + ' '), ...rich(p.steps)));
+    if (it) rest(it, more);
+    if (more.childNodes.length) n.append(late(T('promiseRest'), () => [more], 'bf-rest'));
+    return n;
+  }
+  place('promises', s => { const l = F.promises || [], d = late(N('promisesAll', l.length), () => [el('p', '', T('promisesNote')), el('ol', '', ...l.map(p => proved(p, 'li')))], 'bf-all bf-exact'); d.dataset.bf = ''; s.append(d); });
+  place('edits', s => {
+    const l = (F.edits || {})[(s.dataset.edit || '').split(/\s+/).filter(Boolean)[0]] || [], one = e => el('div', 'bf-edit',
+      el('p', 'bf-edit-name', ...rich(e.title), e.title && ' ', el('span', 'bf-id-line', e.id), e.what === 'added' && el('span', 'bf-tag', T('editAdded')), e.what === 'removed' && el('span', 'bf-tag', T('editRemoved'))),
+      e.what === 'unknown' && el('p', '', T('editUnknown')),
+      ...e.rows.map(r => el('p', '', ...r.flatMap(([k, t], i) => i ? [' ', PIECE[k](t)] : [PIECE[k](t)]))),
+      e.also.length && el('p', '', T('editAlso', { ids: e.also.join(', ') })), !e.rows.length && !e.also.length && el('p', '', T('editSame')));
+    const d = late(N('edits', l.length), () => [el('p', 'bf-edit-key', PIECE.gone(T('editGone')), ' ', PIECE.new(T('editNew'))), ...l.map(one)], 'bf-all bf-exact'); d.dataset.bf = ''; s.append(d);
+  });
+  place('checks', s => {
+    const l = F.checks || [], said = c => T('check_' + c.result) || c.result; if (!l.length) { s.append(own('p', '', T('checksNone'))); return; }
+    const row = c => el('tr', c.result === 'passed' || c.result === 'passed_later' ? '' : 'bf-odd', el('td', '', ...rich(c.proves)), el('td', '', said(c)));
+    s.append(own('table', 'bf-checks', el('thead', '', el('tr', '', el('th', '', T('checksWhat')), el('th', '', T('checksResult')))), el('tbody', '', ...l.map(row))));
+    const d = late(T('checksCommands'), () => l.map(c => el('p', '', ...rich(c.said), c.state && el('br'), ...(c.state ? rich(c.state) : []))), 'bf-all bf-exact'); d.dataset.bf = ''; s.append(d);
+  });
+  place('cautions', s => {
+    const c = F.cautions || {}, bad = c.promises || [], b = own('div', 'bf-cautions', el('p', 'bf-lbl', T('cautions')), ...(c.lines || []).flatMap(l => {
+      /* the commits or records that a warning is about stand in a fold right under it, and never the warning */
+      const w = (c.which || []).find(x => x.under === l); if (!w) return paras(l);
+      const d = own('details', 'bf-which', el('summary', '', T(w.of === 'records' ? 'whichRecords' : 'whichCommits')), ...paras(w.lines)); d.dataset.bf = ''; return [...paras(l), d];
+    }));
+    if (bad.length) b.append(el('p', '', el('strong', '', N('cautionsPromises', bad.length))), el('ul', '', ...bad.map(p => proved(p, 'li'))));
+    b.setAttribute('role', 'group'); b.setAttribute('aria-label', T('cautions')); s.append(b);
+  });
 
   /* ---- Approve and Reject are made by gate.js, which only a page with a checked gate has. A draft has none. */
   place('gate', s => {

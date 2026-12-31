@@ -168,6 +168,10 @@ import re
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from own_final import mend  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / 'template'
 
@@ -726,6 +730,7 @@ def item_hash(o):
         c['pictures'] = [[hashlib.sha256(p['src'].encode()).hexdigest()[:16], p.get('alt', '')] for p in o['pictures']]
     if o.get('links'):
         c['links'] = [[x['href'], x.get('label', '')] for x in o['links']]
+    c.update({k: o[k] for k in ('why', 'changed', 'full', 'sources') if o.get(k)})
     return hashlib.sha256(json.dumps(c, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()[:12]
 
 
@@ -1311,6 +1316,14 @@ def build(argv):
             data['yesStartsLater'] = press.pop('starts_later')
         data['press'] = press
     data['stands'] = stands_of(data)
+    if press and press['gate'].startswith('final gate') and isinstance(d.get('final'), dict):
+        answered = next((n for n, s in enumerate(d['sections']) if s.get('answered')), None)
+        data['engine'] = [n for n, s in enumerate(d['sections']) if s.get('engine')]
+        mend(data, d['final'], answered, base_words)
+        del data['engine']
+        data['which'] = d.get('which', [])
+        for it in (it for s in data['sections'] for g in s['groups'] for it in g['items']):
+            it['h'] = item_hash(it)
     ids = glossary_of(d.get('glossary'))
     name = data['key'] = name_of(d, opt, data['title'])
     out = Path(opt.get('out') or 'out').resolve() / name

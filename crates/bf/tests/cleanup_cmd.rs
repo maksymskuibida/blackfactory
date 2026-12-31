@@ -212,7 +212,7 @@ fn on_the_final_page(fx: &Fx) -> Vec<String> {
     let want = bf::flowcmd::gather::Want { content: false };
     let g = bf::flowcmd::gather::gather(&mut cx, None, want).unwrap();
     let standing = bf::flow::decide::decide(&g.input());
-    let (_, sections) = bf::flowcmd::final_page::final_parts(&mut cx, &g, &standing).unwrap();
+    let (_, _, sections) = bf::flowcmd::final_page::final_parts(&mut cx, &g, &standing).unwrap();
     let last = sections.last().unwrap().entries.iter();
     last.map(|e| format!("{} {}", e.kind, e.sentence)).collect()
 }

@@ -2,7 +2,7 @@
 
 use super::gate::placed;
 use super::gather::{parse_refusal, Gathered};
-use super::pagedata::{row_id, Entry, Section};
+use super::pagedata::{row_id, Entry, Folded, Section};
 use super::{openlist, snapshot};
 use crate::flow::decide::{abandoned_entry, ChangeKind, Ev, Open, OpenChange, Standing};
 use crate::refusal::R;
@@ -48,17 +48,26 @@ pub fn verification_entries(s: &Summary) -> Vec<Entry> {
         },
         &[],
     );
+    let who = t(
+        match s.of_nothing {
+            true => "verify.final.who_nothing",
+            false => "verify.final.who",
+        },
+        &[("holder", &s.holder), ("asker", &s.asker)],
+    );
+    let sentence = match s.of_nothing {
+        true => "verify.final.checked_nothing",
+        false => "verify.final.checked",
+    };
     let mut out = vec![Entry {
         id: name(s),
         kind: t("verify.final.kind", &[]),
-        sentence: t(
-            match s.of_nothing {
-                true => "verify.final.who_nothing",
-                false => "verify.final.who",
-            },
-            &[("holder", &s.holder), ("asker", &s.asker)],
-        ),
-        parts: vec![("more".into(), facts.join("\n")), ("state".into(), state)],
+        sentence: t(sentence, &[]),
+        parts: vec![
+            ("more".into(), facts.join("\n")),
+            ("who".into(), who),
+            ("state".into(), state),
+        ],
     }];
     for r in &s.results {
         let what = match r.passed {
@@ -228,6 +237,7 @@ fn built_section(p: &Project) -> Section {
 
 fn section(title: &str, none: &str, entries: Vec<Entry>) -> Section {
     Section {
+        answered: false,
         name: t(title, &[]),
         note: if entries.is_empty() {
             t(none, &[])
@@ -241,7 +251,11 @@ fn section(title: &str, none: &str, entries: Vec<Entry>) -> Section {
 /// The sections of the final gate that the engine writes itself, besides the open list: the answered lines
 /// of the list for the human, the verification with the proof of each promise, what was built, and the
 /// cleanup list with its sizes. Before them stands the caution for the top of the page.
-pub fn final_parts(cx: &mut Cx, g: &Gathered, standing: &Standing) -> R<(String, Vec<Section>)> {
+pub fn final_parts(
+    cx: &mut Cx,
+    g: &Gathered,
+    standing: &Standing,
+) -> R<(String, Vec<Folded>, Vec<Section>)> {
     let raw = cx.log_lines()?;
     let unsealed = own::covered_decisions(cx)?;
     cx.renew()?;
@@ -251,21 +265,32 @@ pub fn final_parts(cx: &mut Cx, g: &Gathered, standing: &Standing) -> R<(String,
     if g.promises.is_empty() {
         caution.insert(0, t("verify.final.nothing", &[]));
     }
-    caution.extend(kept::look(cx.project(), &raw, &receipts).sentences());
+    let kept = kept::look(cx.project(), &raw, &receipts).page_lines();
+    caution.extend(kept.iter().map(|(_, full)| full.clone()));
+    let records = |(words, full)| Folded {
+        words,
+        full,
+        of: "records",
+    };
+    let folded = kept.into_iter().map(records).collect();
     caution.retain(|said| !said.is_empty());
-    let caution = caution.join(" ");
+    let caution = caution.join("\n");
     let mut verification = summary
         .as_ref()
         .map(verification_entries)
         .unwrap_or_default();
     let checks = crate::state::checks::fold(&raw);
     verification.extend(wishes_not_met(cx.project(), &checks));
-    let sections = vec![
-        section(
+    let answered = Section {
+        answered: true,
+        ..section(
             "verify.final.list_title",
             "verify.final.list_none",
             answers(g, standing, &unsealed)?,
-        ),
+        )
+    };
+    let sections = vec![
+        answered,
         section("verify.final.title", "verify.final.none", verification),
         built_section(cx.project()),
         section(
@@ -274,7 +299,7 @@ pub fn final_parts(cx: &mut Cx, g: &Gathered, standing: &Standing) -> R<(String,
             cleanup_entries(cx.project(), &raw),
         ),
     ];
-    Ok((caution, sections))
+    Ok((caution, folded, sections))
 }
 
 /// The time one path on the cleanup list may take to measure.

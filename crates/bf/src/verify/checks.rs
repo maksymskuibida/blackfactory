@@ -430,6 +430,7 @@ pub fn section(
         }
     }
     Section {
+        answered: false,
         name: t("checks.title", &[]),
         note: match entries.is_empty() {
             true => t("checks.none", &[]),

@@ -197,7 +197,7 @@ fn the_shipped_files_are_the_template_and_the_scripts_and_nothing_else() {
         .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
         .collect();
     names.sort();
-    assert_eq!(names, ["article.py", "build.py", "ids.py", "marks.py", "template"]);
+    assert_eq!(names, ["article.py", "build.py", "changed.py", "final.py", "ids.py", "marks.py", "own_final.py", "pictures.py", "template"]);
     let mut parts: Vec<String> = fs::read_dir(repo(&format!("{PAGE}/template")))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().to_string())

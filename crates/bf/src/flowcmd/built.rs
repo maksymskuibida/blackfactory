@@ -5,6 +5,7 @@
 //! the one that was checked. It opens no network connection, so what stands at the link is not known to it.
 
 use super::events::{self, PAGE_HASH, PAGE_PUBLISHED, REPORT, SHOWS};
+use super::final_facts::FORM;
 use super::gather::gather_log;
 use super::kept_page;
 use super::word::press::{self, PRESS};
@@ -23,6 +24,9 @@ const PAGE: &str = "index.html";
 /// The form of the manifest that this engine reads.
 const CONTRACT: &str = "article/1";
 
+/// The field that says which page the article was checked as. A page tool from before 0.1.7 does not know what a final page has to show.
+const CHECKED: &str = "checked";
+
 /// Record the link of an article and what was checked of it. The answer has the lines that the session has to hear.
 pub fn set(cx: &mut Cx, page: &str, url: &str, dir: &Path) -> R<(Value, Vec<String>)> {
     crate::state::fold::require_sound(cx.state_now()?)?;
@@ -38,9 +42,6 @@ pub fn set(cx: &mut Cx, page: &str, url: &str, dir: &Path) -> R<(Value, Vec<Stri
         ("name", opened.gate.as_str()),
         ("dir", &folder),
     ];
-    if opened.kind == GateKind::Final {
-        return Err(from_key("flowcmd.built.final", &of));
-    }
     let read = |name: &str| fs::read(dir.join(name)).ok();
     let manifest = read(MANIFEST_FILE).and_then(|b| {
         let whole = serde_json::from_slice::<Value>(&b).ok()?;
@@ -49,6 +50,9 @@ pub fn set(cx: &mut Cx, page: &str, url: &str, dir: &Path) -> R<(Value, Vec<Stri
     let (Some((manifest, as_built)), Some(html)) = (manifest, read(PAGE)) else {
         return Err(from_key("flowcmd.built.no_manifest", &of));
     };
+    if opened.kind == GateKind::Final && manifest[CHECKED] != FORM {
+        return Err(from_key("flowcmd.built.final", &of));
+    }
     if manifest["page_data_hash"] != opened.page_data_hash.as_str() {
         return Err(from_key("flowcmd.built.other_data", &of));
     }

@@ -12,7 +12,7 @@ const DESIGN: &str = "# Design\n\n- N-1 | promise | The page loads in a second.\
 const PASS: &str = "- N-1 | pass | It loads.\n  steps: Opened it.\n";
 const CLEAN: [&str; 5] = ["check", "security", "clean", "--saw", "The login and the uploads."];
 const COMMAND: &str = "`bf check security clean --saw \"what was looked at\"`";
-const NONE: &str = "No security pass is recorded, so none stands on this content.";
+const NONE: &str = "Nobody has looked at this content for security faults yet.";
 
 /// An approved design, a commit of the product and a verification of it.
 fn near() -> Fx {
@@ -35,7 +35,7 @@ fn told(fx: &Fx) -> Option<String> {
     let of = |command: &str| {
         let data = fx.must(&[command, "--json"]).json();
         let lines = data["checklist"].as_array().unwrap().clone();
-        let lines = lines.iter().filter_map(Value::as_str).filter(|l| l.contains("ecurity pass"));
+        let lines = lines.iter().filter_map(Value::as_str).filter(|l| l.contains("ecurity fault"));
         let lines: Vec<String> = lines.map(String::from).collect();
         assert!(lines.len() < 2, "{lines:?}");
         lines.into_iter().next()
@@ -53,7 +53,7 @@ fn opens(fx: &Fx) -> (Out, String) {
     build_page(&file).unwrap();
     let data: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
     let intro = data["intro"].as_str().unwrap();
-    let lines: Vec<&str> = intro.lines().filter(|l| l.contains("ecurity pass")).collect();
+    let lines: Vec<&str> = intro.lines().filter(|l| l.contains("ecurity fault")).collect();
     assert_eq!(lines.len(), 1, "{intro}");
     assert!(!lines[0].contains("bf check"), "{intro}");
     (o, lines[0].to_string())
@@ -106,10 +106,10 @@ fn a_clean_pass_of_the_main_session_ends_the_reminder_and_stands_on_the_page() {
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(told(&fx), None);
     let (o, line) = opens(&fx);
-    assert!(!o.stdout.contains("ecurity pass"), "{}", o.stdout);
+    assert!(!o.stdout.contains("ecurity fault"), "{}", o.stdout);
     assert_eq!(
         timeless(&line),
-        "A clean security pass stands on this content. It was done by the main session at TIME and looked at: The login and the uploads."
+        "This content was looked at for security faults, and nothing was left open. It was done by the main session at TIME and looked at: The login and the uploads."
     );
 }
 
@@ -130,7 +130,7 @@ fn a_change_of_the_product_makes_a_pass_older_and_says_how_much_changed() {
     assert!(o.stdout.contains("bf check security clean"), "{}", o.stdout);
     assert_eq!(
         timeless(&line),
-        "No clean security pass stands on this content. The last pass, by a caller the engine could not tell at TIME, saw older content: 2 files changed since, in 3 commits."
+        "Nobody has looked at the newest content for security faults. The last look, by a caller the engine could not tell at TIME, saw older content: 2 files changed since, in 3 commits."
     );
     fx.must(&CLEAN);
     assert_eq!(told(&fx), None);
@@ -169,12 +169,12 @@ fn a_finding_stays_open_through_a_change_until_a_newer_clean_pass() {
     let (o, line) = opens(&fx);
     assert_eq!(
         timeless(&line),
-        "The security pass by a caller the engine could not tell at TIME found something that is still open (ID). It says: A token stands in the log."
+        "A security fault is still open (ID). It was found by a caller the engine could not tell at TIME. What was found: A token stands in the log."
     );
     assert!(o.stdout.contains(COMMAND), "{}", o.stdout);
     commits(&fx, "label.txt", "Order");
     let said = told(&fx).unwrap();
-    assert!(said.contains("It saw other content than this: 1 file changed since, in 1 commit. It says: A token"), "{said}");
+    assert!(said.contains("They saw other content than this: 1 file changed since, in 1 commit. What was found: A token"), "{said}");
     fx.must(&CLEAN);
     assert_eq!(told(&fx), None);
 }
@@ -232,10 +232,10 @@ fn an_intent_that_changed_nothing_of_the_product_is_not_reminded() {
     begun(&fx, git(&fx.root, &["rev-parse", "HEAD"]).trim());
     assert_eq!(told(&fx), None);
     let (o, line) = opens(&fx);
-    assert!(!o.stdout.contains("ecurity pass"), "{}", o.stdout);
+    assert!(!o.stdout.contains("ecurity fault"), "{}", o.stdout);
     assert_eq!(
         line,
-        "No clean security pass stands on this content, and the product's files are the ones from the start of this intent."
+        "Nobody has looked at this content for security faults. The product's files are the same as at the start of this work."
     );
     commits(&fx, "label.txt", "Order");
     assert!(told(&fx).unwrap().starts_with(NONE));
@@ -264,7 +264,7 @@ fn with_two_repositories_a_pass_that_saw_one_leaves_the_other_and_two_add_up() {
     assert!(told(&fx).unwrap().starts_with(NONE));
     one("api", "clean");
     let said = told(&fx).unwrap();
-    assert!(said.starts_with("No clean security pass stands on all of this content: no security pass saw web."), "{said}");
+    assert!(said.starts_with("Not all of this content was looked at for security faults: nobody has looked at web."), "{said}");
     one("web", "clean");
     assert_eq!(told(&fx), None);
     change("web");
@@ -274,7 +274,7 @@ fn with_two_repositories_a_pass_that_saw_one_leaves_the_other_and_two_add_up() {
     one("web", "open");
     one("api", "clean");
     let said = told(&fx).unwrap();
-    assert!(said.starts_with("The security pass of web by "), "{said}");
+    assert!(said.starts_with("A security fault of web is still open "), "{said}");
     fx.must(&CLEAN);
     assert_eq!(told(&fx), None, "a pass with no name covers both");
 }
@@ -348,7 +348,7 @@ fn with_a_folder_named_the_reminder_names_it_too_and_a_pass_from_there_stands() 
     assert!(said.contains(&format!("--saw \"what was looked at\" --dir {dir}`")), "{said}");
     fx.must(&[&CLEAN[..], &["--dir", &dir]].concat());
     let said = fx.must(&open).stdout;
-    assert!(!said.contains("ecurity pass"), "{said}");
+    assert!(!said.contains("ecurity fault"), "{said}");
 }
 
 #[test]
@@ -381,7 +381,7 @@ fn work_and_pass_in_a_worktree_are_not_forgotten_in_the_main_checkout() {
     assert!(o.stdout.contains("When the work lies in another checkout"), "{}", o.stdout);
     // In the worktree the pass stands, and so it does here once the work is merged.
     let there = fx.must_in(&side, &["status", "--json"]).stdout;
-    assert!(!there.contains("ecurity pass"), "{there}");
+    assert!(!there.contains("ecurity fault"), "{there}");
     git(&fx.root, &["merge", "-q", "--ff-only", "side"]);
     assert_eq!(told(&fx), None);
 }
@@ -413,7 +413,7 @@ fn a_finding_goes_into_the_fix_and_a_new_pass_on_the_new_content_ends_it() {
     assert!(o.stderr.contains("what was found"), "{}", o.stderr);
     fx.must(&["check", "security", "open", "--saw", "A token stands in the log."]);
     let said = told(&fx).unwrap();
-    assert!(said.contains("It says: A token stands in the log. Next step: fix it"), "{said}");
+    assert!(said.contains("What was found: A token stands in the log. Next step: fix it"), "{said}");
     // It stops neither the verification nor the gate.
     verified(&fx, &p, PASS);
     assert!(opens(&fx).1.contains("still open"));
@@ -422,7 +422,7 @@ fn a_finding_goes_into_the_fix_and_a_new_pass_on_the_new_content_ends_it() {
     fx.must(&CLEAN);
     assert_eq!(told(&fx), None);
     verified(&fx, &p, PASS);
-    assert!(opens(&fx).1.starts_with("A clean security pass stands on this content."));
+    assert!(opens(&fx).1.starts_with("This content was looked at for security faults, and nothing was left open."));
 }
 
 /// Records a finding and gives its id.
@@ -442,7 +442,7 @@ fn a_finding_that_is_set_aside_stays_on_the_page_and_its_fix_is_not_named_any_mo
     let o = fx.in_harness("", &aside);
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(told(&fx), None, "the pass saw this content, and nothing else is open");
-    let more = format!("1 security finding was set aside for later: {id}, decided by the main session.");
+    let more = format!("1 security fault was set aside for later: {id}, decided by the main session.");
     let (o, line) = opens(&fx);
     assert!(line.contains("was set aside. ") && line.ends_with(&more), "{line}");
     assert!(!o.stdout.contains("Next step: fix it"), "{}", o.stdout);
@@ -458,7 +458,7 @@ fn a_finding_that_is_set_aside_stays_on_the_page_and_its_fix_is_not_named_any_mo
     assert_eq!(told(&fx), None);
     verified(&fx, &fx.project(), PASS);
     let line = opens(&fx).1;
-    assert!(line.starts_with("A clean security pass stands") && line.ends_with(&more), "{line}");
+    assert!(line.starts_with("This content was looked at for security faults, and nothing was left open.") && line.ends_with(&more), "{line}");
     // Only a pass that records it again does, as a finding of its own.
     assert_ne!(finds(&fx, "A token stands in the log."), id);
     assert!(told(&fx).unwrap().contains("Next step: fix it"));
@@ -479,7 +479,7 @@ fn of_two_findings_one_is_set_aside_and_the_other_is_fixed() {
     assert_eq!(told(&fx), None);
     verified(&fx, &fx.project(), PASS);
     let line = opens(&fx).1;
-    assert!(line.contains("A clean security pass") && line.contains(&one) && !line.contains(&two), "{line}");
+    assert!(line.contains("and nothing was left open") && line.contains(&one) && !line.contains(&two), "{line}");
 }
 
 #[test]
@@ -535,8 +535,8 @@ fn a_clean_pass_names_the_repositories_that_needed_none() {
     let said = bf::facts::security::said(cx, &log, &now, &places);
     assert_eq!(said.reminder(&[]), None);
     let line = said.line();
-    assert!(line.starts_with("A clean security pass stands on this content of api."), "{line}");
-    assert!(line.ends_with("The files of web are the ones from the start of this intent."), "{line}");
+    assert!(line.starts_with("This content of api was looked at for security faults, and nothing was left open."), "{line}");
+    assert!(line.ends_with("The files of web are the same as at the start of this work."), "{line}");
 }
 
 #[test]
@@ -566,7 +566,7 @@ fn a_finding_marked_as_fixed_leaves_the_page_and_stays_among_the_decisions() {
     assert_eq!(told(&fx), None);
     verified(&fx, &fx.project(), PASS);
     let line = opens(&fx).1;
-    assert!(line.starts_with("A clean security pass") && !line.contains("S-"), "{line}");
+    assert!(line.starts_with("This content was looked at for security faults, and nothing was left open.") && !line.contains("S-"), "{line}");
 }
 
 #[test]
@@ -576,7 +576,7 @@ fn a_finding_fixed_outside_the_files_asks_for_no_second_look() {
     fx.must(&["check", "security", "fixed", &id, "--why", "The key was replaced."]);
     assert_eq!(told(&fx), None);
     let line = opens(&fx).1;
-    assert!(line.ends_with("stands on this content, and what it found was marked as fixed."), "{line}");
+    assert!(line.ends_with(", and what was found was marked as fixed."), "{line}");
     assert!(!line.contains(&id), "{line}");
     // Nobody named the caller, and the list says so.
     let list = fx.must(&["decision", "list"]).stdout;

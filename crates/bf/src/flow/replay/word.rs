@@ -152,6 +152,7 @@ impl<'a> Facts<'a> {
         let mode = self.judge.mode;
         let texts = &mut self.texts;
         let newer = texts.approve_page(word, parts, mode, &g.snapshot, except);
+        texts.keep_first(g.kind == GateKind::Design);
         g.outdated = None;
         if is_final {
             let left_open = word.left_open.iter().copied();

@@ -91,6 +91,7 @@ pub(super) fn standing(facts: Facts, input: &Input) -> Standing {
         cleanup_left,
         approved: facts.texts.approved,
         kept_changes: facts.texts.kept_changes,
+        approved_first: facts.texts.first,
         joined_away: facts.verifications.joined_away.into_iter().collect(),
         abandoned: facts.verifications.abandoned,
     }

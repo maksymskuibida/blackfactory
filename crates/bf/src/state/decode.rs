@@ -318,6 +318,11 @@ impl<'a> Reader<'a> {
         self.out.approved_on.remove(&gate);
         self.articles.remove(&gate);
         self.opened_at.insert(gate.clone(), seq);
+        // The page of a result is not the next version of the page of a design that had its name.
+        let before = self.out.opened.iter().rfind(|o| o.gate == gate);
+        if before.is_some_and(|o| (o.kind == GateKind::Final) != (kind == GateKind::Final)) {
+            self.out.last_yes.remove(&gate);
+        }
         let texts = snapshot.iter().map(|x| (x.id.clone(), x.fp.clone()));
         self.out.events.push(Ev::GateOpened {
             gate: gate.clone(),

@@ -199,6 +199,7 @@ pub fn section(g: &Gathered, raw: &[Value], places: &[Place]) -> R<Option<Sectio
         note = [note, t("verify.since.none", &[])].join(" ");
     }
     Ok(Some(Section {
+        answered: false,
         name: t(title, &[]),
         note,
         entries,

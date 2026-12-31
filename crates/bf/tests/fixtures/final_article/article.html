@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The tool library lends its first tool</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f3ec;--card:#fff;--ink:#1d2a30;--soft:#55656d;--line:#d9d4c7;--main:#1f5c57;--sun:#fbe3b6}
+@media(prefers-color-scheme:dark){:root{--bg:#12191c;--card:#1b2529;--ink:#e6ecee;--soft:#a5b4bb;--line:#35444b;--main:#7cc9c1;--sun:#4a3a17}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,sans-serif}
+main{max-width:740px;margin:auto;padding:24px 16px 80px}
+h1{font-size:clamp(1.9rem,6vw,2.7rem);line-height:1.12;margin:0 0 10px;text-wrap:balance}
+h2{font-size:1.45rem;line-height:1.25;margin:52px 0 6px}
+h3{font-size:1.12rem;margin:0 0 6px}
+p{margin:0 0 12px}a{color:var(--main)}
+.lead{font-size:1.15rem;color:var(--soft)}
+[data-point]{margin:18px 0;padding:16px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.ask{background:var(--sun);border-radius:10px;padding:10px 14px}
+figure{margin:12px 0}figure img{display:block;width:100%;max-width:360px;height:auto;border:1px solid var(--line);border-radius:10px}
+figcaption{color:var(--soft);font-size:.9rem}
+table.own{border-collapse:collapse;width:100%}.own td,.own th{text-align:left;vertical-align:top;padding:8px 10px 8px 0;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+<h1>The library can lend its first tool, and all 33 promises held</h1>
+<p class="lead">Members find a tool, take it for two weeks and hear by mail when it is due.</p>
+<div data-kit="bar"></div>
+<div data-kit="news"></div>
+
+<section data-part="Your decision">
+<h2>One thing waits for your word</h2>
+<div data-point="colour">
+<h3>I chose the opening hours that the search shows</h3>
+<p class="ask">A yes keeps them. To have others, note them here and press Reject.</p>
+<div data-item="D-1"></div>
+</div>
+<div data-kit="cautions"></div>
+</section>
+
+<section data-part="What you have">
+<h2>A desk, a search and a mail on the right day</h2>
+<div data-point="desk">
+<h3>Lending takes three steps</h3>
+<figure><img src="desk.png" alt="The page of the desk with a tool, a member and the last day, and one button"><figcaption>The page of the desk, on a phone.</figcaption></figure>
+</div>
+<div data-point="proof">
+<h3>Somebody who built nothing of it tried each promise</h3>
+<p>They used made-up members and a preview. Nobody has lent a real tool yet.</p>
+<div data-kit="promises"></div>
+<h3>What runs by itself</h3>
+<div data-kit="checks"></div>
+</div>
+</section>
+
+<section data-part="What changed">
+<h2>Five decisions changed the plan, and 20 promises with it</h2>
+<div data-point="two-weeks">
+<h3>1. A loan lasts two weeks</h3>
+<p>You approved three weeks. After your count of the waiting lists you said two.</p>
+<div data-kit="edits" data-edit="P-3 P-4 P-5 P-7 P-27"></div>
+</div>
+<div data-point="mail">
+<h3>2. Members get mails, and no text messages</h3>
+<p>You approved text messages. Each would have cost nine cents, and you said mail is enough.</p>
+<div data-kit="edits" data-edit="P-9 P-10 P-11 P-12 P-13"></div>
+</div>
+<div data-point="deposit">
+<h3>3. Members leave no deposit</h3>
+<p>Only guests do now. A broken tool costs a member at most 20 euros.</p>
+<div data-kit="edits" data-edit="P-14 P-15 P-16 P-17"></div>
+</div>
+<div data-point="desk-work">
+<h3>4. The desk does more, and prints nothing</h3>
+<p>It takes a call, a neighbour can bring a tool back, and the slip goes out by mail.</p>
+<div data-kit="edits" data-edit="P-20 P-22 P-24 P-33 P-34"></div>
+</div>
+<div data-point="young">
+<h3>5. Under 16 with a parent</h3>
+<div data-kit="edits" data-edit="P-30"></div>
+</div>
+</section>
+
+<section data-part="Your yes">
+<h2>What your yes does</h2>
+<div data-point="yes">
+<p>It covers the promises as they stand now and closes the one open entry. It publishes nothing and deletes nothing.</p>
+<div data-kit="gate"></div>
+</div>
+</section>
+</main>
+</body>
+</html>
