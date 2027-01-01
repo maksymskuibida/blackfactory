@@ -61,6 +61,15 @@ pub fn note(p: &Project, session: &str, job: &str, text: &str) -> Option<String>
     kept.map(|_| line(p, job, &before))
 }
 
+/// When a session of this machine read the job last, in seconds.
+pub(super) fn last_read(p: &Project, job: &str) -> Option<u64> {
+    let all = fs::read_dir(p.layout.intent_bf().join(FOLDER));
+    let all = all.into_iter().flatten().flatten();
+    let times = all.filter_map(|e| fs::metadata(e.path().join(job)).ok()?.modified().ok());
+    let last = times.max()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(last.as_secs())
+}
+
 /// One line for each job whose text is not what this session read, in every intent of the workspace. A text is told of
 /// once, and again when the session hands that job back. A job that was handed back and closed is done with.
 pub fn changed(p: &Project, session: &str, handed_back: Option<&str>) -> Vec<String> {

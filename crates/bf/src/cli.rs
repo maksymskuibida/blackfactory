@@ -135,7 +135,14 @@ pub fn main_with(raw: Vec<String>) -> i32 {
         crate::upkeep::told::prints(&line);
         eprintln!("{line}");
     }
+    // The panel reads on its own, and nobody in the session sees what such a read says on the side.
+    if crate::around::reading::is_panels(&args) {
+        return code;
+    }
     tell_of_changed_jobs(&args);
+    if code == 0 && commands::is_heard(&args) && !help::asked(&args) {
+        crate::around::reading::after(&args, || project_unchecked(&args).ok());
+    }
     heard(&args, code);
     #[cfg(feature = "test_seam")]
     seam_stats();
@@ -255,12 +262,13 @@ fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
             return Err(crate::session::refusal_for(r));
         }
     }
-    crate::session::resolve_for(
+    let c = crate::session::resolve_for(
         root.as_deref(),
         args.flag("space"),
         args.flag("intent"),
         &resolved,
-    )
+    )?;
+    Ok(crate::around::reading::context(args, root.as_deref(), c))
 }
 
 /// What a refusal raised while the context resolves still names: the working copy's own intent, else

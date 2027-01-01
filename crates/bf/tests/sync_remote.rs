@@ -248,12 +248,14 @@ fn a_local_change_goes_and_is_counted_by_kind() {
     let p = n.fx.project();
     n.write(&n.rel(&p.layout.jobs_dir().join("door")), "for: builder\n");
     n.write(&n.rel(&p.layout.handbacks_dir().join("door")), "state: done\n");
+    n.write(&n.rel(&p.layout.states_dir().join("roof")), "now: Measuring.\n");
     let text = n.sync().stdout;
-    for part in ["records 2", "jobs 1", "hand-backs 1", "main"] {
+    for part in ["records 2", "jobs 1", "hand-backs 1", "states 1", "main"] {
         assert!(text.contains(part), "{part}: {text}");
     }
     assert_eq!(n.head(), n.tip());
     assert_eq!(n.at_remote(&format!("{dir}/a.md")).trim(), "# A");
+    assert!(n.at_remote(&n.rel(&p.layout.states_dir().join("roof"))).contains("Measuring."));
 
     // A file taken away is carried too.
     fs::remove_file(n.root().join(&dir).join("a.md")).unwrap();

@@ -23,7 +23,7 @@ fn records(fx: &Fx, text: &str) {
     fs::write(dir.join("design.md"), text).unwrap();
 }
 
-fn design() -> Fx {
+pub fn design() -> Fx {
     let fx = Fx::light_intent();
     records(&fx, DESIGN);
     fx.must(&["gate", "open", "plan", "--kind", "design"]);
@@ -267,11 +267,11 @@ fn a_press_counts_by_the_page_that_was_linked_when_it_came() {
     assert!(is_approved(&fx));
 }
 
-fn data(fx: &Fx, name: &str) -> PathBuf {
+pub fn data(fx: &Fx, name: &str) -> PathBuf {
     fx.project().records_dir().parent().unwrap().join("data").join(name)
 }
 
-fn yes(fx: &Fx) -> String {
+pub fn yes(fx: &Fx) -> String {
     let said = "Yes, build it.";
     assert_eq!(fx.human(said).code, 0);
     let o = word(fx, said);
@@ -284,7 +284,7 @@ fn by(agent: &str, agent_type: &str) -> Result<Caller, Lack> {
     Ok(Caller { session: of("main"), agent: of(agent), agent_type: of(agent_type) })
 }
 
-fn open_again(fx: &Fx, records_text: &str) -> (Value, String) {
+pub fn open_again(fx: &Fx, records_text: &str) -> (Value, String) {
     records(fx, records_text);
     let p = fx.project();
     // An approved promise that was edited needs the judge first.
@@ -468,12 +468,12 @@ fn a_mark_that_stood_on_the_approved_article_is_named_and_a_new_one_is_not() {
     assert_eq!(since["points"], json!({"paper": {"text": "One sheet is enough."}}));
 }
 
-fn own_page(fx: &Fx) {
+pub fn own_page(fx: &Fx) {
     fx.must(&["page", "set", "gate-plan", "https://example.com/pages/own"]);
 }
 
 /// Build this article, record it and give its manifest.
-fn recorded(fx: &Fx, html: &str) -> String {
+pub fn recorded(fx: &Fx, html: &str) -> String {
     built(fx, html, &[]);
     fx.must(&SET);
     fs::read_to_string(fx.root.join("out/fast/manifest.json")).unwrap()
@@ -489,7 +489,7 @@ fn own_button(fx: &Fx) -> String {
     d["press"]["approve"].as_str().unwrap().to_string()
 }
 
-fn takes(fx: &Fx, sentence: &str) {
+pub fn takes(fx: &Fx, sentence: &str) {
     let o = word(fx, sentence);
     assert!(o.code == 0 && !o.all().contains("could not be kept"), "{}", o.all());
 }

@@ -131,9 +131,9 @@ A design changes after it was read and after it was approved. This is where trus
 
 - Apply a change everywhere: the sentence, every other place that says the same, numbers, pictures, headings, the choices it settles. A page that still says the old thing somewhere is worse than none.
 - Colour the changed words where they stand in the text, what is new and what is gone, new words underlined and gone words struck out, never by colour alone.
-- The reader has a switch that turns these marks off.
+- Each version of the page that they were shown has its own colour and keeps it. A legend near the top names each with its day, as a switch for its marks. Those since their last yes are on and approved ones are off. The colour is never the only sign: the point says "Changed in version 3".
 - Only a changed point comes back as unread. When a promise under a point changes, the point has changed, also when your sentence still fits.
-- There is one kind of mark: against their last yes. What is new since they last looked is only the state of the point, "Changed" or "Changed again since you read it". Before there is a yes, the marks are against what they last looked at.
+- There is one kind of mark, by version. What is new since they last looked is only said in the state of the point, as "Changed again since you read it". On a page of no gate, which has no versions, the marks are against what they last looked at.
 - They last looked at a point when they last marked it as read, or else in the version they opened before this one.
 - Taking a read mark back keeps the change marks.
 - A changed word is never hidden in a closed fold: open the fold, or say on its label that it holds a change.
@@ -148,7 +148,7 @@ After a review, an answer, a finding or a guess made while they were away, it go
 - Settle each edited promise with the judge, open the design gate again under the same name, and edit the same article with the ids of its points kept. Build from the new data file, publish to the same link and record it with `--built`.
 - The article stays whole: every part is there and true as of now. Mark the change in your sentences, which are in plain words. Many edits of records are often one changed sentence, or none.
 - When a promise under a point changed and your sentence did not, change the sentence, so that the reader sees the change there. Of a sentence that is wholly new, the new one stands open and the old one in a fold.
-- Near the top, under a heading of its own, stands one short list: a sentence for each decision, whose decision it was, with a link to the place. A choice of yours is marked as yours. Put `key` there and not `news`, so that there is one list.
+- Near the top, under a heading of its own, stands one short list: a sentence for each decision, whose decision it was, with a link to the place. A choice of yours is marked as yours, and `data-version="3"` on each names the version in which it came. Write no number of decisions yourself: `data-kit="decisions"` counts those that are shown. Put `key` above it and not `news`, so that there is one list.
 - The exact words of a changed promise are one press away at its point. No list of them stands in the open.
 - Edits that the judge called a fix change nothing for the reader, such as a renamed file. The kit gives them one line with their number and one fold beside `key`, so write nothing about them.
 - A promise that is gone is named as gone at the place it belonged to, with its words shown by `data-item="chg-ID"`. Then Approve on the page, or typed words that are nothing but a yes, cover its removal. With other words the command names it with `--change ID`.

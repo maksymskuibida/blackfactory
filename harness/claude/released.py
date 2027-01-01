@@ -6,7 +6,7 @@ python3 released.py --judge <.claude folder>   is what the installer asks, with 
 its input. The texts that count as released are the ones built into the engine. When it says none, the ones of released.txt
 count for the shipped files, and no file of an earlier flow counts as the factory's. It prints one line for each installed file that is not as
 this folder ships it: `release` for the text of an earlier release, `hand` for any other text, which somebody changed by
-hand, `own` for a file of the project's own at the path of an earlier flow, `gone` for a file that an earlier install put there and somebody deleted, and `kept` for one that the human wants to
+hand, `panel` for a file in the folder of the old panel that is not as the factory wrote it, `own` for a file of the project's own at the path of an earlier flow, `gone` for a file that an earlier install put there and somebody deleted, and `kept` for one that the human wants to
 keep as it is or gone. Then the hash of the shipped file, `-` for a retired one, and the path.
 python3 released.py --fits   reads what `bf harness check --json --files` says, and prints `yes` when this folder ships the
 same files with the same texts, no more and no fewer, and has the same lists
@@ -33,8 +33,9 @@ FOLDERS = [
     ("commands", "commands"),
     ("hooks", "hooks"),
     ("ux", "ux"),
-    ("panel", "skills/factory-panel"),
 ]
+# Where the installer put the panel before it was a plugin. It is judged as one folder.
+OLD_PANEL = "skills/factory-panel"
 FILES = [("strings/chat.toml", "skills/factory/chat.toml"), ("strings/no-engine.toml", "hooks/no-engine.toml")]
 
 
@@ -62,8 +63,6 @@ def sources(root):
                 path = os.path.join(folder, name)
                 rel = os.path.relpath(path, os.path.join(root, src)).replace(os.sep, "/")
                 if name == ".DS_Store" or src == "page" and (name.endswith(".pyc") or "__pycache__" in rel):
-                    continue
-                if src == "panel" and rel.startswith(("tests/", "fixtures/")):
                     continue
                 found.append((path, dst + "/" + rel))
     out = {}
@@ -112,6 +111,25 @@ def fits():
     return "yes" if have == files else "other_version"
 
 
+def changed_in_old_panel(claude, known):
+    """The files of the old panel's folder that are not as the factory wrote them. A link counts, a copy of the installer does not."""
+    top = os.path.join(claude, OLD_PANEL)
+    if os.path.islink(top) or behind_a_link(claude, OLD_PANEL):
+        return [OLD_PANEL]
+    found = []
+    for folder, folders, names in os.walk(top):
+        for name in folders + names:
+            path = os.path.join(folder, name)
+            rel = os.path.relpath(path, claude).replace(os.sep, "/")
+            if os.path.islink(path):
+                found.append(rel)
+            elif name in names and name != ".DS_Store" and not re.search(r"\.bak(\.\d+)?$", name):
+                with open(path, "rb") as f:
+                    if digest(f.read()) not in known(rel):
+                        found.append(rel)
+    return sorted(found)
+
+
 def judge(claude):
     try:
         said = json.load(sys.stdin)
@@ -146,8 +164,13 @@ def judge(claude):
         else:
             whose = "hand"
         print(whose, compared(path, data), path)
+    changed = changed_in_old_panel(claude, lambda path: retired.get(path, []) + released.get(path, []))
+    for path in changed:
+        print("panel", "-", path)
     # A file at the path of an earlier flow is the factory's by its content, or by the list of an earlier install.
     for path, hashes in sorted(retired.items()):
+        if path in changed:
+            continue
         have = None if behind_a_link(claude, path) else installed(path)
         # An agent file is still the factory's when the human set nothing in it but the model or the effort.
         if have is not None and (digest(have) in hashes or compared(path, have) in released.get(path, [])):

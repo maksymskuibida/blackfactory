@@ -1,7 +1,7 @@
 //! `bf ledger`: Claude's own ledger file as data, the items that wait for the human first.
 
 use super::{out, Args};
-use crate::around::ledger_data::{engine_of, write_data};
+use crate::around::ledger_data::{engine_of, with_texts, write_data};
 use crate::context::caller::who::{under_another, Who};
 use crate::flowcmd::gather::data_dir;
 use crate::refusal::R;
@@ -20,6 +20,7 @@ pub(crate) fn cmd_ledger(args: &Args, cx: &mut Cx) -> R<()> {
     let mut v = crate::around::view::view(cx, &who)?;
     let mut json = ledger.view.clone().unwrap_or_else(|| json!({}));
     json["engine"] = engine_of(cx, &v);
+    with_texts(&p, &mut json);
     if written {
         let mut file = json.clone();
         if under_another(cx, &who) {
@@ -27,6 +28,11 @@ pub(crate) fn cmd_ledger(args: &Args, cx: &mut Cx) -> R<()> {
             file["engine"] = engine_of(cx, &leads);
         }
         write_data(&p, &file)?;
+    }
+    if crate::around::reading::is_panels(args) {
+        // Which job the session works on is its own, so the file for everyone does not hold it.
+        let job = crate::around::reading::job_of(&p, &who.session);
+        json["session"] = json!({ "job": job });
     }
     super::views_cmd::shown(args, cx, &mut v, crate::flowcmd::listing::Prints::Words);
     out(args, &json, || {

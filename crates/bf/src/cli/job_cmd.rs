@@ -233,6 +233,7 @@ fn show(args: &Args, make_cx: &MakeCx) -> R<()> {
     wake::list_what_is_left(&mut make_cx(&p));
     let who = super::views_cmd::who_runs(args);
     let changed = who_session(args).and_then(|s| jobs_read::note(&p, s, &name, &text));
+    crate::around::reading::note(args, &p);
     let head = jobs::head(&text);
     let records = p.records_dir();
     let named = jobs::records_named(&records, &head);
@@ -293,6 +294,10 @@ fn show(args: &Args, make_cx: &MakeCx) -> R<()> {
                     ("path", &shown(&handback)),
                 ],
             ));
+        }
+        if is_open(&head) && !handback.is_file() {
+            let state = shown(&p.layout.states_dir().join(&name));
+            lines.push(t("jobs.show.state", &[("name", &name), ("path", &state)]));
         }
         // Beside the hand-back, before what it says of itself.
         lines.extend(duties.failed.clone());

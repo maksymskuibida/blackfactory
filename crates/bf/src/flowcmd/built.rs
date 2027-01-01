@@ -10,6 +10,7 @@ use super::events::{
 use super::final_facts::FORM;
 use super::gather::gather_log;
 use super::kept_page;
+use super::kept_rounds;
 use super::word::press::{self, PRESS};
 use crate::flow::decide::GateKind;
 use crate::refusal::{from_key, R};
@@ -81,6 +82,10 @@ pub fn set(cx: &mut Cx, page: &str, url: &str, dir: &Path) -> R<(Value, Vec<Stri
     }
     let as_built = String::from_utf8_lossy(&as_built);
     let of_round = (&lines[..], &turns[..]);
+    // The file that is written over now can hold an article of a round before that a sync brought.
+    let of_gate = g.log.rounds.iter().filter(|r| r.gate == opened.gate);
+    let before = of_gate.rev().skip(1);
+    kept_rounds::keep(cx.project(), &opened.gate, before)?;
     let hash = kept_page::keep_linked(cx.project(), &opened.gate, &as_built, of_round)?;
     line[events::MANIFEST] = json!(hash);
     crate::context::record::append(cx.project(), PAGE_PUBLISHED, line)?;

@@ -337,6 +337,7 @@ jobs:
       - name: Desktop panel (validate, test, tokens in step)
         run: |
           npm install --global @anthropic-ai/claude-code@2.1.323
+          claude plugin validate .
           claude plugin validate harness/claude/panel
           claude plugin test harness/claude/panel
           python3 views/dev/build.py --check

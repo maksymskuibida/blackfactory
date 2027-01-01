@@ -210,6 +210,11 @@ pub fn write_stop_mark(state: &Path, session: &str, now_secs: u64) -> std::io::R
     )
 }
 
+/// Whether a command line runs a command that fits the pattern.
+pub fn runs(command: &str, pattern: &str) -> bool {
+    Line::new(command).fits(pattern)
+}
+
 /// Keeps that the command of an entry ran past its time, for `bf hooks list`.
 pub fn mark_stopped(state: &Path, id: &str) {
     if let Some(name) = safe_name(id) {

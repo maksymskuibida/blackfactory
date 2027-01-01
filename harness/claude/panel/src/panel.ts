@@ -2,6 +2,7 @@ import type { FactoryPanelChoices, FactoryPanelSession, FactoryPanelTab } from '
 import { createRefresh } from './refresh'
 import type { RefreshPorts } from './refresh'
 import { t } from './strings'
+import { VERSION } from './version'
 
 export const PANE_ID = 'factory-panel'
 export const COMMAND = 'factory-panel'
@@ -22,7 +23,8 @@ export function normalizeOptions(raw: unknown): PanelOptions {
 }
 
 export const EMPTY_SESSION: FactoryPanelSession = {
-  isDesktop: false,
+  hasSurface: false,
+  hasDesktop: false,
   isClosed: false,
   wasOpened: false,
   isShown: false,
@@ -52,6 +54,11 @@ export type PanelPorts = RefreshPorts & {
   isBandDrawn: () => boolean
 }
 
+// The one line that says that the engine is older than the panel.
+export function olderLine(found: string): string {
+  return t('olderEngine', { found, panel: VERSION })
+}
+
 const TABS: FactoryPanelTab[] = ['overview', 'ledger', 'cleanup']
 
 export function createPanel(p: PanelPorts) {
@@ -59,13 +66,14 @@ export function createPanel(p: PanelPorts) {
 
   async function active(): Promise<boolean> {
     const s = await p.session.get()
-    return s.isDesktop && p.options().panel !== 'off'
+    return s.hasSurface && p.options().panel !== 'off'
   }
 
   async function maybeOpen(): Promise<void> {
     if (p.options().panel !== 'auto') return
     const s = await p.session.get()
-    if (!s.isDesktop || s.isClosed || s.wasOpened) return
+    // Elsewhere a pane takes room from the chat: there the status line stands until the person opens it.
+    if (!s.hasDesktop || s.isClosed || s.wasOpened) return
     const d = await p.data.get()
     // The pane opens by itself only after a read succeeded in a factory folder.
     if (d.folder !== 'factory' || d.model === null || d.failed) return
@@ -82,9 +90,11 @@ export function createPanel(p: PanelPorts) {
   return {
     refresh,
 
-    // The session started or a client attached. `isDesktop` says where it draws.
-    async attach(isDesktop: boolean): Promise<void> {
-      if (isDesktop) await p.session.update(s => ({ ...s, isDesktop: true }))
+    // The session started or a client attached, with the surfaces that draw it: none in a session that a script runs.
+    async attach(surfaces: readonly string[]): Promise<void> {
+      if (surfaces.length > 0) {
+        await p.session.update(s => ({ ...s, hasSurface: true, hasDesktop: s.hasDesktop || surfaces.includes('desktop') }))
+      }
       if (!(await active())) return
       await refresh.full()
       await maybeOpen()
@@ -99,7 +109,7 @@ export function createPanel(p: PanelPorts) {
     // The command: it answers in words, and opens the pane when it can.
     async command(): Promise<string> {
       const s = await p.session.get()
-      if (!s.isDesktop) return t('desktopOnly')
+      if (!s.hasSurface) return t('noSurface')
       if (p.options().panel === 'off') return t('commandOff')
       await refresh.full()
       const d = await p.data.get()
@@ -109,7 +119,8 @@ export function createPanel(p: PanelPorts) {
       const placed = await p.ui.open()
       await p.session.update(x => ({ ...x, isShown: placed }))
       if (placed) await sizesIfCleanup()
-      return placed ? t('commandOpened') : t('commandUnplaced')
+      const said = placed ? t('commandOpened') : t('commandUnplaced')
+      return d.olderEngine === '' ? said : `${said} ${olderLine(d.olderEngine)}`
     },
 
     // The pane closed. Only the person's close keeps it closed for the session.

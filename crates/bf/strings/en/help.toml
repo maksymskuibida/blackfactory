@@ -194,7 +194,8 @@ bf cleanup list [--no-size]
 
 "help.of.ledger" = """
 bf ledger [--json]
-  The ledger read back, with what waits for the human and the checklist."""
+  The ledger read back, with what waits for the human and the checklist.
+  As data it holds every job too, with what its session says in `states/<job>`."""
 
 "help.of.status" = """
 bf status [--json]

@@ -54,6 +54,27 @@ fn the_manifest_names_the_panel_and_its_three_options() {
         version.contains(&format!("'{}'", m["version"].as_str().unwrap())),
         "src/version.ts must carry the manifest's version"
     );
+    // People get a new panel only when this is raised, and the panel compares it with the engine's.
+    assert_eq!(
+        m["version"],
+        env!("CARGO_PKG_VERSION"),
+        "raise the version of the panel with the engine's, in plugin.json and src/version.ts"
+    );
+}
+
+#[test]
+fn the_marketplace_at_the_root_names_the_panel_and_the_manifest_names_the_repository() {
+    let market = json(".claude-plugin/marketplace.json");
+    assert_eq!(market["name"], "blackfactory");
+    assert!(market["owner"]["name"].is_string());
+    let plugins = market["plugins"].as_array().unwrap();
+    assert_eq!(plugins.len(), 1);
+    let m = json(&format!("{PANEL}/.claude-plugin/plugin.json"));
+    assert_eq!(plugins[0]["name"], m["name"]);
+    assert_eq!(plugins[0]["source"], format!("./{PANEL}"));
+    assert!(plugins[0].get("version").is_none(), "the version stands in plugin.json alone");
+    // The installer prints the install line from it.
+    assert_eq!(m["repository"], env!("CARGO_PKG_REPOSITORY"));
 }
 
 #[test]
@@ -131,7 +152,7 @@ fn listed_reads() -> Vec<Vec<String>> {
 fn the_engine_answers_every_read_the_panel_runs() {
     let fx = Fx::new();
     let reads = listed_reads();
-    assert_eq!(reads.len(), 6, "{reads:?}");
+    assert_eq!(reads.len(), 7, "{reads:?}");
     for words in reads {
         let args: Vec<&str> = words.iter().map(String::as_str).collect();
         // The old flow is off, as in the engine that ships.
@@ -146,6 +167,7 @@ fn the_engine_answers_every_read_the_panel_runs() {
             "waiting" => &["waiting"],
             "ledger" => &["engine"],
             "cleanup" => &["entries", "nobodys"],
+            "--version" => &["version"],
             other => panic!("a read with no keys named: {other}"),
         };
         for key in keys {
@@ -301,6 +323,7 @@ fn ci_runs_the_panel_checks_on_every_run_without_a_secret() {
     for needed in [
         "actions/setup-node",
         "@anthropic-ai/claude-code@",
+        "claude plugin validate .\n",
         "claude plugin validate harness/claude/panel",
         "claude plugin test harness/claude/panel",
         "python3 views/dev/build.py --check",

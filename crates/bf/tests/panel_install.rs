@@ -1,5 +1,5 @@
-//! `install.sh` copies the panel into the project's skills folder by the rule of its
-//! other files, and the guard keeps an agent's hands off the installed copy.
+//! `install.sh` copies no panel into a project, because the panel is a plugin, and prints the line that installs it.
+//! It writes nothing outside the project. What it does with the copy of an earlier version is in `harness_update.rs`.
 
 use crate::common;
 use common::*;
@@ -89,73 +89,20 @@ fn files_below(dir: &Path) -> Vec<String> {
     v
 }
 
-fn check_copy(root: &Path) {
-    let d = panel_dir(root);
-    assert!(d.join(".claude-plugin/plugin.json").is_file());
-    assert!(d.join("hooks/hooks.json").is_file());
-    assert!(!d.join("tests").exists(), "tests/ must not be installed");
-    assert!(
-        !d.join("fixtures").exists(),
-        "fixtures/ must not be installed"
-    );
-    let plugin: Value =
-        serde_json::from_str(&fs::read_to_string(d.join(".claude-plugin/plugin.json")).unwrap())
-            .unwrap();
-    assert_eq!(plugin["name"], "factory-panel");
-}
-
-fn installs_into(h: &Harness, root: &Path, args: &[&str]) {
-    let o = install(h, args, root);
-    assert_eq!(o.code, 0, "{}", o.all());
-    check_copy(root);
-    assert!(o
-        .stdout
-        .contains("created    .claude/skills/factory-panel/hooks/hooks.json"));
-
-    // A second run reports every panel file unchanged.
-    let o2 = install(h, args, root);
-    assert_eq!(o2.code, 0, "{}", o2.all());
-    let lines: Vec<&str> = o2
-        .stdout
-        .lines()
-        .filter(|l| l.contains("skills/factory-panel/"))
-        .collect();
-    assert!(!lines.is_empty());
-    for l in &lines {
-        assert!(l.contains("unchanged"), "not unchanged: {l}");
-    }
-
-    // A changed file stays until the human says so. Then it is replaced and the old copy kept beside it.
-    let f = panel_dir(root).join("hooks/hooks.json");
-    let original = fs::read_to_string(&f).unwrap();
-    fs::write(&f, "changed\n").unwrap();
-    // A file the panel no longer has is named and left.
-    fs::write(panel_dir(root).join("old.txt"), "x").unwrap();
-    let left = install(h, args, root);
-    assert_eq!(left.code, 0, "{}", left.all());
-    assert_eq!(fs::read_to_string(&f).unwrap(), "changed\n");
-    let mut answer = args.to_vec();
-    answer.extend(["--replace", "skills/factory-panel/hooks/hooks.json"]);
-    let o3 = install(h, &answer, root);
-    assert_eq!(o3.code, 0, "{}", o3.all());
-    assert!(o3
-        .stdout
-        .contains("updated    .claude/skills/factory-panel/hooks/hooks.json"));
-    assert_eq!(fs::read_to_string(&f).unwrap(), original);
-    assert_eq!(
-        fs::read_to_string(panel_dir(root).join("hooks/hooks.json.bak")).unwrap(),
-        "changed\n"
-    );
-
-    assert!(o3.stdout.contains("old.txt"), "{}", o3.all());
-    assert!(panel_dir(root).join("old.txt").is_file());
-}
-
 #[test]
-fn the_panel_is_installed_into_a_project_by_the_rule_of_the_other_files() {
+fn no_panel_is_copied_and_the_line_that_installs_it_is_printed_once() {
     let h = Harness::new();
     let (_tmp, p) = project();
-    installs_into(&h, &p, &[]);
+    let repository = env!("CARGO_PKG_REPOSITORY");
+    let of_github = repository.strip_prefix("https://github.com/").unwrap();
+    let line = format!("claude plugin install factory-panel --marketplace {of_github}");
+    for _ in 0..2 {
+        let o = install(&h, &[], &p);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert!(!panel_dir(&p).exists(), "{}", o.all());
+        assert_eq!(o.stdout.matches(&line).count(), 1, "{}", o.all());
+        assert!(!o.all().contains("skills/factory-panel"), "{}", o.all());
+    }
 }
 
 #[test]
@@ -176,70 +123,19 @@ fn nothing_outside_the_project_is_written() {
 }
 
 #[test]
-fn a_symbolic_link_at_the_panel_folder_is_refused() {
+fn a_linked_panel_folder_stays_and_nothing_behind_it_is_touched() {
     let h = Harness::new();
     let (tmp, p) = project();
     let elsewhere = tmp.path().join("elsewhere");
-    fs::create_dir_all(&elsewhere).unwrap();
+    fs::create_dir_all(elsewhere.join("hooks")).unwrap();
+    fs::write(elsewhere.join("hooks/hooks.json"), "{}\n").unwrap();
     fs::create_dir_all(p.join(".claude/skills")).unwrap();
     std::os::unix::fs::symlink(&elsewhere, panel_dir(&p)).unwrap();
     let o = install(&h, &[], &p);
-    assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains("symbolic link"), "{}", o.all());
-    assert!(files_below(&elsewhere).is_empty());
-}
-
-#[test]
-fn a_symbolic_link_at_a_backup_path_is_refused_and_writes_nothing() {
-    let h = Harness::new();
-    let (tmp, p) = project();
-    assert_eq!(install(&h, &[], &p).code, 0);
-    let outside = tmp.path().join("outside.txt");
-    let f = panel_dir(&p).join("hooks/hooks.json");
-    fs::write(&f, "changed\n").unwrap();
-    std::os::unix::fs::symlink(&outside, panel_dir(&p).join("hooks/hooks.json.bak")).unwrap();
-    let o = install(&h, &["--replace", "skills/factory-panel/hooks/hooks.json"], &p);
-    assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains("symbolic link"), "{}", o.all());
-    assert!(!outside.exists());
-    assert_eq!(fs::read_to_string(&f).unwrap(), "changed\n");
-}
-
-#[test]
-fn a_deep_symbolic_link_leaves_nothing_written() {
-    let h = Harness::new();
-    let (tmp, p) = project();
-    let elsewhere = tmp.path().join("elsewhere");
-    fs::create_dir_all(&elsewhere).unwrap();
-    fs::create_dir_all(panel_dir(&p).join("src")).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, panel_dir(&p).join("src/render")).unwrap();
-    let o = install(&h, &[], &p);
-    assert_eq!(o.code, 2, "{}", o.all());
-    assert!(files_below(&elsewhere).is_empty());
-    assert!(!panel_dir(&p).join(".claude-plugin").exists());
-    assert!(!p.join(".claude/skills/factory").exists());
-}
-
-#[test]
-fn a_change_in_another_copy_of_the_harness_does_not_reach_the_installs() {
-    let h = Harness::new();
-    let other = Harness::new();
-    let (_tmp, p) = project();
-    assert_eq!(install(&h, &[], &p).code, 0);
-    let live_file = other.root.join("harness/claude/panel/hooks/hooks.json");
-    assert!(live_file.is_file());
-    fs::write(&live_file, "changed in the other copy\n").unwrap();
-    let o = install(&h, &[], &p);
     assert_eq!(o.code, 0, "{}", o.all());
-    let lines: Vec<&str> = o
-        .stdout
-        .lines()
-        .filter(|l| l.contains("skills/factory-panel/"))
-        .collect();
-    assert!(!lines.is_empty());
-    for l in &lines {
-        assert!(l.contains("unchanged"), "not unchanged: {l}");
-    }
+    assert_eq!(o.stdout.matches("the whole folder stays").count(), 1, "{}", o.all());
+    assert!(panel_dir(&p).is_symlink());
+    assert_eq!(files_below(&elsewhere), ["hooks/hooks.json"]);
 }
 
 #[test]

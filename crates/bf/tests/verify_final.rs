@@ -245,7 +245,7 @@ fn a_first_approval_changes_nothing_and_a_promise_left_out_of_it_is_added_later(
 }
 
 #[test]
-fn a_ledger_that_does_not_read_is_reported_on_the_page_and_stops_nothing() {
+fn a_broken_line_of_the_ledger_is_on_the_page_and_a_ledger_that_is_no_text_stops_nothing() {
     let fx = Fx::light_intent();
     let p = fx.project();
     records(&p, DESIGN);
@@ -266,20 +266,21 @@ fn a_ledger_that_does_not_read_is_reported_on_the_page_and_stops_nothing() {
             .unwrap();
         (items(&data, "What was built").len(), note)
     };
-    // It never read: the line is named and nothing else is there to show.
-    fs::write(&ledger, "# Ledger\n\n## Done\n- L-1 | task |\n").unwrap();
-    let (n, note) = built("one");
-    assert!(n == 0 && note.contains('4') && note.contains("nothing of it is shown"), "{n} {note}");
+    // It never read: that is said, and nothing else is there to show.
     fs::write(&ledger, [0xff, 0xfe, 0x00]).unwrap();
     let (n, note) = built("no-text");
     assert!(n == 0 && note.contains("cannot be read as text"), "{n} {note}");
+    assert!(note.contains("nothing of it is shown"), "{note}");
+    // A line with no known form, a plain sentence and a loose line are rows of the page.
+    fs::write(&ledger, "# Ledger\n\nAll of it works.\n\n## Done\n- L-1 | task |\n- The list.\n").unwrap();
+    assert_eq!(built("one"), (3, String::new()));
     // It read once: the last good version stays in use.
     fs::write(ledger.with_file_name("shot.png"), b"\x89PNG\r\n\x1a\n").unwrap();
     fs::write(&ledger, LEDGER).unwrap();
     assert_eq!(built("two"), (2, String::new()));
-    fs::write(&ledger, "# Ledger\n\n## Done\n- L-1 | task |\n").unwrap();
+    fs::write(&ledger, [0xff, 0xfe, 0x00]).unwrap();
     let (n, note) = built("three");
-    assert!(n == 2 && note.contains('4') && note.contains("the last version"), "{n} {note}");
+    assert!(n == 2 && note.contains("the last version"), "{n} {note}");
 }
 
 #[test]

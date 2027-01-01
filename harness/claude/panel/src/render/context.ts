@@ -1,8 +1,8 @@
 import type { Elements, RenderChildren } from 'claude-code'
 import type { FactoryPanelChoices, FactoryPanelData } from '../../types'
 
-// The desktop surface's element table: the one surface the panel draws on.
-export type Ui = Elements['desktop']
+// What the screens draw with: the three elements that every surface has.
+export type Ui = Pick<Elements['desktop'], 'Box' | 'Text' | 'Button'>
 
 // The children of an element: elements, text and nothing.
 export type Kids = RenderChildren[]

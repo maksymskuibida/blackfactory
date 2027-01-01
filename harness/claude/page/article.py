@@ -17,6 +17,8 @@ Writes DIR/NAME/index.html, the file to publish, and DIR/NAME/preview.html, the 
 With GATE it also writes DIR/NAME/manifest.json: what was checked. It names the gate, the hash of the data file it was built from (the
 page_data_hash of the engine), the hash of index.html, and for each point its id, its hash, its words and the ids that it is tied to.
 `bf page set gate-NAME URL --built DIR/NAME` hands that to the engine, and the article is then the page of the gate.
+The data file also names the last versions that the reader was shown, each with its manifest. Then every new and gone word has the colour of the version with which it
+came or went, a legend switches the marks of each, and a point says in which versions it changed. data-version="2" on a decision names the version in which it came.
 The engine keeps the manifest of the article that a yes was given on, and names it in the data file of the next round. Then each point that differs from it
 is marked: its new and gone words where it kept its shape, else what it said before in a fold, a new point as new, and a point that is gone by its name near
 the top. A point that stands as it was then counts as seen. Edits of promises that the judge called a fix change no point: one line gives their number.
@@ -53,7 +55,7 @@ A refusal says what is wrong, why it matters and how to fix it. Nothing is writt
   - a question that names a gate, or an option that says what the buttons of a gate say
   - the two buttons at more than one place, without the data file, and beside anything that runs in the page itself
   - beside the two buttons: a place for an answer, an open question of the data file, and a contradiction in a record that nobody decided. An answered one is shown with its answer, and one that an engine up to v0.1.5 put before the open list with the proposal that a yes takes
-  - data-unread-only with another word than "off"
+  - data-unread-only with another word than "off", and data-version with a number that is no version after the first
   - a report with no place, a place with no report, and a report that holds the answer to a gate
 An example to try, data-kit="example" data-file="try.html" title="...", is a page of its own from a file beside the article. The kit shows it in a frame with
 sandbox="allow-scripts" alone and under a policy that loads nothing, so its scripts run and reach nothing of the page. In such a file is refused what is
@@ -69,6 +71,7 @@ import hashlib
 import json
 import re
 import sys
+from datetime import datetime, timezone
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -104,6 +107,8 @@ SAID_IN = ('data-title', 'data-part', 'title', 'alt', 'aria-label', 'aria-descri
 QUOTED, NEAR = 3, 0.7
 # The part of the data file that names the manifest of the article approved last, and how much of a title a list takes. template/kit.js cuts in the same way.
 APPROVED, TITLE = 'approved_page', 70
+# The part that names the versions which the reader was shown before this one.
+VERSIONS = 'versions_before'
 # What stands in a point and is none of its words when two versions are compared, but for what is struck out. template/kit.js leaves out the same.
 NO_WORDS = {'textarea', 'input', 'select', 'del'}
 # How deep elements may stand in each other. A browser flattens what is deeper than about 500.
@@ -115,7 +120,7 @@ LOADS = {'script': ('src',), 'link': ('href',), 'img': ('src',), 'source': ('src
 STYLED = {'style', 'fill', 'stroke', 'filter', 'mask', 'clip-path', 'cursor', 'marker', 'marker-start', 'marker-mid', 'marker-end'}
 CSS_LOADS = re.compile(r'(?:url|src)\(\s*(?:"([^"]*)|\'([^\']*)|([^"\')]*))|@import\s*["\']([^"\']*)', re.I)
 # What data-kit can name.
-SLOTS = ('bar', 'progress', 'next', 'unread', 'changes', 'parts', 'back', 'undo', 'saved', 'news', 'key', 'everything', 'state', 'read', 'note', 'answer', 'done', 'gate', 'report', 'example', *final.PLACES)
+SLOTS = ('bar', 'progress', 'next', 'unread', 'changes', 'parts', 'back', 'undo', 'saved', 'news', 'key', 'everything', 'decisions', 'state', 'read', 'note', 'answer', 'done', 'gate', 'report', 'example', *final.PLACES)
 KIT_WORDS = 'kit-words'
 # What stands before the page of an example, with template/example.js: the policy lets its scripts and styles run and loads nothing. The frame takes everything
 # else from it (template/kit.js).
@@ -340,6 +345,15 @@ def points_of(tree, items):
         ids = sorted({i for l in ties.values() for i in l})
         out[pid] = {'line': n.line, 'title': title_of(n), 'text': compared(n), 'drawn': hash_of(drawn(n)), 'marks': marks_of(n), 'ids': ids, 'ties': ties, 'shown': counted(n),
                     'h': hash_of({'text': text_of(n, {'del'}), 'drawn': drawn(n), 'ties': [[i, items[i]['h'] if i in items else ''] for i in ids]})}
+    return out
+
+
+def decided_in(tree, items):
+    """Each decision that names its version, as [hash, words]. The hash moves when its words move, its version, a picture in it, or anything of an entry it is tied to."""
+    out = []
+    for n in (n for n in tree.top.seen() if n.get('data-version') is not None):
+        ids = sorted({i for l in ties_of(n).values() for i in l})
+        out.append([hash_of({'v': n.get('data-version'), 'text': compared(n), 'drawn': drawn(n), 'ties': [[i, items[i]['h'] if i in items else ''] for i in ids]}), compared(n)])
     return out
 
 
@@ -577,6 +591,24 @@ def example_is_safe(page, items, press, words):
             refuse(f'A control has the words of the kit: "{text_of(n)[:40]}".', 'The reader could press it and believe that their answers are sent.', 'Give it another word, such as Finish.', n.line)
 
 
+def manifest_in(src, file, sha256):
+    """What stood on an earlier article, from the file beside the data: its points and entries by their id. None, with what the file holds, when it is not the one that is meant."""
+    try:
+        held = (src.parent / file).read_bytes() if re.fullmatch(r'[A-Za-z0-9._-]+', file) else b''
+        m = json.loads(held.decode('utf-8'))
+    except (OSError, ValueError, RecursionError):
+        held, m = b'', None
+    if not isinstance(m, dict) or m.get('contract') != CONTRACT or sha(held) != sha256:
+        return None, m
+    whole_letters(m)
+    try:
+        texts = lambda o, ks: {k: one_line(o.get(k)) for k in ks}
+        return {'points': {str(p['id']): {**texts(p, ('h', 'title', 'text', 'drawn')), 'ids': [str(i) for i in p['ids']], 'marks': [[str(k), str(t)] for k, t in p.get('marks', [])]} for p in m['points']},
+                'entries': {str(i): texts(e, ('h', 'text', 'fp')) for i, e in m['entries'].items()}, 'decided': [str(h) for h in m.get('decided', [])]}, m
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None, m
+
+
 def approved_in(d, src):
     """The manifest of the article that the last yes was about, or None, then what to say here when there was a yes and no manifest, and which
     of the words of template/kit.json the page says it with. The engine names the manifest by its hash, or says why there is none."""
@@ -585,25 +617,89 @@ def approved_in(d, src):
         return None, '', ''
     lost = 'note: the manifest of the article that the last yes was about is not there as it was then, so nothing is marked as changed since. Put the file back from git'
     file = str(named.get('file') or f'approved-{src.name}')
-    try:
-        held = (src.parent / file).read_bytes() if re.fullmatch(r'[A-Za-z0-9._-]+', file) else b''
-        m = json.loads(held.decode('utf-8'))
-    except (OSError, ValueError, RecursionError):
-        held, m = b'', None
-    if not isinstance(m, dict) or m.get('contract') != CONTRACT or sha(held) != named.get('sha256'):
-        # the data was written before the yes to its own round, whose article stands in the file now
-        if isinstance(m, dict) and m.get('page_data_hash') == sha(src.read_bytes()):
-            return None, 'note: the last yes came to this very round, so nothing is marked as changed since. Open the gate again for the next one', ''
-        if named.get('none') == 'no_article':
-            return None, 'note: no article of this gate was recorded when the last yes came, so there is nothing to compare with. The page says so', 'noArticle'
-        return None, lost, 'noManifest'
-    whole_letters(m)
-    try:
-        texts = lambda o, ks: {k: one_line(o.get(k)) for k in ks}
-        return {'points': {str(p['id']): {**texts(p, ('h', 'title', 'text', 'drawn')), 'ids': [str(i) for i in p['ids']], 'marks': [[str(k), str(t)] for k, t in p.get('marks', [])]} for p in m['points']},
-                'entries': {str(i): texts(e, ('h', 'text', 'fp')) for i, e in m['entries'].items()}}, '', ''
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return None, lost, 'noManifest'
+    was, m = manifest_in(src, file, named.get('sha256'))
+    if was:
+        return was, '', ''
+    # the data was written before the yes to its own round, whose article stands in the file now
+    if isinstance(m, dict) and m.get('contract') == CONTRACT and m.get('page_data_hash') == sha(src.read_bytes()):
+        return None, 'note: the last yes came to this very round, so nothing is marked as changed since. Open the gate again for the next one', ''
+    if named.get('none') == 'no_article':
+        return None, 'note: no article of this gate was recorded when the last yes came, so there is nothing to compare with. The page says so', 'noArticle'
+    return None, lost, 'noManifest'
+
+
+def versions_in(d, src):
+    """The versions that the reader was shown before this one, the oldest first, each with what stood on its article or None. The engine lists the last few."""
+    rows = []
+    for r in d.get(VERSIONS) or []:
+        held = manifest_in(src, str(r['file']), r.get('sha256'))[0] if r.get('file') else None
+        rows.append({'v': int(r['version']), 'at': str(r['at']), 'yes': r.get('yes'), 'none': r.get('none'), 'sha256': r.get('sha256') if held else None, 'held': held, 'lost': bool(r.get('file')) and not held})
+    return rows
+
+
+def day_of_build():
+    """When this version is built, to the quarter of an hour: the day is the same in every time zone, and a build that is repeated at once gives the same page."""
+    now = datetime.now(timezone.utc)
+    return now.replace(minute=now.minute // 15 * 15, second=0).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def by_version(points, items, prints, rows, was, approved, fixes):
+    """What came with which version, for the kit, and what the page is held against while there was no yes. A step leads from one article that is known to the next, and
+    what differs between the two came with the version of the later one, also when versions without a text lie between them. What came before the first article that is
+    known, and after an older yes, is the version 0: nobody knows its number. `approved` is the hash of the article of the last yes, and `fixes` are its entries whose edit
+    is no change. That a point changed is taken from its hash, and the words say only what changed in it."""
+    # A yes on the gate's own page or in the chat is none to an article, so it makes no version an approved one. Of a yes to another article of its round the text has to be known.
+    last = next((r for r in reversed(rows) if r['yes'] and r['none'] != 'no_article'), None)
+    upto = 0 if not last else last['v'] if last['yes'] == 'this' else last['v'] - 1 if was else 0
+    snaps = [(r['v'], r['held']) for r in rows if r['held']]
+    first = snaps[0][0] if snaps else 0
+    older = was and approved not in [r['sha256'] for r in rows]
+    if older:
+        # the article of the yes is none of the listed ones: it stood in the same round as another one, or it is older than all
+        at = next((n for n, (v, _) in enumerate(snaps) if v >= last['v']), len(snaps)) if last else 0
+        snaps.insert(at, (last['v'] if last else -1, was))
+        told = was
+        beside = last and last['yes'] != 'this'
+    else:
+        beside = False
+        told = next((r['held'] for r in rows if was and r['sha256'] == approved), None)
+    n = rows[-1]['v'] + 1
+    now = {'points': points, 'entries': {i: {'h': it['h'], 'text': it['text']} for i, it in items.items()}}
+    known, steps, seen = {}, [], {}
+
+    def keep(m):
+        """What each point of an article said, with the hash of each entry that it was tied to. Of a point that leaves the page this stays, until an article without it is approved."""
+        known.update(m['entries'])
+        if m is told:
+            seen.clear()
+        seen.update({i: (p, {x: known.get(x, {}).get('h') for x in p['ids']}) for i, p in m['points'].items()})
+    if snaps:
+        keep(snaps[0][1])
+    for (before, a), (v, b) in zip(snaps, [*snaps[1:], (n, now)]):
+        step = {'v': 0 if before < 0 and v != n else v, 'new': [i for i in b['points'] if i not in seen], 'gone': [[i, p['title'] or i] for i, p in a['points'].items() if i not in b['points']], 'points': {}, 'entries': {}}
+        moved = {i for i, e in b['entries'].items() if i in known and known[i]['h'] != e['h']}
+        step['entries'] = {i: known[i]['text'] for i in moved}
+        # an entry that no point was tied to before, and that is said for the first time
+        step['entered'] = sorted({i for p in b['points'].values() for i in p['ids'] if i in b['entries'] and i not in known})
+        for i, p in b['points'].items():
+            o, had = seen.get(i, (None, {}))
+            if not o or o['h'] == p['h']:
+                continue
+            c = {'text': o['text']} if o['text'] != p['text'] else {}
+            if o['drawn'] != p['drawn']:
+                c['drawn'] = True
+            lists = {'came': [x for x in p['ids'] if x not in o['ids']], 'went': [[x, known.get(x, {}).get('text', '')] for x in o['ids'] if x not in p['ids']],
+                     'moved': [x for x in p['ids'] if x in o['ids'] and x in b['entries'] and had.get(x) not in (None, b['entries'][x]['h']) and (v <= upto or x not in fixes)]}
+            c.update({k: l for k, l in lists.items() if l})
+            if c or not any(x in b['entries'] and had.get(x) not in (None, b['entries'][x]['h']) for x in p['ids']):
+                step['points'][i] = c or {'drawn': True}
+        keep(b)
+        # what led to an approved text that no listed version has is approved, and it came with no version that the page could name
+        if not (beside and b is was):
+            steps.append(step)
+    days = {r['v']: r['at'] for r in rows} | {n: day_of_build()}
+    base = None if was or not snaps else next((m for v, m in reversed(snaps) if v <= upto), snaps[0][1])
+    return {'n': n, 'before': first + 1, 'days': [[v, at, v <= upto] for v, at in days.items()], 'steps': steps}, {**since_yes(points, items, base, {}), 'marks': {}} if base else None
 
 
 def since_yes(points, items, was, prints):
@@ -642,6 +738,17 @@ def since_yes(points, items, was, prints):
         # a point whose words only a script fills, or that nothing here tells apart, still says that it changed
         out['points'][i] = told or {'drawn': True}
     return out
+
+
+def told_by_version(versions):
+    """One line for each version that changed something, for the one who builds the page."""
+    out = {}
+    for s in versions['steps']:
+        o = out.setdefault(s['v'], {'changed': [], 'new': [], 'gone': []})
+        for k, l in (('changed', s['points']), ('new', s['new']), ('gone', [i for i, _ in s['gone']])):
+            o[k] += l
+    ok = {v for v, _, yes in versions['days'] if yes}
+    return [(f'version {v}' if v else f'before version {versions["before"]}') + (', approved' if v in ok else '') + ': ' + ', '.join(f'{len(l)} {k}' for k, l in o.items() if l) for v, o in out.items() if any(o.values())]
 
 
 def answers_of(tree, items, ids, press):
@@ -924,7 +1031,7 @@ def read_gate(d, src):
     strings = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
     facts = {k[4:].lower(): v for k, v in strings.items() if re.match(r'^fact[A-Z]', k)}
     data = shape(d, src.parent, facts)
-    return {**data, 'removed': removed_in(d, data), 'prints': {str(i): one_line(x) for i, x in (d.get('fingerprints') or {}).items()}}, press, d.get('glossary'), *approved_in(d, src), final.facts_of(d, press)
+    return {**data, 'removed': removed_in(d, data), 'prints': {str(i): one_line(x) for i, x in (d.get('fingerprints') or {}).items()}, 'before': versions_in(d, src), 'yes_sha': (d.get(APPROVED) or {}).get('sha256')}, press, d.get('glossary'), *approved_in(d, src), final.facts_of(d, press)
 
 
 def needed(data, tree, points, facts, on):
@@ -990,7 +1097,7 @@ def build(argv):
         except Refusal as e:
             raise Refusal(str(e).replace('Refused. ', f'Refused. In the example {name}: ', 1)) from None
     written, on = final.places_of(tree, facts, NO_CONTROL_IN)
-    points = points_of(tree, items)
+    points, decided = points_of(tree, items), decided_in(tree, items)
     for n in tree.top.all():
         for a in TIES:
             if a == 'data-question' and not got.gate:
@@ -1000,10 +1107,17 @@ def build(argv):
                 refuse(f'The mark {a}="{n.get(a)}" names ' + (f'{", ".join(lack)}, which the data file does not hold.' if got.gate and lack else 'nothing that can be opened.' if got.gate else 'something, and no data file was given.'),
                        'The reader would press for the exact words and find none.', 'Correct the id, or give the data file that `bf gate open` names.', n.line)
 
+    rows = data.get('before') or []
+    number = rows[-1]['v'] + 1 if rows else 1
     for n in tree.top.all():
         kind = n.get('data-kit')
         if kind is not None and kind not in SLOTS:
             refuse(f'The kit has nothing named "{kind}".', 'The place would stay empty.', 'Use one of: ' + ', '.join(SLOTS) + '.', n.line)
+        if kind == 'decisions' and not any(x.get('data-version') is not None for x in tree.top.seen()):
+            refuse('data-kit="decisions" counts decisions, and none has a version.', 'The heading would say 0.', 'Put data-version="2" on each decision of the list, or write the heading without the count.', n.line)
+        if n.get('data-version') is not None and got.gate and n.get('data-version') not in [str(v) for v in range(2, number + 1)]:
+            refuse(f'The mark data-version="{n.get("data-version")}" names no version that changed something. This page is version {number}.', 'It tells the reader with which version a decision came.',
+                   'Version 1 is the first one that the reader was shown. ' + (f'Write a number from 2 to {number}.' if number > 1 else 'Take the mark out.'), n.line)
         if n.get('data-unread-only') not in (None, '', 'off'):
             refuse(f'data-unread-only="{n.get("data-unread-only")}" says nothing that the kit knows.', 'The page opens with only what is unread, and an article can only turn that off.', 'Write data-unread-only="off", or take it out.', n.line)
         if kind == 'everything' and not got.gate:
@@ -1052,6 +1166,12 @@ def build(argv):
     since = since_yes(points, items, was, data.get('prints', {})) if was else None
     if since is not None:
         kit['yes'] = since
+    if rows:
+        kit['versions'], base = by_version(points, items, data.get('prints', {}), rows, was, data.get('yes_sha'), since['fixes'] if since else [])
+        if base:
+            kit['since'] = base
+        # the decisions that stood on the approved article as they stand here, by their words. Every other one is no approved one, whatever version it names
+        kit['versions']['settled'] = sorted({t for h, t in decided if was and h in was['decided']} - {t for h, t in decided if not (was and h in was['decided'])})
     style = f'<style>\n{(TEMPLATE / "kit.css").read_text(encoding="utf-8")}</style>\n'
     if tree.first_style:
         line, column = tree.first_style
@@ -1079,7 +1199,7 @@ def build(argv):
             held = {'contract': CONTRACT, 'name': key, 'title': title, 'gate': press['gate'] if press else '', 'page_data_hash': sha(Path(got.gate).read_bytes()), 'page': 'index.html', 'page_hash': sha(page.encode('utf-8')), 'answered': answered,
                     'entries': {i: {'h': items[i]['h'], 'text': items[i]['text'], **({'fp': data['prints'][i]} if i in data.get('prints', {}) else {})} for i in sorted({i for p in points.values() for i in p['ids']} & set(items))},
                     'points': [{'id': i, 'h': p['h'], 'title': p['title'], 'text': p['text'], 'drawn': p['drawn'], 'marks': p['marks'], 'ids': p['ids'], 'promises': p['shown']['data-promise'], 'questions': p['shown']['data-question'], 'items': p['shown']['data-item']} for i, p in points.items()]}
-            held.update({k: v for k, v in (('removed', sorted(told_gone(tree, data['removed']))), ('press', page_id), ('checked', final.FORM if facts else ''), ('report', sha(report.encode('utf-8')) if report else '')) if v})
+            held.update({k: v for k, v in (('decided', [h for h, _ in decided]), ('removed', sorted(told_gone(tree, data['removed']))), ('press', page_id), ('checked', final.FORM if facts else ''), ('report', sha(report.encode('utf-8')) if report else '')) if v})
             manifest.write_text(json.dumps(held, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
         is_document = any(n.tag in ('html', 'body') for n in tree.top.all())
         (out / 'preview.html').write_text(page if is_document else f'{SKELETON}{page}</body></html>', encoding='utf-8')
@@ -1113,6 +1233,11 @@ def build(argv):
                   'Edit the article that was approved, and keep the ids of its points')
         if since['marks']:
             print(f'note: marks of a change stood there at the last yes already, so they are not shown. Take them out of the article: {listed(since["marks"])}')
+    if rows:
+        print(f'this is version {number} of the page. What came with which version, each in its own colour: ' + ('; '.join(told_by_version(kit['versions'])) or 'nothing that the tool can tell'))
+        gap = [str(r['v']) for r in rows if r['lost']]
+        if gap:
+            print(f'note: what stood on version {", ".join(gap)} is not there as the data names it, so its changes count for the next version that is known. Put the file back from git')
     unended = next((start for _, _, start, end in tags_in(page_as_written) if end >= len(page_as_written.rstrip())), None)
     if unended is not None:
         print(f'note: line {page_as_written.count(chr(10), 0, unended) + 1} can hold a tag or a quotation with no end. If it does, the kit does not start: open the page and look')

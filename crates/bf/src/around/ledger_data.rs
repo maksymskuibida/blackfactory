@@ -17,6 +17,14 @@ pub(crate) fn engine_of(cx: &mut Cx, v: &super::view::View) -> Value {
     engine
 }
 
+/// When the ledger was written, and every job with what its session says of it.
+pub(crate) fn with_texts(p: &Project, data: &mut Value) {
+    let (jobs, alone) = super::states::jobs_json(p);
+    data["ledger"] = super::states::of_ledger(p);
+    data["jobs"] = jobs;
+    data["states_without_job"] = alone;
+}
+
 pub(crate) fn write_data(p: &Project, data: &Value) -> R<()> {
     let dir = data_dir(p);
     std::fs::create_dir_all(&dir)?;
@@ -35,6 +43,7 @@ pub(crate) fn refresh(cx: &mut Cx) -> R<()> {
     if let (Some(mut data), None) = (ledger.view, ledger.fault) {
         let v = super::view::view(cx, &Who::default())?;
         data["engine"] = engine_of(cx, &v);
+        with_texts(&p, &mut data);
         write_data(&p, &data)?;
     }
     Ok(())

@@ -25,4 +25,5 @@
 "jobs.show.record" = "  record: {path}"
 "jobs.show.record_missing" = "  record named but not found: {name}"
 "jobs.show.handback" = "Hand-back: {path}"
+"jobs.show.state" = "If you work on {name}, say what you do now in a file, with a line such as `now: ...`: {path}"
 "jobs.show.policy" = "The policy, as advice:"

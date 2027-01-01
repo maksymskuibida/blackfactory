@@ -13,6 +13,8 @@
      <ins>, <del>               new and gone since the last yes. data-was="a week" on an element writes both: what it said before, and that it is new.
                                 When article.py knows the page of the last yes, the kit writes them itself where the article has none. Without one it writes
                                 them against what the reader last looked at, in each point where the article has none. There is no other mark of a change
+     data-version="2"           on a decision in a list of changes: the kit writes the version in which it came behind it, in the look of that version
+                                While that version is off, the decision is counted in one line below the list, which shows it
      data-live                  on an element that a script of the page writes into: its words are not compared with those of an earlier visit
      <a href="#id" data-marks>  gets what waits behind it: unread, changed, waiting for an answer. aria-current stands on the one being read
    Where something of the kit stands, each on an empty element, anywhere, as often as wanted
@@ -21,7 +23,9 @@
      data-kit="progress" "next" "unread" "changes" "parts" "back" "undo" "saved"
      data-kit="news"            what changed since the last yes, or before there is one since the reader last looked, with links, and what is gone. Without it a
                                 line below the first heading names the points that are gone since the last yes
-     data-kit="key"             one line: what the marks of a change look like
+     data-kit="key"             one line: what the marks of a change look like. Where the data names earlier versions, each has a switch there for its marks. Without
+                                this place and without the news the switches stand below the first heading
+     data-kit="decisions"       in the heading of that list: how many decisions are shown, such as "3 decisions"
      data-kit="everything"      a fold with all that the data file holds, word for word
      data-kit="example"         with data-file="try.html" and a title: that page to try, in a frame that cannot reach this one
    On the page of a final gate, also on empty elements. final.py says what stands there and what has to be on the page
@@ -48,7 +52,7 @@
 
    Stored in the database of the page, one document for each point: "marks" (read, read_h, read_text, note, note_done, note_sent and their times) and "opened"
    (the words of the version that was opened last and of the one before). "picks" holds one document for each question that is answered here, and "view" what the reader chose to see. A point that changed is unread again. Before there
-   is a yes, what changed is marked against the words the reader last marked as read, else against the version they opened before this one. */
+   is a yes and a second version, what changed is marked against the words the reader last marked as read, else against the version they opened before this one. */
 {
   /* The data is the script right before this one, where article.py put it. Looked up by its id, an element of the page could stand for it. */
   const isScript = e => e instanceof HTMLScriptElement || e instanceof SVGScriptElement, me = Object.getOwnPropertyDescriptor(Document.prototype, 'currentScript').get.call(document), given = isScript(me) ? me.previousElementSibling : null;
@@ -67,9 +71,44 @@
   const now = () => new Date().toISOString();
 
   /* what differs from the article that the last yes was given on, as article.py found it. Without one nothing does */
-  const Y = Object.assign({ new: [], gone: [], points: {}, entries: {}, marks: {}, had: {}, fixes: [], corrected: [] }, D.yes); ['points', 'entries', 'marks', 'had'].forEach(k => { Y[k] = Object.assign(Object.create(null), Y[k]); });
+  const Y = Object.assign({ new: [], gone: [], points: {}, entries: {}, marks: {}, had: {}, fixes: [], corrected: [] }, D.yes || D.since); ['points', 'entries', 'marks', 'had'].forEach(k => { Y[k] = Object.assign(Object.create(null), Y[k]); });
+  /* ---------------------------------------------------------------- the versions that the reader was shown, and the switch of each
+     article.py found what came with which (by_version). The version 0 is what came before the first one that is known. Without a yes, `since` says what differs from the first. */
+  const V = D.versions || null, STEPS = V ? V.steps.map(s => ({ entered: [], ...s, points: Object.assign(Object.create(null), s.points), entries: Object.assign(Object.create(null), s.entries) })) : [], DAYS = new Map(V ? V.days.map(([v, at, ok]) => [v, { at, ok }]) : []);
+  const isOk = v => !!(DAYS.get(v) || {}).ok;
+  /* A choice is kept with the number of its version and its time. The numbers start again when a gate of another kind had the name, and an article can be linked once more in its round,
+     so a choice that is older than what it is about counts for nothing. */
+  const shownAt = v => Date.parse((DAYS.get(v || V.before - 1) || {}).at) || 0, chosenOn = (k, v) => String((view.M[ALL] || {})[k] || '').split(' ').map(x => x.split('@')).filter(([n, at]) => n === (v ? String(v) : '0.' + V.before) && Date.parse(at) >= shownAt(v)).map(x => x[1])[0], inList = (k, v) => !!chosenOn(k, v);
+  /* those since the last yes are on and the approved ones off, until the reader says otherwise. Only what differs from that is kept */
+  const isOn = v => isOk(v) ? inList('v_on', v) : !inList('v_off', v);
+  function turnVersions(l, on) {
+    const pick = (k, ok) => LEGEND.filter(v => isOk(v) === ok && (l.includes(v) ? on === ok : inList(k, v))).map(v => (v || '0.' + V.before) + '@' + (l.includes(v) ? now() : chosenOn(k, v))).join(' ');
+    view.change(ALL, { v_on: pick('v_on', true), v_off: pick('v_off', false), v_at: now() }); paint();
+  }
+  /* five looks, and after the last they start again. The version 0 has one of its own */
+  const look = v => 'bf-v' + (v ? (v - 2) % 5 + 1 : 0), inV = (k, v, more) => T(k + (v ? 'In' : 'Before'), { n: v || V.before, ...more });
+  const day = v => { const d = new Date((DAYS.get(v) || {}).at || ''), lang = ROOT.lang || 'en-GB', o = { day: 'numeric', month: 'long' }; if (isNaN(d)) return ''; /* the year only where the day alone could be another one */ if (Math.abs(Date.now() - d) > 2.6e10) o.year = 'numeric'; try { return d.toLocaleDateString(/^en$/i.test(lang) ? 'en-GB' : lang, o); } catch (e) { return d.toLocaleDateString('en-GB', o); } };
+  /* `l`: the versions that an element tells of. It is quiet while all of them are off */
+  const tag = (e, l) => { l = [...new Set([l].flat())].filter(v => v !== undefined); if (l.length) e.dataset.v = l.join(' '); if (l.length === 1) { e.classList.remove(...[0, 1, 2, 3, 4, 5].map(n => 'bf-v' + n)); e.classList.add(look(l[0])); } return e; };
+  const hush = root => $$('[data-v]', root).forEach(e => { const off = !e.dataset.v.split(' ').some(v => isOn(+v)); if (e.hasAttribute('data-off') !== off) e.toggleAttribute('data-off', off); });
+  const ver = (v, text) => tag(own('span', 'bf-ver', text), v);
+  /* A point is as it was approved when nothing of it differs from the article of the last yes, and then only what came before that yes counts. The steps of a point are those
+     in which it changed since it last came. */
+  const unchanged = id => !!D.yes && !Y.new.includes(id) && !(id in Y.points) && !byHand.has(id);
+  const born = id => STEPS.reduce((n, s, i) => s.new.includes(id) ? i : n, -1), bornIn = id => born(id) < 0 ? undefined : STEPS[born(id)].v;
+  const stepsAt = id => STEPS.slice(born(id) + 1).filter(s => id in s.points && (!unchanged(id) || isOk(s.v)));
+  /* The two stories of a text. `open`: what it said at the last yes (`was`), and before each version since then that changed it. `old`: what it said before each approved one.
+     `start`: a version with which all of it came. The story of an entry, which can also come to the point `at` that newly rests on it: */
+  const told = (steps, text) => steps.map(s => ({ v: s.v, text: text(s) })).filter(x => x.text !== undefined);
+  function storyOf(id, at) {
+    const place = (test, l) => STEPS.reduce((n, s, i) => l.includes(s) && test(s) ? i : n, -1), from = Math.max(place(s => s.entered.includes(id), STEPS), at === undefined ? -1 : place(s => (s.points[at].came || []).includes(id), stepsAt(at)));
+    const start = from < 0 ? undefined : STEPS[from].v, fresh = from >= 0 && !isOk(start), past = ok => told(STEPS.slice(from + 1).filter(s => isOk(s.v) === ok && id in s.entries), s => bare(s.entries[id]));
+    return fresh ? { open: { past: past(false), start }, old: { past: [] }, whole: at !== undefined && born(at) >= from } : { open: { was: id in Y.entries ? bare(Y.entries[id]) : undefined, past: past(false) }, old: { past: past(true), start } };
+  }
+  const storyOfPoint = id => { const l = stepsAt(id), past = ok => told(l.filter(s => isOk(s.v) === ok), s => s.points[id].text); return { open: { was: Y.new.includes(id) ? undefined : (Y.points[id] || {}).text, past: past(false) }, old: { past: Y.new.includes(id) ? [] : past(true) } }; };
+  const changes = s => s.open.was !== undefined || s.open.start !== undefined || s.old.past.length > 0 || s.old.start !== undefined, versionsOf = s => [s.old.start, s.open.start, ...(s.open.start !== undefined || s.open.was !== undefined ? s.open.past : []).map(x => x.v), ...s.old.past.map(x => x.v)].filter(v => v !== undefined);
   /* the word of a mark, for who cannot see its look */
-  const spoken = k => own('span', 'bf-sr', ' ' + T(k) + ' ');
+  const spoken = (k, v) => own('span', 'bf-sr', ' ' + (v === undefined ? T(k) : inV(k, v)) + ' ');
 
   /* ---------------------------------------------------------------- the entries of the data file, by id */
   const ITEMS = Object.create(null);
@@ -85,13 +124,13 @@
     return (D.texts[f.of] || []).map((l, i) => !shown || shown.has(i + 1) ? el('p', '', marks && !marks.has(i + 1) && T('entryBeside') + ': ', ...rich(l)) : null).filter(Boolean);
   }
   /* filled when it is first opened, and never a part of the words that are compared */
-  const late = (name, fill, cls) => { const d = el('details', cls || '', el('summary', '', name)); d.dataset.live = ''; d.addEventListener('toggle', () => { if (d.open && !d.dataset.full) { d.dataset.full = '1'; d.append(...fill()); } }); return d; };
+  const late = (name, fill, cls) => { const d = el('details', cls || '', el('summary', '', name)); d.dataset.live = ''; d.addEventListener('toggle', () => { if (d.open && !d.dataset.full) { d.dataset.full = '1'; d.append(...fill()); if (V) hush(d); } }); return d; };
   /* One entry as it stands in the data file, and nothing in it is read as markup. `marks`: its first text is marked against the last yes. `all`: with the
      session that wrote it, which says nothing about the design and stands only in the fold with everything. */
-  function entry(id, { marks = true, all = false } = {}) {
+  function entry(id, { marks = true, all = false, at } = {}) {
     const it = ITEMS[id]; if (!it) return own('p', 'bf-entry', T('wordsNone', { id }));
     const said = el('div', 'bf-entry-text', ...paras(it.text)), e = own('div', 'bf-entry', named(id), said);
-    if (marks && id in Y.entries) against(said, Y.entries[id]);
+    if (marks && V) { const l = storyOf(id, at); if (changes(l) && !l.whole) followed(said, l, n => said.append(n), 'entryDetails'); } else if (marks && id in Y.entries) against(said, Y.entries[id]);
     rest(all ? it : { ...it, facts: (it.facts || []).filter(f => it.approve || f.k !== 'who' || !/\bsession \S/.test(f.value)) }, e);
     return e;
   }
@@ -130,7 +169,7 @@
         if (k.nodeType === 3) { spots.push({ node: k, at: s.length }); s += k.nodeValue; return; }
         if (k.nodeType !== 1 || k.matches(PASS) || (k.dataset && 'bf' in k.dataset)) return;
         const gap = BLOCKS.has(k.localName), at = s.length; if (gap) s += ' '; walk(k); if (gap) s += ' ';
-        if (k.localName === 'ins') fresh.push({ at, end: s.length });
+        if (k.localName === 'ins') fresh.push({ at, end: s.length, el: k });
       });
     })(root);
     return { list: cut(s), spots, fresh, text: s.split(/\s+/).filter(Boolean).join(' ') };
@@ -157,8 +196,10 @@
   const ISLAND = 3, size = r => Math.max(r.to - r.from, r.end - r.old);
   const calm = runs => runs.reduce((l, r) => { const x = l[l.length - 1]; if (x && r.from - x.to < ISLAND && Math.min(size(x), size(r)) >= ISLAND) { x.to = r.to; x.end = r.end; } else l.push({ ...r }); return l; }, []);
   /* The two marks. There is one kind of them: against the last yes, and before there is one against what the reader last looked at. */
-  const gone = t => el('del', 'bf-auto', spoken('markGone'), t), fresh = t => el('ins', 'bf-auto', spoken('markNew'), t);
-  const before = was => own('details', 'bf-before', el('summary', '', T('before')), el('p', '', was));
+  const gone = (t, v) => tag(el('del', 'bf-auto', spoken('markGone', v), t), v), fresh = (t, v) => tag(el('ins', 'bf-auto', spoken('markNew', v), t), v);
+  /* a blank before words that are gone where the text has none, and none after them before a full stop or a comma. `left` and `right`: the signs beside them */
+  const fit = (d, text, left, right) => { if (left && /\S/.test(left) && !/[(\["'\u201c\u2018]/.test(left) && /^[\p{L}\p{N}]/u.test(text)) d.classList.add('bf-apart'); if (right && /[.,;:!?)\]]/.test(right)) d.classList.add('bf-close'); return d; };
+  const before = (was, v) => tag(own('details', 'bf-before', el('summary', '', v === undefined ? T('before') : inV('readBefore', v)), el('p', '', was)), v);
   const LETTER = /[\p{L}\p{N}]/u;
   const holds = (l, part) => (' ' + l.join(' ') + ' ').includes(' ' + part.join(' ') + ' ');
   /* The words of an element as its own marks say that they stood before: with what is struck out and without what is marked as new. Where these are the
@@ -187,45 +228,118 @@
   function colour(root, was, put) {
     const then = cut(was), now = beforeMarks(root, then), hand = !!root.querySelector('ins, del'), runs = now.runs && !hand ? calm(now.runs) : now.runs;
     if (!runs || (!hand && runs.reduce((n, r) => n + r.to - r.from, 0) * 2 > now.list.length)) { put(before(was)); return; }
-    const edits = []; let unseen = false;
+    const edits = [];
     runs.forEach(r => {
       const at = now.list[r.from], end = now.list[r.from - 1];
       if (r.end > r.old && !stands(r, then, now)) edits.push({ at: at ? at.at : end ? end.end : 0, gone: was.slice(then[r.old].at, then[r.end - 1].end) });
       if (r.to > r.from) edits.push({ at: at.at, end: now.list[r.to - 1].end });
     });
-    now.spots.slice().reverse().forEach(({ node, at, del }) => {
+    wrap(now.spots, edits, put);
+  }
+  /* Puts marks into the text. An edit is a run of new words, [at, end), or words that are gone and stood at `at`, each with its version where that is known. */
+  function wrap(spots, edits, put) {
+    const unseen = [];
+    spots.slice().reverse().forEach(({ node, at, del }) => {
       const stop = at + node.length, drawn = !node.parentElement || node.parentElement.closest('svg');
       edits.slice().reverse().forEach(e => {
         if (e.gone !== undefined) {
           if (e.done || drawn || e.at < at || e.at > stop) return;
-          e.done = true; if (del) del.before(gone(e.gone)); else node.splitText(e.at - at).before(gone(e.gone)); return;
+          e.done = true; if (del) del.before(gone(e.gone, e.v)); else { const d = fit(gone(e.gone, e.v), e.gone, node.nodeValue[e.at - at - 1], node.nodeValue[e.at - at]); node.splitText(e.at - at).before(d); } return;
         }
         const from = Math.max(e.at, at), to = Math.min(e.end, stop, at + node.length); if (from >= to || !node.nodeValue.slice(from - at, to - at).trim()) return;
-        if (drawn) { unseen = true; return; }
+        if (drawn) { unseen.push(e.v); return; }
         if (del || node.parentElement.closest('ins')) return;
-        const mid = node.splitText(from - at); mid.splitText(to - from); const s = fresh(''); mid.replaceWith(s); s.append(mid);
+        const mid = node.splitText(from - at); mid.splitText(to - from); const s = fresh('', e.v); mid.replaceWith(s); s.append(mid);
       });
     });
     /* in a drawing no mark can stand, so a line says it */
-    if (unseen || edits.some(e => e.gone !== undefined && !e.done)) put(own('p', 'bf-told', T('pointChanged')));
+    unseen.push(...edits.filter(e => e.gone !== undefined && !e.done).map(e => e.v)); if (unseen.length) put(tag(own('p', 'bf-told', T('pointChanged')), unseen));
+  }
+  /* ---- the versions of a text. What is marked comes from one comparison alone, of the text of the last yes with the one of now. The versions in between say only which colour
+     a mark has, so no slip in following a word can leave it without one. Where its version is not sure, it is the last one that changed the words.
+     `past`: what the text said before each version that changed it, the oldest first, as { v, text }. `is`: its words now. `start`: the version with which all of it came. It
+     gives the version of each word that came (`came`) and of each of the first ones that went (`went`), and all that went, with its words. */
+  function trace(past, is, start) {
+    let text = past.length ? past[0].text : '', a = past.length ? cut(text) : is, cells = a.map((x, src) => ({ v: start, src })); const went = [], lost = [], last = past.length ? past[past.length - 1].v : start;
+    past.forEach(({ v }, n) => {
+      const then = past[n + 1] ? past[n + 1].text : null, b = then === null ? is : cut(then), B = b.map(x => x.w), got = differ(a.map(x => x.w), B, true), runs = got ? calm(got) : [{ from: 0, to: b.length, old: 0, end: a.length }], next = []; let i = 0;
+      runs.forEach(r => {
+        while (i < r.old) next.push(cells[i++]);
+        for (; i < r.end; i++) if (cells[i].src !== undefined) went[cells[i].src] = v;
+        for (let j = r.from; j < r.to; j++) next.push({ v }); if (r.end > r.old) lost.push({ v, text: text.slice(a[r.old].at, a[r.end - 1].end) });
+      });
+      while (i < a.length) next.push(cells[i++]);
+      /* beside the same word of another version nobody can tell which of the two came with which */
+      const doubt = (x, y) => { if (B[x] === B[y] && next[x].v !== undefined && next[y].v !== undefined && next[x].v !== next[y].v) next[x] = next[y] = { v: last }; };
+      runs.filter(r => r.end === r.old).forEach(r => { if (r.from) doubt(r.from - 1, r.to - 1); if (r.to < b.length) doubt(r.to, r.from); });
+      cells = next; a = b; text = then;
+    });
+    return { came: cells.map(c => c.v), went, lost, last };
+  }
+  /* One comparison, as marks in the order of the words: { at, to, v } for new words of `is`, and { at, text, v } for words of `was` that stood before the word `at`. `goes` leads from a place
+     in `was` to the one in `is`, and `kept` from a word to the same one there. Null when it is mostly new. */
+  function compare(was, is, { past }) {
+    const a = cut(was), got = differ(a.map(x => x.w), is.map(x => x.w)), runs = got && calm(got), t = trace(past, is), marks = [], kept = [];
+    if (!runs || runs.reduce((n, r) => n + r.to - r.from, 0) * 2 > is.length) return null;
+    let i = 0, j = 0; const same = to => { while (i < to) kept[i++] = j++; };
+    runs.forEach(r => {
+      same(r.old); const known = [...new Set([...t.came.slice(r.from, r.to), ...Array.from({ length: r.end - r.old }, (_, n) => t.went[r.old + n])].filter(v => v !== undefined))], sure = v => v !== undefined ? v : known.length === 1 ? known[0] : t.last;
+      const parts = (from, to, of) => { const l = []; for (let n = from; n < to; n++) { const v = sure(of[n]), x = l[l.length - 1]; if (x && x.v === v) x.to = n + 1; else l.push({ from: n, to: n + 1, v }); } return l; };
+      parts(r.old, r.end, t.went).forEach(x => marks.push({ at: r.from, text: was.slice(a[x.from].at, a[x.to - 1].end), v: x.v })); parts(r.from, r.to, t.came).forEach(x => marks.push({ at: x.from, to: x.to, v: x.v })); i = r.end; j = r.to;
+    });
+    same(a.length); return { marks, kept, goes: at => { for (const r of runs) { if (at <= r.old) return at + r.from - r.old; if (at < r.end) return r.from; } return at + is.length - a.length; } };
+  }
+  const whole = (is, past, start) => trace(past, is, start).came.reduce((l, v, i) => { const x = l[l.length - 1]; if (x && x.v === v) x.to = i + 1; else l.push({ at: i, to: i + 1, v }); return l; }, []);
+  /* All marks of a text, and the earlier texts of what is mostly new, as { was, v, vs }. The marks of the approved versions come from a comparison of their own, of the first known text with
+     the one of the yes. They are laid onto the words that stand since then, beside the marks since the yes and never in place of one. */
+  function marksOf(is, text, { open, old }) {
+    const marks = [], folds = [], fold = (was, past) => folds.push({ was, v: past[0].v, vs: past.map(x => x.v) });
+    if (open.start !== undefined) return { marks: whole(is, open.past, open.start), folds };
+    const since = open.was === undefined ? null : compare(open.was, is, open), yes = open.was === undefined ? text : open.was;
+    if (since) marks.push(...since.marks); else if (open.was !== undefined) { if (open.past.length) fold(open.was, open.past); else folds.push({ was: open.was, vs: [] }); }
+    if (old.start !== undefined || old.past.length) {
+      const then = open.was === undefined ? is : cut(yes), to = open.was === undefined ? { kept: then.map((_, i) => i), goes: i => i } : since, l = old.start !== undefined ? whole(then, old.past, old.start) : (compare(old.past[0].text, then, old) || {}).marks;
+      if (!l) fold(old.past[0].text, old.past); else if (to) l.forEach(x => {
+        if (x.text !== undefined) { marks.push({ ...x, at: to.goes(x.at) }); return; }
+        for (let i = x.at, m = null; i < x.to; i++) { const at = to.kept[i]; if (at === undefined) m = null; else if (m && m.to === at) m.to++; else marks.push(m = { at, to: at + 1, v: x.v }); }
+      });
+    }
+    /* of two that went at one place the older goes first */
+    return { marks: marks.map((x, i) => ({ x, i })).sort((p, q) => p.x.at - q.x.at || (p.x.text === undefined) - (q.x.text === undefined) || (p.x.text !== undefined && isOk(q.x.v) - isOk(p.x.v)) || p.i - q.i).map(m => m.x), folds };
+  }
+  const folded = f => tag(before(f.was, f.v), f.vs);
+  /* Marks the words of an element. `same`: the word of the kit for where no word is another one. */
+  function followed(root, story, put, same) {
+    const now = words(root), list = now.list, end = list.length ? list[list.length - 1].end : 0, { marks, folds } = marksOf(list, now.text, story);
+    folds.forEach(f => put(folded(f)));
+    wrap(now.spots, marks.map(x => x.text !== undefined ? { at: list[x.at] ? list[x.at].at : end, gone: x.text, v: x.v } : { at: list[x.at].at, end: list[x.to - 1].end, v: x.v }), put);
+    if (same && !marks.length && !folds.length) put(tag(own('p', 'bf-told', T(same)), versionsOf(story)));
   }
   /* The changed words of an entry and a few beside them, as one line, and how many words that is. Null when nobody knows what it said before. */
   const AROUND = 9;
-  function brief(id, was) {
-    const now = bare(ITEMS[id].text); if (!was) return null; was = bare(was);
+  function brief(id, was, at) {
+    const now = bare(ITEMS[id].text), l = V && storyOf(id, at); if (l && changes(l)) return briefly(now, l); if (!was) return null; was = bare(was);
     if (flat(was) === flat(now)) return { n: 0, kids: [el('p', '', T('entryDetails'))] };
     const a = cut(was), b = cut(now), got = differ(a.map(x => x.w), b.map(x => x.w)), runs = got && calm(got);
     if (!runs) return { n: b.length, kids: [el('p', '', now), before(was)] };
-    const p = el('p'), put = (...k) => p.append(...k); let at = 0, n = 0;
+    return inShort(now, b, runs.flatMap(r => [r.end > r.old && { at: r.from, to: r.from, text: was.slice(a[r.old].at, a[r.end - 1].end) }, r.to > r.from && { at: r.from, to: r.to }]).filter(Boolean), runs.reduce((n, r) => n + size(r), 0));
+  }
+  function briefly(now, story) {
+    const b = cut(now), { marks, folds } = marksOf(b, now, story);
+    if (folds.length) { const p = el('div', '', now); followed(p, story, () => {}); return { n: b.length, kids: [p, ...folds.map(folded)] }; }
+    return marks.length ? inShort(now, b, marks.map(x => x.text !== undefined ? { ...x, to: x.at } : x), marks.reduce((n, x) => n + (x.text !== undefined ? cut(x.text).length : x.to - x.at), 0)) : { n: 0, kids: [el('p', '', T('entryDetails'))] };
+  }
+  /* `l`: the marks in their order, [at, to) for new words, and words that are gone with their `text`. `n`: how many words these are */
+  function inShort(now, b, l, n) {
+    const p = el('p'), put = (...k) => p.append(...k); let at = 0;
     const same = (to, last) => {
       const from = at ? b[at - 1].end : 0, end = last ? now.length : b[to] ? b[to].at : now.length, right = last ? 0 : AROUND; n += Math.min(to - at, AROUND + right);
       if (to - at <= AROUND + right + 1) put(now.slice(from, end)); else put(now.slice(from, b[at + AROUND - 1].end), ' \u2026 ', right ? now.slice(b[to - right].at, end) : '');
     };
-    runs.forEach(r => {
-      same(r.from, false); n += size(r);
-      if (r.end > r.old) put(gone(was.slice(a[r.old].at, a[r.end - 1].end)));
-      if (r.to > r.from) put(fresh(now.slice(b[r.from].at, b[r.to - 1].end)));
-      at = r.to;
+    l.forEach((x, i) => {
+      if (!i || x.at > at) same(x.at, false); else if (at && l[i - 1].text === undefined) put(now.slice(b[at - 1].end, b[at] ? b[at].at : now.length));
+      put(x.text !== undefined ? fit(gone(x.text, x.v), x.text, x.at ? now[(b[x.at] ? b[x.at].at : now.length) - 1] : '', b[x.at] && now[b[x.at].at]) : fresh(now.slice(b[x.at].at, b[x.to - 1].end), x.v));
+      at = x.to;
     });
     if (at < b.length) same(b.length, true);
     return { n, kids: [p] };
@@ -261,7 +375,7 @@
   });
   const byHand = new Set($$('[data-point]').filter(e => e.closest('ins') || e.querySelector('ins, del')).map(e => e.dataset.point));
   $$('ins').forEach(e => e.prepend(spoken('markNew'))); $$('del').forEach(e => e.prepend(spoken('markGone')));
-  $$('[data-item]').forEach(e => e.dataset.item.split(/\s+/).filter(Boolean).forEach(id => { const x = entry(id); x.dataset.entry = id; e.append(x); }));
+  $$('[data-item]').forEach(e => e.dataset.item.split(/\s+/).filter(Boolean).forEach(id => { const x = entry(id, { at: (p => p && p.dataset.point)(e.closest('[data-point]')) }); x.dataset.entry = id; e.append(x); }));
   $$('[data-point]').forEach(e => {
     const id = e.dataset.point; if (P[id] || !(id in D.points)) return;
     const ties = ['promise', 'question', 'item'].flatMap(k => [e, ...$$('[data-' + k + ']', e)].flatMap(x => (x.dataset[k] || '').split(/\s+/))).filter(x => ITEMS[x]);
@@ -287,18 +401,22 @@
   /* Words up to which the changed exact words stand in the open, under a sentence that stayed. */
   const SHORT = 45;
   /* A point that is new since the yes has nothing there to be compared with. Once the reader has read it, a later change is marked against that. */
-  const byLook = id => !D.yes || Y.new.includes(id);
+  const byLook = id => !V && (!D.yes || Y.new.includes(id));
   function explain(p, d) {
+    const inStep = (k, i) => { const s = V && stepsOf(p).filter(x => ((x.points[p.id] || {})[k] || []).some(y => (Array.isArray(y) ? y[0] : y) === i)).pop(); return s ? s.v : undefined; };
     const open = $$('[data-entry]', p.el), shown = i => open.some(x => x.dataset.entry === i), put = n => below(p, n);
-    if (d.text !== undefined) colour(p.el, d.text, put);
+    if (d.text !== undefined && (!V || byHand.has(p.id))) colour(p.el, d.text, put);
     if (byLook(p.id)) open.forEach(x => { const i = x.dataset.entry; if (d.moved.includes(i) && d.was[i] && !(i in Y.entries)) against(x.querySelector('.bf-entry-text'), d.was[i]); });
-    if (d.drawn) put(own('p', 'bf-told', T('pointChanged')));
+    const put2 = (n, test) => put(V ? tag(n, stepsOf(p).filter(s => !isOk(s.v) && test(s.points[p.id])).map(s => s.v)) : n);
+    if (d.drawn) put2(own('p', 'bf-told', T('pointChanged')), c => c.drawn);
     /* an entry that the point shows in the open is marked there. `near`: a button of the point opens its exact words. `fix`: the judge called its edit one */
     const opened = new Set([p.el, ...$$('[data-promise]', p.el)].filter(e => !e.closest('del')).flatMap(e => (e.dataset.promise || '').split(/\s+/))), row = () => !byLook(p.id) || [p.el, ...$$('[data-promise]', p.el)].some(x => x.dataset.promise && !x.matches('button'));
-    const bits = [...d.moved.filter(i => !shown(i)).map(i => ({ ...brief(i, d.was[i]), near: opened.has(i), fix: Y.fixes.includes(i) })),
-      ...d.came.filter(i => !shown(i) && !d.moved.includes(i)).map(i => ({ n: cut(ITEMS[i].text).length, kids: [el('p', '', fresh(bare(ITEMS[i].text)))], near: opened.has(i) })),
-      ...d.went.map(([, t]) => ({ ...(t && { n: cut(t).length, kids: [el('p', '', gone(bare(t)))] }), near: row() }))];
-    const line = (k, l = []) => put(own('div', 'bf-told', el('p', '', T(k)), ...l.flatMap(b => b.kids))), known = bits.filter(b => b.kids), far = known.filter(b => !b.near);
+    const bits = [...d.moved.filter(i => !shown(i)).map(i => ({ ...brief(i, d.was[i], p.id), near: opened.has(i), fix: Y.fixes.includes(i) })),
+      ...d.came.filter(i => !shown(i) && !d.moved.includes(i)).map(i => ({ n: cut(ITEMS[i].text).length, kids: [el('p', '', fresh(bare(ITEMS[i].text), inStep('came', i)))], near: opened.has(i) })),
+      ...d.went.map(([i, t]) => ({ ...(t && { n: cut(t).length, kids: [el('p', '', gone(bare(t), inStep('went', i)))] }), near: row() }))];
+    const line = (k, l = []) => put2(own('div', 'bf-told', el('p', '', T(k)), ...l.flatMap(b => b.kids)), rested), known = bits.filter(b => b.kids), far = known.filter(b => !b.near);
+    /* with versions the state says that the exact words changed, and no line does. Only what no button of the point opens stands here */
+    if (V) { const l = far.filter(b => !b.fix); if (l.length) line('alsoRests', l); return; }
     if (d.text === undefined) {
       if (!bits.length) return;
       const near = known.some(b => b.near), lost = known.length < bits.length;
@@ -310,6 +428,26 @@
     const also = bits.filter(b => !b.fix && (b.near || !b.kids)); if (also.length) line(also.some(b => b.kids) ? 'alsoWords' : 'alsoLost');
     const rests = far.filter(b => !b.fix); if (rests.length) line('alsoRests', rests);
   }
+  /* ---- the same by version. Whether and when a point changed stands in its hashes, and here are the steps from one version to the next that it changed in, since it last came. */
+  const rested = c => !!(c.moved || c.came || c.went), stepsOf = p => stepsAt(p.id);
+  function versioned(p) {
+    const steps = stepsOf(p), story = storyOfPoint(p.id), put = n => below(p, n);
+    p.diff = sinceYes(p);
+    if (!byHand.has(p.id) && changes(story)) followed(p.el, story, put);
+    if (p.diff) explain(p, p.diff);
+    /* Of a version that `explain` does not tell of, an approved one or one after the version in which the point came, a line says what its words cannot show. */
+    const rest = steps.filter(s => !p.diff || isOk(s.v)).map(s => ({ v: s.v, c: s.points[p.id] })), of = test => rest.filter(({ c }) => test(c)).map(x => x.v), drawn = of(c => c.drawn);
+    if (drawn.length) put(tag(own('p', 'bf-told', T('pointChanged')), drawn));
+    if (byHand.has(p.id)) branded(p, story.open.past);
+  }
+  /* The marks that the writer made by hand take the version of their words. Where these came with several, or with none that is known, it is the last one that changed the point. */
+  const brand = (e, v) => { tag(e, v); const s = e.querySelector(':scope > .bf-sr'); if (s) s.replaceWith(spoken(e.localName === 'ins' ? 'markNew' : 'markGone', v)); };
+  function branded(p, past) {
+    const now = words(p.el), t = past.length ? trace(past, now.list) : null, last = t ? t.last : STEPS.length ? bornIn(p.id) : V.n, one = l => { const s = [...new Set(l)]; return s.length === 1 ? s[0] : last; };
+    if (last === undefined) return;
+    now.fresh.forEach(f => brand(f.el, one(t ? now.list.map((x, i) => x.at >= f.at && x.end <= f.end ? t.came[i] : undefined).filter(v => v !== undefined) : [])));
+    $$('del', p.el).filter(e => !e.closest('[data-bf]')).forEach(e => { const w = cut(words(e).text.replace(/\s+/g, ' ')).map(x => x.w); brand(e, one(t ? t.lost.filter(x => { const l = cut(x.text).map(y => y.w); return holds(l, w) || holds(w, l); }).map(x => x.v) : [])); });
+  }
   const texts = p => { const o = {}; p.ties.forEach(i => { o[i] = { h: ITEMS[i].h, s: ITEMS[i].text }; }); return JSON.stringify(o); };
   const saw = p => ({ h: p.h, text: p.text, of: texts(p) });
 
@@ -320,7 +458,7 @@
   const marks = bfStore({ key: 'bf-article-' + D.key, name: 'marks', known, clean: taken(READ.concat(NOTE, 'title'), ['read', 'note_done']), kinds: { read: ['read', ...READ], note: ['note_done', ...NOTE] }, paint: () => ready && paint(), status: () => ready && status() });
   const opened = bfStore({ key: 'bf-article-' + D.key + '-opened', name: 'opened', known, clean: taken(SEEN, ['fresh']), kinds: { seen: ['fresh', ...SEEN] }, paint: () => ready && visit(), status: () => ready && status() });
   /* What the reader chose to see is kept for them on this page, one document for all of it. */
-  const ALL = 'shown', view = bfStore({ key: 'bf-article-' + D.key + '-view', name: 'view', known: id => id === ALL, clean: taken(['all_at'], ['all']), kinds: { all: ['all', 'all_at'] }, paint: () => ready && paint(), status: () => ready && status() });
+  const ALL = 'shown', view = bfStore({ key: 'bf-article-' + D.key + '-view', name: 'view', known: id => id === ALL, clean: taken(['all_at', 'v_on', 'v_off', 'v_at'], ['all']), kinds: { all: ['all', 'all_at'], v: ['v_on', 'v_off', 'v_at'] }, paint: () => ready && paint(), status: () => ready && status() });
   const settled = s => s.synced || s.mode === 'local';
 
   /* Once for each version: what the point said in the version opened before this one goes to was_*, and what it says now takes its place. */
@@ -343,13 +481,29 @@
     return m.read === true ? pick(m, 'read') : m.read === false ? pick(m, 'was') || pick(m, 'read') : o.build === D.build ? pick(o, 'was') : null;
   }
   /* What stands as it was at the last yes counts as seen. That is a rule of showing: no read mark is written. */
-  const approved = id => !!D.yes && !Y.new.includes(id) && !(id in Y.points) && !byHand.has(id);
+  const approved = unchanged;
   const marked = id => { const m = marks.M[id] || {}; return m.read === true && m.read_h === P[id].h; };
   const differs = id => { const m = marks.M[id] || {}, l = last(id); return m.read === true || (D.yes ? !Y.new.includes(id) : !!l && l.h !== P[id].h); };
   const stateOf = id => marked(id) || approved(id) ? 'read' : differs(id) ? 'changed' : 'unread';
   /* "again" when what the reader marked as read was a change already */
   const again = id => { const m = marks.M[id] || {}; return m.read === true && (D.yes ? m.read_h !== Y.had[id] : !!m.was_h); };
-  const saysState = id => ({ read: () => marked(id) ? (P[id].reads.length ? '' : T('stateRead')) : T(Y.corrected.includes(id) ? 'stateCorrected' : 'stateApproved'), changed: () => T(again(id) ? 'stateAgain' : 'stateChanged'), unread: () => T(Y.new.includes(id) ? 'stateNew' : 'stateUnread') })[stateOf(id)]();
+  const saysState = id => V ? factsOf(id) : plainState(id);
+  /* How a point stands, with each version since the last yes that changed it, or for an approved point each one before. From the hashes, so it holds also where the words cannot show it. */
+  function factsOf(id) {
+    const st = stateOf(id), ok = approved(id), l = stepsOf(P[id]).filter(s => isOk(s.v) === ok), c = s => s.points[id], came = bornIn(id), out = [];
+    const last = l.length ? l[l.length - 1].v : undefined, fact = (k, vs) => { vs = [...new Set(vs)]; if (vs.includes(0)) out.push([...split(inV(k, 0), inV('versionSmall', 0), 0)]); vs = vs.filter(Boolean); if (vs.length) out.push(pieces(k + 'In', vs)); };
+    if (ok) out.push([T(Y.corrected.includes(id) ? 'stateCorrected' : l.length || (came !== undefined && isOk(came)) ? 'stateApprovedThen' : 'stateApproved')]); else if (st === 'changed' && again(id)) out.push([T('stateAgain')]); else if (st === 'unread' && (came === undefined || isOk(came))) out.push([T('stateUnread')]);
+    if (came !== undefined && isOk(came) === ok) fact('stateNew', [came]);
+    /* the exact words are said once: that they changed too, or with which other versions, or that nothing else did */
+    const own = l.filter(s => c(s).text !== undefined || c(s).drawn).map(s => s.v), exact = l.filter(s => rested(c(s))).map(s => s.v), too = exact.length > 0 && exact.every(v => own.includes(v));
+    if (own.length) { fact('stateChanged', own); if (too) out.push([...out.pop(), T('stateExactToo')]); else if (exact.length && !exact.includes(0)) out.push([...out.pop(), ...pieces('stateExactAlso', [...new Set(exact)])]); else if (exact.length) fact('stateExact', exact); } else fact('stateExact', exact);
+    if (!out.length) out.push([marked(id) && P[id].reads.length ? '' : plainState(id)]);
+    return out.flatMap((x, i) => i ? ['. ', ...x] : x);
+  }
+  const split = (text, part, v) => { const at = text.indexOf(part); return at < 0 ? [text] : [text.slice(0, at), ver(v, part), text.slice(at + part.length)]; };
+  /* "Changed in version 3", or "Changed in versions 2 and 3", each number in the look of its version */
+  const pieces = (k, l) => { const [a, z = ''] = T(k).split('{versions}'); return l.length === 1 ? [a, ver(l[0], T('versionSmall', { n: l[0] })), z] : [a, T('versionsSmall') + ' ', ...l.flatMap((v, i) => [i && (i === l.length - 1 ? ' ' + T('and') + ' ' : ', '), ver(v, String(v))]), z].filter(x => x !== 0); };
+  const plainState = id => ({ read: () => marked(id) ? (P[id].reads.length ? '' : T('stateRead')) : T(Y.corrected.includes(id) ? 'stateCorrected' : 'stateApproved'), changed: () => T(again(id) ? 'stateAgain' : 'stateChanged'), unread: () => T(Y.new.includes(id) ? 'stateNew' : 'stateUnread') })[stateOf(id)]();
   function setRead(id, on) {
     const p = P[id], s = saw(p), l = last(id), w = l && l.h !== p.h ? l : { h: '', text: '', of: '' };
     marks.change(id, on ? { read: true, read_h: s.h, read_text: s.text, read_of: s.of, was_h: w.h, was_text: w.text, was_of: w.of, title: p.title, read_at: now() } : { read: false, read_at: now() });
@@ -377,7 +531,9 @@
   const stand = id => (D.stands || {})[id] || {}, forYou = id => (ITEMS[id].facts || []).some(f => f.k === 'waits' && /^you$/i.test(f.value));
   const waiting = id => openQs().some(q => P[id].el.contains(q.el)) || P[id].ties.some(i => forYou(i) || (stand(i).open && !ASKED.has(i))) || holdsEnd(P[id].el);
   const holdsEnd = e => e.matches(ENDS) || !!e.querySelector(ENDS);
-  const canHide = id => only() && stateOf(id) === 'read' && !stay.has(id) && !unfinished(id) && !writing.has(id) && !typing(id) && !waiting(id);
+  /* one that came or changed with an approved version which the reader switched on is shown */
+  const withOld = id => STEPS.some(s => isOk(s.v) && isOn(s.v) && (id in s.points || s.new.includes(id)));
+  const canHide = id => only() && stateOf(id) === 'read' && !withOld(id) && !stay.has(id) && !unfinished(id) && !writing.has(id) && !typing(id) && !waiting(id);
   const hides = id => canHide(id) && !GAPS.some(g => g.open && g.ids.includes(id));
   const parts = $$('[data-part]').map((e, i) => { if (!e.id) e.id = 'part-' + (i + 1); return { el: e, ids: IDS.filter(id => e.contains(P[id].el)) }; });
   /* Where points are hidden a quiet line says how many, and one press shows them there, so that the whole design stays in sight. One line for each part, and
@@ -402,14 +558,21 @@
     const fill = () => {
       const d = (p && p.diff) || {}, yes = D.yes && !(p && p.diff && byLook(p.id)), was = yes ? Y.entries : d.was || {}, moved = ids.filter(i => ITEMS[i] && (yes ? i in was : (d.moved || []).includes(i))), came = (d.came || []).filter(i => ids.includes(i) && !moved.includes(i)), went = whole ? d.went || [] : [];
       const text = () => [...ids.map(i => entry(i, { marks: false })), ids.some(i => ITEMS[i] && ITEMS[i].approve) ? el('p', '', T('wordsCount')) : ''];
-      const bits = [...moved.map(i => [i, brief(i, was[i])]).filter(x => x[1]).map(([i, x]) => el('div', 'bf-bit', named(i), ...x.kids)), ...came.map(i => el('div', 'bf-bit', named(i), el('p', '', fresh(bare(ITEMS[i].text))))),
+      const bits = V ? versionBits(ids, p, whole) : [...moved.map(i => [i, brief(i, was[i])]).filter(x => x[1]).map(([i, x]) => el('div', 'bf-bit', named(i), ...x.kids)), ...came.map(i => el('div', 'bf-bit', named(i), el('p', '', fresh(bare(ITEMS[i].text))))),
         ...went.filter(x => x[1]).map(([i, t]) => el('div', 'bf-bit', named(i), el('p', '', gone(bare(t)))))];
-      box.replaceChildren(...(bits.length ? [...bits, ids.length ? late(T('wordsWhole'), text) : ''] : text()), button(T('wordsClose'), () => { turn(false); b.focus(); })); drawnFor = key();
+      box.replaceChildren(...(bits.length ? [...bits, ids.length ? late(T('wordsWhole'), text) : ''] : text()), button(T('wordsClose'), () => { turn(false); b.focus(); })); hush(box); drawnFor = key();
     };
-    const key = () => p && p.diff ? drawn[p.id] || 'yes' : ''; let drawnFor = '';
+    const key = () => V ? LEGEND.filter(isOn).join() : p && p.diff ? drawn[p.id] || 'yes' : ''; let drawnFor = '';
     const turn = on => { if (on) fill(); box.hidden = !on; b.setAttribute('aria-expanded', String(on)); };
     box.hidden = true; b.setAttribute('aria-expanded', 'false'); b.addEventListener('click', () => turn(box.hidden));
     return () => { if (!box.hidden && drawnFor !== key()) fill(); };
+  }
+
+  /* what the versions that are switched on changed in the exact words: an entry that says something else, one that the point newly rests on, and one that it no longer does */
+  function versionBits(ids, p, whole) {
+    const on = (p ? stepsOf(p) : []).filter(s => isOn(s.v)), bit = (i, kids) => el('div', 'bf-bit', named(i), ...kids), moved = ids.filter(i => ITEMS[i] && versionsOf(storyOf(i, p && p.id)).some(isOn));
+    return [...moved.map(i => bit(i, brief(i, '', p && p.id).kids)), ...on.flatMap(s => (s.points[p.id].came || []).filter(i => ids.includes(i) && !moved.includes(i)).map(i => bit(i, [el('p', '', fresh(bare(ITEMS[i].text), s.v))]))),
+      ...(whole ? on.flatMap(s => (s.points[p.id].went || []).filter(([i, t]) => t && !ids.includes(i)).map(([i, t]) => bit(i, [el('p', '', gone(bare(t), s.v))]))) : [])];
   }
 
   /* ---- the controls of a point */
@@ -424,7 +587,7 @@
   }
   /* one button in the row for the exact words of all that the point rests on */
   function exact(p, some) {
-    const ids = [...new Set([p.el, ...$$('[data-promise]', p.el)].filter(e => !e.matches('button') && !e.closest('del')).flatMap(e => (e.dataset.promise || '').split(/\s+/).filter(Boolean)))], went = D.yes && Y.points[p.id] && Y.points[p.id].went;
+    const ids = [...new Set([p.el, ...$$('[data-promise]', p.el)].filter(e => !e.matches('button') && !e.closest('del')).flatMap(e => (e.dataset.promise || '').split(/\s+/).filter(Boolean)))], went = V ? stepsOf(p).flatMap(s => s.points[p.id].went || []) : D.yes && Y.points[p.id] && Y.points[p.id].went;
     if (!ids.length && !(went && went.length)) return;
     const box = own('div', 'bf-words'), b = button(T('words'), () => {}, 'bf-open'); b.setAttribute('aria-label', T('words') + ': ' + ids.concat((went || []).map(x => x[0])).join(', '));
     if (p.acts) p.acts.append(b, box); else { const last = some[some.length - 1]; last.after(' ', b); atEnd(p, box); if (!p.el.contains(box)) p.shut.push(() => { if (!box.hidden) b.click(); }); }
@@ -459,7 +622,13 @@
   }
 
   IDS.forEach(controls);
-  if (D.yes) IDS.forEach(id => { const p = P[id]; p.diff = sinceYes(p); if (p.diff) explain(p, p.diff); });
+  if (V) IDS.forEach(id => versioned(P[id])); else if (D.yes) IDS.forEach(id => { const p = P[id]; p.diff = sinceYes(p); if (p.diff) explain(p, p.diff); });
+
+  /* the version in which a decision came, behind its sentence in the writer's list */
+  const DECIDED = V ? $$('[data-version]').filter(e => DAYS.has(+e.dataset.version)).map(e => ({ e, v: +e.dataset.version, settled: (V.settled || []).includes(words(e).text) })) : [];
+  DECIDED.forEach(({ e, v }) => e.append(' ', ver(v, inV('version', v))));
+  /* the versions that changed something, each with its switch */
+  const LEGEND = V ? [...new Set([...STEPS.filter(s => s.new.length || s.gone.length || Object.keys(s.points).length).map(s => s.v), ...$$('[data-v]').flatMap(e => e.dataset.v.split(' ').map(Number))])].sort((a, b) => a - b) : [];
 
   /* ---------------------------------------------------------------- answering: the page says where, and answers.js keeps and sends what is picked
      Every word here comes from the data file or from the kit, so nothing that the page says stands for a question, an option or what Done sends. */
@@ -597,8 +766,10 @@
   place('hidden', s => { const h = own('span', 'bf-hid'), b = button('', () => seeAll(only())); h.setAttribute('role', 'status'); s.append(h, ' ', b); return () => {
     const n = hidden(), back = !only() && chosen() === true && IDS.some(id => stateOf(id) === 'read'); show(s, n || back); say(h, n ? N('hidden', n) : ''); say(b, T(back ? 'hideRead' : 'showAll'));
   }; });
-  const changed = () => $$(MARKS).some(e => !e.closest('.bf-key'));
-  place('changes', s => { const b = button(T('changes'), () => { ROOT.dataset.changes = ROOT.dataset.changes === 'off' ? 'on' : 'off'; bars(); }); s.append(b); return () => { show(b, changed()); b.setAttribute('aria-pressed', String(ROOT.dataset.changes !== 'off')); }; });
+  const changed = () => LEGEND.length > 0 || $$(MARKS).some(e => !e.closest('.bf-key'));
+  /* with versions this one switch turns all of them off, and on again those since the last yes, or all where there is none since */
+  const allVersions = () => { if (LEGEND.some(isOn)) return turnVersions(LEGEND, false); const open = LEGEND.filter(v => !isOk(v)); turnVersions(open.length ? open : LEGEND, true); };
+  place('changes', s => { const b = button(T('changes'), () => { if (LEGEND.length) return allVersions(); ROOT.dataset.changes = ROOT.dataset.changes === 'off' ? 'on' : 'off'; bars(); }); s.append(b); return () => { show(b, changed()); b.setAttribute('aria-pressed', String(ROOT.dataset.changes !== 'off')); }; });
   place('back', s => { const b = button(T('back'), back); s.append(b); return () => show(b, trail.length); });
   place('undo', s => { const b = button('', () => { const id = undo; undo = ''; setRead(id, false); stay.add(id); paint(); go(P[id].el); }); s.append(b); return () => { show(b, undo && marked(undo)); if (undo) { say(b, T('undo', { title: P[undo].title })); b.title = T('undoSay', { title: P[undo].title }); } }; });
   place('saved', s => { s.classList.add('bf-saved'); s.setAttribute('role', 'status'); });
@@ -611,21 +782,54 @@
   });
   /* what the marks look like, in one line, each word in its own look */
   const key = () => own('p', 'bf-key', ...T('key').split(/(\{new\}|\{gone\})/).map(x => x === '{new}' ? el('ins', '', T('keyNew')) : x === '{gone}' ? el('del', '', T('keyGone')) : x));
+  /* The same with versions: each in its look, with the day on which it was shown, and a switch for its marks. It is made once, so that the keyboard stays on the switch. */
+  const legend = () => {
+    const l = LEGEND.map(v => ({ v, b: button('', () => turnVersions([v], !isOn(v)), 'bf-switch') })), line = T('legendKey').split(/(\{new\}|\{gone\})/).map(x => x === '{new}' ? el('ins', '', T('legendNew')) : x === '{gone}' ? el('del', '', T('legendGone')) : x);
+    l.forEach(({ v, b }) => { const s = el('span', 'bf-ver', inV('legend', v) + (v && day(v) ? ', ' + day(v) : '')); s.classList.add(look(v)); b.append(s, isOk(v) ? ', ' + T('versionApproved') : ''); });
+    const box = own('div', 'bf-key bf-legend', el('div', 'bf-switches', el('span', '', T('legend')), ...l.map(x => x.b)), el('div', 'bf-look', ...line)); box.setAttribute('role', 'group'); box.setAttribute('aria-label', T('versions'));
+    ups.push(() => l.forEach(({ v, b }) => b.setAttribute('aria-pressed', String(isOn(v))))); return box;
+  };
+  if (LEGEND.length) {
+    const at = slots('key'), h = document.querySelector('h1'), over = h && h.closest('[data-point], [data-part]'), box = legend();
+    if (at.length) at.forEach((s, i) => s.append(i ? legend() : box)); else if (slots('news').length) slots('news')[0].after(box); else if (over) over.before(box); else if (h) h.after(box); else document.body.prepend(box);
+  }
+  /* The list of decisions follows the switches: those of a version that is off are one line below the list, which shows them there. The heading counts what is shown. */
+  DECIDED.forEach(d => { d.list = d.e.parentElement; });
+  [...new Set(DECIDED.map(d => d.list))].forEach(list => {
+    const mine = DECIDED.filter(d => d.list === list); let last = list.matches('ol, ul') ? list : mine[mine.length - 1].e; if (last.matches('tr')) last = last.closest('table');
+    [...new Set(mine.map(d => d.v))].sort((a, b) => a - b).reverse().forEach(v => {
+      /* Only one that stood on the approved article with these words is an approved one. Any other stays, and so does one that a version which is on changed. */
+      const l = mine.filter(d => d.v === v && (!isOk(v) || d.settled)); if (!l.length) return;
+      const marked = d => $$('ins[data-v], del[data-v]', d.e).some(x => x.dataset.v.split(' ').some(n => isOn(+n))), said = own('span'), line = own('p', 'bf-gap', said, ' '), act = button('', () => { l.forEach(d => { d.open = !d.open; }); paint(); }, 'bf-link'); line.append(act); last.after(line); last = line;
+      ups.push(() => { const off = !isOn(v), folded = l.filter(d => !marked(d)), open = folded.some(d => d.open); l.forEach(d => show(d.e, !off || open || !folded.includes(d))); show(line, off && folded.length); say(said, N(isOk(v) ? 'decisionsApproved' : 'decisionsOff', folded.length).split('{v}').join(v)); say(act, T(open ? 'gapHide' : 'gapShow')); act.setAttribute('aria-expanded', String(open)); });
+    });
+  });
+  place('decisions', s => { const n = own('span'), near = s.closest('[data-point], [data-part]'), l = DECIDED.filter(d => !near || near.contains(d.e)); s.append(n); return () => say(n, N('decisions', l.filter(d => !d.e.hidden).length)); });
   const anyMark = () => $$('ins, del').some(e => !e.closest('.bf-key'));
-  place('key', s => () => s.replaceChildren(...(anyMark() ? [key()] : [])));
-  const links = ids => ids.flatMap((id, i) => { const a = el('a', '', P[id].title); a.href = '#' + encodeURIComponent(P[id].el.id || id); return i ? [', ', a] : [a]; });
+  if (!LEGEND.length) place('key', s => () => s.replaceChildren(...(anyMark() ? [key()] : [])));
+  const links = (ids, said = () => []) => ids.flatMap((id, i) => { const a = el('a', '', P[id].title); a.href = '#' + encodeURIComponent(P[id].el.id || id); return [i && ', ', a, ...said(id)].filter(Boolean); });
+  /* behind a name its version, where there is more than one since the yes */
+  const behind = v => v === undefined || LEGEND.filter(x => !isOk(x)).length < 2 ? [] : [' (', ver(v, inV('versionSmall', v)), ')'];
+  const lastIn = id => { if (Y.new.includes(id)) return bornIn(id); const l = stepsOf(P[id]).filter(s => !isOk(s.v)); return l.length ? l[l.length - 1].v : bornIn(id); };
+  const goneIn = test => STEPS.filter(s => test(s.v)).flatMap(s => s.gone.filter(([id]) => !(id in P)).map(([, title]) => [title, s.v]));
+  const names = l => l.flatMap(([title, v], i) => [i && ', ', title, ...behind(v)].filter(Boolean));
+  const newsLine = (k, kids, more) => own('p', '', el('strong', '', T(k, more) + ': '), ...kids);
+  /* what an approved version brought, once the reader switches it on, and what is gone since a version while there is no yes */
+  const oldNews = () => LEGEND.filter(v => isOk(v) && isOn(v)).flatMap(v => { const ids = IDS.filter(id => STEPS.some(s => s.v === v && (id in s.points || s.new.includes(id)))), g = goneIn(x => x === v); return [ids.length && newsLine('newsCame', links(ids), { n: v }), g.length && newsLine('newsWent', [g.map(x => x[0]).join(', ')], { n: v })].filter(Boolean); });
+  const goneNews = () => { const l = goneIn(v => !isOk(v)); return l.length ? [newsLine(D.yes ? 'newsYesGone' : 'newsWentAll', names(l))] : []; };
   /* there was a yes, and nothing to compare this page with */
   const noCompare = ['noArticle', 'noManifest'].includes(D.noCompare) ? T(D.noCompare) : '';
   place('news', s => { s.classList.add('bf-news'); return () => {
-    const yes = IDS.filter(id => !Y.new.includes(id) && (id in Y.points || byHand.has(id))), look = D.yes ? [] : IDS.filter(id => stateOf(id) === 'changed' && !byHand.has(id)), fresh = D.yes ? [] : IDS.filter(id => { const o = opened.M[id]; return o && o.fresh && o.build === D.build && stateOf(id) !== 'read'; });
-    const before = IDS.map(id => opened.M[id]).filter(o => o && o.build === D.build).map(o => o.was_build).find(Boolean), gone = before && !D.yes ? Object.values(opened.rest).filter(o => o && o.build === before && typeof o.title === 'string') : [];
+    const yes = !D.yes && V ? [] : IDS.filter(id => !Y.new.includes(id) && (id in Y.points || byHand.has(id))), look = D.yes ? [] : IDS.filter(id => stateOf(id) === 'changed' && !byHand.has(id)), fresh = D.yes ? [] : IDS.filter(id => { const o = opened.M[id]; return o && o.fresh && o.build === D.build && stateOf(id) !== 'read'; });
+    const before = IDS.map(id => opened.M[id]).filter(o => o && o.build === D.build).map(o => o.was_build).find(Boolean), gone = before && !D.yes && !V ? Object.values(opened.rest).filter(o => o && o.build === before && typeof o.title === 'string') : [];
     const line = (k, kids) => own('p', '', el('strong', '', T(k) + ': '), ...kids);
-    s.replaceChildren(...[look.length && line('newsLook', links(look)), fresh.length && line('newsNew', links(fresh)), gone.length && line('newsGone', [gone.map(o => o.title).join(', ')]), yes.length && line('newsYes', links(yes)), Y.new.length && line('newsYesNew', links(Y.new.filter(id => id in P))), Y.gone.length && line('newsYesGone', [Y.gone.join(', ')]), noCompare && own('p', '', noCompare)].filter(Boolean));
-    if (s.children.length && anyMark() && !slots('key').length) s.append(key());
+    s.replaceChildren(...[look.length && line('newsLook', links(look)), fresh.length && line('newsNew', links(fresh)), gone.length && line('newsGone', [gone.map(o => o.title).join(', ')]), yes.length && line('newsYes', links(yes, id => behind(lastIn(id)))), D.yes && Y.new.length && line('newsYesNew', links(Y.new.filter(id => id in P), id => behind(lastIn(id)))), ...(V ? [...goneNews(), ...oldNews()] : [Y.gone.length && line('newsYesGone', [Y.gone.join(', ')])]), noCompare && own('p', '', noCompare)].filter(Boolean));
+    if (!LEGEND.length && s.children.length && anyMark() && !slots('key').length) s.append(key());
   }; });
   /* A point that is gone is named near the top, and so is that nothing can be compared, also where the article has no place for the news. */
-  if ((Y.gone.length || noCompare) && !slots('news').length) {
-    const h = document.querySelector('h1'), over = h && h.closest('[data-point], [data-part]'), n = noCompare ? own('p', 'bf-news', noCompare) : own('p', 'bf-news', el('strong', '', T('newsYesGone') + ': '), Y.gone.join(', '));
+  if (((V ? STEPS.some(s => s.gone.length) : Y.gone.length) || noCompare) && !slots('news').length) {
+    const h = document.querySelector('h1'), over = h && h.closest('[data-point], [data-part]'), n = V ? own('div', 'bf-news', noCompare && own('p', '', noCompare), own('div')) : noCompare ? own('p', 'bf-news', noCompare) : own('p', 'bf-news', el('strong', '', T('newsYesGone') + ': '), Y.gone.join(', '));
+    if (V) ups.push(() => n.lastChild.replaceChildren(...goneNews(), ...oldNews().filter(x => !x.querySelector('a'))));
     if (over) over.before(n); else if (h) h.after(n); else document.body.prepend(n);
   }
   /* Edits that the judge called a fix change nothing of what was approved: one line with their number, and one fold. */
@@ -646,34 +850,64 @@
     /* no frame of this page may go to an address. It stands before the first example does, whose own page has none */
     const m = el('meta'); m.httpEquiv = 'Content-Security-Policy'; m.content = 'frame-src about:'; document.head.append(m);
     const isTheirs = w => { for (let up = null; w && w !== up; up = w, w = w.parent) if (tries.some(f => f.contentWindow === w)) return true; return false; };
-    /* The one message that is taken from an example is the first of its frame. example.js sends it before any script of the example runs: the end of a channel that no script
-       there can reach, over which it says that the reader really pressed in the example. */
+    /* The one message that is taken from an example is the first of its frame. example.js sends it before any script of the example runs: the ends of two channels. No script
+       there can reach the first, over which it says that the reader really pressed in the example: a press of the mouse, or a tap. A finger that only scrolls says nothing.
+       It also says that the focus left the example, and whether with Tab, and the kit asks over the
+       second for the focus to go back to where they were in there. A script can get hold of that one, so nothing is heard from it. A frame that loads again is not heard either. */
     addEventListener('message', e => {
       if (!isTheirs(e.source)) return;
       e.stopImmediatePropagation(); const f = tries.find(x => x.contentWindow === e.source); if (!f || met.has(f)) return;
-      met.add(f); const port = e.data === 'bf-press' && e.ports[0]; if (port) { tells.add(f); port.onmessage = () => pressed(f); }
+      met.add(f); const [port, ask] = e.data === 'bf-press' ? e.ports : []; if (ask) { tells.set(f, ask); port.onmessage = m => [pressed, tabbed, left, lost][m.data - 1](f); }
     }, true);
-    /* An example can call the focus to itself while the reader types. It is closed (inert) only while the focus is in a field that takes text, because a closed one is
-       hidden from a screen reader too, and it opens when they leave the field, point at it or go on with Tab. The browser still gives a closed one the focus when its
-       script asks, so then the focus goes back to the field.
-       A tap that begins on an inert frame is lost, and no pointer comes near before it as a mouse does. So for a finger the frame is inert only while they type, and for a
-       moment after, and a tap in a pause counts at once. One that took the focus without a press stays inert from then on, and its first tap is lost. */
-    let field = null, finger = matchMedia('(pointer: coarse)').matches, typing = false, rests;
-    const met = new Set(), shut = new Set(), tells = new Set(), caught = new Map();
-    const set = (f, is) => { if (is) shut.add(f); else shut.delete(f); f.inert = is && !(finger && !typing && tells.has(f) && !caught.has(f)); };
+    /* An example can call the focus to itself while the reader types. While the focus is in a field that takes text, or in another example, an example is watched (shut): when it
+       gets the focus without a press of the reader or Tab, the focus goes back to where they were. To point at it or to scroll over it opens nothing.
+       While they are in a field of the page, a watched one is also inert, because a browser gives the focus to an inert one less easily. But a press that begins on an inert
+       frame is lost, and nothing in it answers the pointer. So it is not inert under a mouse, and for a finger only while they type and for a moment after. While they are in
+       another example none is inert, so that Tab leads on into the next, and because the page is not told when an inert one gets the focus. A screen reader can find it, but the
+       focus that it sets there without a press or Tab goes back like one that a script took. One that took the focus without a press stays
+       inert from then on while they are in a field, and the first press on it only leaves the field. */
+    let field = null, finger = matchMedia('(pointer: coarse)').matches, typing = false, near = null, inside = null, watch, rests;
+    const met = new Set(), shut = new Set(), tells = new Map(), caught = new Map(), words = new Map();
+    const set = (f, is) => { if (is) shut.add(f); else shut.delete(f); f.inert = is && !inside && !((finger || near === f) && !typing && tells.has(f) && !caught.has(f)); };
     const close = is => tries.forEach(f => set(f, is));
-    const types = () => { typing = true; clearTimeout(rests); rests = setTimeout(() => { typing = false; shut.forEach(f => set(f, true)); }, 400); close(true); };
-    /* the word of a press can come a little after the focus went and was given back */
-    const pressed = f => { if (performance.now() - caught.get(f) < 500) { caught.delete(f); set(f, false); f.focus({ preventScroll: true }); } else set(f, false); };
+    const again = () => shut.forEach(f => set(f, true)), rest = () => { clearTimeout(rests); typing = false; again(); };
+    const types = () => { words.clear(); typing = true; clearTimeout(rests); rests = setTimeout(rest, 400); close(true); };
+    /* The word of a press and the focus that follows it come in either order, and the focus may have been given back already. The word alone opens nothing,
+       counts for one focus, and ends when the reader comes back to the page. */
+    const soon = (m, f) => performance.now() - m.get(f) < 500;
+    const pressed = f => { if (f === inside) return; words.set(f, performance.now()); if (soon(caught, f)) { caught.delete(f); give(f); } };
+    /* Where one example took the focus from another, the browser forgets the place in there, and tells this page nothing of the next one when this page gives the focus back.
+       So the example does it itself. The browser refuses that to one in which they did not press or type yet, and then this page does it. */
+    let asked = 0;
+    const give = e => { if (!tells.has(e) || asked) { e.blur(); e.focus({ preventScroll: true }); } if (tells.has(e)) { asked += 1; tells.get(e).postMessage(1); } };
+    /* The focus left an example. When this page still takes it to be there after a moment, and the reader is in no other window, the example says whether it has it. */
+    const still = f => f === inside && f === document.activeElement && document.hasFocus() && !tries.some(x => soon(words, x));
+    const left = f => setTimeout(() => { if (still(f)) tells.get(f).postMessage(2); }, 8), lost = f => { if (still(f)) { asked = 1; give(f); } };
+    /* out of this one with Tab, and so perhaps into another */
+    const tabbed = f => { if (f === inside) tries.forEach(pressed); };
+    /* Only the one they went into is open. The page hears of no event when the focus goes from one frame to another, so it looks, as long as they are in one. */
+    const enter = f => { inside = f; words.clear(); tries.forEach(x => set(x, x !== f)); clearInterval(watch); watch = setInterval(look, 20); };
+    const look = () => {
+      const f = document.activeElement;
+      if (!tries.includes(f)) { clearInterval(watch); if (inside) { inside = field = null; close(false); } return; }
+      if (f === inside) { asked = 0; return; }
+      if (!shut.has(f) || !(inside || field) || soon(words, f)) return enter(f);
+      if (!caught.has(f)) caught.set(f, performance.now());
+      set(f, true); give(inside || field);
+    };
     addEventListener('pointerdown', e => { finger = e.pointerType !== 'mouse'; }, true);
-    letIn = (f, s) => ['pointermove', 'pointerdown'].forEach(k => s.addEventListener(k, () => set(f, false)));
+    letIn = (f, s) => {
+      s.addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; near = f; rest(); });
+      s.addEventListener('pointerleave', () => { if (near === f) near = null; again(); });
+      /* a press that an inert example did not get */
+      s.addEventListener('click', () => { const at = document.activeElement; if (at && (at === field || at === inside)) at.blur(); });
+    };
     const takesText = e => e.isContentEditable || e.matches('textarea, input:not([type=radio], [type=checkbox], [type=button], [type=submit], [type=reset], [type=image], [type=range], [type=color], [type=file])');
-    const taken = () => shut.has(document.activeElement);
-    document.addEventListener('focusin', e => { if (tries.includes(e.target)) return; field = takesText(e.target) ? e.target : null; close(!!field); });
-    document.addEventListener('focusout', () => setTimeout(() => { if (!takesText(document.activeElement || document.body) && !taken()) close(false); }));
-    document.addEventListener('keydown', e => { if (!takesText(e.target)) return; if (e.key === 'Tab') close(false); else types(); }, true);
+    document.addEventListener('focusin', e => { if (tries.includes(e.target)) return; words.clear(); inside = null; field = takesText(e.target) ? e.target : null; close(!!field); });
+    document.addEventListener('focusout', () => setTimeout(() => { const at = document.activeElement || document.body; if (!takesText(at) && !tries.includes(at)) close(false); }));
+    document.addEventListener('keydown', e => { if (!takesText(e.target)) return; if (e.key !== 'Tab') return types(); close(false); setTimeout(() => { if (field && field === document.activeElement) close(true); }); }, true);
     document.addEventListener('beforeinput', e => { if (takesText(e.target)) types(); }, true);
-    addEventListener('blur', () => setTimeout(() => { const f = document.activeElement; if (!taken() || !field) return; if (!caught.has(f)) caught.set(f, performance.now()); set(f, true); field.focus({ preventScroll: true }); }));
+    addEventListener('blur', () => setTimeout(look));
   }
   examples.forEach(s => {
     const f = own('iframe', 'bf-example'); f.setAttribute('sandbox', 'allow-scripts'); f.title = s.title; f.srcdoc = D.examples[s.dataset.file]; tries.push(f);
@@ -769,7 +1003,7 @@
   function folds() {
     $$('details').forEach(d => {
       if (d.closest('[data-bf]')) return;
-      const s = d.querySelector(':scope > summary'), has = !!d.querySelector('ins, del, .bf-told, .bf-before') || $$('[data-point]', d).some(e => Y.new.includes(e.dataset.point)), tag = s && s.querySelector(':scope > .bf-holds');
+      const s = d.querySelector(':scope > summary'), has = !!d.querySelector(':is(ins, del, .bf-told, .bf-before):not([data-off], [data-off] *)') || $$('[data-point]', d).some(e => V ? [bornIn(e.dataset.point)].some(v => v !== undefined && isOn(v)) : Y.new.includes(e.dataset.point)), tag = s && s.querySelector(':scope > .bf-holds');
       if (s && has && !tag) s.append(own('span', 'bf-holds', T('holdsChange'))); else if (tag && !has) tag.remove();
     });
   }
@@ -780,7 +1014,7 @@
       const p = P[id], st = stateOf(id), l = byLook(id) && st === 'changed' ? last(id) : null, k = l ? l.h : '';
       if (p.el.dataset.state !== st) p.el.dataset.state = st;
       /* a pressed button Read says it already */
-      p.states.forEach(s => say(s, saysState(id)));
+      const said = [saysState(id)].flat(), text = said.map(x => x.textContent ?? x).join(''); p.states.forEach(s => { if (s.textContent !== text) s.replaceChildren(...said.map(x => x.cloneNode ? x.cloneNode(true) : x)); });
       p.reads.forEach(b => b.setAttribute('aria-pressed', String(marked(id)))); p.notes.forEach(f => f());
       if (byLook(id) && (drawn[id] || '') !== k) {
         if (drawn[id]) { p.below.splice(0).forEach(n => n.remove()); if (!byHand.has(id)) plain(p.el); }
@@ -788,15 +1022,33 @@
       }
     });
     Q.forEach(q => { const st = standing(q); q.tag.className = 'bf-tag ' + (st === 'open' ? 'waits' : st); say(q.tag, T(st === 'sent' && (settledBy(q.el) || []).some(i => stand(i).taken) ? 'taken' : st === 'open' ? 'waits' : st === 'picked' ? 'picked' : 'answered')); if (!q.tag.isConnected) (q.el.querySelector('.bf-asked') || q.el).append(q.tag); });
-    openers.forEach(f => f()); ways.forEach(count); folds(); filter(); status();
+    if (V) ROOT.dataset.changes = !LEGEND.length || LEGEND.some(isOn) ? 'on' : 'off';
+    openers.forEach(f => f()); ways.forEach(count); filter(); hush(document); folds(); status();
     document.dispatchEvent(new CustomEvent('bf-kit'));
   }
   /* the ground of the page behind a bar that stays in sight, so that no text shines through it */
   function ground() {
+    /* light text stands on a dark ground, whatever the page calls its theme: the colours of the versions are others there */
+    if (V && IDS.length) { const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); if (c) { c.fillStyle = getComputedStyle(P[IDS[0]].el).color; c.fillRect(0, 0, 1, 1); const [r, g, b] = c.getImageData(0, 0, 1, 1).data; ROOT.dataset.ground = r * .3 + g * .59 + b * .11 > 127 ? 'dark' : 'light'; } }
     [...slots('bar'), ...(strip ? [strip] : [])].forEach(b => { let e = b.parentElement, c = ''; for (; e; e = e.parentElement) { const x = getComputedStyle(e).backgroundColor; if (x && !/^(transparent|rgba\(.*, 0\))$/.test(x)) { c = x; break; } } if (c) b.style.setProperty('--kit-behind', c); else b.style.removeProperty('--kit-behind'); });
   }
 
-  ROOT.dataset.changes = 'on'; ready = true;
+  /* ---- which version a word came or went with, said on a press and when the mouse is over it. A screen reader gets it with the word. */
+  if (LEGEND.length) {
+    let tip = null, host = null, by = '';
+    const hostOf = t => { const e = t && t.closest && !t.closest('[data-bf-ids]') && t.closest('ins[data-v], del[data-v]'); return e && !e.hasAttribute('data-off') ? e : null; }, hide = () => { if (host) { host = null; tip.hidden = true; } };
+    const tell = (e, how) => {
+      by = how; if (e === host) return; if (!tip) { tip = own('div', 'bf-tell'); tip.setAttribute('role', 'tooltip'); }
+      const v = +e.dataset.v; host = e; tip.textContent = inV(e.localName === 'ins' ? 'tipNew' : 'tipGone', v, { day: day(v) }); document.body.append(tip); tip.hidden = false; tip.style.left = tip.style.top = '0px';
+      const zero = tip.getBoundingClientRect(), at = e.getClientRects()[0] || e.getBoundingClientRect(), left = Math.max(8, Math.min(at.left, ROOT.clientWidth - zero.width - 8)), above = at.top - zero.height - 6;
+      tip.style.left = left - zero.left + 'px'; tip.style.top = (above > 60 ? above : at.bottom + 6) - zero.top + 'px';
+    };
+    document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const h = hostOf(e.target); if (h) tell(h, 'over'); else if (by === 'over') hide(); });
+    document.addEventListener('click', e => { const h = hostOf(e.target); if (!h || (h === host && by === 'press')) hide(); else tell(h, 'press'); });
+    addEventListener('keydown', e => { if (e.key === 'Escape') hide(); }, true); addEventListener('resize', hide);
+  }
+
+  ROOT.dataset.changes = 'on'; if (V) ROOT.dataset.versions = ''; ready = true;
   marks.unsent(); opened.unsent(); view.unsent(); paint(); ground(); here();
   new MutationObserver(() => paint()).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-answer'] });
   new MutationObserver(ground).observe(ROOT, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });

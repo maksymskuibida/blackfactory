@@ -52,6 +52,25 @@ The exact steps for trying Black Factory on a project of your own for the first 
    The installer lists what it created. It adds the hooks and the permission rules to `.claude/settings.json`, sets the status line (`bf progress`) when the project has none, leaves a file that you changed by hand and shows the difference, keeps a `.bak` copy of the settings and of a file that you let it replace, and warns when git would take such copies into a commit, touches nothing outside the folder it is given and can be run again safely.
 4. Restart Claude Code if it was already open in that folder, so it reads the new settings.
 
+## Install the panel
+
+The panel is a pane beside the chat that shows where the run stands and what waits for you. It is a plugin of Claude Code and the factory works without it. Nobody has yet seen it in a real app: it has passed automatic tests only, so it may look wrong or not open at all. The installer prints the install line at the end, with `<owner>/<repo>` filled in: the repository on GitHub that Black Factory comes from.
+
+- **For your account, which is the way to reach cloud sessions.** Sign in at claude.ai, open **Customize**, then **Plugins**, choose **Add**, then **Add marketplace**, and enter `<owner>/<repo>`. Add `factory-panel` there and turn on **Sync automatically**, so that new versions arrive by themselves.
+- **For one computer only.** Run this in a terminal:
+  ```bash
+  claude plugin install factory-panel --marketplace <owner>/<repo>
+  ```
+  To get a new version later, run these two:
+  ```bash
+  claude plugin marketplace update blackfactory
+  claude plugin update factory-panel@blackfactory
+  ```
+
+Then start a new session in your project and type `/factory-panel`. It opens the pane, or says why it cannot. In the desktop app the pane also opens by itself. In the terminal, VS Code and on a phone the panel shows one line above the prompt where Claude Code draws it, and a press on that line opens the pane too.
+
+Earlier versions copied the panel into `.claude/skills/factory-panel` of each project. Run the installer again and it takes that copy out. When somebody changed a file in it, the folder stays and the installer says so. That old copy wins over the plugin until you delete the folder.
+
 ## Run it
 
 1. Start Claude Code in your project folder, or in the workspace folder for a workspace: the folder that holds `factory/` and `.claude/settings.json`, not the folder above it and not a code repository. Type `/factory`. If you open it elsewhere the hooks never load and none of your messages are recorded.

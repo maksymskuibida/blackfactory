@@ -11,7 +11,7 @@
 "install.roles.count" = "  {count} agent files installed"
 "install.skill.heading" = "The skills and the page template"
 "install.settings.heading" = "Settings"
-"install.panel.heading" = "Commands and panel"
+"install.commands.heading" = "Commands, hook scripts and guides"
 
 "install.row.created" = "created    {path}"
 "install.row.updated" = "updated    {path}  (old copy: {copy})"
@@ -28,7 +28,7 @@
 "install.difference" = "    What stands in {path} (-) and what this version ships (+):"
 "install.difference.gone" = "    {path} was installed before and somebody deleted it. This version ships it."
 "install.difference.shipped" = "shipped"
-"install.row.left.panel" = "the panel no longer has it"
+"install.row.left.panel" = "left       {path}/  ({file} is not as the factory wrote it, so the whole folder stays. This old panel wins over the installed plugin until you delete the folder.)"
 "install.row.not_installed" = "  not installed  {path}  ({why})"
 "install.row.not_installed.copy" = "the copy failed"
 "install.row.not_installed.skill" = "no skill file found in the harness folder"
@@ -55,6 +55,7 @@
 "install.bf_found" = "bf found at {path}."
 "install.records_untouched" = "Nothing of the factory's records was changed."
 "install.warning.no_ux" = "  warning    no ux folder found in harness/claude/ux/; the UI/UX contracts are not installed"
+"install.panel" = "Panel: add {repo} once at claude.ai/customize/plugins, or run on this computer: claude plugin install factory-panel --marketplace {repo}"
 "install.next" = "Next: commit the new files in the workspace, start Claude Code in the workspace folder (not in a code repository) and type /factory, then say what you want built. A run of the earlier flow that this folder holds stays as it is, as history."
 "install.next.project" = "Next: cd into the project, run 'bf init --name <project>', commit the new files, start Claude Code there, type /factory, then say what you want built."
 
@@ -62,7 +63,6 @@
 "install.next.session" = "For a session that ran this setup: commit the new files before the message that ends your turn, and end that message with what the person does next, in one line. Where no restart is asked, as in a cloud session that set itself up, say there that their next message starts the design. A platform's own Stop hook is not the person: answer it in one short clause without git words."
 "install.next.project.set_up" = "Next: commit the new files, start Claude Code in the project, type /factory, then say what you want built."
 "install.warning.no_template" = "  warning    no page tool found in harness/claude/page/; pages cannot be built until it is installed"
-"install.warning.no_panel" = "  warning    no panel found in harness/claude/panel/; the panel is not installed"
 "install.warning.not_installed" = "warning: {count} file(s) could not be installed; each is named above as 'not installed'."
 "install.warning.ignored" = "warning: git ignores {count} of the installed files, so a commit and `bf sync` leave them out, and a session on another machine does not get them. Remove the ignore rule for .claude/ and commit them, or else they arrive only through the setup step of the cloud environment: `bf cloud setup` prints a script that installs the program, so add a run of this installer to that step. The installer runs from a clone of Black Factory's source, with --engine and the path of the installed program, so that it builds nothing."
 "install.warning.copies" = "warning: git does not ignore the old copies in .claude/ ({count} with a name in .bak), so `git add .claude` takes them into your commit. Delete them when you no longer need them, or add this line to .gitignore: .claude/**/*.bak*"

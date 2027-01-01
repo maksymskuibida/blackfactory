@@ -1,9 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
-import { NOT_A_FACTORY_ANSWER, answer, full, noIntent } from '../fixtures/factory'
+import { NOT_A_FACTORY_ANSWER, UNKNOWN_COMMAND_ANSWER, answer, full, noIntent } from '../fixtures/factory'
 import { createReader, ReadRefused } from '../src/reader'
 import { READS, isRead } from '../src/reads'
 import { createRefresh, EMPTY_DATA } from '../src/refresh'
+import { VERSION, isOlder } from '../src/version'
 import type { FactoryPanelData } from '../types'
 
 test('the reader refuses any argument list that is not in reads.ts', async () => {
@@ -49,6 +50,7 @@ test('the reader refuses any argument list that is not in reads.ts', async () =>
     'bf waiting --json',
     'bf ledger --json',
     'bf cleanup list --no-size --json',
+    'bf --version --json',
     'bf cleanup list --json',
   ])
 })
@@ -94,10 +96,14 @@ function harness(scenario = full()) {
   const calls: string[] = []
   let fail = false
   let failLedger = false
+  let unknown: string[] = []
+  let version = VERSION
   const refresh = createRefresh({
     run: async argv => {
       calls.push(argv.slice(1).join(' '))
       if (fail || (failLedger && argv[1] === 'ledger')) return { exitCode: 1, stdout: '', stderr: 'the engine broke' }
+      if (unknown.includes(argv[1]!)) return UNKNOWN_COMMAND_ANSWER
+      if (argv[1] === '--version') return { exitCode: 0, stdout: JSON.stringify({ version }), stderr: '' }
       return answer(scenario, argv)
     },
     now: async () => clock,
@@ -121,6 +127,10 @@ function harness(scenario = full()) {
     },
     failing(v: boolean) {
       fail = v
+    },
+    older(commands: string[], v: string) {
+      unknown = commands
+      version = v
     },
     failingLedger(v: boolean) {
       failLedger = v
@@ -146,6 +156,61 @@ test('a poll whose read of the ledger fails shows the error and keeps the last g
   expect(await h.refresh.poll()).toBe('read')
   expect(h.data.failed).toBe(false)
   expect(h.data.error).toBe('')
+})
+
+test('one part that fails at the first read leaves the others, and is not taken for empty', async () => {
+  const h = harness()
+  h.failingLedger(true)
+  expect(await h.refresh.full()).toBe('failed')
+  expect(h.data.error).toBe('the engine broke')
+  expect(h.data.model?.intent).toBe('first')
+  expect(h.data.model?.cleanup.nobodys).toEqual(['/work/forgotten'])
+  expect(h.data.unread).toEqual(['ledger'])
+  h.failingLedger(false)
+  await h.refresh.full()
+  expect(h.data.unread).toEqual([])
+})
+
+test('each command an older engine lacks empties its own part alone', async () => {
+  for (const command of ['progress', 'waiting', 'ledger', 'cleanup']) {
+    const h = harness()
+    h.older([command], '0.0.9')
+    expect(await h.refresh.full()).toBe('read')
+    expect(h.data.failed).toBe(false)
+    expect(h.data.olderEngine).toBe('0.0.9')
+    // The status holds the progress line and what waits too.
+    expect(h.data.model?.progress).not.toBe('')
+    expect(h.data.model?.waiting.length).toBe(2)
+    expect(h.data.unread).toEqual(command === 'ledger' || command === 'cleanup' ? [command] : [])
+    expect(h.data.model?.ledger === null).toBe(command === 'ledger')
+    expect(h.data.model?.cleanup.entries.length === 0).toBe(command === 'cleanup')
+    // A quiet poll keeps the line, and runs the status alone.
+    h.calls.length = 0
+    expect(await h.refresh.poll()).toBe('unchanged')
+    expect(h.calls).toEqual(['status --json'])
+    expect(h.data.olderEngine).toBe('0.0.9')
+    // The sizes of a list that this engine lacks are not asked for.
+    if (command === 'cleanup') {
+      await h.refresh.sizes()
+      expect(h.data.failed).toBe(false)
+    }
+  }
+})
+
+test('a command that an engine of the same version lacks is an error, not an older engine', async () => {
+  const h = harness()
+  h.older(['ledger'], VERSION)
+  expect(await h.refresh.full()).toBe('failed')
+  expect(h.data.olderEngine).toBe('')
+  expect(h.data.error).toBe('there is no such command')
+})
+
+test('versions are compared number by number', () => {
+  expect(isOlder('0.1.9', '0.1.10')).toBe(true)
+  expect(isOlder('0.1.10', '0.1.9')).toBe(false)
+  expect(isOlder('0.9.9', '1.0.0')).toBe(true)
+  expect(isOlder('0.1.8', '0.1.8')).toBe(false)
+  expect(isOlder('', '0.1.8')).toBe(false)
 })
 
 test('a full read runs the five reads and builds the model', async () => {

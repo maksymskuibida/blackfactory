@@ -28,6 +28,7 @@ approve: decision
 - The **promise set** of an intent is every promise in every record. Its hash is a SHA-256 over the sorted pairs of id and fingerprint.
 - Some lines would drop words of a promise without a sign, so they count as a line that cannot be parsed: an item that is indented, an item with no id, kind or sentence, a sentence that goes on at the left edge, and a part that an unindented line has cut off from its item. Below `quote:`, `more:`, `code:` and `steps:` a line may look like an item.
 - A record that cannot be parsed, or an id used twice, is an input error: the command that needed the records stops and names the file and the line. Nothing else is affected.
+- The ledger and the state files are notes and are read softly: a line with no known form stands as it was written, and `- One sentence.` is an item.
 - Claude never tells the engine that it edited a record. The engine reads the records again when a gate opens, when a verification starts or is recorded, and for the checklist, and sees what changed.
 
 ## Where the files are
@@ -39,9 +40,10 @@ approve: decision
 | `<I>/records/` | The intent's records: data files at any depth, with free names | Claude |
 | `<I>/ledger.md` | The ledger, in the same format and a shape Claude picks | Claude |
 | `<I>/jobs/NAME`, `<I>/handbacks/NAME` | A job for another session, and what came back | Claude, and `bf job handback` its own lines |
+| `<I>/states/NAME` | What the session of the job NAME does now, in the form of the ledger | The session of the job |
 | `<I>/evidence/` | The copies of the files that `bf duty prove` attached | The engine |
 | `<I>/from/` | Decisions, cleanup entries and security passes without a seal, from machines without the key | The engine |
-| `<I>/data/` | Page data of each gate (`gate-NAME.md`), the final page data, `ledger.json`, and for a gate with a checked article the manifest of the one that is linked, with those of the round that a message can still be about (`linked-gate-NAME.json`), and that of the one the last yes was about (`approved-gate-NAME.json`) | The engine |
+| `<I>/data/` | Page data of each gate (`gate-NAME.md`), the final page data, `ledger.json`, and for a gate with a checked article the manifest of the one that is linked, with those of the round that a message can still be about (`linked-gate-NAME.json`), that of the one the last yes was about (`approved-gate-NAME.json`), and that of each round that is over (`shown-gate-NAME-HASH.json`) | The engine |
 | `<I>/log/events.jsonl` | The intent's log | The engine |
 | `factory/policy.md` | The project's policy: the advisor's text | `bf init` its title, Claude the rest |
 | `factory/slowness.md` | The list of what costs time in the build, when there is one | Claude |

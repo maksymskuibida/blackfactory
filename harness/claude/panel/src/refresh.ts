@@ -1,8 +1,9 @@
-import type { FactoryPanelData, FactoryPanelModel } from '../types'
-import { bareModel, buildModel, parseCleanup, parseStatus } from './model'
+import type { FactoryPanelData, FactoryPanelModel, FactoryPanelPart } from '../types'
+import { bareModel, buildModel, parseCleanup, parseStatus, parseVersion } from './model'
 import { createReader } from './reader'
-import type { ReadFailure, RunPort } from './reader'
+import type { ReadFailure, ReadResult, RunPort } from './reader'
 import { READS } from './reads'
+import { VERSION, isOlder } from './version'
 
 // What the refresh needs from the outside. It runs the engine's reads through `run`, tells time
 // through `now` and keeps what it learned through `data`. Nothing else.
@@ -23,6 +24,8 @@ export const EMPTY_DATA: FactoryPanelData = {
   engine: '',
   error: '',
   failed: false,
+  unread: [],
+  olderEngine: '',
   readAt: 0,
   sizes: {},
 }
@@ -48,7 +51,7 @@ export function createRefresh(ports: RefreshPorts) {
   async function fail(f: ReadFailure): Promise<RefreshOutcome> {
     await ports.data.update(d => {
       if (f.reason === 'not-factory') {
-        return { ...d, phase: 'ready', folder: 'not-factory', model: null, error: '', failed: false }
+        return { ...d, phase: 'ready', folder: 'not-factory', model: null, error: '', failed: false, unread: [], olderEngine: '' }
       }
       if (f.reason === 'no-engine' && d.model === null) {
         return { ...d, phase: 'ready', folder: 'no-engine', engine: ports.bf(), model: null, error: f.message, failed: true }
@@ -59,7 +62,7 @@ export function createRefresh(ports: RefreshPorts) {
     return 'failed'
   }
 
-  async function keep(model: FactoryPanelModel): Promise<void> {
+  async function keep(model: FactoryPanelModel, unread: FactoryPanelPart[], olderEngine: string): Promise<void> {
     const at = await ports.now()
     await ports.data.update(d => ({
       ...d,
@@ -68,6 +71,8 @@ export function createRefresh(ports: RefreshPorts) {
       model,
       error: '',
       failed: false,
+      unread,
+      olderEngine,
       readAt: at,
       sizes: sizesFor(d, model),
     }))
@@ -76,7 +81,7 @@ export function createRefresh(ports: RefreshPorts) {
   async function readRest(status: unknown): Promise<RefreshOutcome> {
     // With no intent chosen the engine refuses the reads of one intent: the status is all there is.
     if (parseStatus(status).intent === '') {
-      await keep(bareModel(status))
+      await keep(bareModel(status), [], '')
       return 'read'
     }
     const reader = createReader(ports.run, ports.bf())
@@ -86,12 +91,44 @@ export function createRefresh(ports: RefreshPorts) {
       reader.read(READS.ledger),
       reader.read(READS.cleanup),
     ])
-    if (!progress.ok) return fail(progress)
-    if (!waiting.ok) return fail(waiting)
-    if (!ledger.ok) return fail(ledger)
-    if (!cleanup.ok) return fail(cleanup)
-    await keep(buildModel({ status, progress: progress.json, waiting: waiting.json, ledger: ledger.json, cleanup: cleanup.json }))
-    return 'read'
+    const reads = [progress, waiting, ledger, cleanup]
+    const failures = reads.filter((r): r is ReadFailure => !r.ok)
+    const unknown = failures.find(f => f.reason === 'unknown')
+    const olderEngine = unknown ? await olderVersion() : ''
+    // Each part stands by itself. What an older engine does not know is no failure: the panel says once that it is older.
+    const broken = failures.find(f => f.reason !== 'unknown' || olderEngine === '')
+    const json = (r: ReadResult) => (r.ok ? r.json : null)
+    const model = buildModel({ status, progress: json(progress), waiting: json(waiting), ledger: json(ledger), cleanup: json(cleanup) })
+    const unread: FactoryPanelPart[] = []
+    // A part whose read failed keeps what was read before of the same intent.
+    const before = await ports.data.get()
+    const last = before.model !== null && before.model.space === model.space && before.model.intent === model.intent ? before : null
+    const keeps = (part: FactoryPanelPart, r: ReadResult): FactoryPanelModel | null => {
+      if (r.ok) return null
+      if (r.reason !== 'unknown' && last !== null && !last.unread.includes(part)) return last.model
+      unread.push(part)
+      return null
+    }
+    const oldLedger = keeps('ledger', ledger)
+    if (oldLedger !== null) {
+      model.ledger = oldLedger.ledger
+      model.names = oldLedger.names
+    }
+    const oldCleanup = keeps('cleanup', cleanup)
+    if (oldCleanup !== null) model.cleanup = oldCleanup.cleanup
+    if (broken === undefined) {
+      await keep(model, unread, olderEngine)
+      return 'read'
+    }
+    await ports.data.update(d => ({ ...d, folder: 'factory', model, unread, olderEngine, sizes: sizesFor(d, model) }))
+    return fail(broken)
+  }
+
+  // The version of the engine when it is older than the panel, else nothing.
+  async function olderVersion(): Promise<string> {
+    const r = await createReader(ports.run, ports.bf()).read(READS.version)
+    const found = r.ok ? parseVersion(r.json) : ''
+    return isOlder(found, VERSION) ? found : ''
   }
 
   async function run(mode: 'full' | 'poll'): Promise<RefreshOutcome> {
@@ -102,12 +139,11 @@ export function createRefresh(ports: RefreshPorts) {
       const status = await reader.read(READS.status)
       if (!status.ok) return await fail(status)
       if (mode === 'poll') {
-        const before = (await ports.data.get()).model
-        const failed = (await ports.data.get()).failed
+        const { model: before, failed, unread, olderEngine } = await ports.data.get()
         const now = parseStatus(status.json)
         if (before !== null && !failed && mark(before) === mark(now)) {
           // The status is fresh: its lines follow the disk even when no event was written.
-          await keep({ ...before, ...now })
+          await keep({ ...before, ...now }, unread, olderEngine)
           return 'unchanged'
         }
       }
@@ -119,8 +155,10 @@ export function createRefresh(ports: RefreshPorts) {
 
   // The cleanup list with the sizes on disk, for the person who opened the Cleanup tab.
   async function sizes(): Promise<void> {
-    const model = (await ports.data.get()).model
+    const { model, unread, olderEngine } = await ports.data.get()
     if (model === null || model.intent === '') return
+    // An older engine has no cleanup list to measure.
+    if (olderEngine !== '' && unread.includes('cleanup')) return
     const r = await createReader(ports.run, ports.bf()).read(READS.cleanupSizes)
     if (!r.ok) {
       await fail(r)
@@ -132,7 +170,7 @@ export function createRefresh(ports: RefreshPorts) {
     await ports.data.update(d => {
       // An answer for an intent the session has left is dropped.
       if (d.model === null || d.model.space !== model.space || d.model.intent !== model.intent) return d
-      return { ...d, model: { ...d.model, cleanup }, sizes: measured }
+      return { ...d, model: { ...d.model, cleanup }, sizes: measured, unread: d.unread.filter(part => part !== 'cleanup') }
     })
   }
 

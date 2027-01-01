@@ -254,6 +254,7 @@
 "sync.kind.ledger" = "ledger"
 "sync.kind.jobs" = "jobs"
 "sync.kind.handbacks" = "hand-backs"
+"sync.kind.states" = "states"
 "sync.kind.own" = "own files"
 "sync.kind.log" = "log lines"
 "sync.kind.rules" = "rule files"

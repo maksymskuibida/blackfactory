@@ -5,8 +5,8 @@
 //! round. An article of another round, and one that was recorded after the human spoke, is not what they had before them.
 //!
 //! `bf page set --built` keeps the manifest of the article that it links, and those of the round that a message still waits on. The
-//! yes keeps the one it is about. Both files are written over by the next, so there is no history of pages. The log holds the hash,
-//! and a text that is another one than the log names is not used. The next opening of the gate names the file in its data, or why
+//! yes keeps the one it is about. Both files are written over by the next, and `kept_rounds` keeps the text of each round before that.
+//! The log holds the hash, and a text that is another one than the log names is not used. The next opening of the gate names the file in its data, or why
 //! there is none, and the page tool marks what differs from it.
 
 use super::events::{
@@ -159,6 +159,13 @@ pub fn keep_linked(
 pub fn linked_text(p: &Project, gate: &str, hash: &str) -> Option<String> {
     let mut texts = texts_of(p, gate).into_iter();
     texts.find(|x| util::sha256_hex(x.as_bytes()) == hash)
+}
+
+/// The manifest with this hash, from the file of the linked article or from that of the approved one.
+pub fn text_with(p: &Project, gate: &str, hash: &str) -> Option<String> {
+    let approved = || fs::read_to_string(data_dir(p).join(approved_name(gate))).ok();
+    let is_it = |x: &String| util::sha256_hex(x.as_bytes()) == hash;
+    linked_text(p, gate, hash).or_else(|| approved().filter(is_it))
 }
 
 /// Keep the manifest of the article that the yes is about. False when it could not be written.

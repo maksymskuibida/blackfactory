@@ -114,9 +114,15 @@ export function parseCleanup(json: unknown): FactoryPanelCleanup {
   return { entries: entries.filter(e => e.key !== ''), nobodys: strs(c.nobodys) }
 }
 
+// The version in `bf --version --json`.
+export function parseVersion(json: unknown): string {
+  return str(obj(json).version)
+}
+
 export type RawReads = { status: unknown; progress: unknown; waiting: unknown; ledger: unknown; cleanup: unknown }
 
-// The five reads joined. The progress line and what waits come from their own reads.
+// The five reads joined; a read that gave nothing is null. The progress line and what waits come from their own reads,
+// and from the status when those gave nothing.
 export function buildModel(raw: RawReads): FactoryPanelModel {
   const standing = parseStatus(raw.status)
   return {

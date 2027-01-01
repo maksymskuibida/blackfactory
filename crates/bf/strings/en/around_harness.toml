@@ -17,7 +17,7 @@
 # What a session does about it, in the check and at the start of a session. `skills/factory/SKILL.md`, `skills/factory/commands.md` and
 # `rules/factory.md` of the harness say the same.
 "harness.update" = "Its files are the product's own and not the human's rules, so bring it up to date yourself, now or at the latest before the next gate: in a copy of the engine's source at the commit that `bf --version` names, run `harness/claude/install.sh --update --engine \"$(command -v bf)\" {dir}`. Then say so to the human in one line. Ask them only about a file that the update leaves because somebody changed or deleted it by hand, once, with the difference and whether to move their lines into a file of their own, or when it stops because a verification or a final gate is open."
-"harness.reload" = "A running session picks up changed hooks, permission rules, the status line, skills and agent files without a restart. A renamed skill needs one, and the desktop panel needs `/reload-plugins`."
+"harness.reload" = "A running session picks up changed hooks, permission rules, the status line, skills and agent files without a restart. A renamed skill needs one."
 "harness.deny_missing" = "Deny rule missing: {rule}"
 "harness.status_line_kept" = "The project keeps a status line of its own."
 "harness.settings_file" = "The settings were read from {path}, and the `settings.local.json` beside it."

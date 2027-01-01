@@ -22,6 +22,15 @@ const OF_THE_MOVE: [(&str, &str); 2] = [
     (".claude/skills/factory/rewritten-lines.md", include_str!("fixtures/skills_rewritten_lines_0.1.5.md")),
 ];
 
+/// Two files of the panel as releases before 0.1.9 copied them into a project.
+const OLD_PANEL: [(&str, &str); 2] = [
+    ("skills/factory-panel/.claude-plugin/plugin.json", include_str!("fixtures/panel_plugin_0.1.7.json")),
+    ("skills/factory-panel/hooks/hooks.json", r#"{
+  "modules": ["register.tsx"]
+}
+"#),
+];
+
 fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -727,4 +736,98 @@ fn a_deleted_file_stays_gone_until_the_human_answers() {
     update(&fx, &["--replace", "agents/reviewer.md", "--replace", "settings.json"]);
     assert!(files.iter().all(|f| f.is_file()));
     assert_eq!(check(&fx)["current"], true);
+}
+
+fn old_panel(fx: &Fx) -> PathBuf {
+    let claude = fx.root.join(".claude");
+    for (rel, text) in OLD_PANEL {
+        put_file(&claude, rel, text);
+    }
+    claude.join("skills/factory-panel")
+}
+
+/// The panel is a plugin now. Its old copy is taken out with no question and no copy, and neither the installer nor the
+/// check then speaks of files that somebody deleted.
+#[test]
+fn an_update_takes_the_old_panel_out_when_nobody_changed_it() {
+    let fx = installed();
+    let folder = old_panel(&fx);
+    let paths = OLD_PANEL.map(|(rel, _)| rel);
+    // The list as the installer of an earlier version left it.
+    let list = fx.root.join(".claude/.bf-harness");
+    let mut v: Value = serde_json::from_str(&fs::read_to_string(&list).unwrap()).unwrap();
+    let files = v["files"].as_array_mut().unwrap();
+    files.extend(OLD_PANEL.map(|(rel, text)| json!({"path": rel, "sha256": bf::util::sha256_hex(text.as_bytes())})));
+    fs::write(&list, v.to_string()).unwrap();
+    let before = check(&fx);
+    assert_eq!(before["retired_present"], json!(paths), "{before}");
+    assert_eq!(before["changed_by_hand"], json!([]), "{before}");
+    let said = update(&fx, &[]);
+    assert!(!folder.exists(), "{said}");
+    assert!(!said.contains("by hand") && !said.contains("ask once"), "{said}");
+    for run in 0..2 {
+        let after = check(&fx);
+        assert_eq!(after["current"], true, "{run}: {after}");
+        for list in ["missing", "changed_by_hand", "retired_present"] {
+            assert_eq!(after[list], json!([]), "{run}: {after}");
+        }
+        update(&fx, &[]);
+    }
+    // The removal stands on the list, so that it travels.
+    let v: Value = serde_json::from_str(&fs::read_to_string(&list).unwrap()).unwrap();
+    let removed = v["files"].as_array().unwrap().iter().filter(|e| e["removed"] == true);
+    assert_eq!(removed.map(|e| e["path"].as_str().unwrap()).collect::<Vec<_>>(), paths);
+}
+
+/// A panel that somebody changed or added to stays whole, with one line, and nobody is told again that the harness is behind.
+#[test]
+fn an_old_panel_with_a_change_stays_whole_until_the_human_says_replace() {
+    let fx = installed();
+    let folder = old_panel(&fx);
+    let (changed, mine) = (OLD_PANEL[1].0, "{\"modules\": []}\n");
+    let stays = |said: &str, name: &str| {
+        let line: Vec<&str> = said.lines().filter(|l| l.contains("skills/factory-panel")).collect();
+        assert_eq!(line.len(), 1, "{said}");
+        assert!(line[0].contains(name) && line[0].contains("the whole folder stays"), "{said}");
+        assert!(!said.contains("ask once"), "{said}");
+        assert!(folder.join(".claude-plugin/plugin.json").is_file(), "{said}");
+        let v = check(&fx);
+        assert_eq!((&v["current"], &v["changed_by_hand"]), (&json!(true), &json!([])), "{v}");
+    };
+    put_file(&folder, "notes.txt", "mine\n");
+    stays(&update(&fx, &[]), "notes.txt");
+    fs::remove_file(folder.join("notes.txt")).unwrap();
+    put_file(&fx.root.join(".claude"), changed, mine);
+    for _ in 0..2 {
+        stays(&update(&fx, &[]), "hooks/hooks.json");
+    }
+    let said = update(&fx, &["--replace", changed]);
+    assert!(!folder.join(".claude-plugin").exists() && !folder.join("hooks/hooks.json").exists(), "{said}");
+    assert_eq!(fs::read_to_string(folder.join("hooks/hooks.json.bak")).unwrap(), mine);
+    // What is left is the copy alone, and it blocks nothing.
+    assert!(!update(&fx, &[]).contains("skills/factory-panel"));
+    assert_eq!(check(&fx)["current"], true);
+}
+
+/// A link is never taken out. The refusal comes before the first change, so that no half of a panel is left.
+#[test]
+fn an_answer_to_replace_a_linked_file_of_the_old_panel_is_refused_before_anything_is_taken_out() {
+    let fx = installed();
+    let folder = old_panel(&fx);
+    let linked = folder.join("hooks/hooks.json");
+    let target = fx.root.join("mine.json");
+    fs::rename(&linked, &target).unwrap();
+    std::os::unix::fs::symlink(&target, &linked).unwrap();
+    // Something else to update, which a refusal leaves too.
+    fs::write(fx.root.join(RULES), OLD_RULES).unwrap();
+    let (code, said) = installs(&fx, &repo("harness/claude"), &["--replace", OLD_PANEL[1].0]);
+    assert_eq!(code, 2, "{said}");
+    assert!(said.contains("symbolic link"), "{said}");
+    assert!(folder.join(".claude-plugin/plugin.json").is_file(), "{said}");
+    assert!(linked.is_symlink() && target.is_file(), "{said}");
+    assert_eq!(fs::read_to_string(fx.root.join(RULES)).unwrap(), OLD_RULES);
+    // With no answer the folder stays, as any changed one.
+    let said = update(&fx, &[]);
+    assert!(said.contains("the whole folder stays"), "{said}");
+    assert!(linked.is_symlink() && folder.join(".claude-plugin/plugin.json").is_file());
 }

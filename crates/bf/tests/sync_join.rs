@@ -1866,6 +1866,50 @@ fn an_answer_from_a_page_and_a_setting_from_elsewhere_go_by_their_times() {
     }
 }
 
+/// The texts of the versions that the page data of this machine names, each held against its hash.
+fn versions(m: &Machine) -> Vec<Option<String>> {
+    let data: Value = serde_json::from_str(&m.page_of("plan")).unwrap();
+    let folder = m.project().layout.intent_git().join("data");
+    let text = |row: &Value| {
+        let text = fs::read_to_string(folder.join(row["file"].as_str()?)).unwrap();
+        assert_eq!(row["sha256"], json!(bf::util::sha256_hex(text.as_bytes())));
+        Some(text)
+    };
+    data["versions_before"].as_array().unwrap().iter().map(text).collect()
+}
+
+#[test]
+fn both_machines_name_the_same_versions_after_a_sync() {
+    let n = net();
+    let a = n.first();
+    a.gate("plan", "design");
+    let one = article(&a, "You do not wait.");
+    a.must(&["gate", "open", "plan", "--kind", "design"]);
+    article(&a, "Nobody waits.");
+    a.sync();
+    let b = n.machine("b");
+    b.must(&["gate", "open", "plan", "--kind", "design"]);
+    // The first machine links its round again, and a sync puts that line after the opening of the second machine.
+    b.sync();
+    let two = article(&a, "Nobody has to wait.");
+    a.sync();
+    b.sync();
+    // The file of the linked article holds the text of round 2 until this link writes it over.
+    let three = article(&b, "It is there.");
+    b.sync();
+    a.sync();
+    a.must(&["gate", "open", "plan", "--kind", "design"]);
+    let all = [Some(one), Some(two), Some(three)];
+    assert_eq!(versions(&a), all);
+    a.sync();
+    b.sync();
+    b.must(&["gate", "open", "plan", "--kind", "design"]);
+    assert_eq!(versions(&b), all);
+    for m in [&a, &b] {
+        m.verifies();
+    }
+}
+
 /// The machine that records the second article has the message already, so it keeps the first one for it.
 #[test]
 fn an_article_that_a_message_from_elsewhere_waits_on_is_kept() {

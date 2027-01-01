@@ -1,7 +1,8 @@
 import { mock } from 'claude-code/testing'
 
-import { NOT_A_FACTORY_ANSWER, answer } from '../fixtures/factory'
+import { NOT_A_FACTORY_ANSWER, UNKNOWN_COMMAND_ANSWER, answer } from '../fixtures/factory'
 import type { Scenario } from '../fixtures/factory'
+import { VERSION } from '../src/version'
 
 // The pieces every engine-driven test shares: the engine beneath the plugin, answered from memory.
 
@@ -48,16 +49,19 @@ export type World = {
   placed: boolean
   // When set, every read fails with this message.
   failWith: string | null
+  // The commands this engine does not know, and the version it says it has.
+  unknown: string[]
+  version: string
 }
 
 // Stands for the engine beneath the plugin. `on` is the test's own registration of hooks.
-export function engine(on: any, scenario: World['scenario'], start = 1_000_000) {
-  const world: World = { scenario, calls: [], panes: [], opened: 0, placed: true, failWith: null }
+export function engine(on: any, scenario: World['scenario'], start = 1_000_000, surface = 'desktop') {
+  const world: World = { scenario, calls: [], panes: [], opened: 0, placed: true, failWith: null, unknown: [], version: VERSION }
   const clock = mock.clock(on, { now: start })
   on('command.register', () => ({ value: { command: 'factory-panel' } }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('session.attach', (_: unknown, e: { clientId: string }) => ({ clientId: e.clientId }))
-  on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('session.surfaces', () => ({ value: [surface] }))
   on('turn.complete', (_: unknown, e: unknown) => e)
   on('ui.open', (_: unknown, e: { id: string }) => {
     world.opened += 1
@@ -73,6 +77,10 @@ export function engine(on: any, scenario: World['scenario'], start = 1_000_000) 
     if (world.failWith !== null) {
       return { value: { exitCode: 1, stdout: '', stderr: world.failWith, isStdoutTruncated: false, isStderrTruncated: false } }
     }
+    const seen = { isStdoutTruncated: false, isStderrTruncated: false }
+    const args = e.argv.slice(1).join(' ')
+    if (world.unknown.includes(args)) return { value: { ...UNKNOWN_COMMAND_ANSWER, ...seen } }
+    if (args === '--version --json') return { value: { exitCode: 0, stdout: JSON.stringify({ version: world.version }), stderr: '', ...seen } }
     if (world.scenario === 'no-engine') throw new Error('spawn bf ENOENT')
     if (world.scenario === 'not-factory') return { value: { ...NOT_A_FACTORY_ANSWER, isStdoutTruncated: false, isStderrTruncated: false } }
     return { value: { ...answer(world.scenario, e.argv), isStdoutTruncated: false, isStderrTruncated: false } }
