@@ -76,6 +76,11 @@ pub struct Opened {
 pub const SHOWS: &str = "shows";
 pub const PAGE_HASH: &str = "page_hash";
 pub const REPORT: &str = "report";
+/// What stands in the place of the link of a gate that was shown in the chat.
+pub const IN_CHAT: &str = "chat";
+/// The removed promises that a page says are gone, with the words that they had: in the line of an opening those of the gate's own
+/// page, in that of a link those of the article, and in the page data each with the entry that shows it.
+pub const REMOVED: &str = "removed";
 /// The field of that line, and of the word of a yes to such a page, that holds the hash of the manifest.
 pub const MANIFEST: &str = "manifest";
 

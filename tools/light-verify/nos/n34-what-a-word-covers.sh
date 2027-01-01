@@ -5,8 +5,8 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$HERE/lib.sh"
 # shellcheck source=setup.sh
 . "$HERE/setup.sh"
-# N-34: what a word of the human covers. Ids in the message limit the approval to those ids. An exception needs a word
-# of approval for the rest. The word "keep" and words about one entry close that entry and nothing beside it.
+# N-34: what a word of the human covers. Ids in the message limit the approval to those ids. A yes to a gate with an
+# exception approves nothing. The word "keep" and words about one entry close that entry and nothing beside it.
 begin n34-what-a-word-covers
 
 new_scratch_project
@@ -38,11 +38,15 @@ step "N-34a: ids in the message limit the approval"
 says no "N-2 is fine."
 says no "Approved: N-1."
 says yes "Approved."
-step "N-34b: an exception needs a word of approval for the rest"
+step "N-34b: an exception approves nothing, with a word of approval for the rest or without one"
 says no "Redo N-2." --except N-2
 says no "N-2 is too long." --except N-2
 says no "Keep N-1, redo N-2." --except N-2
-says yes "Fine, but redo N-2." --except N-2
+says no "Fine, but redo N-2." --except N-2
+expect_out 'read as that: "but redo N-2"' "N-34b the refusal names the words that it read as a change"
+human_says "Approve it as it is."
+bf_gate_approve "design-$n" "$LAST_QUOTE"
+expect_ok "N-34b repaired: a later plain yes to the same page approves"
 step "N-34c: words of doubt put off"
 says no "The plan is unclear."
 says no "I have a question."

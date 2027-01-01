@@ -1,4 +1,4 @@
-// Reads an article after a yes, as a reader would who gave it: the marks since the yes, those since the last look, and both.
+// Reads an article after a yes, as a reader would who gave it: the marks since the yes, and the state of each point.
 // Usage: node record/compare.js SCRATCH_DIR     (the folder that compare.sh fills; needs Playwright)
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -39,9 +39,10 @@ const same = (what, seen, wanted) => ok(what, JSON.stringify(seen) === JSON.stri
       open: async (n) => { v = n; await p.goto('http://x.test/'); await p.waitForTimeout(250); },
       state: (id) => p.evaluate((i) => bfKit.state(i), id),
       read: (id) => p.evaluate((i) => { const e = document.querySelector(`[data-point="${i}"]`); const box = e.querySelector('.bf-acts') || [...e.parentElement.querySelectorAll('.bf-acts')].find((x) => e.compareDocumentPosition(x) & 4); [...box.querySelectorAll('button')].find((x) => x.textContent === 'Read').click(); }, id),
-      /* the words of each mark of a point, in the order of the page: + new and - gone since the yes, and the same doubled since the last look */
-      marks: (id) => p.evaluate((i) => [...document.querySelectorAll(`[data-point="${i}"] :is(ins, del, .bf-new, .bf-gone)`)].map((e) => ({ INS: '+', DEL: '-' }[e.tagName] || (e.matches('.bf-new') ? '++' : '--')) + e.textContent), id),
-      after: (id) => p.evaluate((i) => { const e = document.querySelector(`[data-point="${i}"]`); const l = [...e.querySelectorAll('.bf-yes')]; for (let n = e.nextElementSibling; n && n.hasAttribute('data-bf'); n = n.nextElementSibling) if (n.matches('.bf-yes')) l.push(n); return l.map((x) => (x.querySelector('summary') || x).textContent); }, id),
+      /* the words of each mark of a point, in the order of the page, + new and - gone, without the word that only a screen reader gets */
+      marks: (id) => p.evaluate((i) => [...document.querySelectorAll(`[data-point="${i}"] :is(ins, del)`)].map((e) => { const c = e.cloneNode(true); c.querySelectorAll('.bf-sr').forEach((x) => x.remove()); return (e.localName === 'ins' ? '+' : '-') + c.textContent; }), id),
+      says: (id) => p.evaluate((i) => { const e = document.querySelector(`[data-point="${i}"]`); return (e.querySelector('.bf-state') || e.nextElementSibling.querySelector('.bf-state') || { textContent: '' }).textContent; }, id),
+      after: (id) => p.evaluate((i) => { const e = document.querySelector(`[data-point="${i}"]`); const l = [...e.querySelectorAll('.bf-told, .bf-before')]; for (let n = e.nextElementSibling; n && n.hasAttribute('data-bf'); n = n.nextElementSibling) if (n.matches('.bf-told, .bf-before')) l.push(n); return l.map((x) => (x.querySelector('summary') || x).textContent); }, id),
       news: () => p.locator('[data-kit="news"] > p').allInnerTexts(),
     };
   };
@@ -51,41 +52,43 @@ const same = (what, seen, wanted) => ok(what, JSON.stringify(seen) === JSON.stri
   same('changed words are marked where they stand', await r.marks('reminder'), ['+short', '-one day', '+two days']);
   same('what the writer marked stays, and only the rest is added', await r.marks('keep'), ['-an hour', '+ten minutes', '-Nothing', '+A clock']);
   same('nothing on a point that did not change', [await r.marks('same'), await r.after('same')], [[], []]);
-  same('a promise shown in a point is marked in its own words', await r.marks('rests'), ['-one day', '+two', '+ days']);
-  same('a promise behind a button is named', await r.after('rests'), ['Changed since your last yes: P-3']);
+  same('a promise shown in a point is marked in its own words', (await r.marks('rests')).slice(0, 3), ['-one day', '+two', '+ days']);
+  same('a sentence that stayed says what changed in the exact words', await r.after('rests'), ['The sentence is the same. What changed in the exact words:The clock  gone stays new runs down on the screen.']);
   await r.at('rests').locator('.bf-open').click();
-  same('and marked once it is opened', (await r.marks('rests')).slice(3), ['-stays', '+runs down']);
-  same('more than half is new: the earlier words in a fold', [await r.marks('rewritten'), await r.after('rewritten')], [[], ['How it read at your last yes']]);
-  same('a drawing that changed is told', (await r.after('drawing')).map((x) => x.slice(0, 38)), ['changed since your last yes in a picture'].map((x) => x.slice(0, 38)));
-  same('a new point says so', await r.after('phone'), ['new since your last yes']);
-  same('and not twice where the writer marked all of it', [await r.marks('whole'), await r.after('whole')], [['+Text for the blind is there.'], []]);
-  ok('a closed fold names the change in it', await r.p.locator('summary', { hasText: 'Deeper' }).locator('.change').isVisible(), 0);
+  same('and its exact words open with the changed ones, and the whole text one press further', [(await r.marks('rests')).slice(5), await r.p.locator('.bf-words:visible summary').allInnerTexts()], [['-stays', '+runs down'], ['The whole text']]);
+  same('more than half is new: the earlier words in a fold', [await r.marks('rewritten'), await r.after('rewritten')], [[], ['How it read before']]);
+  same('a drawing that changed is told', (await r.after('drawing')).map((x) => x.slice(0, 30)), ['Something changed in a picture']);
+  same('a new point says so, and stands plain', [await r.says('phone'), await r.marks('phone'), await r.after('phone')], ['New', [], []]);
+  same('what stands as it was at the yes counts as seen', [await r.state('same'), await r.at('same').isVisible(), await r.p.evaluate(() => JSON.parse(localStorage.getItem('fakedb') || '{}').marks || 0)], ['read', false, 0]);
+  same('a changed point says only that', await r.says('reminder'), 'Changed');
+  same('the legend is one line', await r.p.locator('.bf-key').innerText(), 'New words, words that are gone.');
+  same('also where the writer marked all of it', [await r.says('whole'), await r.marks('whole'), await r.after('whole')], ['New', [], []]);
+  ok('a closed fold names the change in it', await r.p.locator('summary', { hasText: 'Deeper' }).locator('.bf-holds').isVisible(), 0);
   const news = await r.news();
-  ok('the news name what is changed, new and gone since the yes', news.length === 3 && news[0].startsWith('Changed since your last yes: A visit') && news[1] === 'New since your last yes: The desk calls who has no phone., Text for the blind is there.' && news[2] === 'No longer on the page since your last yes: The list can be saved as a file., Colours of the desk', news);
+  ok('the news name what is changed, new and gone since the yes', news.length === 4 && news[0].startsWith('Changed since your last yes: A visit') && news[1] === 'New since your last yes: The desk calls who has no phone., Text for the blind is there.' && news[2] === 'No longer on the page since your last yes: The list can be saved as a file., Colours of the desk', news);
   ok('and nothing of a last look', !news.join().includes('last looked'), news);
   await r.p.getByRole('button', { name: 'Show what changed' }).click();
-  ok('one switch hides them all', await r.p.evaluate(() => [...document.querySelectorAll('del, .bf-yes')].every((e) => !e.getClientRects().length) && getComputedStyle(document.querySelector('ins')).textDecorationLine === 'none'), 0);
+  ok('one switch hides them all', await r.p.evaluate(() => [...document.querySelectorAll('del, .bf-told, .bf-before')].every((e) => !e.getClientRects().length) && getComputedStyle(document.querySelector('ins')).textDecorationLine === 'none'), 0);
   same('no errors', r.errs, []); await r.c.close();
 
   console.log('a reader who marked the approved article as read');
   r = await reader(); await r.open(1);
-  same('no marks on the first article', [await r.p.locator('ins, del, .bf-yes').count(), await r.news()], [0, []]);
+  same('no marks on the first article', [await r.p.locator('ins, del, .bf-told, .bf-before').count(), await r.news()], [0, []]);
   const points = ['reminder', 'keep', 'both', 'same', 'rests', 'rewritten', 'drawing', 'export', 'colours'];
   for (const id of points) await r.read(id);
   await r.p.waitForTimeout(200); await r.open(2);
   same('only what changed comes back', await Promise.all(['reminder', 'keep', 'both', 'same', 'rests', 'rewritten', 'drawing'].map(r.state)), ['changed', 'changed', 'changed', 'read', 'changed', 'changed', 'changed']);
-  same('words changed in both ways stand there once and say both', await r.marks('both'), ['-eight', '--eight', '+nine', '++nine']);
-  ok('the two kinds have names of their own', await r.p.evaluate(() => { const e = document.querySelector('[data-point="both"]'); return e.querySelector('del').title === 'gone since your last yes' && e.querySelector('del > .bf-gone').title === 'gone since you last looked'; }), 0);
+  same('there is one kind of mark, and it is against the yes', [await r.marks('both'), await r.says('both')], [['-eight', '+nine'], 'Changed']);
   const two = await r.news();
-  ok('and lines of their own', two.some((x) => x.startsWith('Changed since you last looked')) && two.some((x) => x.startsWith('Changed since your last yes')) && two.some((x) => x.startsWith('No longer on the page since you last looked')) && two.some((x) => x.startsWith('No longer on the page since your last yes')), two);
+  ok('and one kind of news', two.length === 4 && !two.join().includes('last looked'), two);
   await r.p.screenshot({ path: path.join(work, 'both.png'), fullPage: true });
   await r.read('both'); await r.p.waitForTimeout(100);
-  same('once it is read again only the mark of the yes is left', [await r.state('both'), await r.marks('both')], ['read', ['-eight', '+nine']]);
+  same('the mark stays once it is read', [await r.state('both'), await r.marks('both')], ['read', ['-eight', '+nine']]);
   await r.p.waitForTimeout(200); await r.open(3);
-  same('a later change is new since the look, and the older one is not', [await r.state('both'), await r.marks('both')], ['changed', ['-eight', '+nine', '-noon', '--noon', '+one', '++one']]);
+  same('a later change is marked against the yes too, and the state says that it changed again', [await r.state('both'), await r.marks('both'), await r.says('both')], ['changed', ['-eight', '+nine', '-noon', '+one'], 'Changed again since you read it']);
   await r.p.waitForTimeout(100);
-  const x = await r.p.evaluate(() => { const e = document.querySelector('[data-point="both"] p'); return e.textContent; });
-  same('no word stands there twice', x, 'The desk opens at eightnine and closes at noonone on every working day of the week.');
+  const x = await r.p.evaluate(() => { const e = document.querySelector('[data-point="both"] p'); return e.textContent.replace(/\s+/g, ' '); });
+  same('no word stands there twice', x, 'The desk opens at gone eight new nine and closes at gone noon new one on every working day of the week.');
   for (const [w, s] of [[1000, 'light'], [1000, 'dark'], [390, 'light'], [390, 'dark']]) {
     await r.p.emulateMedia({ colorScheme: s }); await r.p.setViewportSize({ width: w, height: 844 }); await r.p.waitForTimeout(100);
     const over = await r.p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -94,16 +97,25 @@ const same = (what, seen, wanted) => ok(what, JSON.stringify(seen) === JSON.stri
   }
   same('no errors', r.errs, []); await r.c.close();
 
+  console.log('a point that is new since the yes, read and then changed');
+  r = await reader(); await r.open(2); await r.read('phone'); await r.p.waitForTimeout(200); await r.open(3);
+  same('it stands as read while it is the same', [await r.state('phone'), await r.marks('phone')], ['read', []]);
+  await r.open(7);
+  same('a later change is marked against what was read', [await r.state('phone'), await r.says('phone'), await r.marks('phone')], ['changed', 'Changed again since you read it', ['-calls', '+writes to']]);
+  await r.read('phone'); await r.p.waitForTimeout(100);
+  same('and the marks go once that is read', [await r.state('phone'), await r.marks('phone')], ['read', []]);
+  same('no errors', r.errs, []); await r.c.close();
+
   console.log('an article with no place for the news');
   r = await reader(); await r.open(4);
   same('what is gone stands below the first heading', await r.p.locator('h1 + p.bf-news').innerText(), 'No longer on the page since your last yes: The list can be saved as a file., Colours of the desk');
   same('no errors', r.errs, []); await r.c.close();
 
   console.log('an article after a yes that it cannot be compared with');
-  for (const [n, where, why] of [[5, '[data-kit="news"] > p', 'no article of this design was recorded when you gave it.'], [6, 'h1 + p.bf-news', 'what stood on the article then was not kept.']]) {
+  for (const [n, where, why] of [[5, '[data-kit="news"] > p', 'no article of this gate was recorded when you gave it.'], [6, 'h1 + p.bf-news', 'what stood on the article then was not kept.']]) {
     r = await reader(); await r.open(n);
     same('it says so in one line, and why', await r.p.locator(where).allInnerTexts(), [`This page cannot be compared with your last yes: ${why}`]);
-    same('and marks nothing', [await r.p.locator('ins, del, .bf-yes').count(), r.errs], [0, []]); await r.c.close();
+    same('and marks nothing', [await r.p.locator('ins, del, .bf-told, .bf-before').count(), r.errs], [0, []]); await r.c.close();
   }
 
   console.log('what the writer marked, and what the tool adds to it');
@@ -120,8 +132,8 @@ const same = (what, seen, wanted) => ok(what, JSON.stringify(seen) === JSON.stri
     }
     await p.goto('http://x.test/'); await p.waitForTimeout(150);
     const got = await p.evaluate(() => {
-      const e = document.querySelector('[data-point="x"]'), near = [...e.querySelectorAll('.bf-tag, details')]; for (let n = e.nextElementSibling; n && n.hasAttribute('data-bf'); n = n.nextElementSibling) near.push(...[n, ...n.querySelectorAll('.bf-tag, details')].filter((x) => x.matches('.bf-tag, details')));
-      return { marks: [...e.querySelectorAll('ins, del')].map((x) => (x.localName === 'ins' ? '+' : '-') + x.textContent), told: near.filter((x) => !x.hidden).map((x) => (x.querySelector('summary') || x).textContent.slice(0, 34)), state: bfKit.state('x'),
+      const e = document.querySelector('[data-point="x"]'), near = [...e.querySelectorAll('.bf-told, .bf-before')]; for (let n = e.nextElementSibling; n && n.hasAttribute('data-bf'); n = n.nextElementSibling) if (n.matches('.bf-told, .bf-before')) near.push(n);
+      return { marks: [...e.querySelectorAll('ins, del')].map((x) => { const c = x.cloneNode(true); c.querySelectorAll('.bf-sr').forEach((y) => y.remove()); return (x.localName === 'ins' ? '+' : '-') + c.textContent; }), told: near.filter((x) => !x.hidden).map((x) => (x.querySelector('summary') || x).textContent.slice(0, 34)), state: bfKit.state('x'),
         news: [...document.querySelectorAll('[data-kit="news"] > p')].map((x) => x.textContent), dead: [...document.querySelectorAll('[data-kit="news"] a')].filter((x) => !x.textContent.trim()).length };
     });
     await c.close(); return got;
@@ -142,27 +154,52 @@ const same = (what, seen, wanted) => ok(what, JSON.stringify(seen) === JSON.stri
   same('a reader who read it finds it read and with no mark', await (async () => { const g = await pair('leftover', true); return [g.state, g.marks, g.news]; })(), ['read', [], []]);
   await told('beside them a real change is marked', 'leftover2', ['+at most']);
   await told('a mark around a whole point gives way to what changed in it', 'around', ['-ten', '+two']);
-  await told('words in a drawing are told at the point', 'svg', [], ['changed since your last yes in a p']);
-  await told('also when they are only gone', 'svgmid', [], ['changed since your last yes in a p']);
+  await told('words in a drawing are told at the point', 'svg', [], ['Something changed in a picture, a ']);
+  await told('also when they are only gone', 'svgmid', [], ['Something changed in a picture, a ']);
   await told('words gone from the end of a drawing are marked beside it', 'svggone', ['-one']);
-  for (const name of ['svg', 'svgmid']) { const g = await pair(name, true); ok(`and since the last look (${name})`, g.told.some((x) => x.startsWith('changed in a picture, a drawing')) && g.told.length === 2, g.told); }
-  await told('an example that changed is told at the point', 'example', [], ['changed since your last yes in a p']);
+  for (const name of ['svg', 'svgmid']) { const g = await pair(name, true); same(`once, also for who read the earlier one (${name})`, g.told.length, 1); }
+  await told('an example that changed is told at the point', 'example', [], ['Something changed in a picture, a ']);
   await told('one that did not is not, beside words that changed', 'besideexample', ['-eight', '+nine']);
   const seen = await pair('example', true);
-  ok('and since the last look', seen.state === 'changed' && seen.told.some((x) => x.startsWith('changed in a picture, a drawing')) && seen.told.length === 2, seen);
+  ok('once, also for who read the earlier one', seen.state === 'changed' && seen.told.length === 1, seen);
   {
     const c = await b.newContext(); await c.addInitScript(FAKE); const p = await c.newPage(); p.on('pageerror', (e) => broken.push(e.message));
     await c.route('**/*', (z) => (z.request().url() === 'http://x.test/' ? z.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(work, 'pairs/foldexample-b/preview.html'), 'utf8') }) : z.abort()));
     await p.goto('http://x.test/'); await p.waitForTimeout(150);
-    const fold = p.locator('details.bf-yes'), f = p.frames().find((x) => x.parentFrame()); await fold.locator('summary').focus();
+    const fold = p.locator('details.bf-before'), f = p.frames().find((x) => x.parentFrame()); await fold.locator('summary').focus();
     ok('an example is open to a screen reader while the focus is on a fold', !(await p.locator('iframe').evaluate((e) => e.inert)), 0);
     for (let n = 0; n < 40 && !(await f.evaluate(() => d.open)); n += 1) await p.waitForTimeout(50);
     await p.waitForTimeout(60); await p.keyboard.press('Enter'); await p.waitForTimeout(100);
     ok('an Enter on a fold opens it after an example opened a dialog', (await fold.evaluate((e) => e.open)) && (await f.evaluate(() => d.open && keys === 0)), await f.evaluate(() => keys));
     await c.close();
   }
+  await told('a promise that changed is told also where another sentence changed', 'bothways', ['-eight', '+nine'], ['The exact words changed too.']);
+  await told('a fix is not told there', 'bothfix', ['-eight', '+nine']);
+  await told('nor where no promise of the point changed', 'onlysentence', ['-eight', '+nine']);
+  for (const name of ['foldrewritten', 'foldnew', 'foldsame']) {
+    const c = await b.newContext(), p = await c.newPage();
+    await c.route('**/*', (z) => (z.request().url() === 'http://x.test/' ? z.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(work, `pairs/${name}-b/preview.html`), 'utf8') }) : z.abort()));
+    await p.goto('http://x.test/'); await p.waitForTimeout(150);
+    same(`a closed fold and what changed in it (${name})`, await p.locator('details:has([data-point="x"]) > summary .bf-holds').count(), name === 'foldsame' ? 0 : 1); await c.close();
+  }
   const g = await pair('wordless');
   same('a point without words is named by its id', [g.dead, g.news], [0, ['Changed since your last yes: x', 'New since your last yes: fresh-one']]);
+
+  console.log('the page of a finished work, on a phone');
+  for (const [name, link] of [['article', 1], ['without', 0]]) {
+    const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }), p = await c.newPage(); p.on('pageerror', (e) => broken.push(e.message));
+    await c.route('**/*', (z) => (z.request().url() === 'http://x.test/' ? z.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(work, `final/${name}/preview.html`), 'utf8') }) : z.abort()));
+    await p.goto('http://x.test/'); await p.waitForTimeout(150);
+    const part = p.locator('[data-part="What changed"]'), fold = part.locator('details.bf-exact'), links = part.locator('.bf-design a');
+    same(`five sentences, one closed fold and ${link ? 'the link to' : 'no link, without an article of'} the design (${name})`, [await part.locator('li').count(), await fold.count(), await fold.evaluate((e) => e.open), await links.evaluateAll((l) => l.map((a) => a.href))],
+      [5, 1, false, link ? ['https://example.com/pages/design'] : []]);
+    await part.screenshot({ path: path.join(work, `final-${name}.png`) });
+    await fold.locator('summary').first().click(); await fold.locator('.bf-edit').first().waitFor();
+    const ids = await fold.locator('.bf-edit .bf-edit-name .bf-id-line').allInnerTexts();
+    same(`the fold holds all 20 edits, each once (${name})`, [ids.length, new Set(ids).size], [20, 20]);
+    ok(`nothing is wider than the phone (${name})`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), await p.evaluate(() => document.documentElement.scrollWidth));
+    await part.screenshot({ path: path.join(work, `final-${name}-open.png`) }); await c.close();
+  }
   same('no errors', broken, []);
 
   await b.close(); console.log(`PASS ${all - bad} / FAIL ${bad} / NOT BUILT 0`);

@@ -24,7 +24,7 @@ A page that answers these five in that spirit is finished. The first screen says
 - **What exists now,** as the people who use it meet it: the way through it from start to end, with links to open it and real pictures of it. A list of merged work, steps or jobs is not that.
 - **What waits for their word:** only what is new since their last yes. Each with what it is, how to change it and what that costs. What they answered already is not asked again.
 - **What was proven, and how:** what they tried themselves, who checked the promises and who built them, the results with the limit beside each number. The full list of promises, each with what was seen, stands in a fold.
-- **What is different from the design they approved.** Tell each decision once. One decision often edits many records: nine edits about the opening hours of a desk are one change. Say how many edits there are and how many decisions stand behind them, give the ones that matter most space, and put the small ones in one short table. For each: what was approved, what is so now, and on whose word.
+- **What is different from the design they approved.** One sentence for each decision, with whose word it rests on, and a link to the design article, which marks what changed last. Do not tell them a second time at length. One decision often edits many records: nine edits about the opening hours of a desk are one change. Say how many edits there are and how many decisions stand behind them. Where the design has no article, each sentence also says what was approved.
 - **What was decided without them,** with the other option.
 - **What can still go wrong,** each with what holds it back. Where nothing does, say so.
 - **What was not checked,** at the place it belongs to and once together: what was only imitated, measured somewhere else, or judged by the one who built it.
@@ -36,9 +36,9 @@ Leave out a part that has nothing to say. A small change needs a few lines, not 
 ## Exact words, once
 
 - The kit writes exact words from the data of the gate. Never type or paste them.
-- Of an edited promise it shows the changed words alone, coloured. Two full lists side by side, nearly the same, are the worst thing such a page can hold.
+- The changed words of all edits stand in one fold, and not in one for each decision. Of an edited promise it shows the changed words alone, coloured. Two full lists side by side, nearly the same, are the worst thing such a page can hold.
 - Nothing stands on the page twice. Where two parts need the same thing, one of them links to the other.
-- A short table of before and now may stand in the open: it tells the change, and the fold holds the words.
+- Where the design has no article to link, a short table of before and now may stand in the open: it tells the change, and the fold holds the words.
 
 ## What does not belong there
 
@@ -49,7 +49,7 @@ Leave out a part that has nothing to say. A small change needs a few lines, not 
 ## Before you write
 
 - Read their messages since the design was approved, then the verification, the open list, the edits with their reasons, and the notes.
-- Group the edits by the decision behind them, and write one sentence for each group. If you cannot say what a user or the reader notices, it is a small one.
+- Group the edits by the decision behind them, and write one sentence for each group. Edits that nobody notices, such as a renamed file, are one line together.
 - Look at the result yourself, and take the pictures from it. A drawing is marked as a drawing.
 - Look behind each result: what the command of a check really runs, and whether what was seen is told for each promise or is one line copied. A check that cannot fail proves nothing. Say that on the page, or have it proven first.
 - Hold each claim against its source. "Everything works" is no claim that a check has made: say what was tried.

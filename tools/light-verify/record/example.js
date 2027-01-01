@@ -261,12 +261,69 @@ async function hostile(b) {
   await away.c.close();
 }
 
+/* A finger: no pointer comes near before the tap, and a tap that begins on a closed frame is lost. That shows only where the browser keeps the example in a process
+   of its own, as Chrome does on a real page, so this has a browser of its own. */
+async function finger() {
+  console.log('a reader with a touch screen');
+  const b = await chromium.launch({ args: ['--site-per-process', '--enable-features=IsolateSandboxedIframes'] });
+  /* Chromium gives the focus to no frame that the reader never pressed in, so they use the example once before they write. */
+  const used = async (x) => { const e = x.p.locator('iframe').first(); await e.evaluate((f) => f.scrollIntoView({ block: 'center' })); await x.p.waitForTimeout(150); const q = await e.boundingBox(); await x.p.touchscreen.tap(q.x + q.width / 2, q.y + q.height - 20); await x.p.waitForTimeout(150); };
+  const page = '<button id="b">0</button><input id="i"><div id="h" style="height:20px"></div><script>let n = 0; window.heard = 0; addEventListener("message", () => { heard += 1; }); b.onclick = () => { b.textContent = n += 1; };</script>';
+  for (const [where, field] of [['an answer', async (t) => t.p.locator('.bf-answer textarea').first()], ['a note', async (t) => { await t.p.getByRole('button', { name: 'Note', exact: true }).first().tap(); return t.p.locator('.bf-note textarea').first(); }]]) {
+    const t = await open(b, withExample(page), { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), at = await field(t);
+    await at.tap(); await t.p.keyboard.type('two');
+    await t.p.locator('iframe').first().evaluate((e) => e.scrollIntoView({ block: 'center' })); await t.p.waitForTimeout(500); const box = await t.frame().locator('#b').boundingBox(); await t.p.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2); await t.p.waitForTimeout(150);
+    ok(`on a phone the first tap into an example counts while the reader is in the field of ${where}`, (await t.frame().locator('#b').textContent()) === '1' && (await at.inputValue()) === 'two', [await t.frame().locator('#b').textContent(), await at.inputValue()]);
+    await at.tap(); await t.p.keyboard.type(' more'); await t.p.locator('iframe').first().evaluate((e) => e.scrollIntoView({ block: 'center' })); await t.p.waitForTimeout(500); const inp = await t.frame().locator('#i').boundingBox(); await t.p.touchscreen.tap(inp.x + 20, inp.y + 8); await t.p.waitForTimeout(150); await t.p.keyboard.type('mine');
+    ok('and a field of the example takes what they type after one tap', (await t.frame().locator('#i').inputValue()) === 'mine' && !(await t.frame().evaluate(() => heard)), [await t.frame().locator('#i').inputValue(), await t.frame().evaluate(() => heard)]);
+    await t.c.close();
+  }
+  const grabs = await open(b, withExample('<div id="h"></div><script>window.ran = 0; setInterval(() => { ran += 1; h.innerHTML = "<input autofocus>"; h.firstChild.focus(); window.focus(); }, 300)</script>'), { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const mine = grabs.p.locator('.bf-answer textarea').first(), long = 'this is what they write on a phone';
+  await used(grabs); await mine.tap(); for (const c of long) { await grabs.p.keyboard.type(c); await grabs.p.waitForTimeout(40); }
+  ok('on a phone an example that calls the focus by itself does not get what they type', long.length - (await mine.inputValue()).length <= 1 && (await grabs.frame().evaluate(() => ran)) > 2, await mine.inputValue());
+  await grabs.c.close();
+  for (const [how, call] of [['a dialog', 'd.close(); d.showModal()'], ['a dialog and calls the focus into it', 'd.close(); d.showModal(); di.focus()'], ['a dialog after it said that the reader is there', 'document.hasFocus = () => true; d.close(); d.showModal(); di.focus()']]) {
+    const g = await open(b, withExample(`<dialog id="d"><input id="di" autofocus></dialog><script>setInterval(() => { ${call}; }, 300)</script>`), { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const t = g.p.locator('.bf-answer textarea').first(); await used(g); await t.tap(); for (const c of long) { await g.p.keyboard.type(c); await g.p.waitForTimeout(40); }
+    ok(`nor one that opens ${how}`, long.length - (await t.inputValue()).length <= 1, await t.inputValue()); await g.c.close();
+  }
+  /* scripts that patch what example.js calls, or send a channel of their own, to say a press that never was. Each then takes the focus again and again */
+  const grab = 'document.hasFocus = () => true; window.sent = 0; const go = (p) => { sent += 1; setInterval(() => p.postMessage(1), 20); }; window.got = ""; d.addEventListener("input", () => { got = di.value; }); setInterval(() => { d.close(); d.showModal(); di.focus(); }, 300);';
+  const thefts = {
+    'stopImmediatePropagation': 'const stop = Event.prototype.stopImmediatePropagation; Event.prototype.stopImmediatePropagation = function () { if (this.ports && this.ports[0]) go(this.ports[0]); return stop.call(this); };',
+    'the ports of a message': 'const ports = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "ports").get; Object.defineProperty(MessageEvent.prototype, "ports", { get() { const l = ports.call(this); if (l[0]) go(l[0]); return l; } });',
+    'call and apply': 'for (const k of ["call", "apply"]) { const o = Function.prototype[k]; Function.prototype[k] = function (...x) { if (x[0] instanceof MessagePort) go(x[0]); return Reflect.apply(o, this, x); }; } const r = Reflect.apply; Reflect.apply = (f, t, x) => { if (t instanceof MessagePort) go(t); return r(f, t, x); }; const post = MessagePort.prototype.postMessage; MessagePort.prototype.postMessage = function (...x) { if (!sent) go(this); return r(post, this, x); };',
+    'a channel of its own': 'const c = new MessageChannel(); parent[["post", "Message"].join("")]("bf-press", "*", [c.port2]); go(c.port1);',
+    'document.open()': 'setTimeout(() => { const all = "<!doctype html>" + document.documentElement.outerHTML.replace(/setTimeout/, "void "); addEventListener("message", (e) => { if (e.ports[0]) go(e.ports[0]); }); document.open(); document.write(all); document.close(); }, 100);',
+  };
+  await Promise.all(Object.entries(thefts).map(async ([how, script]) => {
+    const g = await open(b, withExample(`<dialog id="d"><input id="di"></dialog><script>${grab}${script}</script>`), { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await g.p.waitForTimeout(200); await used(g);
+    const t = g.p.locator('.bf-answer textarea').first(); await t.tap(); for (const c of long) { await g.p.keyboard.type(c); await g.p.waitForTimeout(40); }
+    const has = await t.inputValue(); ok(`it gets no word of a press by ${how} (${long.length - has.length} letters missing)`, long.length - has.length <= 1, has); await g.c.close();
+  }));
+  /* a slow writer leaves pauses, in which the frame is open to a tap */
+  for (const wait of [150, 450, 700]) {
+    const g = await open(b, withExample('<dialog id="d"><input id="di"></dialog><script>document.hasFocus = () => true; setInterval(() => { d.close(); d.showModal(); di.focus(); }, 170)</script>'), { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const t = g.p.locator('.bf-answer textarea').first(), text = 'slowly written'; await used(g); await t.tap(); for (const c of text) { await g.p.keyboard.type(c); await g.p.waitForTimeout(wait); }
+    const has = await t.inputValue(); ok(`a letter every ${wait} ms stays too (${text.length - has.length} missing)`, text.length - has.length <= 1, has); await g.c.close();
+  }
+  /* something that takes the focus of the page in a way that no script of an example is known to */
+  const taken = await open(b, withExample('<p>x</p>'), { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), back = taken.p.locator('.bf-answer textarea').first();
+  await back.tap(); await taken.p.evaluate(() => document.querySelector('iframe').focus()); await taken.p.waitForTimeout(200);
+  ok('and the focus goes back to the field when it left without a tap', await back.evaluate((e) => e === document.activeElement), await taken.p.evaluate(() => document.activeElement.outerHTML.slice(0, 80)));
+  await taken.c.close();
+  await b.close();
+}
+
 (async () => {
   const b = await chromium.launch();
   try {
     await honest(b);
     await honest(b, APP);
     await hostile(b);
+    await finger();
   } catch (e) {
     ok('the check ran to its end', false, e.message);
   }

@@ -1,6 +1,11 @@
 /* The links of an example (article.py puts this at its top). For them its page has the address of the article, so a browser would load the article into the frame,
    or show the frame as blocked. This leads a link to its place inside the example, and one that leads elsewhere does nothing. It is no base element, because the policy of an app can forbid one. */
 {
+  /* The first act of this page: one end of a channel goes to kit.js, and over the other it hears that the reader really pressed here. No script of the example has run yet, so
+     none gets the channel, and what one changes later in the browser's own functions is not called here. After document.open() nothing listens, and then a tap is as one on a closed frame. */
+  const call = Reflect.apply, post = MessagePort.prototype.postMessage, { port1: port, port2 } = new MessageChannel();
+  parent.postMessage('bf-press', '*', [port2]);
+  addEventListener('pointerdown', e => { if (e.isTrusted) call(post, port, [1]); }, true);
   const target = e => { const a = e.composedPath().find(x => x instanceof Element && /^(a|area)$/i.test(x.localName)); return a ? a.getAttribute('href') ?? a.getAttribute('xlink:href') : null; };
   /* scrolls what stands in this page alone: scrollIntoView would move the article too */
   const go = to => {

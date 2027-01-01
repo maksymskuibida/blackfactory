@@ -50,14 +50,17 @@ sed -e 's/at nine and closes at noon/at nine and closes at one/' "$WORK/two.html
 sed -e '/data-kit="news"/d' "$WORK/two.html" >"$WORK/four.html"
 data() { # NUMBER [MANIFEST]
   python3 -I - "$WORK" "$@" <<'P'
-import hashlib, json, shutil, sys
+import hashlib, json, os, shutil, sys
 work, n, was = sys.argv[1], int(sys.argv[2]), (sys.argv[3:] or [None])[0]
 later = n > 1 and '/pairs/' not in work
 d = {"title": "Gate plan", "version": n, "sections": [{"name": "Promises", "items": [
     {"id": "P-1", "kind": "promise", "approve": True, "text": "Two people cannot book the same slot."},
     {"id": "P-2", "kind": "promise", "approve": True, "text": "A reminder goes out `two` days before the visit." if later else "A reminder goes out `one` day before the visit."},
-    {"id": "P-3", "kind": "promise", "approve": True, "text": "The clock runs down on the screen." if later else "The clock stays on the screen."}]}],
+    {"id": "P-3", "kind": "promise", "approve": True, "text": "The clock runs down on the screen." if later or (n > 1 and os.environ.get("CHANGED")) else "The clock stays on the screen."}]}],
+    "fingerprints": {"P-3": "6789ab" if n > 1 else "012345"},
     "press": {"gate": f"design gate plan of shop, round {n}", "note": "Note:", "promises": 3}}
+if n > 1 and os.environ.get("FIX"):
+    d["sections"].append({"name": "Notes", "items": [{"id": "fix-P-3-0123456789ab", "kind": "fix", "text": "P-3 was edited.", "facts": [{"k": "was", "value": "- P-3 | promise | The clock stays on the screen.\n  why: Nobody waits."}, {"k": "now", "value": "- P-3 | promise | The clock runs down on the screen.\n  why: Nobody waits."}]}]})
 if was:
     shutil.copy(was, f"{work}/approved-gate-plan.json")
     d["approved_page"] = {"file": "approved-gate-plan.json", "sha256": hashlib.sha256(open(was, "rb").read()).hexdigest()}
@@ -107,6 +110,9 @@ done
 python3 -I "$TOOL" "$WORK/one.html" "$WORK/no_article.json" --name visits --out "$WORK/v5" >/dev/null
 sed -e '/data-kit="news"/d' "$WORK/one.html" >"$WORK/six.html"
 python3 -I "$TOOL" "$WORK/six.html" "$WORK/lost.json" --name visits --out "$WORK/v6" >/dev/null
+# The seventh is the second with another word in a point that the yes did not know.
+sed -e 's/The desk calls who has no phone/The desk writes to who has no phone/' "$WORK/two.html" >"$WORK/seven.html"
+python3 -I "$TOOL" "$WORK/seven.html" "$WORK/gate2.json" --name visits --out "$WORK/v7" >/dev/null
 pair hour '<p data-point="x">We keep it for an hour.TAIL</p>' '<p data-point="x">We keep it for <del>an hour</del> <ins>an evening</ins>.TAIL</p>'
 pair eight '<p data-point="x">It opens at eight.TAIL</p>' '<p data-point="x">It opens <del>at eight</del> <ins>at nine</ins>.TAIL</p>'
 pair was '<p data-point="x">We keep it for an hour.TAIL</p>' '<p data-point="x">We keep it for <span data-was="an hour">an evening</span>.TAIL</p>'
@@ -124,6 +130,13 @@ pair svg '<p data-point="x">The room: <svg width="80" height="20"><text x="0" y=
 pair svggone '<p data-point="x">The room: <svg width="80" height="20"><text x="0" y="15">Room one</text></svg>TAIL</p>' '<p data-point="x">The room: <svg width="80" height="20"><text x="0" y="15">Room</text></svg>TAIL</p>'
 pair svgmid '<p data-point="x">The room: <svg width="80" height="20"><text x="0" y="15">Room one here</text></svg>TAIL</p>' '<p data-point="x">The room: <svg width="80" height="20"><text x="0" y="15">Room here</text></svg>TAIL</p>'
 pair wordless '<figure data-point="x"><svg width="20" height="20"><circle r="4"/></svg></figure>' '<figure data-point="x"><svg width="20" height="20"><circle r="8"/></svg></figure><figure data-point="fresh-one"><svg width="20" height="20"><circle r="2"/></svg></figure>'
+# A promise of the point that changed beside another sentence of it: as a change, as what the judge called a fix, and one that stayed.
+CHANGED=P-3 pair bothways '<p data-point="x" data-promise="P-3">It opens at eight.TAIL</p>' '<p data-point="x" data-promise="P-3">It opens at nine.TAIL</p>'
+CHANGED=P-3 FIX=1 pair bothfix '<p data-point="x" data-promise="P-3">It opens at eight.TAIL</p>' '<p data-point="x" data-promise="P-3">It opens at nine.TAIL</p>'
+pair onlysentence '<p data-point="x" data-promise="P-3">It opens at eight.TAIL</p>' '<p data-point="x" data-promise="P-3">It opens at nine.TAIL</p>'
+pair foldrewritten '<details><summary>More</summary><p data-point="x">Old bookings move to a list.</p></details>' '<details><summary>More</summary><p data-point="x">The search finds each visit by its name.</p></details>'
+pair foldnew '<p>One.</p>' '<details><summary>More</summary><p data-point="x">The search finds each visit by its name.</p></details>'
+pair foldsame '<details><summary>More</summary><p data-point="x">Old bookings move to a list.</p></details>' '<details><summary>More</summary><p data-point="x">Old bookings move to a list.</p></details>'
 # An example to try in the point: another one with the same words, the same one beside other words, and one that opens a dialog by itself beside a fold.
 echo '<button>Take the slot</button>' >"$WORK/old.example.html"
 echo '<button>Keep the slot</button>' >"$WORK/new.example.html"
@@ -132,4 +145,37 @@ example() { echo "<div data-kit=\"example\" data-file=\"$1.example.html\" title=
 pair example "<div data-point=\"x\"><p>Try it.TAIL</p>$(example old)</div>" "<div data-point=\"x\"><p>Try it.TAIL</p>$(example new)</div>"
 pair besideexample "<div data-point=\"x\"><p>It opens at eight.TAIL</p>$(example old)</div>" "<div data-point=\"x\"><p>It opens at nine.TAIL</p>$(example old)</div>"
 pair foldexample "<div data-point=\"x\"><p>Old bookings move to a list.</p>$(example opens)</div>" "<div data-point=\"x\"><p>The search finds each visit by its name.</p>$(example opens)</div>"
+# The sample of a finished work, whose article tells five decisions and links to the design, and the same one where the design has no article.
+SAMPLE=$HERE/../../../crates/bf/tests/fixtures/final_article
+mkdir -p "$WORK/final"
+cp "$SAMPLE/desk.png" "$SAMPLE/article.html" "$WORK/final"
+sed -e 's#data-design="[^"]*"#data-design="none"#' "$SAMPLE/article.html" >"$WORK/final/without.html"
+python3 -I - "$SAMPLE" "$WORK/final/gate.json" <<'P'
+import hashlib, json, sys
+def promises(name):
+    out = {}
+    for line in open(f"{sys.argv[1]}/{name}", encoding="utf-8"):
+        if line.startswith("- "):
+            i, _, text = line[2:].strip().split(" | ", 2)
+            out[i] = [text]
+        elif line.startswith("  ") and out:
+            out[i].append(line.strip())
+    return out
+was, now = promises("design.md"), promises("now.md")
+edits = [{"id": i, "what": "edited" if i in was and i in now else "added" if i in now else "removed", "was_known": True, "was": was.get(i, []), "now": now.get(i, [])}
+         for i in [*now, *(i for i in was if i not in now)] if was.get(i) != now.get(i)]
+d = {"title": "The tool library", "version": 1, "sections": [
+    {"name": "Open list", "items": [{"id": "D-1", "kind": "decision", "text": "The search shows the hours of the desk as 9 to 17."}]},
+    {"name": "Promises", "items": [{"id": i, "kind": "promise", "approve": True, "text": l[0]} for i, l in now.items()]}],
+    "final": {"form": "final/1", "lines": ["Nobody has looked at this content for security faults yet."], "edits": edits, "checks": [], "promises": [{"id": i, "result": "pass", "seen": "It held.", "steps": ""} for i in now]},
+    "press": {"gate": "final gate done of library, round 1", "note": "Note:", "promises": len(now)}}
+c = hashlib.sha256(json.dumps(d, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()[:8]
+for w in ("approve", "reject"):
+    d["press"][w] = f"I {w} the {d['press']['gate']}, content {c}."
+d["press"]["content"] = c
+json.dump(d, open(sys.argv[2], "w"), ensure_ascii=False)
+P
+for page in article without; do
+  python3 -I "$TOOL" "$WORK/final/$page.html" "$WORK/final/gate.json" --name "$page" --out "$WORK/final" >"$WORK/final/$page.txt"
+done
 node "$HERE/compare.js" "$WORK"

@@ -74,7 +74,9 @@ You approve in chat, in your own words. The engine records your message once, wi
 | "Build it now." | A build that waited for your word starts |
 | "Yes, but rename the button." or "Yes, except N-7." | Nothing is approved. The change is made, and you see the page again |
 | "Seen. Keep the guesses." | The list for you was seen, and the open changes are approved by id |
-| "Change N-3 to ..." | The session edits the promise and shows you the changed lines |
+| "Change N-3 to ..." | The session edits the promise and shows you the changed words, in the chat or on the design's own page |
+
+**A design you approved that changes** comes back as its own page, at the same link, with the changes marked where they stand and a short list of the decisions near the top. One or two promises that change in a few words are asked in the chat, with the changed words alone.
 
 **A yes must not hold a no.** The engine reads your whole message. When it holds a word such as "not", "redo", "wait" or "later", it approves nothing as a whole. One wait is no no: a plain yes that puts off only the build of a design is whole. With anything else beside it, as in "Don't build yet, I want to read it first", nothing is approved and the session asks you. "Later", "not now" or "wait" alone name no build and approve nothing. Phrases such as "no problem" and "no changes needed" are no such words. A yes that also asks for a change is a no to the whole page, also "Yes, but redo N-1", and so is a yes with such a word or one put as a question: the session tells you which words it read as the change, makes it, shows you the page again and needs a new yes. If you meant no change, say "Approve it as it is." When the engine cannot take your message as a yes, the session asks you once more: answer with the approval alone, and send other wishes in a message of their own. The words are lists in `factory/policy.toml`, so you can add the ones you use. Words of refusal that you add count at once. A change that makes a yes easier counts once you asked for it, and `bf doctor` names a list that does not count yet.
 

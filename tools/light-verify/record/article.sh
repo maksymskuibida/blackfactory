@@ -55,7 +55,7 @@ import json,hashlib,sys
 v=int(sys.argv[1]); 
 P2="A reminder goes out one day before the visit." if v==1 else "A reminder goes out two days before the visit."
 d={"title":"Gate plan","version":v,"intro":"The design gate plan of the salon calendar.","gate":"Do you approve this plan?",
-"sections":[{"name":"Open list","note":"A yes closes these.","items":[{"id":"D-4","kind":"decision","text":"Old bookings stay readable.","facts":[{"k":"why","label":"Why","value":"<img src=x onerror=window.pwned=1>"}]}]},
+"sections":[{"name":"Open list","note":"A yes closes these.","items":[{"id":"D-4","kind":"decision","text":"Old bookings stay readable.","facts":[{"k":"why","label":"Why","value":"<img src=x onerror=window.pwned=1>"},{"k":"who","label":"Who","value":"agent a of session 1234"}]}]},
 {"name":"More","items":[{"id":"D-5","kind":"decision","text":"The desk sees a day at once." if v==1 else "The desk sees a week at once."},{"id":"Q-4","kind":"question","text":"Who may open it?","options":"a) the desk | b) all"}]},
 {"name":"Promises","groups":[{"id":"J-1","name":"Bookings","items":[{"id":"P-1","kind":"promise","approve":True,"text":"Two people cannot book the same slot.","more":"The second gets a message </script><script>window.pwned=1</script>."},
 {"id":"P-2","kind":"promise","approve":True,"text":P2},{"id":"Q-3","kind":"question","text":"How long is a slot kept?","options":"a) five minutes [my pick] | b) ten minutes"}]}]}],

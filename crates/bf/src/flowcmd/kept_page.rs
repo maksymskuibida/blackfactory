@@ -10,7 +10,8 @@
 //! there is none, and the page tool marks what differs from it.
 
 use super::events::{
-    page_name, put_before, LastYes, GATE_OPENED, MANIFEST, PAGE_HASH, PAGE_PUBLISHED, SHOWS,
+    page_name, put_before, strings_of, LastYes, GATE_OPENED, IN_CHAT, MANIFEST, PAGE_HASH,
+    PAGE_PUBLISHED, REMOVED, SHOWS,
 };
 use super::gather::data_dir;
 use crate::flow::decide::in_ranges;
@@ -85,6 +86,30 @@ pub fn article_at<'a>(
     let is_known = known_at(lines, turn);
     is_known(opened).then_some(())?;
     articles.into_iter().rev().find(|l| is_known(l))
+}
+
+/// The removed promises that the page of a yes says are gone, with their words: the page that a press names, else the one that was
+/// linked last when the human spoke at `turn`. A gate that was shown in the chat has no page that could say it.
+pub fn removed_shown(lines: &[Value], gate: &str, turn: u64, press: Option<&str>) -> Vec<String> {
+    if let Some(article) = press.and_then(|said| pressed(lines, gate, said)) {
+        return strings_of(article, REMOVED);
+    }
+    let Some((opened, _)) = round_of(lines, gate) else {
+        return Vec::new();
+    };
+    let of_opening = strings_of(opened, REMOVED);
+    if press.is_some() {
+        return of_opening;
+    }
+    let (page, is_known) = (page_name(gate), known_at(lines, turn));
+    let is_link = |l: &&Value| l["kind"] == PAGE_PUBLISHED && l["name"] == page.as_str();
+    let mut links = lines.iter().rev().filter(is_link);
+    match links.find(|l| is_known(l)) {
+        Some(link) if link["url"] == IN_CHAT => Vec::new(),
+        Some(link) if link[PAGE_HASH].is_string() => strings_of(link, REMOVED),
+        Some(_) => of_opening,
+        None => Vec::new(),
+    }
 }
 
 /// The manifests that are kept for this round, as they were built. A file with no list is one manifest: an engine from before wrote it so.

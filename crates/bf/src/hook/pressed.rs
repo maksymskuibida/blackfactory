@@ -5,7 +5,7 @@
 
 use super::MakeCx;
 use crate::absent::Say;
-use crate::context::caller::origin::{Recorded, Start, Transcripts};
+use crate::context::caller::origin::{is_typed_form, Recorded, Start, Transcripts};
 use crate::flowcmd::word::press::{gate_named, is_of_an_open_page, taken_text};
 use crate::log::kinds::flow::{GATE_OPENED, PAGE_PUBLISHED};
 use crate::log::load::whole_text;
@@ -445,14 +445,8 @@ impl Held {
             let own = own.filter(|l| memchr::memmem::find(l, session.as_bytes()).is_some());
             lines.extend(own.filter_map(|l| serde_json::from_slice::<Value>(l).ok()));
         }
-        let is_typed_form = |l: &&Value| {
-            l["kind"] == "human.turn"
-                && l["session"] == session
-                && !l["picked"].is_array()
-                && l[FROM_THREAD].is_null()
-                && l[SENT_WITH_DONE].is_null()
-        };
-        let said = || lines.iter().filter(is_typed_form).map(Recorded::of_line);
+        let is_own = |l: &&Value| l["session"] == session && is_typed_form(l);
+        let said = || lines.iter().filter(is_own).map(Recorded::of_line);
         let transcripts = Transcripts::of(p).expecting(said());
         // The newest first: one is enough.
         let typed: Vec<Recorded> = said().collect();

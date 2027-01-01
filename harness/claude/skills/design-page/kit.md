@@ -15,11 +15,11 @@ It writes `.bf/pages/NAME/index.html` to publish, `preview.html` for a look on t
 | `data-point="reminders"` on any element | One thought with a read mark and a note. The id names what it is about and stays when the text changes |
 | `data-title="..."` on a point | Its name in lists, else its first heading or first words |
 | `data-only-read` on a point | A read mark and no note |
-| `data-promise="P-1 P-2"` on a sentence, a row or your own `<button>` | A button that opens the exact words, taken from the data file. On your button it is that button |
-| `data-item="D-4"` on an empty element | The entry of the data file, shown there |
+| `data-promise="P-1 P-2"` on a sentence, a row or your own `<button>` | The button Exact words in the row under the point, one for all that the point names. It opens the changed words alone when some changed, with the whole text one press further. On your button it is that button. It takes an entry too: `data-promise="P-31 D-1"` |
+| `data-item="D-4"` on an empty element | The entry of the data file, shown there in the open. Where your sentence tells it already, use `data-promise` |
 | `data-question="Q-3"` on the element of a question of the data file | Without a gate: a sign that it waits for them, and a stop of "next question" |
 | `data-answer="picked"` or `"sent"` on that element | How the question stands, where it is answered elsewhere. Without it the question is open. For a question that is answered here the kit sets it |
-| `data-part="Prices"` on a part of the page | A line in the list of parts. The part is hidden while all its points are, unless something else than a heading stands beside them |
+| `data-part="Prices"` on a part of the page | A line in the list of parts. The part always stays. Where points of it are hidden, a quiet line says how many, with Show |
 | `<ins>`, `<del>`, or `data-was="an hour"` on the new words | New and gone since their last yes, where you mark it yourself. The kit marks the rest, see "Since their last yes" |
 | `data-live` on an element that your script fills | Its words are left out when the kit colours what changed |
 | `data-marks` on a link such as `<a href="#prices">` | What waits behind the link: unread or changed |
@@ -32,14 +32,14 @@ Put `data-kit="..."` on an empty element wherever you want the thing, as often a
 
 - `bar`: the progress, what is not saved, only unread, the switch for changes, the parts, undo and back, in one bar that stays in sight, and on a page with questions also the next one and Done. On a phone the last five are one press away.
 - `progress`, `next`, `saved`, `unread`, `changes`, `parts`, `undo`, `back`: each of these alone, to build a bar, a side column or something else of your own.
-- `news`: what changed since their last yes and since they last looked, with links, and which points are gone since they last looked. It is empty when there is nothing. So is what is new, changed or gone since their last yes. Put it near the top. On a page without it, a line below the first heading names what is gone since that yes.
-- `key`: what the signs of a change mean. `news` holds it already.
+- `news`: what is changed, new and gone since their last yes, with links, or before there is a yes since they last looked. It is empty when there is nothing. Put it near the top. On a page without it, a line below the first heading names what is gone since that yes.
+- `key`: one line that shows what the two marks look like. Without it `news` holds it.
 - `example`: a small page of yours to try, see "An example to try".
 - `everything`: a closed fold with the promises, questions and entries of the data file, word for word. With the data file of a design the tool demands it.
 - `cautions`, `promises`, `edits` and `checks`: for the page of a final gate, see "The page of a final gate".
-- Inside a point `state`, `read` and `note`: where these stand. A point with none of the three gets them at its end.
+- Inside a point `state`, `read` and `note`: where these stand. A point with none of the three gets one row at its end: its state, Read, Note and Exact words.
 
-**Only what is unread.** The page opens with what is unread or changed, so on the first visit everything is there. A point that is marked as read leaves at once.
+**Only what is unread.** The page opens with what is unread or changed, so on the first visit everything is there. A point that is marked as read leaves at once, and one that stands as it was at their last yes counts as seen, with no read mark written. A quiet line in each part says how many are hidden there, so the whole design stays in sight.
 
 - How many are hidden, Show all and the way to take a mark back stay in sight: in the bar, or at the lower edge of the screen on a page without one.
 - Never hidden is a point with an unfinished note, an open question, or an entry with `waits: you`, which the engine writes on each entry that a yes does not answer. The same holds for a point that has `gate`, `done`, `everything` or `bar` in it. So put your sentences on what a yes covers beside `gate`.
@@ -77,10 +77,11 @@ Write the example as a page of its own, with its styles and scripts in it, in a 
 - A link in it leads to a place inside it, `<a href="#end">`, by a script of the kit. The address does not change, so `:target` and `hashchange` do nothing. A link that a script writes and that leads elsewhere does nothing. The reader can still open a link in a new tab from the menu of the browser, and gets the address of the article there.
 - It has no storage. A script that asks for `localStorage` stops there, so keep what it needs in a variable. The build names such a file.
 - The tool refuses in it what it refuses in an article, and also a form, a frame, a link that leads out of it, `postMessage`, and, beside answers, a button with the words of the kit, such as Done.
-- It does not see what a script puts together. A browser lets a frame post messages to the page and to the app around it. The kit acts on none of them, and what the app does with one is not known.
+- It does not see what a script puts together. A browser lets a frame post messages to the page and to the app around it. The kit acts on none that a script of the example sends, and what the app does with one is not known.
 - A script that never ends stops the whole page, and `scrollIntoView` moves the page too, so call it only after a press.
 - While the reader is elsewhere on the page, an example does not take the focus, so neither what they type nor an Enter on Send lands in it: `focus()` does nothing then, and a dialog or a popover that a script opens gets the focus only once they press in it. Tried in Chromium with dialogs, popovers, labels, `click()`, `select()`, `reportValidity()` and `autofocus`. If a script finds another way, the kit gives the focus back to a text field, where one letter can be missing, and not to a button.
-- While the focus is in a field that takes text, the examples are closed, to a screen reader too, and they open when the reader leaves the field. Who typed with the mouse resting on an example and presses without moving it has to press twice.
+- That does not hold once the pointer passes over an example, or a finger flicks over it, while the cursor is in a field: the example is open from then on, and a hostile one can take the focus and everything typed after.
+- While the focus is in a field that takes text, the examples are closed, to a screen reader too, and they open when the reader leaves the field. Who typed with the mouse resting on an example and presses without moving it has to press twice. On a touch screen the first tap counts once they have stopped typing for half a second. In an example that took the focus by itself before it takes two, and in one that called `document.open()` up to three.
 - `eval` and `new Function` do not run in it.
 - On a page with an example, no other frame that has an address loads later, not even one with `data:`. One with `srcdoc` does.
 - Its height is 24rem. Set your own with a rule for `.bf-example`. It has a light ground of its own and does not take your colours.
@@ -105,10 +106,13 @@ Write the example as a page of its own, with its styles and scripts in it, in a 
 
 - `cautions`, in the open: the lines at the top of the engine's own page, such as the security pass, missing receipts or a commit that could not be checked, and each promise that did not pass. A read mark never hides it. Put it near the top.
 - `promises`: a fold with all promises, each with what was seen. It stands for a point of each promise.
-- `edits` with `data-edit="P-1 P-4"`, inside a point: a fold with the changed words of the edits of these promises, and of no others. Each promise that differs from the design as it was approved first has one edit, from that text to the one now, also when the judge called it a fix or it was edited several times. One that is back at its first text has none. One change that several of them share is shown once. Name each edit at the place of the decision behind it.
+- `edits` with `data-design="https://..."`, once, inside a point: the link to the article of the design, and under it one fold with the changed words of all edits. You name no edit, because the kit takes each from the data. Each promise that differs from the design as it was approved first has one edit, from that text to the one now, also when the judge called it a fix or it was edited several times. One that is back at its first text has none. One change that several of them share is shown once.
+  - Beside it stands one sentence of yours for each decision. The article of the design shows the changes at their place, so this page does not tell them at length again. Its marks are those since the yes before its last one, so earlier changes stand in the fold alone.
+  - Where the design has no article, such as an older one or one that was shown on the engine's own page, write `data-design="none"`. Then no link stands there, and each sentence says what was approved and what is so now.
+  - The page that the engine writes itself has no such sentences and no link. It shows the changed words of each edit under its reason.
 - `checks`: each check with what it proves and its result. The names and commands stand in a fold.
 
-The tool refuses the page while an edit is named in no point, an open entry stands nowhere or in something hidden (show it with `data-item`, a fold is fine), `cautions` is missing or stands in a fold, or a check that failed, that did not run in this verification, or that the verifier asked for and did not get, is not shown. It does not ask for `everything`: without it the page carries only the entries that it shows. A question that a record left open is named and not refused.
+The tool refuses the page while there are edits and `edits` is missing or does not say where the design is, an open entry stands nowhere or in something hidden (show it with `data-item`, a fold is fine), `cautions` is missing or stands in a fold, or a check that failed, that did not run in this verification, or that the verifier asked for and did not get, is not shown. It cannot see whether a sentence tells the decision behind each edit, so it prints the ids: look yourself. It does not ask for `everything`: without it the page carries only the entries that it shows. A question that a record left open is named and not refused.
 
 ## Pictures
 
@@ -121,7 +125,7 @@ The tool refuses the page while an edit is named in no point, an open entry stan
 ## Your look
 
 - Everything of the kit stands in the CSS layer `bf-kit`, so every rule of yours wins, also a plain `button { }` or a reset. The parts have the classes of `template/kit.css`.
-- Text and lines take your colours. Only five colours are the kit's: `--kit-changed`, `--kit-look`, `--kit-needs`, and for the changed words of an edit `--kit-gone` and `--kit-fresh`. Set them on `:root` where they clash with yours.
+- Text and lines take your colours. Only two colours are the kit's: `--kit-changed` for new words, and `--kit-needs`. Gone words are a grey made from the colour of your text. Set them on `:root` where they clash with yours.
 - A point has `data-state="unread"`, `"changed"` or `"read"`. The page has `data-changes="on"` or `"off"`.
 - Other words or another language: `<script type="application/json" id="kit-words">{"read": "Gelesen"}</script>` with the names of `template/kit.json`, and for the answers those of `template/questions.json` behind `ask`, such as `askDone`. The form of what Done sends cannot be changed.
 - For a script of yours: `bfKit.go(id)` leads to a point and opens what hides it, `bfKit.state(id)` gives its state, and the document gets the event `bf-kit` after each change.
@@ -129,19 +133,20 @@ The tool refuses the page while an edit is named in no point, an open entry stan
 
 ## What makes a point come back
 
-A point is changed when its words, a picture or a drawing in it, or anything of an entry it names with `data-promise`, `data-question` or `data-item` is another than before. Its place, its look and struck out words do not count, and neither does what a script writes. Changed words are coloured against what the reader last marked as read, else against the version they opened before this one. When more than half of a point is new, its earlier words stand behind a fold instead. An entry that came, went or changed is named, with its earlier words. When only a picture or a drawing changed, the point says that and does not show where.
+A point is changed when its words, a picture or a drawing in it, or anything of an entry it names with `data-promise`, `data-question` or `data-item` is another than before. Its place, its look and struck out words do not count, and neither does what a script writes. There is one kind of mark: against their last yes, and before there is one against what the reader last marked as read, else the version they opened before this one. When more than half of a point is new, it stands plain with the link How it read before. When your sentence stayed and the exact words changed, the point says so and shows these words when they are few. When only a picture or a drawing changed, the point says that and does not show where.
 
 ## Since their last yes
 
 The engine keeps in git, beside the data file, the manifest of the article that a yes is about: the last one that was recorded with `--built` in that round before the human spoke. It does not matter whether they pressed on the article, on the gate's own page or typed in the chat. The next `bf gate open` names it in the data file, and the tool compares by itself. You pass nothing.
 
-- The new and the gone words of a point are marked where they stand, as `<ins>` and `<del>` are. When more than half of a point is new, its earlier words stand in a fold. A new point says that it is new, and a point that is gone is named in `news`.
-- The exact words of a promise that a point names are marked too, and the point says which of its entries came, went or changed.
+- The new and the gone words of a point are marked where they stand, as `<ins>` and `<del>` are. A point that is mostly new stands plain, with its earlier words in a fold. A new point says that it is new, and a point that is gone is named in `news`.
+- The state of a point says Changed, or Changed again since you read it. Nothing else tells them what is new since they last looked.
+- Edits that the judge called a fix change no point: one line near `key` or `news` gives their number, with a fold. Every line under the promise counts there too. Where the article of that yes was built by a version up to 0.1.7, each such edit is shown as a change.
 - What you mark by hand stays. The kit reads your point without your `<ins>` and with your `<del>`: where that is what the page of the yes said, your marks tell all of it and nothing is added, and where it is not, only the difference is marked. When less than half fits, the earlier words stand in a fold beside your marks.
 - A mark that stood on the page of the yes already is not shown, and the tool names its point: take it out. An `<ins>` around whole points gives way to the marks in each.
 - In a drawing or an example no word can be marked, so the point says that something in it changed.
 - An id that changes makes one point gone and another new, so keep the ids.
-- The tool prints what it marked. When no article was recorded for the round of the last yes, or its manifest is gone, nothing is marked, and the page says so in one line in `news`, or below the first heading.
+- The tool prints what it marked. When no article was recorded for the round of the last yes, or its manifest is gone, nothing is marked since that yes, and the page says so in one line in `news`, or below the first heading.
 
 ## What is stored
 
@@ -161,6 +166,7 @@ With the data file of the gate it refuses a page that leaves out what a yes cove
 
 - Each promise is tied to a point by `data-promise` or `data-item`. So is each question by `data-question` or `data-item`: an item of the kind `question`, or one with options. The fold with everything does not stand in for that. With the buttons of the gate it also has to be answered: say it in the item with `answer: ten minutes`, or `picked:` for a contradiction, and the page shows it, or turn the item into the choice it became, with `other:` and no `options:`. A contradiction that stood in the records of a moved run at the gate of the move was settled by the yes to that gate, which took its proposal: write the id that the proposal names into `picked:`, because without it the tool counts the item as open. Proposed rules and other entries of the open list stay as they are.
 - `data-kit="everything"` is on the page. Each entry of the open list stands there, and with `data-item` also where you want it.
+- A promise that is gone since the last yes has its entry in a point, with `<div data-item="chg-P-4"></div>` where the text tells why it went, also when your sentence says it already. The entry says that it is gone and what it said, and Approve on the page then covers the removal. The fold with everything does not stand in for it.
 - What stands in `<template>`, `<noscript>` or `<del>` does not count, nor does a promise or a question tied to an element with nothing in it. When your script fills that element, add `data-item` or a sentence.
 
 It keeps the words of a promise in one place, the data file. It refuses the exact words of a promise (of five words or more) typed anywhere in the article, also in an attribute such as `data-title`, `title` or `alt`, a quotation (`<q>` or `<blockquote>` of three words or more) under `data-promise`, and anything of yours inside an element with `data-item`. A sentence that is nearly a promise is a note: look whether it is an old or a wrong quotation. **A wrong quotation in a sentence of your own is not caught for sure**, so let the button or `data-item` show the exact words, and quote none yourself.

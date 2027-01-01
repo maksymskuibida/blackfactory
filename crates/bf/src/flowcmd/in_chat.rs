@@ -3,6 +3,7 @@
 //! It counts as the link of the page does, for the opening it follows and for nothing later. The engine looks in the
 //! transcript whether the promises stand in the chat, and says so when some do not. It refuses nothing for that.
 
+pub use super::events::IN_CHAT;
 use super::events::{self, GATE_OPENED, PAGE_PUBLISHED};
 use super::gather::gather_log;
 use crate::context::caller::origin::spoken;
@@ -12,9 +13,6 @@ use crate::strings::t;
 use crate::util;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
-
-/// What stands in the place of the link.
-pub const IN_CHAT: &str = "chat";
 
 /// The harness writes what Claude said into the transcript a moment later, so words that are missing are looked for again
 /// this long.

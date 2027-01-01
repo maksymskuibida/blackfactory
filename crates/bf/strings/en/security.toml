@@ -78,6 +78,12 @@
 "security.no.below.do_this.1" = "Report to the main session what you know of the finding, and why."
 "security.no.below.worked_when" = "`bf decision list` shows what was decided about the finding."
 
+"security.no.aside_below.refused" = "run `bf check security aside`"
+"security.no.aside_below.because" = "this session stands under another one, so it sets a finding aside only on words that the human typed here, after its first message and given with `--quote`"
+"security.no.aside_below.do_this.1" = "When the human typed here that the finding can wait, run the command again with their words: `--quote \"<their words>\"`."
+"security.no.aside_below.do_this.2" = "Otherwise report to the main session what you know of the finding, and why."
+"security.no.aside_below.worked_when" = "`bf decision list` shows what was decided about the finding."
+
 "security.no.finding.refused" = "set the security finding `{given}` aside"
 "security.no.finding.because" = "no finding of that id is open in this intent. Open now: {ids}"
 "security.no.finding.none" = "none"

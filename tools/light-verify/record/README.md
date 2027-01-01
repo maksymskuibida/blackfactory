@@ -9,10 +9,12 @@ BF=$PWD/../plain/debug/bf \
 ```
 
 - `run.sh` runs the parts, prints one line for each and writes `summary.txt`. The output of a part is `<part>.txt`, its transcripts lie in the folder of its name.
+- The scripts of the pages need node with Playwright. Without it the run is not green, because no page was opened. `VERIFY_BROWSER=/path/to/chrome` opens the pages in a browser that is installed already (`browser.js`).
+- The job `verify-record` of `.github/workflows/ci.yml` runs it on the release engine.
 - `page.sh` takes a design with code, a picture and options through a gate, builds its page and reads it in a browser (`page.js`).
 - `article.sh` builds two versions of an article with the kit and uses them in a browser as a reader would (`article.js`), with a stand-in for the page's database and without one.
 - `unread.sh` builds articles and gate pages and looks in a browser, on a phone and wide, at what leaves the page once it is read, what never does and how it comes back (`unread.js`).
-- `compare.sh` builds the article that a yes was given on and the next ones, and reads in a browser what the kit marks since that yes and since the last look (`compare.js`).
+- `compare.sh` builds the article that a yes was given on and the next ones, and reads in a browser what the kit marks since that yes and what each point says of itself (`compare.js`). It also opens the page of a finished work and looks at the one fold of its edits and at the link to the design.
 - `answers.sh` puts the same questions on a question page and in an article and answers both in a browser (`answers.js`), with stand-ins for the database and for sending.
 - `example.sh` opens an article that takes answers, and one with the buttons of its gate, and both show examples to try (`example.js`): an honest one, and one that tries to press, send, store, load and lead the page away.
 - `press.sh` builds an article with the buttons of its gate and the report of a reader and presses them in a browser (`press.js`), with notes that go along with a no, also more than one message holds, and a stand-in for sending.

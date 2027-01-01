@@ -21,6 +21,7 @@ use std::process::Command;
 
 const URL: &str = "https://example.com/pages/result";
 const CAUTIONS: &str = "<div data-kit=\"cautions\"></div>";
+const EDITS: &str = "<div data-kit=\"edits\" data-design=\"https://example.com/pages/design\"></div>";
 const CHECKS: &str = "<div data-kit=\"checks\"></div>";
 
 fn sample(name: &str) -> PathBuf {
@@ -141,7 +142,7 @@ fn small() -> Fx {
 }
 
 const SMALL: &str = "<title>Done</title><h1>It is done</h1><div data-kit=\"cautions\"></div><div data-point=\"weeks\"><p>Two weeks now.</p>\
-    <div data-kit=\"edits\" data-edit=\"P-1\"></div></div><div data-point=\"open\"><div data-item=\"D-1\"></div></div>\
+    <div data-kit=\"edits\" data-design=\"https://example.com/pages/design\"></div></div><div data-point=\"open\"><div data-item=\"D-1\"></div></div>\
     <div data-point=\"proof\"><div data-kit=\"promises\"></div><div data-kit=\"checks\"></div></div><div data-kit=\"gate\"></div>";
 
 pub fn data(fx: &Fx) -> PathBuf {
@@ -230,14 +231,20 @@ fn the_whole_sample_is_built_with_the_changed_words_alone_and_a_press_on_it_coun
     assert!(ok && said.contains("1 picture from files went into the page"), "{said}");
     let k = kit(&fx);
     // One detail stands alike in two of the edited promises. It is told once.
-    let weeks = &k["final"]["edits"]["P-3"];
-    let told = weeks.to_string().matches("the day on which").count();
-    assert_eq!(told, 1, "{weeks}");
-    assert_eq!(weeks[1]["also"], json!(["P-3"]));
-    assert_eq!(weeks[1]["rows"], json!([[["same", "A loan can be made longer once, by"], ["gone", "another three weeks,"], ["new", "one more week,"], ["same", "while nobody waits for the tool."]]]));
-    let work = k["final"]["edits"]["P-20"].as_array().unwrap();
-    assert_eq!((&work[3]["what"], &work[4]["what"]), (&json!("removed"), &json!("added")));
-    assert_eq!(work[3]["rows"], json!([[["gone", "The desk prints a slip on paper for each loan."]]]));
+    assert_eq!(k["final"]["edits"]["design"], "https://example.com/pages/design");
+    let all = k["final"]["edits"]["all"].as_array().unwrap();
+    let told = json!(all).to_string().matches("the day on which").count();
+    assert_eq!(told, 1, "{all:?}");
+    // Every edit stands in the one fold, in the order of the data, and the tool names each.
+    let ids: Vec<&str> = all.iter().map(|e| e["id"].as_str().unwrap()).collect();
+    let edits = facts(&fx)["edits"].clone();
+    assert_eq!(json!(ids), edits.as_array().unwrap().iter().map(|e| e["id"].clone()).collect::<Value>());
+    assert!(said.contains(&format!("the changed words of 20 promises stand in one fold: {}.", ids.join(", "))), "{said}");
+    let of = |id: &str| all.iter().find(|e| e["id"] == id).unwrap();
+    assert_eq!(of("P-4")["also"], json!(["P-3"]));
+    assert_eq!(of("P-4")["rows"], json!([[["same", "A loan can be made longer once, by"], ["gone", "another three weeks,"], ["new", "one more week,"], ["same", "while nobody waits for the tool."]]]));
+    assert_eq!((&of("P-33")["what"], &of("P-34")["what"]), (&json!("removed"), &json!("added")));
+    assert_eq!(of("P-33")["rows"], json!([[["gone", "The desk prints a slip on paper for each loan."]]]));
     // The page carries what it shows and not the rest of the data.
     let html = fs::read_to_string(desk(&fx).join("out/result/index.html")).unwrap();
     assert!(!html.contains("rc-0000") && !html.contains("Approved text") && html.contains("data:image/png;base64,"));
@@ -271,7 +278,7 @@ fn a_press_on_the_article_does_not_count_once_the_files_are_others() {
 fn what_an_article_of_a_final_gate_leaves_out_is_refused_by_name() {
     let fx = small();
     built(&fx, SMALL);
-    refused(&fx, &SMALL.replace("data-kit=\"edits\" data-edit=\"P-1\"", ""), "1 edits of promises that no point names (P-1)");
+    refused(&fx, &SMALL.replace(EDITS, ""), "1 edits of promises whose changed words stand nowhere (P-1)");
     refused(&fx, &SMALL.replace("<div data-item=\"D-1\"></div>", "Hours."), "1 entries that a yes closes and the page does not show (D-1)");
     refused(&fx, &SMALL.replace("<div data-kit=\"promises\"></div>", "All held."), "2 promises that no point is tied to (P-1, P-2)");
     refused(&fx, &SMALL.replace(CAUTIONS, ""), "place for what the reader has to know first");
@@ -306,14 +313,23 @@ fn what_the_reader_has_to_know_first_stands_in_the_open() {
 }
 
 #[test]
-fn an_edit_is_named_once_and_in_a_point() {
+fn the_changed_words_stand_in_one_fold_beside_the_link_to_the_design() {
     let fx = small();
-    let place = "<div data-kit=\"edits\" data-edit=\"P-1\"></div>";
-    refused(&fx, &SMALL.replace(place, "").replace(CAUTIONS, &format!("{CAUTIONS}{place}")), "stand in no point");
-    refused(&fx, &SMALL.replace(place, &format!("{place}{place}")), "is named at two places");
-    refused(&fx, &SMALL.replace("\"P-1\"></div>", "\"P-1 P-2\"></div>"), "names P-2, and no edit of that promise");
-    refused(&fx, &SMALL.replace(" data-edit=\"P-1\"", ""), "names no edit");
-    refused(&fx, &SMALL.replace("data-kit=\"edits\" ", ""), "without data-kit=\"edits\"");
+    let with = |place: &str| SMALL.replace(EDITS, place);
+    refused(&fx, &with("").replace(CAUTIONS, &format!("{CAUTIONS}{EDITS}")), "stand in no point");
+    refused(&fx, &with(&format!("{EDITS}{EDITS}")), "data-kit=\"edits\" stands at two places");
+    refused(&fx, &with("<div data-kit=\"edits\"></div>"), "does not say where the article of the design is");
+    for no_link in ["javascript:alert(1)", "#design", "the design"] {
+        refused(&fx, &with(&format!("<div data-kit=\"edits\" data-design=\"{no_link}\"></div>")), "data-design names no link");
+    }
+    refused(&fx, &with(&EDITS.replace("data-kit=\"edits\" ", "")), "without data-kit=\"edits\"");
+    // An article for an older tool named the edits of each decision.
+    refused(&fx, &with("<div data-kit=\"edits\" data-edit=\"P-1\"></div>"), "the kit does not know it any more");
+    // A design with no article to link: no link stands there, and the tool says what the sentences have to hold.
+    let (ok, said) = build(&fx, &with("<div data-kit=\"edits\" data-design=\"none\"></div>"), &[], &[]);
+    assert!(ok && said.contains("has to say what was approved and what is so now"), "{said}");
+    let edits = kit(&fx)["final"]["edits"].clone();
+    assert_eq!((&edits["design"], &edits["all"][0]["id"]), (&json!(""), &json!("P-1")));
 }
 
 /// The data as another verification would have left it, with the sentences of its buttons.
@@ -371,6 +387,7 @@ fn a_design_has_none_of_these_places() {
     let whole: Value = serde_json::from_str(&fs::read_to_string(data(&fx).with_file_name("gate-more.json")).unwrap()).unwrap();
     assert!(whole.get("final").is_none());
     fs::copy(data(&fx).with_file_name("gate-more.json"), data(&fx)).unwrap();
+    refused(&fx, "<title>A look</title><p data-design=\"dark\">x</p>", "Take it out or rename it.");
     for place in ["cautions", "promises", "checks", "edits"] {
         refused(&fx, &format!("<title>A look</title><div data-kit=\"{place}\"></div>"), "the data is not that of a final gate");
     }
@@ -477,9 +494,9 @@ fn a_promise_has_one_edit_from_the_text_approved_first_to_the_one_now() {
     ] {
         let (fx, edits) = edited(steps);
         assert_eq!(edits, json!([{"id": "P-1", "what": "edited", "was_known": true, "was": [FIRST], "now": [now]}]), "{steps:?}");
-        refused(&fx, &SMALL.replace("data-kit=\"edits\" data-edit=\"P-1\"", ""), "1 edits of promises that no point names (P-1)");
+        refused(&fx, &SMALL.replace(EDITS, ""), "1 edits of promises whose changed words stand nowhere (P-1)");
         let k = built(&fx, SMALL);
-        let shown = k["final"]["edits"]["P-1"].as_array().unwrap();
+        let shown = k["final"]["edits"]["all"].as_array().unwrap();
         // No word of a step in between stands there as what is so now.
         assert_eq!(shown.len(), 1, "{shown:?}");
         let new: Vec<&str> = shown[0]["rows"][0].as_array().unwrap().iter().filter(|x| x[0] != "gone").map(|x| x[1].as_str().unwrap()).collect();
@@ -491,8 +508,8 @@ fn a_promise_has_one_edit_from_the_text_approved_first_to_the_one_now() {
 fn a_promise_that_was_changed_and_put_back_has_no_edit() {
     let (fx, edits) = edited(&[("A loan lasts two weeks.", "change"), (FIRST, "change")]);
     assert_eq!(edits, json!([]));
-    refused(&fx, SMALL, "names P-1, and no edit of that promise");
-    built(&fx, &SMALL.replace("<div data-kit=\"edits\" data-edit=\"P-1\"></div>", ""));
+    refused(&fx, SMALL, "the data file holds no edit");
+    built(&fx, &SMALL.replace(EDITS, ""));
 }
 
 #[test]
@@ -573,8 +590,8 @@ fn a_promise_changed_and_put_back_shows_each_step_on_the_engines_own_page_and_no
         assert_eq!(row["full"], json!({"was": [was], "now": [now]}), "{row}");
     }
     // The article compares with the text approved first alone, so it has no edit to show, and takes none that is named.
-    refused(&fx, SMALL, "names P-1, and no edit of that promise");
-    let k = built(&fx, &SMALL.replace("<div data-kit=\"edits\" data-edit=\"P-1\"></div>", ""));
+    refused(&fx, SMALL, "the data file holds no edit");
+    let k = built(&fx, &SMALL.replace(EDITS, ""));
     assert!(k["final"].get("edits").is_none() && k.to_string().contains(FIRST), "{k}");
     assert!(!k.to_string().contains("two weeks"), "{k}");
 }

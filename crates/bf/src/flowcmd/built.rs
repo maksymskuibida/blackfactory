@@ -4,7 +4,9 @@
 //! HTML. It compares hashes: the data the article was built from with that of the gate as it is open now, and the built file with
 //! the one that was checked. It opens no network connection, so what stands at the link is not known to it.
 
-use super::events::{self, PAGE_HASH, PAGE_PUBLISHED, REPORT, SHOWS};
+use super::events::{
+    self, strings_of, GATE_OPENED, PAGE_HASH, PAGE_PUBLISHED, REMOVED, REPORT, SHOWS,
+};
 use super::final_facts::FORM;
 use super::gather::gather_log;
 use super::kept_page;
@@ -73,6 +75,10 @@ pub fn set(cx: &mut Cx, page: &str, url: &str, dir: &Path) -> R<(Value, Vec<Stri
     }
     let has_buttons = line.get(PRESS).is_some();
     let (lines, turns) = (cx.log_lines()?, cx.state()?.turns.clone());
+    let (shown, not_shown) = removed_of(&lines, &opened.gate, &manifest);
+    if !shown.is_empty() {
+        line[REMOVED] = json!(shown);
+    }
     let as_built = String::from_utf8_lossy(&as_built);
     let of_round = (&lines[..], &turns[..]);
     let hash = kept_page::keep_linked(cx.project(), &opened.gate, &as_built, of_round)?;
@@ -82,11 +88,25 @@ pub fn set(cx: &mut Cx, page: &str, url: &str, dir: &Path) -> R<(Value, Vec<Stri
     if !has_buttons {
         said.push(t("flowcmd.built.no_buttons", &[]));
     }
+    if !not_shown.is_empty() {
+        let of = [("ids", not_shown.join(", "))];
+        let of = of.each_ref().map(|(k, v)| (*k, v.as_str()));
+        said.push(t("flowcmd.built.removed_missing", &of));
+    }
     said.push(report_line(!report.is_empty()));
     let v = json!({
         "name": page, "url": url, PAGE_HASH: page_hash, "buttons": has_buttons, REPORT: !report.is_empty(),
     });
     Ok((v, said))
+}
+
+/// The promises that the gate says are gone: those that the article shows as gone, and the others.
+fn removed_of(lines: &[Value], gate: &str, manifest: &Value) -> (Vec<String>, Vec<String>) {
+    let is_opening = |l: &&Value| l["kind"] == GATE_OPENED && l["gate"] == gate;
+    let opened = lines.iter().rev().find(is_opening);
+    let of_gate = opened.map(|l| strings_of(l, REMOVED)).unwrap_or_default();
+    let on_article = strings_of(manifest, REMOVED);
+    of_gate.into_iter().partition(|id| on_article.contains(id))
 }
 
 /// The line that names the page that was checked, by the start of its hash.

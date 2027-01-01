@@ -111,8 +111,9 @@ a.d-ref .bf-id, .rv-go .bf-id { border-bottom: 0; }
 /* the changed words of an edited promise */
 .d-chgt { margin: 0; color: var(--muted); font-size: var(--fs-sm); max-width: 82ch; overflow-wrap: anywhere; }
 .d-chg { max-width: 82ch; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--raised); border-radius: 0 var(--r-ctl) var(--r-ctl) 0; line-height: 1.6; overflow-wrap: anywhere; }
-.d-chg del { background: var(--crit-bg); color: var(--crit-fg); }
-.d-chg ins { background: var(--ok-bg); color: var(--ok-fg); text-decoration: none; font-weight: 600; }
+/* the same two marks as on an article (kit.css): a line under new words on a soft tint, a line through gone ones in grey */
+.d-chg del { color: var(--muted); text-decoration: line-through 1px; }
+.d-chg ins { background: var(--ok-bg); border-radius: 2px; text-decoration: underline 1.5px var(--ok-fg); text-underline-offset: 3px; }
 .d-chgn { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 
 /* the lines under the title, a warning above the commits it is about */

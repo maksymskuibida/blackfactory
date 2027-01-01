@@ -4,6 +4,32 @@ The commit that raises the version writes a few plain lines here, under a headin
 The release of that version carries the lines of that section and nothing else.
 Write plain lines: the section ends at any line that looks like a heading or starts with a version.
 
+## 0.1.8
+
+- Fixed: when a changed design let go of a promise that you had approved, a press on Approve was refused, and only typed words worked. Approve, and Approve, build later, now cover a promise that is gone, where the page says that it is gone and shows what it said.
+- The page tool refuses an article that does not show such a promise. A press on an older page lets go of nothing that this page did not show.
+- A design that changed after your yes shows the changes quietly in its own article: new words are underlined on a soft tint, and gone words are struck through in grey.
+- There is one kind of mark, against your last yes. That something changed again since you read it is said in the state of the point and nowhere else.
+- Under each point stands one row: its state, Read, Note and Exact words. Exact words opens the changed words alone, and the whole text is one press further.
+- A point that is mostly new shows its new text plain, with one link to how it read before.
+- When a sentence stayed and the promise behind it changed, the point says so and shows the changed words when they are few.
+- What stands as you approved it counts as seen. Each part stays on the page with its heading and one line that says how many points are as you approved them, with Show.
+- Small corrections that change nothing of what you approved are one line with their number and a fold.
+- The changed words on the page of a finished work, also on the one that the engine writes itself, have the same look.
+- The session that wrote an entry is named only in the fold with everything.
+- A choice of the session that a point tells in its own sentence is not repeated below it: its entry opens with Exact words.
+- On a phone, that marks are kept only in this browser is said behind More.
+- The page of a finished work tells each decision that changed the design in one sentence and links to the article of the design.
+- The changed words of all edits stand there in one fold, and no longer in one for each decision.
+- Fixed: a small correction was shown as a change when the promise has more lines under it, such as its reason. Where a version up to 0.1.7 built the article that you approved, this holds only after your next yes.
+- Fixed: on a touch screen the first tap into an example was lost while you were writing a note or an answer.
+- For a session: the page of a finished work names the article of the design once, with `data-design` beside `data-kit="edits"`, and `data-edit` is gone.
+- For a session: the page tool prints a note when an article for a later round has lost more than half of the points that you approved.
+- A list counts as shown to you also in a session that another session started, once you have typed a message there. Before that, the list says why it does not count and what to do.
+- In such a session your typed words can also set a security finding aside for later. Without them it is refused as before.
+- A session is now told to show a changed design on the page you approved, and never on a page of changes of its own.
+- One or two promises that change in a few words are asked in the chat, with the changed words alone.
+
 ## 0.1.7
 
 - A new skill, `final-page`, tells the session what you have to find on the page of a finished work, and what you must not have to read twice.

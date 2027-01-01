@@ -5,7 +5,7 @@ what became of each promise since the design was approved first, and the checks.
 
   data-kit="cautions"             the lines of the top and each promise that did not pass, in the open
   data-kit="promises"             a fold with all promises, each with what was seen
-  data-kit="edits" data-edit="P-1 P-4"   a fold with the changed words of the edits of these promises, and of no others
+  data-kit="edits" data-design="https://..."   one fold with the changed words of every edit, and above it the link to the article of the design
   data-kit="checks"               each check with what it proves and its result. Its name and its command stand in a fold
 """
 import hashlib
@@ -18,7 +18,13 @@ from ids import VOID
 
 FORM = 'final/1'
 PLACES = ('cautions', 'promises', 'edits', 'checks')
-EDIT = 'data-edit'
+DESIGN = 'data-design'
+# What DESIGN says where the design has no article that a link could lead to.
+NO_ARTICLE = 'none'
+PLACE = f'<div data-kit="edits" {DESIGN}="https://..."></div>'
+IN_WORDS = f'Where the design has no article, write {DESIGN}="{NO_ARTICLE}", and let the sentence of each decision say what was approved and what is so now.'
+# It named the edits of one decision, when each had a fold of its own.
+OLD = 'data-edit'
 # What a check shows that a reader has to know of: it did not hold, it did not run in this verification, or it is not there.
 BAD = ('failed', 'none', 'contested', 'asked')
 ASIDE = {'script', 'style', 'template', 'noscript', 'del', 'title'}
@@ -57,43 +63,40 @@ def found_in(tree, is_final):
         by = shut_by(n)
         shut, point = shut + ((by,) if by else ()), n if n.get('data-point') is not None else point
         n.hidden = is_final and any(x != '<details>' for x in shut)
+        if is_final and n.get(OLD) is not None:
+            refuse(f'{OLD}="{n.get(OLD)}" stands on the page, and the kit does not know it any more.', 'The changed words of all edits stand in one fold, and not in one for each decision.', f'Take it out everywhere. Write one sentence for each decision, and once {PLACE}.', n.line)
         if n.get('data-kit') in PLACES:
             out.append((n, shut, point, around + (n.tag,)))
-        elif n.get(EDIT) is not None:
-            refuse(f'{EDIT}="{n.get(EDIT)}" stands on an element without data-kit="edits".', 'The changed words would stand nowhere.', f'Write <div data-kit="edits" {EDIT}="..."></div> where they belong.', n.line)
+        elif n.get(DESIGN) is not None:
+            refuse(f'{DESIGN}="{n.get(DESIGN)}" stands on an element without data-kit="edits".', 'The link would stand nowhere.', f'Write {PLACE}.' if is_final else 'Take it out or rename it. Only the page of a final gate has that place.', n.line)
         left += [(k, shut, point, around + (n.tag,)) for k in reversed(n.kids) if not isinstance(k, str) and k.tag not in ASIDE]
     return out
 
 
-def edits_at(n, point, facts, named, seen):
-    """What one place shows of the edits that it names."""
-    ids = list(dict.fromkeys((n.get(EDIT) or '').split()))
-    own = {e['id'] for e in facts['edits']}
-    if not ids:
-        refuse('data-kit="edits" names no edit.', 'It shows the changed words of the edits that are named there, and of no others.', f'Add {EDIT}="..." with the ids of the promises.', n.line)
-    lack = [i for i in ids if i not in own]
-    if lack:
-        refuse(f'{EDIT} names {", ".join(lack)}, and no edit of that promise is in the data file.', 'The reader would open the fold and find nothing about it.', 'Name only promises that differ from the design as it was approved first, or that came or went since.' + (f' These were: {", ".join(sorted(own))}.' if len(own) <= 20 else ''), n.line)
+def edits_at(n, point, facts):
+    """What the one fold shows: every edit of the data file, and the link to the article of the design."""
+    if not facts['edits']:
+        refuse('data-kit="edits" stands on the page, and the data file holds no edit.', 'The reader would look for changes that there are not.', 'Take it out. No promise differs from the design as it was approved first.', n.line)
     if point is None:
-        refuse(f'The changed words of {", ".join(ids)} stand in no point.', 'An edit belongs to the thought that explains it, which is read and marked with it.', 'Put the element inside the point that tells what changed.', n.line)
-    twice = next((i for i in ids if i in named), None)
-    if twice:
-        refuse(f'The edit of {twice} is named at two places, in line {named[twice]} and line {n.line}.', 'Nothing has to be read twice.', 'Keep it where the decision behind it is told, and link there from the other place.')
-    named.update({i: n.line for i in ids})
-    out = []
-    for e in (e for i in ids for e in facts['edits'] if e['id'] == i):
+        refuse('The changed words stand in no point.', 'They are read and marked with the point that they stand in, and it comes back when one of them changes.', 'Put the element inside a point, such as the one that says how many edits there are.', n.line)
+    design = (n.get(DESIGN) or '').strip()
+    if design != NO_ARTICLE and not re.fullmatch(r'https://[^\s"<>]+', design):
+        refuse(f'{DESIGN} names no link: "{design[:80]}".' if design else f'data-kit="edits" does not say where the article of the design is.', 'The changes are marked there where they stand, so this page does not tell them a second time.',
+               f'Write {DESIGN}="https://..." with the link of that article. {IN_WORDS}', n.line)
+    shown, seen = [], {}
+    for e in facts['edits']:
         # the log does not hold the text that was approved, so nobody can say which words changed
         if not e['was_known']:
-            out.append({'id': e['id'], 'what': 'unknown', 'title': '', 'rows': [[['same', x]] for x in e['now']], 'also': []})
+            shown.append({'id': e['id'], 'what': 'unknown', 'title': '', 'rows': [[['same', x]] for x in e['now']], 'also': []})
         else:
-            out += [{**x, 'what': e['what']} for x in once([(e['id'], e['was'], e['now'])], seen)]
-    return out
+            shown += [{**x, 'what': e['what']} for x in once([(e['id'], e['was'], e['now'])], seen)]
+    return {'design': '' if design == NO_ARTICLE else design, 'all': shown}
 
 
 def places_of(tree, facts, no_control_in):
     """What the kit writes at each place, and what of the facts is on the page. Each element keeps the hash of what stands there, so that its point comes
     back when that changes."""
-    out, on, named, seen = {}, set(), {}, {}
+    out, on = {}, set()
     for n, shut, point, around in found_in(tree, bool(facts)):
         kind = n.get('data-kit')
         if not facts:
@@ -103,7 +106,7 @@ def places_of(tree, facts, no_control_in):
             refuse(f'data-kit="{kind}" stands on or in <{inside}>.', 'It would not be shown, or a press in it would press that too.', 'Put it on an empty element of its own, such as <div>.', n.line)
         if any(not isinstance(k, str) or k.strip() for k in n.kids):
             refuse(f'The element with data-kit="{kind}" holds something already.', 'It would stand there as if it came from the data of the gate.', 'Leave that element empty, and put your own words beside it.', n.line)
-        if kind != 'edits' and kind in on:
+        if kind in on:
             refuse(f'data-kit="{kind}" stands at two places.', 'Nothing has to be read twice.', 'Keep one, and link to it.', n.line)
         on.add(kind)
         # a fold is opened with a press. What is hidden in another way nobody finds
@@ -115,25 +118,24 @@ def places_of(tree, facts, no_control_in):
                 refuse(f'data-kit="cautions" stands in {shut[0]}.', 'It holds what the reader has to know before they answer, so it stands in the open.', 'Put it outside of it, near the top.', n.line)
             out[kind] = {'lines': facts['lines'], 'which': facts['which'], 'promises': not_passed(facts)}
         elif kind == 'edits':
-            shown = edits_at(n, point, facts, named, seen)
-            out.setdefault(kind, {})[shown[0]['id']] = shown
+            out[kind] = edits_at(n, point, facts)
         else:
             out[kind] = facts[kind]
-        n.written = hashlib.sha256(json.dumps(shown if kind == 'edits' else out[kind], ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()[:12]
-    return out, on, set(named)
+        n.written = hashlib.sha256(json.dumps(out[kind], ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()[:12]
+    return out, on
 
 
 def not_passed(facts):
     return [p for p in facts['promises'] if p['result'] != 'pass']
 
 
-def missing(facts, on, named):
+def missing(facts, on):
     """What of these the page does not show, as article.py lists it: what, which, and how to mend it."""
-    edits = [e['id'] for e in facts['edits'] if e['id'] not in named]
+    edits = [] if 'edits' in on else [e['id'] for e in facts['edits']]
     bad = [c['said'].split(':')[0] for c in facts['checks'] if c['result'] in BAD]
     failed = [p['id'] for p in not_passed(facts)]
     top = [f'{len(facts["lines"])} lines'] * bool(facts['lines']) + failed
     return [
-        ('edits of promises that no point names', edits, f'Put <div data-kit="edits" {EDIT}="..."></div> into the point that tells the decision behind them.'),
+        ('edits of promises whose changed words stand nowhere', edits, f'Add {PLACE} once, inside a point: one fold with the words of all of them. Tell each decision behind them in one sentence. {IN_WORDS}'),
         ('place for what the reader has to know first: the lines of the top and each promise that did not pass', [] if 'cautions' in on else top, 'Add <div data-kit="cautions"></div> in the open, near the top.'),
         ('checks that did not hold, did not run or were not made', [] if 'checks' in on else bad, 'Add <div data-kit="checks"></div>.')]

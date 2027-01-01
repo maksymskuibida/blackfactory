@@ -245,7 +245,9 @@
   const plainFold = (name, body) => '<details class="d-more"><summary>' + esc(name) + '</summary><div class="d-morein">' + body + '</div></details>';
   function changedHtml(it) {
     const c = it.changed; if (!c) return '';
-    const piece = ([kind, words]) => kind === 'gone' ? '<del>' + rich(words, it.id) + '</del>' : kind === 'new' ? '<ins>' + rich(words, it.id) + '</ins>' : rich(words, it.id);
+    /* the word of a mark, for who cannot see its look */
+    const spoken = k => '<span class="ar-vh"> ' + esc(T(k)) + ' </span>';
+    const piece = ([kind, words]) => kind === 'gone' ? '<del>' + spoken('markGone') + rich(words, it.id) + '</del>' : kind === 'new' ? '<ins>' + spoken('markNew') + rich(words, it.id) + '</ins>' : rich(words, it.id);
     let h = c.title ? '<p class="d-chgt">' + rich(c.title, it.id) + '</p>' : '';
     h += c.rows.map(r => '<p class="d-chg">' + r.map(piece).join(' ') + '</p>').join('');
     if (c.again) h += '<p class="d-chgn">' + esc(T('chgAbove')) + '</p>';

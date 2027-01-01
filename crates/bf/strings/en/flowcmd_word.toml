@@ -38,7 +38,7 @@
 
 "flowcmd.word.renamed.refused" = "take this message as words on {ids}"
 "flowcmd.word.renamed.because" = "a sync gave another entry that had this id a new one, and this session has not shown the human since then what stands under {ids} now"
-"flowcmd.word.renamed.do_this.1" = "Run `bf next` in the main session, as a plain line of its own, and show the human the list. Tell them which ids changed, and ask again."
+"flowcmd.word.renamed.do_this.1" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own, and show the human the list. Tell them which ids changed, and ask again."
 "flowcmd.word.renamed.worked_when" = "`bf word` records a message that came after the list."
 
 "flowcmd.word.both.refused" = "agree to {ids} and leave it out with one word"
@@ -369,8 +369,8 @@
 
 "flowcmd.word.not_shown.refused" = "approve the changes {ids}"
 "flowcmd.word.not_shown.because" = "no list and no page showed these changes as they are now, so the human's words cannot be about them"
-"flowcmd.word.not_shown.do_this.1" = "Run `bf next` in the main session, as a plain line of its own: it lists the open changes and records that they were shown. When its last lines say that the list does not count as shown, do what they say first. A list that an agent, a worker or a plain terminal printed does not count."
-"flowcmd.word.not_shown.do_this.2" = "Tell the human both texts of each and ask. Then record the answer with `bf word`."
+"flowcmd.word.not_shown.do_this.1" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own: it lists the open changes and records that they were shown. When its last lines say that the list does not count as shown, do what they say first. A list that an agent, a worker that the human typed nothing to or a plain terminal printed does not count."
+"flowcmd.word.not_shown.do_this.2" = "Show them what changed: for one or two small edits the changed words alone in the chat, for more the design gate opened again under the same name, with its own article. Then ask and record the answer with `bf word`."
 "flowcmd.word.not_shown.worked_when" = "`bf word` records the approval of the changes."
 
 "flowcmd.word.act_late.refused" = "take {options} from this message"
@@ -382,13 +382,13 @@
 "flowcmd.word.change_later.refused" = "approve the changes {ids} with these words"
 "flowcmd.word.change_later.because" = "the change got its text of now after the human wrote that message, or they said no to a page with it since, so the words are about something older"
 "flowcmd.word.change_later.do_this.1" = "Leave these ids out to record the rest of the message."
-"flowcmd.word.change_later.do_this.2" = "Run `bf next` in the main session, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then tell the human both texts of each change and ask again."
+"flowcmd.word.change_later.do_this.2" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the changed words, or for more than one or two small edits the article of the design gate opened again, and ask again."
 "flowcmd.word.change_later.worked_when" = "`bf word` records the approval from a message written after the change was shown."
 
 "flowcmd.word.entry_later.refused" = "keep the entries {ids} with these words"
 "flowcmd.word.entry_later.because" = "no list and no page had shown them, as they are now, before the human wrote that message, and the words do not name them"
 "flowcmd.word.entry_later.do_this.1" = "Leave these ids out to record the rest of the message."
-"flowcmd.word.entry_later.do_this.2" = "Run `bf next` in the main session, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the list and ask again."
+"flowcmd.word.entry_later.do_this.2" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the list and ask again."
 "flowcmd.word.entry_later.worked_when" = "`bf word` records the answer from a message written after the entry was shown."
 
 "flowcmd.word.without_text.refused" = "close {ids} with these words"
@@ -401,14 +401,27 @@
 "flowcmd.word.list_later.refused" = "record that the list was seen with these words"
 "flowcmd.word.list_later.because" = "no list and no page had shown {ids}, as it is now, before the human wrote that message"
 "flowcmd.word.list_later.do_this.1" = "Leave out `--seen` to record the rest of the message."
-"flowcmd.word.list_later.do_this.2" = "Run `bf next` in the main session, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the list and ask again."
+"flowcmd.word.list_later.do_this.2" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the list and ask again."
 "flowcmd.word.list_later.worked_when" = "`bf word --seen` records the answer from a message written after the list was shown."
 
 "flowcmd.word.removed_unsaid.refused" = "approve the gate `{name}` without a word on {ids}"
-"flowcmd.word.removed_unsaid.because" = "the page showed these promises as removed, and the approval of a gate does not cover a removed promise"
-"flowcmd.word.removed_unsaid.do_this.1" = "When the human's words agree to the removal, add `--change {ids}`."
+"flowcmd.word.removed_unsaid.because" = "these promises are gone, and the page that the human answered does not show that with the words that they had, or the gate was shown in the chat and has no page"
+"flowcmd.word.removed_unsaid.do_this.1" = "When the human's words agree to the removal, add `--change {list}`."
 "flowcmd.word.removed_unsaid.do_this.2" = "When they do not, the gate is not approved. Put the promises back or ask the human about them, and open the gate again."
 "flowcmd.word.removed_unsaid.worked_when" = "`bf word` records the approval with the removed promises answered."
+
+"flowcmd.word.removed_more.refused" = "approve the gate `{name}` without a word on {ids}"
+"flowcmd.word.removed_more.because" = "these promises are gone, and the human's words say more than a yes. They can be about what is gone, so read them, and let the command say what they decide"
+"flowcmd.word.removed_more.do_this.1" = "When the human's words agree to the removal, add `--change {list}`."
+"flowcmd.word.removed_more.do_this.2" = "When they do not, the gate is not approved. Put the promises back or ask the human about them, and open the gate again."
+"flowcmd.word.removed_more.worked_when" = "`bf word` records the approval with the removed promises answered."
+
+"flowcmd.word.removed_pressed.refused" = "approve the gate `{name}` with this press"
+"flowcmd.word.removed_pressed.because" = "the page that was pressed does not say that these promises are gone, with the words that they had: {ids}"
+"flowcmd.word.removed_pressed.do_this.1" = "Tell the human what is gone and what it said: {ids}. When they agree, ask them to type `Approved, {said} can go.` in the chat, and run `bf word --quote \"Approved, {said} can go.\" --gate {name} --change {list}`."
+"flowcmd.word.removed_pressed.worked_when" = "`bf word` records the approval with the removed promises answered."
+
+"flowcmd.word.removed_on_page" = "Or let the page say it: open the gate `{name}` again, build its page from the new data file with the page tool of this version, publish it, record its link and ask the human for a new answer. A yes to that page covers the promises that it shows as gone."
 
 "flowcmd.word.no_effect.refused" = "approve the gate `{name}` with these words"
 "flowcmd.word.no_effect.because.not_linked" = "the page of the gate was not linked after the gate was opened, so the human has not been shown it"
@@ -530,7 +543,8 @@
 "flowcmd.word.ignored" = "event {seq}: a word of the human cites no valid human turn and quote, or words from before the page or the list they answer, so it counts for nothing"
 
 "flowcmd.listing.contested" = "This list does not count as shown to the human, because somebody else runs the same command at this moment. Before you ask the human, print another list as a plain line of its own (`bf next`, `bf status` or `bf decision list`), run this one again when the other line has ended, or put the list on a page."
-"flowcmd.listing.untold" = "This list does not count as shown to the human, because the engine cannot tell who runs the command. Before you ask the human, run it in the main session as a plain line of its own, not in a script or through a variable, or put the list on a page."
+"flowcmd.listing.nobody_typed" = "This list does not count as shown to the human, because this session stands under another one and the engine knows of no message that the human typed here after its first one. Once the human has typed a message here, print the list again and it counts. Until then, have it printed in the main session or put it on a page before the human is asked."
+"flowcmd.listing.untold" = "This list does not count as shown to the human, because the engine cannot tell who runs the command. Before you ask the human, run it in the main session, or in any session that the human has typed in, as a plain line of its own, not in a script or through a variable, or put the list on a page."
 
 # A yes whose words name another open intent, where a gate or a change waits too.
 "flowcmd.word.elsewhere.gate" = "The gate {gate} of {intent}"

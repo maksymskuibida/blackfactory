@@ -333,7 +333,9 @@ fn the_page_of_a_yes_is_kept_and_the_next_article_is_compared_with_it() {
     built(&fx, &format!("{}<p data-point=\"new\">A new one.</p>", ARTICLE.replace("One sheet", "Half a sheet")), &[]);
     let since = kit(&fx)["yes"].clone();
     assert_eq!((&since["new"], &since["gone"]), (&json!(["new"]), &json!(["Ink"])));
-    assert_eq!(since["points"], json!({"speed": {"moved": ["N-1"]}, "paper": {"text": "One sheet is enough."}}));
+    assert_eq!(since["points"], json!({"paper": {"text": "One sheet is enough."}}));
+    // The judge called the edit of N-1 a fix, so the point that rests on it is no changed one, and the edit is in the line of the fixes.
+    assert_eq!((&since["fixes"], &since["corrected"]), (&json!(["N-1"]), &json!(["speed"])));
     assert_eq!(since["entries"], json!({"N-1": "The page loads in a second."}));
     // Two rounds without a yes later it is still the page of the last yes.
     fx.must(&SET);
@@ -347,6 +349,57 @@ fn the_page_of_a_yes_is_kept_and_the_next_article_is_compared_with_it() {
     assert_eq!(fx.bf(&["log", "--verify"]).code, 0);
 }
 
+/// A promise with lines under it, as most have: a fix is known by the fingerprint of the whole text.
+#[test]
+fn a_fix_of_a_promise_with_lines_under_it_changes_no_point() {
+    const LINES: &str = "  why: Nobody waits longer.\n  It counts from the press.\n- N-2";
+    let first = DESIGN.replace("- N-2", LINES);
+    let sentence = first.replace("a second", "one second");
+    let reason = sentence.replace("Nobody waits longer", "Nobody waits for longer");
+    for now in [&sentence, &reason.replace("one second", "a second"), &reason] {
+        let fx = design();
+        open_again(&fx, &first);
+        built(&fx, ARTICLE, &[]);
+        fx.must(&SET);
+        yes(&fx);
+        let (d, _) = open_again(&fx, now);
+        assert!(d.to_string().contains("The page loads in a second.\\n  why: Nobody waits longer."), "{d}");
+        built(&fx, ARTICLE, &[]);
+        let since = kit(&fx)["yes"].clone();
+        assert_eq!((&since["fixes"], &since["corrected"], &since["points"]), (&json!(["N-1"]), &json!(["speed"]), &json!({})), "{now}");
+    }
+}
+
+/// The yes on the article is older than a change of a line under the promise, which was approved in the chat. A fix after it does not hide that change.
+#[test]
+fn a_fix_after_an_approved_change_of_a_line_under_a_promise_is_shown_as_a_change() {
+    let first = DESIGN.replace("- N-2", "  why: At most 500 visits.\n- N-2");
+    let changed = first.replace("500", "5");
+    let fixed = changed.replace("a second", "one second");
+    let fx = design();
+    open_again(&fx, &first);
+    built(&fx, ARTICLE, &[]);
+    fx.must(&SET);
+    yes(&fx);
+    let p = fx.project();
+    for (text, verdict) in [(&changed, "change"), (&fixed, "fix")] {
+        records(&fx, text);
+        let asked = verdict::ask(&mut Cx::new(&p), &by("", "")).unwrap();
+        verdict::give(&mut Cx::new(&p), &by("judge-1", "judge"), &asked.token, &format!("- N-1 | {verdict} | Because.")).unwrap();
+        if verdict == "change" {
+            fx.shows(&["next"]);
+            let said = "I approve the change of N-1.";
+            assert_eq!(fx.human(said).code, 0);
+            fx.must(&["word", "--quote", said, "--change", "N-1"]);
+        }
+    }
+    let (d, _) = open_again(&fx, &fixed);
+    assert!(d.to_string().contains("\"fix-N-1-"), "{d}");
+    built(&fx, ARTICLE, &[]);
+    let since = kit(&fx)["yes"].clone();
+    assert_eq!((&since["fixes"], &since["points"]), (&json!([]), &json!({"speed": {"moved": ["N-1"]}})), "{since}");
+}
+
 #[test]
 fn a_press_keeps_the_page_too_and_the_buttons_of_the_next_round_fit_its_data() {
     let fx = design();
@@ -358,7 +411,8 @@ fn a_press_keeps_the_page_too_and_the_buttons_of_the_next_round_fit_its_data() {
     assert_eq!(o.code, 0, "{}", o.all());
     open_again(&fx, &DESIGN.replace("a second", "two seconds"));
     built(&fx, &format!("{ARTICLE}{BUTTONS}"), &[]);
-    assert_eq!(kit(&fx)["yes"]["points"], json!({"speed": {"moved": ["N-1"]}}));
+    let since = kit(&fx)["yes"].clone();
+    assert_eq!((&since["points"], &since["fixes"], &since["corrected"]), (&json!({}), &json!(["N-1"]), &json!(["speed"])));
     fx.must(&SET);
     let (sentence, _) = buttons(&fx);
     press(&fx, &sentence);
