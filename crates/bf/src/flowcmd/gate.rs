@@ -15,6 +15,7 @@ use super::gather::{
     Want,
 };
 use super::kept_page::{self, APPROVED_PAGE};
+use super::kept_rounds::{self, VERSIONS};
 use super::listing::shown_of;
 use super::on_commit::{jobs_section, may_open, JobsOn};
 use super::openlist::{lists, removed_with_words, CHANGE_PREFIX};
@@ -465,7 +466,7 @@ fn own_page(p: &Project, gate: &str, round: u64, caution: String) -> (String, St
 }
 
 /// Write the page data in both forms: the two files, the text of the second and what the buttons of the page send. That one holds what each id on the page
-/// stands for, so the page can say it. The last part is the line to say when the article of the last yes cannot be named in it.
+/// stands for, so the page can say it. The last part has the lines to say when an article of a round before cannot be named in it.
 fn write_data(
     p: &Project,
     data: &GateData,
@@ -488,6 +489,13 @@ fn write_data(
     if let Some(page) = approved {
         json_form[APPROVED_PAGE] = page;
     }
+    let of_gate = log.rounds.iter().filter(|r| r.gate == data.name);
+    kept_rounds::keep(p, data.name, of_gate)?;
+    let of_result = data.kind == gate_kind_name(GateKind::Final);
+    let (versions, other_text) = kept_rounds::for_data(p, data.name, of_result, &log.rounds);
+    if !versions.is_empty() {
+        json_form[VERSIONS] = Value::Array(versions);
+    }
     if let Some(facts) = facts {
         json_form[FINAL] = facts;
     }
@@ -505,7 +513,7 @@ fn write_data(
     let data_json = data_path(p, data.name);
     util::atomic_write(&data_md, md.as_bytes())?;
     util::atomic_write(&data_json, json_form.as_bytes())?;
-    let no_page = no_page.into_iter().collect();
+    let no_page = no_page.into_iter().chain(other_text).collect();
     Ok((data_md, data_json, json_form, press, no_page))
 }
 

@@ -1,10 +1,11 @@
 import type { FactoryPanelTab } from '../../types'
 import { ink, space } from '../theme'
+import { olderLine } from '../panel'
 import { t } from '../strings'
 import type { StringKey } from '../strings'
 import { noop } from './context'
 import type { Ctx, Kids } from './context'
-import { button, heading } from './parts'
+import { button, dim, heading } from './parts'
 import { cleanupTab } from './cleanup'
 import { ledgerTab } from './ledger'
 import { errorLine, foot, header, overview } from './overview'
@@ -50,12 +51,14 @@ export function pane(ctx: Ctx) {
   } else {
     rows.push(header(ctx, m))
     rows.push(errorLine(ctx))
+    if (d.olderEngine !== '') rows.push(<Text key="older" color={ink.warn}>{olderLine(d.olderEngine)}</Text>)
     if (m === null) {
       if (d.phase === 'loading') rows.push(placeholder(ctx))
     } else if (m.intent !== '') {
       rows.push(tabs(ctx))
       const tab = ctx.choices.tab
-      rows.push(tab === 'ledger' ? ledgerTab(ctx, m) : tab === 'cleanup' ? cleanupTab(ctx, m) : overview(ctx, m))
+      if (tab !== 'overview' && d.unread.includes(tab)) rows.push(<Box key="unread">{dim(ctx, t('partUnread'))}</Box>)
+      else rows.push(tab === 'ledger' ? ledgerTab(ctx, m) : tab === 'cleanup' ? cleanupTab(ctx, m) : overview(ctx, m))
     }
     rows.push(foot(ctx))
   }

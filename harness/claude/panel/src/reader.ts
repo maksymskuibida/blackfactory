@@ -7,8 +7,9 @@ export type RunPort = (argv: string[]) => Promise<RunResult>
 export type ReadFailure = {
   ok: false
   // not-factory: the folder holds no factory; no-engine: the command could not be run;
+  // unknown: the engine has no such command, as an older one says;
   // failed: the engine answered with a refusal or something that is not JSON.
-  reason: 'not-factory' | 'no-engine' | 'failed'
+  reason: 'not-factory' | 'no-engine' | 'unknown' | 'failed'
   message: string
 }
 export type ReadSuccess = { ok: true; json: unknown }
@@ -16,6 +17,9 @@ export type ReadResult = ReadSuccess | ReadFailure
 
 // What the engine says when the folder holds no factory (its own refusal).
 export const NOT_A_FACTORY = 'use a Black Factory project here'
+
+// What the engine says of a command it does not have.
+export const NO_SUCH_COMMAND = 'there is no such command'
 
 export class ReadRefused extends Error {
   constructor(args: readonly string[]) {
@@ -63,7 +67,8 @@ export function classify(out: RunResult): ReadResult {
     const because = text(refusal.because)
     const refused = text(refusal.refused)
     const error = text(refusal.error)
-    return { ok: false, reason: 'failed', message: because || refused || error || out.stderr.trim() }
+    const reason = because === NO_SUCH_COMMAND ? 'unknown' : 'failed'
+    return { ok: false, reason, message: because || refused || error || out.stderr.trim() }
   }
   const message = out.stderr.trim() || out.stdout.trim()
   return { ok: false, reason: 'failed', message: message.slice(0, 400) }

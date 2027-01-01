@@ -60,12 +60,14 @@ fn role_files() -> Vec<PathBuf> {
         .collect()
 }
 
+/// The retired files but those of the old panel, which are taken out as one folder (see `panel_install.rs`).
 fn retired() -> Vec<String> {
     fs::read_to_string(repo("harness/claude/retired.txt"))
         .unwrap()
         .lines()
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .filter_map(|l| l.split_whitespace().next())
+        .filter(|p| !p.starts_with("skills/factory-panel/"))
         .map(str::to_string)
         .collect()
 }

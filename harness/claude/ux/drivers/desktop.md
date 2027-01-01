@@ -1,6 +1,6 @@
 # Driver: desktop panes
 
-For screens whose `interface` is `desktop`, today the factory panel, the pane beside the chat in the Claude desktop app. The app's pixels are not seen: the frames run mounts the built panel on reads captured from the built engine and prints each state as text. What it proves is the content, the order, the strings keys, the tags, the rows of what waits and the widths (40, 64 and 120 columns). It does not prove the look.
+For screens whose `interface` is `desktop`, today the factory panel: a pane of Claude Code, which opens by itself in the desktop app and on request in the terminal, an editor or on a phone. No pixels are seen: the frames run mounts the built panel, as the desktop app asks for it, on reads captured from the built engine and prints each state as text. What it proves is the content, the order, the strings keys, the tags, the rows of what waits and the widths (40, 64 and 120 columns). It does not prove the look.
 
 ## Tools needed
 

@@ -94,6 +94,7 @@ fn answer(
         return match event {
             "prompt" => turn_start(&dir, session, payload, said, make_cx),
             "post-tool" => {
+                crate::around::states::after_a_tool(&dir, session, payload);
                 let said = with_message(said, pressed::taken(&dir, session, payload, make_cx));
                 with_message(said, tie_to_say(&dir, session))
             }
@@ -254,6 +255,7 @@ fn turn_start(
     let lines = changed.into_iter();
     let lines = lines.chain(turn_end::waiting(&p, session)).chain(gone);
     let lines = lines.chain(unrecorded::once(&p, session, prompt, make_cx));
+    let lines = lines.chain(crate::around::states::at_turn_start(&p, session));
     let lines = lines.chain(pressed::at_a_notice(&p, prompt, make_cx));
     lines.fold(said, |said, line| {
         Some(around::also_in_context(said, "UserPromptSubmit", &line))

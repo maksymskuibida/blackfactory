@@ -1,13 +1,14 @@
 {
   "name": "factory-panel",
-  "version": "0.2.0",
-  "description": "A pane beside the chat in the Claude desktop app that shows where a Black Factory intent stands and what waits on the human. It reads only through the engine's read commands.",
+  "version": "0.1.9",
+  "repository": "https://github.com/maksymskuibida/blackfactory",
+  "description": "A pane beside the chat that shows where a Black Factory intent stands and what waits on the human. It reads only through the engine's read commands.",
   "types": "./types/index.d.ts",
   "userConfig": {
     "panel": {
       "type": "string",
       "title": "Panel",
-      "description": "auto opens the pane by itself in a factory folder, command opens it only with /factory-panel, off draws nothing.",
+      "description": "auto opens the pane by itself in the desktop app in a factory folder, command opens it only with /factory-panel or a press on the status line, off draws nothing. Outside the desktop app auto is the same as command.",
       "options": ["auto", "command", "off"],
       "default": "auto"
     },

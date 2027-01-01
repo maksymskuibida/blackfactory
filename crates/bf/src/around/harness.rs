@@ -140,6 +140,45 @@ fn behind_a_link(claude_dir: &Path, rel: &str) -> bool {
         .any(|dir| claude_dir.join(dir).is_symlink())
 }
 
+/// Where the installer put the panel before it was a plugin.
+const OLD_PANEL: &str = "skills/factory-panel";
+
+/// Whether the folder of the old panel holds a file that is not as the factory wrote it, or a link. The installer then
+/// leaves the whole folder, so nothing in it waits for an update. A copy that the installer kept does not count.
+fn old_panel_stays(shipped: &Shipped, claude_dir: &Path) -> bool {
+    let is_copy = |name: &str| {
+        let numbered = name
+            .rsplit_once('.')
+            .filter(|(_, n)| n.bytes().all(|b| b.is_ascii_digit()));
+        name.ends_with(".bak") || numbered.is_some_and(|(rest, _)| rest.ends_with(".bak"))
+    };
+    let mut stack = vec![OLD_PANEL.to_string()];
+    while let Some(rel) = stack.pop() {
+        let path = claude_dir.join(&rel);
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.is_dir() {
+            let inside = std::fs::read_dir(&path).into_iter().flatten().flatten();
+            stack.extend(inside.map(|e| format!("{rel}/{}", e.file_name().to_string_lossy())));
+            continue;
+        }
+        let name = rel.rsplit('/').next().unwrap_or_default();
+        if !meta.is_symlink() && (name == ".DS_Store" || is_copy(name)) {
+            continue;
+        }
+        let have = std::fs::read(&path).unwrap_or_default();
+        let hash = crate::util::sha256_hex(&have);
+        let mut retired = shipped.retired.iter();
+        let is_shipped = retired.any(|(p, hashes)| *p == rel && hashes.contains(&hash))
+            || an_earlier_release_had(&rel, &hash);
+        if meta.is_symlink() || !is_shipped {
+            return true;
+        }
+    }
+    false
+}
+
 /// A settings file as JSON. An editor may have put a byte order mark before it, which is no part of the text.
 fn settings_at(file: &Path) -> Option<Value> {
     let text = std::fs::read_to_string(file).ok()?;
@@ -200,7 +239,11 @@ pub fn check(shipped: &Shipped, claude_dir: &Path) -> Report {
     }
     // A file at the path of an older harness is the factory's only when the installer says it wrote it, or its
     // content is one the factory shipped. Any other is the project's own.
+    let panel_stays = old_panel_stays(shipped, claude_dir);
     for (rel, hashes) in &shipped.retired {
+        if panel_stays && Path::new(rel).starts_with(OLD_PANEL) {
+            continue;
+        }
         let Ok(have) = std::fs::read(claude_dir.join(rel)) else {
             continue;
         };

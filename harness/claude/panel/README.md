@@ -1,6 +1,14 @@
 # Factory panel
 
-A pane beside the chat in the Claude desktop app that shows where a Black Factory intent stands and what waits on the human. It is a Claude Code mod of function hooks. Only the desktop app is supported: the terminal, an editor and a phone get nothing.
+A pane beside the chat that shows where a Black Factory intent stands and what waits on the human. It is a Claude Code mod of function hooks. It draws on every surface where Claude Code asks it to: the terminal, the desktop app, an editor or a phone. Not every one of them shows panes.
+
+## Install it
+
+```
+/plugin install factory-panel --marketplace <owner>/<repo>
+```
+
+`<owner>/<repo>` is the repository on GitHub that this folder is in, and `claude plugin install` takes the same words in a shell. An install on one computer does not reach cloud sessions: for those add the marketplace to your account. All steps are in `docs/first-run.md`, "Install the panel".
 
 ## What it shows
 
@@ -9,7 +17,7 @@ A pane beside the chat in the Claude desktop app that shows where a Black Factor
 - **Ledger.** The ledger file: what waits on the human first, then every section and group. Each item is one sentence, its details behind a fold, with what every other id in it stands for.
 - **Cleanup.** Every entry of the cleanup list with its state and, once measured, its size, then the worktrees no entry names.
 - **Status line.** While the pane is not shown, one row above the prompt names the intent, the progress line and how much waits. Pressing anywhere on it opens the pane. It yields to a survey, the person can collapse it, and it is gone while the pane is shown.
-- **States.** First read in progress, not a factory folder, engine not found, a read that failed (a red line under the header with the engine's message while the last good view stays) and no intent chosen. A narrow pane (under 48 columns) stacks the header.
+- **States.** First read in progress, not a factory folder, engine not found, a read that failed (a red line under the header with the engine's message while the last good view stays), an engine older than the panel and no intent chosen. A narrow pane (under 48 columns) stacks the header.
 
 Colours, type sizes, spacing and the tones of tags come from the pages' tokens file. The panel uses the app's own text, background and accent colours, because the API does not say whether the app is light or dark, and keeps the tokens' tones for tags. Every tag also says its word.
 
@@ -23,11 +31,11 @@ Set them in the plugin's configuration.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `panel` | `auto` | `auto` opens the pane by itself in a desktop app session in a factory folder, once a read succeeded. `command` opens it only with `/factory-panel`. `off` draws nothing and reads nothing. |
+| `panel` | `auto` | `auto` opens the pane by itself in the desktop app in a factory folder, once a read succeeded. In the terminal, an editor and on a phone it shows the status line alone, and the pane opens with `/factory-panel` or a press on that line. `command` does the same in the desktop app. `off` draws nothing and reads nothing. |
 | `pollSeconds` | `5` | How often the engine's event count is read while the pane or the status line is on screen. At least 3; `0` turns the poll off. |
 | `bf` | `bf` | The name of the engine's command, when it is not `bf` on the path. |
 
-A pane the person closed stays closed for the session. The command `/factory-panel` and the status line open it again. On any other surface the command answers that the panel is made for the desktop app. In a folder that is not a factory, or where the engine cannot be run, the command says which of the two it is and nothing opens.
+A pane the person closed stays closed for the session. The command `/factory-panel` and the status line open it again. In a session that has nothing to draw on, such as one that a script runs, nothing is read and the command says so. In a folder that is not a factory, or where the engine cannot be run, the command says which of the two it is and nothing opens.
 
 ## How it reads
 
@@ -39,6 +47,7 @@ The panel runs only the engine's read commands, as argument lists with no shell:
 - `bf ledger --json` (the engine also writes its own data file for the ledger page when a ledger file is there)
 - `bf cleanup list --no-size --json`
 - `bf cleanup list --json`, which measures sizes: only when the person opens the Cleanup tab
+- `bf --version --json`, only when the engine does not know one of the commands above
 
 With no intent chosen only `bf status --json` is run, because the engine refuses the reads of one intent.
 
@@ -46,7 +55,7 @@ With no intent chosen only `bf status --json` is run, because the engine refuses
 
 ## How it updates
 
-It reads at session start, when the desktop app attaches, on Refresh and when a turn completes. While the pane is placed or the status line is on screen and not collapsed, it runs `bf status --json` once per interval and reads the rest only when the engine's event count, the intent or the list of what waits changed. While both are hidden, closed or collapsed it reads nothing. A failed read keeps the last good view and shows the engine's own message under the header.
+It reads at session start, when an app or a terminal attaches, on Refresh and when a turn completes. While the pane is placed or the status line is on screen and not collapsed, it runs `bf status --json` once per interval and reads the rest only when the engine's event count, the intent or the list of what waits changed. While both are hidden, closed or collapsed it reads nothing. Each part is read by itself. A failed read keeps what that part showed last and shows the engine's own message under the header. When the engine does not know a command because it is older than the panel, one line says so with both versions, and the other parts are shown.
 
 ## How it is made
 

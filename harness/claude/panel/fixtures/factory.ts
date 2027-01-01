@@ -173,3 +173,10 @@ export const NOT_A_FACTORY_ANSWER: Answer = {
   }),
   stderr: '',
 }
+
+// What an engine says of a command that it does not have.
+export const UNKNOWN_COMMAND_ANSWER: Answer = {
+  exitCode: 2,
+  stdout: JSON.stringify({ ok: false, refused: 'run this command', because: 'there is no such command' }),
+  stderr: '',
+}

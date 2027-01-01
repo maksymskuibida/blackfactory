@@ -124,16 +124,16 @@ fn a_session_tied_to_no_work_is_answered_and_never_brings_the_engine_down() {
 }
 
 #[test]
-fn a_ledger_that_stops_reading_keeps_the_last_version_and_names_the_line() {
+fn a_ledger_with_a_broken_line_is_shown_whole_and_one_that_is_no_text_keeps_the_last_version() {
     let fx = Fx::new().light();
     let path = fx.project().layout.intent_git().join("ledger.md");
     let good = "# Stands\n\n## Now\n\n- L-1 | task | Pick a name.\n  waits: you\n";
-    std::fs::write(&path, good).unwrap();
-    assert!(light(&fx, &["waiting"]).stdout.contains("L-1: Pick a name."));
-    std::fs::write(&path, format!("{good}- broken\n")).unwrap();
+    std::fs::write(&path, format!("- L-0 | broken\n{good}- L-2 | task | Pick a day.\n  waits: you\n")).unwrap();
     let said = light(&fx, &["waiting"]).stdout;
-    assert!(said.contains("L-1: Pick a name."), "{said}");
-    assert!(said.contains("line 7"), "{said}");
+    assert!(said.contains("L-1: Pick a name.") && said.contains("L-2: Pick a day."), "{said}");
+    std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+    let said = light(&fx, &["waiting"]).stdout;
+    assert!(said.contains("L-1: Pick a name.") && said.contains("cannot be read as text"), "{said}");
     assert!(light(&fx, &["ledger"]).stdout.contains("L-1: Pick a name."));
 }
 

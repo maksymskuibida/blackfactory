@@ -196,8 +196,8 @@ pub fn answers(
     Ok(out)
 }
 
-/// What was built, from Claude's own ledger as `bf ledger` reads it. A ledger that does not read stops
-/// nothing: the section says where it fails and shows the last version that read.
+/// What was built, from Claude's own ledger as `bf ledger` reads it. A ledger that is no text stops
+/// nothing: the section says so and shows the last version that read.
 fn built_section(p: &Project) -> Section {
     let ledger = crate::standing::ledger::read_ledger(p);
     // The page is built from the data folder, and a picture is named from the folder of the ledger.
@@ -211,9 +211,16 @@ fn built_section(p: &Project) -> Section {
         .flat_map(|s| list(&s, "groups"))
         .flat_map(|g| list(&g, "items"))
         .map(|i| Entry {
-            id: row_id("ledger", &text(&i["id"])),
-            kind: text(&i["kind"]),
-            sentence: text(&i["sentence"]),
+            // A plain sentence and a line that is no item have neither an id nor a kind.
+            id: match text(&i["id"]).as_str() {
+                "" => row_id("ledger", &format!("line-{}", i["line"])),
+                id => row_id("ledger", id),
+            },
+            kind: match text(&i["kind"]).as_str() {
+                "" => t("around.ledger.plain", &[]),
+                kind => kind.to_string(),
+            },
+            sentence: text(&i["sentence"]).trim().to_string(),
             parts: list(&i, "parts")
                 .iter()
                 .map(|part| match text(&part[0]).as_str() {

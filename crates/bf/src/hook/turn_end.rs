@@ -67,6 +67,8 @@ pub(super) fn run(p: &Project, payload: &Value, make_cx: &MakeCx, warm: &MakeCx)
         true => super::around::on_reader(p, "stop", payload, make_cx),
         false => named_event(p, "stop", payload, make_cx, warm),
     };
+    let again = payload["stop_hook_active"] == true;
+    crate::around::states::turn_ends(p, crate::gates::payload_session(payload), again);
     let before = answer(reminded, &[spooled, rules]);
     if held(before.as_ref()) {
         return before;

@@ -1,0 +1,12 @@
+{
+  "name": "blackfactory",
+  "description": "The panel of Black Factory for Claude Code.",
+  "owner": { "name": "Black Factory" },
+  "plugins": [
+    {
+      "name": "factory-panel",
+      "source": "./harness/claude/panel",
+      "description": "Shows where a Black Factory run stands and what waits for you, beside the chat."
+    }
+  ]
+}

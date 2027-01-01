@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { finished, full, noIntent, quiet, waitsOnGate } from '../fixtures/factory'
 import type { Scenario } from '../fixtures/factory'
-import { PANE, bandProps, engine } from './support'
+import { bandProps, engine } from './support'
 
 const BAND = { plugin: 'factory-panel', component: 'AbovePrompt', requestId: 'band' } as const
 const COMMAND_ONLY = { options: { panel: 'command' } } as const
@@ -106,18 +106,16 @@ test('nothing is drawn outside a factory or with the engine missing', COMMAND_ON
   }
 })
 
-test('nothing is drawn on the terminal surface, the pane included', COMMAND_ONLY, async ($, on) => {
-  engine(on, full())
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: bandProps() })
-  expect(await ui.find({ key: 'open-panel' })).toBe(undefined)
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
-  await ui.unmount()
-  const pane = await $.ui.mount({
-    ...PANE,
-    surface: 'terminal',
-    props: { title: 'x', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+for (const surface of ['terminal', 'vscode', 'mobile'] as const) {
+  test(`with the default option the ${surface} gets the row and no pane until the row is pressed`, async ($, on) => {
+    const { world } = engine(on, full(), 1_000_000, surface)
+    await $.session.start({ cwd: '/', surface, isInteractive: true })
+    await $.turn.complete({ text: 'done' } as never)
+    expect(world.opened).toBe(0)
+    const ui = await $.ui.mount({ ...BAND, surface, props: bandProps() })
+    expect(await rowText(ui)).toContain('2 wait')
+    await ui.press({ key: 'open-panel' })
+    expect(world.panes.map(p => p.id)).toEqual(['factory-panel'])
+    await ui.unmount()
   })
-  expect(await pane.find({ key: 'refresh' })).toBe(undefined)
-  await pane.unmount()
-})
+}

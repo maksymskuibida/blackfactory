@@ -81,6 +81,12 @@ pub fn head(text: &str) -> Head {
     h
 }
 
+/// The title of a text: its first line, when that is one.
+pub fn title(text: &str) -> Option<&str> {
+    let first = text.lines().find(|l| !l.trim().is_empty())?;
+    Some(first.strip_prefix("# ")?.trim()).filter(|t| !t.is_empty())
+}
+
 /// The lines of a text as they stand, and the end that a new line gets: the same as the first line has.
 fn raw_lines(text: &str) -> (Vec<String>, &'static str) {
     let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
@@ -242,6 +248,13 @@ fn names(dir: &Path) -> (Vec<String>, Vec<String>) {
     jobs.sort();
     others.sort();
     (jobs, others)
+}
+
+/// The files of the states folder of the intent in hand, by name.
+pub fn states(p: &Project) -> Vec<String> {
+    let (mut named, others) = names(&p.layout.states_dir());
+    named.extend(others);
+    named
 }
 
 /// Every job of the intent in hand, and the files of the jobs folder whose name is no job's name.

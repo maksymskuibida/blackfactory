@@ -497,6 +497,7 @@ fn key_of(w: &Wait) -> String {
         Wait::Gate(g) | Wait::GateNoLink(g) => ("gate", g),
         Wait::Build(g) => ("build", g),
         Wait::Change(id) | Wait::Entry(id) => ("entry", id),
+        Wait::Ledger { id, sentence } if id.is_empty() => ("ledger", sentence),
         Wait::Ledger { id, .. } => ("ledger", id),
     };
     [kind, id].join(" ")

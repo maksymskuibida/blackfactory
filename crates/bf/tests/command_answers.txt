@@ -88,7 +88,7 @@ intent nosuch: sealed
 intent list:
 intent show:
 intent use: sealed, caller(intent use: )
-job: as nosuch
+job: caller(job: )
 job handback: caller(job handback: )
 judge: as nosuch
     judge --gate g: whole-check-first

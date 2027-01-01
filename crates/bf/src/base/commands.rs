@@ -347,7 +347,7 @@ pub static ROWS: &[Row] = &[
     row("check", &["security"]).work().pass(PassKind::Tool),
     row("check", &[]),
     row("job", &["handback"]).pass(PassKind::Tool),
-    row("job", &[]),
+    row("job", &[]).pass(PassKind::Tool),
     row("watch", &[]).pass(PassKind::Tool),
     row("pulse", &[""]).shows_a_run().pass(PassKind::Tool),
     row("pulse", &["record"])

@@ -17,7 +17,7 @@ pub enum Wait {
     Change(String),
     /// An entry of the open list.
     Entry(String),
-    /// An item of Claude's ledger that says it waits for the human.
+    /// An item of Claude's ledger that says it waits for the human. A plain sentence has no id.
     Ledger { id: String, sentence: String },
 }
 
@@ -70,6 +70,7 @@ pub fn sentence(w: &Wait, names: &Glossary) -> String {
         Wait::Build(g) => t("around.wait.build", &[("gate", g)]),
         Wait::Change(id) => t("around.wait.change", &[("id", &names.named(id))]),
         Wait::Entry(id) => t("around.wait.entry", &[("id", &names.named(id))]),
+        Wait::Ledger { id, sentence } if id.is_empty() => sentence.clone(),
         Wait::Ledger { id, sentence } => {
             t("around.wait.ledger", &[("id", id), ("sentence", sentence)])
         }
@@ -80,7 +81,6 @@ pub fn sentence(w: &Wait, names: &Glossary) -> String {
 mod tests {
     use super::*;
     use crate::flow::decide::{decide, Content, Ev, GateKind, Input, JudgeMode, RepoContent};
-    use crate::flow::page::parse;
 
     fn stand(events: &[Ev]) -> Standing {
         let content = Content {
@@ -103,12 +103,9 @@ mod tests {
 
     #[test]
     fn a_ledger_item_with_waits_you_is_listed() {
-        let page = parse("ledger.md", LEDGER).unwrap();
-        let mine = page.items.iter().filter(|i| waits_for_you(&i.parts));
-        assert_eq!(
-            mine.map(|i| i.id.as_str()).collect::<Vec<_>>(),
-            ["L-1", "L-3"]
-        );
+        let view = crate::standing::ledger_view::read(LEDGER);
+        let mine = view.waiting_for_you.iter().map(|i| i.id.as_str());
+        assert_eq!(mine.collect::<Vec<_>>(), ["L-1", "L-3"]);
         let item = Wait::Ledger {
             id: "L-1".into(),
             sentence: "Pick the colour.".into(),
@@ -117,6 +114,11 @@ mod tests {
             sentence(&item, &Glossary::default()),
             "L-1: Pick the colour."
         );
+        let plain = Wait::Ledger {
+            id: String::new(),
+            sentence: "Pick the colour.".into(),
+        };
+        assert_eq!(sentence(&plain, &Glossary::default()), "Pick the colour.");
     }
 
     #[test]

@@ -202,7 +202,7 @@ for sd in "$here"/skills/*/; do
   skill_link_checks+=("$project/.claude/skills/${sd##*/}")
 done
 for p in "$project/.claude" "$project/.claude/skills" ${skill_link_checks[@]+"${skill_link_checks[@]}"} \
-         "$project/.claude/skills/factory-panel" "$project/.claude/hooks" "$project/.claude/agents" "$project/.claude/commands" \
+         "$project/.claude/hooks" "$project/.claude/agents" "$project/.claude/commands" \
          "$project/.claude/commands/factory" "$project/.claude/ux" "$project/.claude/ux/drivers" "$project/.claude/rules" "$project/.claude/settings.json" \
          "$project/.claude/.bf-harness" "$project/.claude/.bf-harness.bak"; do
   if [ -L "$p" ]; then
@@ -240,32 +240,6 @@ if [ -d "$here/skills" ]; then
   done <<EOF_SKCHECK
 $(cd "$here/skills" && find . -type f -not -name '.DS_Store' | sed 's|^\./||' | LC_ALL=C sort)
 EOF_SKCHECK
-fi
-
-# Check every place the panel would write, and every .bak, for a symbolic link before writing anything.
-panel_check_src="$here/panel"
-panel_check_dst="$project/.claude/skills/factory-panel"
-if [ -d "$panel_check_src" ]; then
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    case "$f" in
-      */*) d="$panel_check_dst/${f%/*}" ;;
-      *) d="$panel_check_dst" ;;
-    esac
-    while [ "$d" != "$panel_check_dst" ] && [ "$d" != "." ] && [ "$d" != "/" ]; do
-      if [ -L "$d" ]; then
-        refuse_link "$d" install.refuse.link.folder
-      fi
-      d="${d%/*}"
-    done
-    for p in "$panel_check_dst/$f" "$panel_check_dst/$f.bak"; do
-      if [ -L "$p" ]; then
-        refuse_link "$p" install.refuse.link.file
-      fi
-    done
-  done <<EOF_CHECK
-$(cd "$panel_check_src" && find . -type f -not -path './tests/*' -not -path './fixtures/*' | sed 's|^\./||' | LC_ALL=C sort)
-EOF_CHECK
 fi
 
 say install.folder folder="$project" mode="$mode"
@@ -487,6 +461,17 @@ $keep$replace
 EOF_ANSWERS
 # is_in <path below .claude/> <list>
 is_in() { grep -qxF -- "$1" <<<"$2"; }
+
+# The files of the old panel that are not as the factory wrote them. A link among them is never taken out, so an answer to
+# replace one is refused here, before anything is written: a refusal later would leave half a panel.
+panel_changed="$(sed -n 's/^panel - //p' <<<"$judged")"
+while IFS= read -r name; do
+  if [ -n "$name" ] && [ -L "$project/.claude/$name" ] && is_in "$name" "$replace"; then
+    refuse_link "$project/.claude/$name" install.refuse.link.file
+  fi
+done <<EOF_PANEL_LINKS
+$panel_changed
+EOF_PANEL_LINKS
 
 changed=0
 not_installed=0
@@ -727,6 +712,25 @@ done
 # asked about. Any other file there is the project's own: it is named and left. So is every other file of the project.
 retired_found="$(sed -nE -e 's/^(release|hand) - /take /p' -e 's/^own - /own /p' <<<"$judged")"
 own_named=""
+# The panel is a plugin now, and its old copy here would win over the installed plugin. It goes as a whole or not at all: when
+# somebody changed or added a file in it, and the human did not say to replace that one, all of it stays.
+panel_rel="skills/factory-panel"
+panel_stays=""
+while IFS= read -r name; do
+  [ -n "$name" ] || continue
+  if is_in "$name" "$replace"; then
+    retired_found="$retired_found
+take $name"
+  else
+    panel_stays="${panel_stays:-$name}"
+  fi
+done <<EOF_PANEL
+$panel_changed
+EOF_PANEL
+if [ -n "$panel_stays" ]; then
+  note "$(say install.row.left.panel path=".claude/$panel_rel" file=".claude/$panel_stays")"
+  retired_found="$(grep -v "^[a-z]* $panel_rel/" <<<"$retired_found" || true)"
+fi
 while read -r whose old_file; do
   case "$whose" in
     take) remove_file "$project/.claude/$old_file" ;;
@@ -739,6 +743,10 @@ while read -r whose old_file; do
 done <<EOF_RETIRED
 $retired_found
 EOF_RETIRED
+# No empty folder of the old panel stays.
+if [ -z "$panel_stays" ] && [ -d "$project/.claude/$panel_rel" ]; then
+  find "$project/.claude/$panel_rel" -depth -type d -exec rmdir {} \; 2>/dev/null || true
+fi
 # A role file the project holds that the harness no longer has (for example one that was renamed) is named and left.
 if [ -d "$project/.claude/agents" ]; then
   for g in "$project"/.claude/agents/*.md; do
@@ -789,9 +797,8 @@ else
 fi
 
 # The commands of the human-absent flag, in both forms: the file in a `factory` folder of the commands, and
-# the file beside the other commands. The names are the ones the adapter lists in `absent_commands`; the panel for
-# the Claude desktop app is every file of panel/ but tests/ and fixtures/.
-say install.panel.heading
+# the file beside the other commands. The names are the ones the adapter lists in `absent_commands`.
+say install.commands.heading
 for c in "$here"/commands/factory/*.md; do
   [ -f "$c" ] || break
   install_file "$c" "$project/.claude/commands/factory/$(basename "$c")"
@@ -839,32 +846,6 @@ EOF_UXOLD
   fi
 else
   sayerr install.warning.no_ux
-fi
-
-panel_src="$here/panel"
-panel_dst="$project/.claude/skills/factory-panel"
-if [ -d "$panel_src" ]; then
-  panel_files="$(cd "$panel_src" && find . -type f -not -name '.DS_Store' -not -path './tests/*' -not -path './fixtures/*' | sed 's|^\./||' | LC_ALL=C sort)"
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    install_file "$panel_src/$f" "$panel_dst/$f"
-  done <<EOF_PANEL
-$panel_files
-EOF_PANEL
-  # A file the installed folder holds that the panel no longer has is named and left.
-  if [ -d "$panel_dst" ]; then
-    while IFS= read -r g; do
-      [ -n "$g" ] || continue
-      case "$g" in *.bak|*.bak.[0-9]*) continue ;; esac
-      if ! grep -qxF -- "$g" <<<"$panel_files"; then
-        note "$(say install.row.left path=".claude/skills/factory-panel/$g" why="$(say install.row.left.panel)")"
-      fi
-    done <<EOF_OLD
-$(cd "$panel_dst" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
-EOF_OLD
-  fi
-else
-  sayerr install.warning.no_panel
 fi
 
 # Group three: merge the hook and permission fragment into settings.json without removing anything.
@@ -1278,6 +1259,15 @@ except (ValueError, AttributeError):
 fi
 if [ -d "$project/factory" ]; then
   say install.records_untouched
+fi
+# The repository that the plugin comes from, as its manifest names it.
+panel_repo="$(python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    print("/".join(json.load(f)["repository"].split("/")[-2:]))
+' "$here/panel/.claude-plugin/plugin.json" 2>/dev/null || true)"
+if [ -n "$panel_repo" ]; then
+  say install.panel repo="$panel_repo"
 fi
 if [ "$update" = 0 ]; then
   say install.next.session

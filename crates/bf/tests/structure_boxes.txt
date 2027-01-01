@@ -169,6 +169,7 @@ state/mod.rs
 state/numbers.rs
 state/receipts.rs
 state/registry.rs
+state/rounds.rs
 state/rows.rs
 state/rulefiles/copy.rs
 state/rulefiles/first.rs
@@ -230,6 +231,7 @@ facts/mod.rs
 facts/own_lines.rs
 facts/gather.rs
 flowcmd/kept_page.rs
+flowcmd/kept_rounds.rs
 facts/numbered.rs
 facts/reasons.rs
 facts/renamed.rs
@@ -408,6 +410,8 @@ around/pulse.rs
 around/rule_words.rs
 around/setters.rs
 around/space_rules.rs
+around/reading.rs
+around/states.rs
 around/back_text.rs
 around/jobs_read.rs
 around/wake.rs

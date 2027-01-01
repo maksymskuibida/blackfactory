@@ -20,6 +20,7 @@ Keep private notes out of the repository. Write as if the reader knows nothing a
 - One concern per pull request. Say what changed and how you checked it.
 - A refusal from `bf` is a design feature (what, why, steps, how to check). Do not weaken a check to make a test pass.
 - To release, raise the version and merge: change `version` in `Cargo.toml`, run `cargo build` so that `Cargo.lock` follows, and land both on `main`.
+- With it, write the same version into `harness/claude/panel/.claude-plugin/plugin.json` and `harness/claude/panel/src/version.ts`: people who installed the panel get a new one only when its version is raised. A test fails when they differ.
 - With it, add what the release before shipped to `harness/claude/released.txt`: `git archive v<that version> harness/claude | tar -x -C <empty folder>`, then `python3 harness/claude/released.py <that version> <empty folder>/harness/claude`. A test names a version that is missing.
 - With it, write a few plain lines of what is new under `## <version>` in `RELEASE_NOTES.md`: they become the text of the release, and without them it is published with none.
 

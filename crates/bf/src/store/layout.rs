@@ -308,10 +308,9 @@ pub fn worktree_copies(root: &Path) -> Vec<PathBuf> {
 
 /// The installed instructions of the harness in a workspace folder: the places under `.claude/` that
 /// the installer writes. A worktree's copy is compared with the main checkout's by these.
-pub const INSTALLED: [&str; 8] = [
+pub const INSTALLED: [&str; 7] = [
     "settings.json",
     "skills/factory",
-    "skills/factory-panel",
     "agents",
     "rules/factory.md",
     "commands",
@@ -751,6 +750,10 @@ impl Layout {
     }
     pub fn handbacks_dir(&self) -> PathBuf {
         self.intent_git().join("handbacks")
+    }
+    /// What the session of each job does now, in its own words, in a file named after the job.
+    pub fn states_dir(&self) -> PathBuf {
+        self.intent_git().join("states")
     }
     pub fn idea_file(&self) -> PathBuf {
         self.intent_git().join("idea.md")

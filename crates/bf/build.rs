@@ -394,7 +394,7 @@ fn harness_data(manifest: &Path, out_dir: &Path) {
         }
         put(format!("skills/factory/page/{f}"), read(&page.join(&f)));
     }
-    // Commands, hook scripts, UI/UX guides and the panel.
+    // Commands, hook scripts and UI/UX guides. The panel is a plugin, which no installer copies.
     for folder in ["commands/factory", "commands"] {
         let d = root.join(folder);
         for n in dir_names(&d, "md") {
@@ -412,13 +412,6 @@ fn harness_data(manifest: &Path, out_dir: &Path) {
     let ux = root.join("ux");
     for f in tree(&ux, "") {
         put(format!("ux/{f}"), read(&ux.join(&f)));
-    }
-    let panel = root.join("panel");
-    for f in tree(&panel, "") {
-        if f.starts_with("tests/") || f.starts_with("fixtures/") {
-            continue;
-        }
-        put(format!("skills/factory-panel/{f}"), read(&panel.join(&f)));
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
     for w in files.windows(2) {

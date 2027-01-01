@@ -14,6 +14,7 @@ pub mod numbers;
 pub mod reached;
 pub mod receipts;
 pub mod registry;
+pub mod rounds;
 pub mod rows;
 pub mod rulefiles;
 pub mod said;

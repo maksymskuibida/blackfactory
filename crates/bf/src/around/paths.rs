@@ -14,6 +14,11 @@ const WRITERS: &[(&str, &str)] = &[
     ("NotebookEdit", "notebook_path"),
 ];
 
+/// Whether the tool is one that writes one file.
+pub fn names_a_file(tool: &str) -> bool {
+    WRITERS.iter().any(|(t, _)| *t == tool)
+}
+
 /// Where a file of a linked worktree would lie in the main checkout, or none for any other file.
 fn in_main_checkout(file: &Path) -> Option<PathBuf> {
     let top = file.ancestors().skip(1).find(|d| d.join(".git").exists())?;

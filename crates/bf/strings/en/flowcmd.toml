@@ -287,6 +287,7 @@
 # The manifest of the article that was approved last.
 "flowcmd.kept_page.not_kept" = "The yes counts. What stood on the article could not be kept, because its manifest is not in the data folder any more. When the gate is opened again, nobody can mark by script what changed since this yes. The next article says so, and you mark it there by hand."
 "flowcmd.kept_page.gone" = "The manifest of the article that was approved last is not at {path} as it was then, so the page tool marks nothing as changed since the last yes. Put the file back from git and open the gate again, or mark the changes in the article by hand."
+"flowcmd.kept_rounds.other_text" = "What is kept of version {version} of this page is not at {path} as it was then, so the page data gives no text for it. Put the file back from git and open the gate again."
 
 # A gate that is shown in the chat, where no page can be published.
 "flowcmd.chat.set" = "{page} counts as shown in the chat, as it was opened last. Open the gate again when something changes, and show it again."

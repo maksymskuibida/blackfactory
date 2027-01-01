@@ -7,6 +7,7 @@ use super::flow::{
     put_before, s, strings_of, Asked, Built, Decoded, EntryText, Filed, LastYes, Opened, Pair,
     VerdictText, MANIFEST, PAGE_HASH, REPORT, SHOWS, UNSEALED,
 };
+use super::rounds::{self, Round};
 use super::said::{Again, Said};
 use super::snapshot::from_json;
 use crate::flow::decide::{
@@ -333,6 +334,8 @@ impl<'a> Reader<'a> {
         // The page shows them once it has a link.
         self.on_page.insert(gate.clone(), changes_of(ev));
         self.out.shown_changes.push(changes_of(ev));
+        let round = Round::new(seq, &gate, kind, s(ev, "page_data_hash"));
+        self.out.rounds.push(round);
         self.out.opened.push(Opened {
             gate,
             kind,
@@ -345,6 +348,7 @@ impl<'a> Reader<'a> {
         let Some(gate) = s(ev, "name").strip_prefix("gate-") else {
             return;
         };
+        rounds::link(&mut self.out.rounds, gate, ev);
         let opened = self.out.opened.iter().rev().find(|o| o.gate == gate);
         let is_of_round = opened.is_some_and(|o| o.page_data_hash == s(ev, SHOWS));
         if let Some(seq) = number(ev, "seq").filter(|_| is_of_round && !s(ev, PAGE_HASH).is_empty())
@@ -441,6 +445,7 @@ impl<'a> Reader<'a> {
                 ("", _) => LastYes::Lost,
                 (hash, _) => LastYes::Kept(hash.to_string()),
             };
+            rounds::yes(&mut self.out.rounds, gate, &kept);
             self.out.last_yes.insert(gate.clone(), kept);
             let is_final = |o: &Opened| o.gate == *gate && o.kind == GateKind::Final;
             if self.out.opened.iter().any(is_final) {

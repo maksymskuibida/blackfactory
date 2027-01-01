@@ -236,6 +236,7 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
         "nothing_checked": v.standing.final_of_nothing().is_some(),
         "ignored_events": ignored,
         "events": count,
+        "texts": crate::around::states::mark(&p),
         "checked": crate::reader::holds_key(&p),
         "records": p.records_dir().display().to_string(),
     });

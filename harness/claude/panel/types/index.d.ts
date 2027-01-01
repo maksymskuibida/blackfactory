@@ -71,6 +71,9 @@ export type FactoryPanelModel = FactoryPanelStanding & {
   names: FactoryPanelNames
 }
 
+// The parts of the model that come from a read of their own and that no other read holds.
+export type FactoryPanelPart = 'ledger' | 'cleanup'
+
 export type FactoryPanelTab = 'overview' | 'ledger' | 'cleanup'
 
 // The person's choices in the panel, kept for the session and nowhere else.
@@ -91,6 +94,10 @@ export type FactoryPanelData = {
   error: string
   // True while the last read failed; the model above is then the last good one.
   failed: boolean
+  // The parts of the model that could not be read, so that nobody takes them for empty.
+  unread: FactoryPanelPart[]
+  // The engine's version when it lacks a command of the panel because it is older; else empty.
+  olderEngine: string
   // Milliseconds on the session clock; 0 before the first read.
   readAt: number
   // The sizes measured when the Cleanup tab was opened, by entry key.
@@ -99,12 +106,15 @@ export type FactoryPanelData = {
 
 // What the hooks know about the session.
 export type FactoryPanelSession = {
-  isDesktop: boolean
+  // Something is attached that can draw: a terminal, the desktop app, an editor or a phone.
+  hasSurface: boolean
+  // The desktop app is among them: only there the pane opens by itself.
+  hasDesktop: boolean
   // The person closed the pane: it stays closed for the session.
   isClosed: boolean
   // The pane was opened once by the panel itself.
   wasOpened: boolean
-  // The pane is placed beside the chat now: the status line yields to it.
+  // The pane is placed now: the status line yields to it.
   isShown: boolean
 }
 

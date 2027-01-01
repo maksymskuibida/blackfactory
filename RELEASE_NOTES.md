@@ -4,6 +4,59 @@ The commit that raises the version writes a few plain lines here, under a headin
 The release of that version carries the lines of that section and nothing else.
 Write plain lines: the section ends at any line that looks like a heading or starts with a version.
 
+## 0.1.9
+
+What you see on the page of a design:
+
+- Each version of a design that you were shown now has a colour of its own.
+- New words are underlined and gone words are struck through in the colour of the version that changed them, also in the exact words of a promise.
+- Only the difference between what you approved last and what stands there now is marked, so a word that came and went in between is not shown.
+- A legend near the top names each version with its day and switches its marks on and off.
+- Versions since your last yes start switched on, versions that you approved start switched off, and the page keeps your choice.
+- A changed point says in which version it changed, such as "Changed in version 3, exact words too".
+- A marked word names its version when you press it, when the mouse is over it and to a screen reader.
+- The page knows the last five versions before the one you read, and all that came earlier has one colour, called for example "the time before version 3".
+- Of a design that you were shown before this release, only the article that was linked last and the one that you approved last can still be compared, where they were kept.
+- The decisions of a version that is switched off are one line with Show in the list of changes.
+
+Examples on a page:
+
+- Fixed: while you wrote a note or an answer, an example that the mouse passed over, or that a finger flicked over, could take all that you typed after.
+- Now only a press, a tap or Tab opens an example, and it opens that one alone.
+- An example whose script keeps calling the focus to itself can still take some of the letters that you type and read them, and from a third to more than half of them when it does so without pause.
+- The page takes the focus back each time but cannot prevent this, so type nothing secret beside an example whose script you do not trust.
+
+The panel is now a plugin of Claude Code that you install once from this public repository, and it is no longer copied into each project. To add it to your account, which also reaches your cloud sessions:
+
+1. Open [claude.ai/customize/plugins](https://claude.ai/customize/plugins).
+2. Choose Add, then Add marketplace, and enter this repository as `owner/repo`, the last two parts of its address on GitHub.
+3. Add `factory-panel` from it.
+4. Turn on "Sync automatically", so that new versions arrive by themselves.
+5. Start a new session in your project and type `/factory-panel`.
+
+What to know about the panel:
+
+- Nobody has yet seen the panel in a real app: it has passed automatic tests only, so it may look wrong or not open at all, and the factory works without it.
+- To install it on one computer only, run the line that the installer prints at its end.
+- If a project has the old copy of the panel in `.claude/skills/factory-panel`, run the installer there again, because that copy wins over the plugin.
+- The installer takes the old copy out, but when somebody changed a file in it, all of it stays and the installer says so.
+- The panel is made to draw wherever Claude Code shows panes, and no longer in the desktop app alone.
+- It is made to open by itself only in the desktop app, and elsewhere to show one line that opens the pane on a press, as `/factory-panel` does.
+- When `bf` is older than the panel, the panel shows what it can read and says in one line that `bf` is older.
+
+The ledger, and what each session does now:
+
+- A line of the ledger that has no known form no longer hides the rest, and is given as it was written.
+- A session that works on a job can say what it does now in the file `states/<job>`, and `bf ledger --json` lists each job with that text.
+- The panel does not draw this new format yet: it shows neither the jobs nor what their sessions do now.
+- The engine can also answer the panel in a session that only named its intent in a command, but the panel does not ask for that yet and says there that no intent is chosen.
+- A session hears once, at the start of a turn, when it worked on for two turns while its ledger or the state of its job stayed the same.
+
+For a session that writes the page of a design:
+
+- `data-version="2"` on a decision in the list of changes names the version in which it came.
+- `data-kit="decisions"` in the heading of that list writes how many decisions are shown.
+
 ## 0.1.8
 
 - Fixed: when a changed design let go of a promise that you had approved, a press on Approve was refused, and only typed words worked. Approve, and Approve, build later, now cover a promise that is gone, where the page says that it is gone and shows what it said.

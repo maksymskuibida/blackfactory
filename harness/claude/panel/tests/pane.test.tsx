@@ -196,14 +196,44 @@ test('a failed read shows a red line with the engine message and keeps the last 
   await ui.unmount()
 })
 
-test('the pane is drawn on the desktop surface and nothing else is asked of other surfaces', async ($, on) => {
-  await started($, on, full())
-  for (const surface of ['terminal', 'vscode', 'mobile'] as const) {
-    const ui = await $.ui.mount({ ...PANE, surface, props: paneProps(64) })
-    expect(await ui.find({ key: 'refresh' })).toBe(undefined)
-    expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
-    await ui.unmount()
+test('every tab of the pane is drawn on every surface that asks for it', async ($, on) => {
+  engine(on, full())
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    await $.session.start({ cwd: '/', surface, isInteractive: true })
+    for (const columns of [40, 120]) {
+      const ui = await $.ui.mount({ ...PANE, surface, props: paneProps(columns) })
+      for (const tab of ['ledger', 'cleanup', 'overview']) {
+        await ui.press({ key: `tab:${tab}` })
+        expect(await ui.find({ key: 'refresh' })).toBeDefined()
+        expect(await ui.find({ type: 'Text', text: 'engine' })).toBe(undefined)
+      }
+      expect(await texts(ui)).toContain('Waits on you')
+      await ui.unmount()
+    }
   }
+})
+
+test('an older engine without one command: the rest is drawn, and one line says that it is older', COMMAND_ONLY, async ($, on) => {
+  const { world } = await started($, on, full())
+  world.unknown = ['ledger --json']
+  world.version = '0.0.9'
+  const said = await $.command.run({ command: 'factory-panel', args: '' } as never)
+  expect(JSON.stringify(said)).toContain('bf 0.0.9')
+  const ui = await mount($)
+  const all = await texts(ui)
+  expect(all.split('is older than this panel').length).toBe(2)
+  expect(all).toContain('Waits on you')
+  expect(all).not.toContain('The last read failed')
+  await ui.press({ key: 'tab:ledger' })
+  expect(await texts(ui)).toContain('This part could not be read.')
+  expect(await texts(ui)).not.toContain('There is no ledger file yet')
+  await ui.press({ key: 'tab:cleanup' })
+  expect(await texts(ui)).toContain('Cleanup list')
+  // The engine is updated: the line goes with the next read.
+  world.unknown = []
+  await ui.press({ key: 'refresh' })
+  expect(await texts(ui)).not.toContain('is older than this panel')
+  await ui.unmount()
 })
 
 test('an id in what waits and in the reason of a cleanup entry says what it stands for', COMMAND_ONLY, async ($, on) => {

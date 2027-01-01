@@ -7,6 +7,8 @@ export const READS = {
   waiting: ['waiting', '--json'],
   ledger: ['ledger', '--json'],
   cleanup: ['cleanup', 'list', '--no-size', '--json'],
+  // The engine's own version: run only when the engine does not know one of the commands above.
+  version: ['--version', '--json'],
   // Measures sizes on disk: run when the person opens the Cleanup tab, never on a poll.
   cleanupSizes: ['cleanup', 'list', '--json'],
 } as const

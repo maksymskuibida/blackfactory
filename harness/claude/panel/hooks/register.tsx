@@ -15,9 +15,9 @@ const PLUGIN = 'factory-panel'
 const choices = atom({ plugin: 'factory-panel', key: 'choices' } as const, EMPTY_CHOICES, {
   shape: 'choices-2',
 })
-const data = atom({ plugin: 'factory-panel', key: 'data' } as const, EMPTY_DATA, { shape: 'data-2' })
+const data = atom({ plugin: 'factory-panel', key: 'data' } as const, EMPTY_DATA, { shape: 'data-3' })
 const session = atom({ plugin: 'factory-panel', key: 'session' } as const, EMPTY_SESSION, {
-  shape: 'session-1',
+  shape: 'session-2',
 })
 
 // Whether the status line was on screen at its last drawing: drawn, not collapsed, no survey.
@@ -83,7 +83,8 @@ export const register: Register = (on, raw) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: COMMAND, description: t('openPanelLabel') })
     const surfaces = await $.session.surfaces()
-    const isDesktop = e.surface === 'desktop' || surfaces.includes('desktop')
+    // A session run by a script has nothing to draw on, and then nothing is read.
+    const drawnOn = e.surface === null ? surfaces : [e.surface, ...surfaces]
     const panel = panelOf($, options)
     if (timer) timer.cancel()
     timer = null
@@ -92,12 +93,12 @@ export const register: Register = (on, raw) => {
         void safely(() => panelOf($, options).tick())
       })
     }
-    await safely(() => panel.attach(isDesktop))
+    await safely(() => panel.attach(drawnOn))
     return next(e)
   })
 
   on('session.attach', async ($, e, next) => {
-    await safely(() => panelOf($, options).attach(e.surface === 'desktop'))
+    await safely(() => panelOf($, options).attach([e.surface]))
     return next(e)
   })
 
@@ -126,7 +127,7 @@ export const register: Register = (on, raw) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: 'factory-panel' }, async ($, e, next) => {
-    if (e.surface !== 'desktop' || options.panel === 'off') return next(e)
+    if (options.panel === 'off') return next(e)
     const ui = $.ui.resolve(e)
     const ctx = {
       ui,
@@ -140,7 +141,7 @@ export const register: Register = (on, raw) => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     isBandDrawn = false
-    if (e.surface !== 'desktop' || options.panel === 'off' || e.props.hasSurvey) return next(e)
+    if (options.panel === 'off' || e.props.hasSurvey) return next(e)
     const s = (await read($, session)) as FactoryPanelSession
     if (s.isShown) return next(e)
     const ui = $.ui.resolve(e)

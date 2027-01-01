@@ -9,6 +9,7 @@
 //! written and what is read cannot drift apart.
 
 pub use super::decode::{decode, decode_with};
+pub use super::rounds::Round;
 use super::said::Said;
 use super::snapshot::{from_json, to_json, Snap};
 use crate::events::PUT_BEFORE;
@@ -119,6 +120,8 @@ pub struct Decoded {
     pub approved_on: BTreeMap<String, String>,
     /// What is kept of the article that the last yes to each gate was about, by gate name. It stays when the gate is opened again.
     pub last_yes: BTreeMap<String, LastYes>,
+    /// Every round of every gate, in order, with what was linked last in it.
+    pub rounds: Vec<Round>,
     /// The words of each entry filed without the human, by entry id.
     pub entries: BTreeMap<String, EntryText>,
     /// The reasons of the judge's verdicts: (id, from, to) to the sentence and who gave it.

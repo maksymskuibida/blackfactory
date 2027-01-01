@@ -28,6 +28,7 @@ pub enum Kind {
     Ledger,
     Job,
     HandBack,
+    State,
     OwnFile,
     Log,
     Rules,
@@ -43,6 +44,7 @@ impl Kind {
             Kind::Ledger => "ledger",
             Kind::Job => "jobs",
             Kind::HandBack => "handbacks",
+            Kind::State => "states",
             Kind::OwnFile => "own",
             Kind::Log => "log",
             Kind::Rules => "rules",
@@ -67,6 +69,7 @@ fn intent_kind(parts: &[&str]) -> Option<Kind> {
     match parts {
         ["jobs", name] if names::is_name(name) => return Some(Kind::Job),
         ["handbacks", name] if names::is_name(name) => return Some(Kind::HandBack),
+        ["states", name] if names::is_name(name) => return Some(Kind::State),
         // The engine writes it itself, so it is no litter.
         ["receipts", ".gitignore"] => return Some(Kind::Other),
         _ if parts.iter().any(|p| litter(p)) => return None,
@@ -76,6 +79,7 @@ fn intent_kind(parts: &[&str]) -> Option<Kind> {
         ["records", _, ..] => Some(Kind::Record),
         ["jobs", _, ..] => Some(Kind::Job),
         ["handbacks", _, ..] => Some(Kind::HandBack),
+        ["states", _, ..] => Some(Kind::State),
         ["from", _, ..] => Some(Kind::OwnFile),
         ["log", _, ..] => Some(Kind::Log),
         // Each machine writes this one anew from what it sees: carried, two that only look would differ.
@@ -98,7 +102,9 @@ pub fn factory_kind(rel: &str) -> Option<Kind> {
         ["spaces", space, "intents", name, rest @ ..] if !litter(space) && !litter(name) => {
             return intent_kind(rest)
         }
-        ["jobs" | "handbacks", _] | ["receipts", ".gitignore"] => return intent_kind(&parts),
+        ["jobs" | "handbacks" | "states", _] | ["receipts", ".gitignore"] => {
+            return intent_kind(&parts)
+        }
         _ if parts.iter().any(|p| litter(p)) => return None,
         _ => {}
     }
@@ -270,6 +276,8 @@ mod tests {
             let at = |dir: &str| factory_kind(&format!("spaces/s/intents/i/{dir}/{name}"));
             assert_eq!(at("jobs"), Some(Kind::Job), "{name}");
             assert_eq!(at("handbacks"), Some(Kind::HandBack), "{name}");
+            assert_eq!(at("states"), Some(Kind::State), "{name}");
+            assert_eq!(factory_kind(&format!("states/{name}")), Some(Kind::State));
             assert_eq!(at("records"), None, "{name}");
             assert_eq!(factory_kind(&format!("jobs/{name}")), Some(Kind::Job));
         }

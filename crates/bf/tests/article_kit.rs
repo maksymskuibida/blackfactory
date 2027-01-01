@@ -903,7 +903,7 @@ fn a_change_has_one_kind_of_mark_and_its_words_stand_in_the_files_of_the_page() 
     let read = |name: &str| fs::read_to_string(tool("template").join(name)).unwrap();
     let (css, js, words): (_, _, Value) = (read("kit.css"), read("kit.js"), serde_json::from_str(&read("kit.json")).unwrap());
     let rule = |of: &str| css.lines().find(|l| l.trim_start().starts_with(of)).unwrap_or_else(|| panic!("no rule for {of}")).to_string();
-    let (new, gone) = (rule("ins, .bf-word-new {"), rule("del, .bf-word-gone {"));
+    let (new, gone) = (rule("ins, .bf-word-new, .bf-ver {"), rule("del, .bf-word-gone {"));
     assert!(new.contains("underline") && new.contains("background") && gone.contains("line-through"), "{new}{gone}");
     for frame in ["outline", "border:", "content"] {
         assert!(!new.contains(frame) && !gone.contains(frame), "{frame}: {new}{gone}");
@@ -933,4 +933,90 @@ fn an_entry_that_a_sentence_tells_goes_behind_the_exact_words() {
     assert!(b.ok && !b.said.contains("stand in the open"), "{}", b.said);
     let manifest: Value = serde_json::from_str(&fs::read_to_string(b.dir.path().join("out/page/manifest.json")).unwrap()).unwrap();
     assert_eq!(manifest["points"][0]["ids"], json!(["D-1", "P-1"]));
+}
+
+/// Each of these articles as one version after the other, with the data of the round after them. `yes` is the version that was approved.
+fn after_versions(bodies: &[&str], yes: usize, body: &str, lose: Option<usize>) -> Built {
+    let (mut rows, mut files) = (vec![], vec![]);
+    let mut data = gate("One slot.");
+    for (n, b) in (1..).zip(bodies) {
+        let built = run(&format!("{b}{REST}"), Some(&gate("One slot.")), &[]);
+        assert!(built.ok, "{}", built.said);
+        let manifest = fs::read_to_string(built.dir.path().join("out/page/manifest.json")).unwrap();
+        let (name, hash) = (format!("shown-{n}.json"), bf::util::sha256_hex(manifest.as_bytes()));
+        let mut row = json!({"version": n, "round": n, "at": format!("2026-12-0{n}T12:00:00Z"), "file": name, "sha256": hash, "points": {}});
+        if n == yes {
+            row["yes"] = json!("this");
+            data["approved_page"] = json!({"file": name, "sha256": hash});
+        }
+        rows.push(row);
+        files.push((name, if lose == Some(n) { String::from("{}") } else { manifest }));
+    }
+    data["versions_before"] = json!(rows);
+    let files: Vec<_> = files.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    run_beside(&files, &format!("{body}{REST}"), Some(&sealed(data)), &[])
+}
+
+#[test]
+fn each_change_goes_to_the_version_with_which_it_came() {
+    let point = |words: &str| format!("<p data-point=\"slots\">{words}</p>");
+    let (one, two) = (point("For an hour."), point("For a day."));
+    let gone = format!("{two}<p data-point=\"list\">A list.</p>");
+    let b = after_versions(&[&one, &gone], 1, &point("For a week."), None);
+    let (kit, said) = (b.kit(), &b.said);
+    let steps = &kit["versions"]["steps"];
+    assert_eq!((&steps[0]["v"], &steps[0]["points"], &steps[0]["new"]), (&json!(2), &json!({"slots": {"text": "For an hour."}}), &json!(["list"])));
+    assert_eq!((&steps[1]["v"], &steps[1]["points"], &steps[1]["gone"]), (&json!(3), &json!({"slots": {"text": "For a day."}}), &json!([["list", "A list."]])));
+    let days = kit["versions"]["days"].as_array().unwrap();
+    let approved: Vec<_> = days.iter().map(|d| d[2].as_bool().unwrap()).collect();
+    assert_eq!(approved, [true, false, false]);
+    assert!(said.contains("this is version 3 of the page.") && said.contains("version 2: 1 changed, 1 new; version 3: 1 changed, 1 gone"), "{said}");
+    assert!(kit["since"].is_null(), "what the yes was given on is what the page is held against");
+    // Without a yes that is the first version, and nothing stands as approved.
+    let b = after_versions(&[&one, &two], 0, &two, None);
+    assert_eq!((&b.kit()["since"]["points"], &b.kit()["yes"]), (&json!({"slots": {"text": "For an hour."}}), &Value::Null));
+    // What a version changed whose text is another one than the data names counts for the next, and the tool says so.
+    let b = after_versions(&[&one, &two], 1, &two, Some(2));
+    assert_eq!((&b.kit()["versions"]["steps"][0]["v"], b.kit()["versions"]["steps"].as_array().unwrap().len()), (&json!(3), 1));
+    assert!(b.said.contains("note: what stood on version 2 is not there"), "{}", b.said);
+    // The first version has none before it.
+    assert!(build(&one, Some(&gate("One slot."))).kit()["versions"].is_null());
+}
+
+#[test]
+fn only_a_decision_that_stood_on_the_approved_article_as_it_is_counts_as_approved() {
+    let list = |words: &str, v: u8| format!("<p data-point=\"slots\">For an hour.</p><ul data-point=\"list\"><li data-version=\"{v}\" data-promise=\"P-1\">{words}</li></ul>");
+    let one = "<p data-point=\"slots\">For an hour.</p>";
+    // The second version can hold a decision only with the data of a round after the first.
+    let two = after_versions(&[one], 0, &list("A day.", 2), None);
+    let manifest = fs::read_to_string(two.dir.path().join("out/page/manifest.json")).unwrap();
+    let settled = |body: &str, promise: &str| {
+        let hash = bf::util::sha256_hex(manifest.as_bytes());
+        let mut data = gate(promise);
+        data["versions_before"] = json!([
+            {"version": 1, "round": 1, "at": "2026-12-01T12:00:00Z", "none": "not_kept"},
+            {"version": 2, "round": 2, "at": "2026-12-02T12:00:00Z", "file": "two.json", "sha256": hash, "points": {}, "yes": "this"}]);
+        data["approved_page"] = json!({"file": "two.json", "sha256": hash});
+        run_beside(&[("two.json", &manifest)], &format!("{body}{REST}"), Some(&sealed(data)), &[]).kit()["versions"]["settled"].clone()
+    };
+    assert_eq!(settled(&list("A day.", 2), "One slot."), json!(["A day."]));
+    assert_eq!(settled(&list("A week.", 2), "One slot."), json!([]), "other words");
+    assert_eq!(settled(&list("A day.", 3), "One slot."), json!([]), "another version");
+    assert_eq!(settled(&list("A day.", 2), "Two slots."), json!([]), "what it rests on");
+}
+
+#[test]
+fn a_decision_names_only_a_version_that_changed_something() {
+    let one = "<p data-point=\"slots\">For an hour.</p>";
+    let list = |v: &str| format!("{one}<ul data-point=\"list\"><li data-version=\"{v}\">A day.</li></ul>");
+    assert!(after_versions(&[one], 1, &list("2"), None).ok);
+    for v in ["1", "3", "two", ""] {
+        let b = after_versions(&[one], 1, &list(v), None);
+        assert!(!b.ok && b.said.contains("names no version that changed something. This page is version 2."), "{v}: {}", b.said);
+    }
+    let b = run(&format!("{}{REST}", list("2")), Some(&gate("One slot.")), &[]);
+    assert!(!b.ok && b.said.contains("Take the mark out."), "{}", b.said);
+    let none = format!("{one}<h2><span data-kit=\"decisions\"></span></h2>");
+    let b = after_versions(&[one], 1, &none, None);
+    assert!(!b.ok && b.said.contains("counts decisions, and none has a version"), "{}", b.said);
 }
