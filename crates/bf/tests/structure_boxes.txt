@@ -319,6 +319,7 @@ verify/summary.rs
 verify/tokens.rs
 
 [gates]  # open, approve, judge, decide, list; the final page
+flowcmd/final_facts.rs
 flowcmd/final_page.rs
 flowcmd/change.rs
 flowcmd/declined.rs

@@ -259,7 +259,7 @@ fn the_final_page_shows_what_is_on_the_cleanup_list_with_its_size() {
     let g = bf::flowcmd::gather::gather(&mut cx, None, bf::flowcmd::gather::Want { content: true })
         .unwrap();
     let standing = bf::flow::decide::decide(&g.input());
-    let (_, extra) = bf::flowcmd::final_page::final_parts(&mut cx, &g, &standing).unwrap();
+    let (_, _, extra) = bf::flowcmd::final_page::final_parts(&mut cx, &g, &standing).unwrap();
     let list = extra.iter().find(|s| s.name == "Cleanup list").unwrap();
     assert_eq!(list.entries.len(), 1);
     let line = &list.entries[0].sentence;

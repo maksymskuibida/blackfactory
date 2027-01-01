@@ -4,6 +4,22 @@ The commit that raises the version writes a few plain lines here, under a headin
 The release of that version carries the lines of that section and nothing else.
 Write plain lines: the section ends at any line that looks like a heading or starts with a version.
 
+## 0.1.7
+
+- A new skill, `final-page`, tells the session what you have to find on the page of a finished work, and what you must not have to read twice.
+- A session is now told to write the page of each gate as an article. The page that the engine builds is for where no article can be written.
+- The page on which you accept a finished work can now be an article that the session writes for you, as the page of a design is, with Approve and Reject on it.
+- It shows only the words that changed in an edited promise, struck out and new beside each other, in place of both full texts, and a change that several promises share only once.
+- All promises, each with what was seen when it was checked, stand in one fold.
+- The checks stand there with what each proves and its result, and their commands are a fold away.
+- The page cannot leave out an edit of a promise, an entry that your yes would close, a promise that did not pass, a check that did not run, or what the engine has to tell you first, such as that nobody looked at the security.
+- The page that the engine writes itself, for a final result without an article, is easier to read too: an edited promise shows the changed words with the reason first, and both whole texts are one fold away.
+- A warning about the main branch says in words what is different and what it means for your yes, and the commit numbers are one fold under it, as are the receipt numbers in a warning on missing or changed records of the checks.
+- On that page, what you answered already is closed, and session names, pins and line pointers are in folds.
+- What makes your yes to a final result count is the same as before.
+- Pictures that lie beside an article go into the page by themselves, up to 2 MB each and 8 MB together.
+- For a session: after the update of the engine and its harness, open a final gate again before you write its article, because the data of an older one does not say what the article has to show.
+
 ## 0.1.6
 
 - A design has a third answer, "Approve, build later", on its page and in your own words: it records your full yes, and nothing is built until you say so in the chat.

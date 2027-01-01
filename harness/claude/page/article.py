@@ -34,8 +34,12 @@ A refusal says what is wrong, why it matters and how to fix it. Nothing is writt
   - an id of a point that cannot name a stored mark or is used twice, a point inside a point, and a point that is not closed
   - a promise, a question or an entry that the data file does not hold, and a place for something that the kit does not have
   - with a data file: a promise or a question of it that no point is tied to, and an entry that a yes would close and that the page does not show.
-    data-kit="everything" shows every entry, and the page has to have it: all of the data file, word for word, in a closed fold. A promise and a question need a point of their own choice, by data-promise, data-question or data-item
-  - a link inside the page that leads nowhere, and anything that the page would load from outside itself
+    data-kit="everything" shows every entry, and the page of a design has to have it: all of the data file, word for word, in a closed fold. A promise and a question need a point of their own choice, by data-promise, data-question or data-item
+  - for a final gate, where the fold data-kit="promises" stands for a point of each promise and nothing asks for data-kit="everything": an edit of a promise that no point names with
+    data-kit="edits", an entry that a yes would close and that the page does not show, no data-kit="cautions" in the open while the top of the engine's own page says something or a
+    promise did not pass, no data-kit="checks" while a check did not hold, did not run or was asked for and not made, and a data file that an engine up to 0.1.6 wrote (final.py)
+  - a link inside the page that leads nowhere, and anything that the page would load from outside itself. A picture file beside the article goes into the page by itself
+    (pictures.py). Refused is one outside its folder, one that is no picture, one of more than 2 MB and more than 8 MB together
   - the exact words of a promise typed anywhere, a quotation under data-promise, and anything inside an element with data-item: they would stay when the promise changes
   - what looks like an answer to a gate: its sentence, the content that the sentence names, or a button or a link that says
     Approve or Reject and no more, or goes on with the gate, the plan, a round or the gate's own name. "Approve leave" and an option "Reject the second booking" are free.
@@ -44,7 +48,7 @@ A refusal says what is wrong, why it matters and how to fix it. Nothing is writt
     inside the page, a form. What Done sends is then the reader's own
   - a place for answers with no question, with more than one, or with one of another kind, a second place for one question, and answers with no Done
   - a question that names a gate, or an option that says what the buttons of a gate say
-  - the two buttons at more than one place, without the data file, for a final gate, and beside anything that runs in the page itself
+  - the two buttons at more than one place, without the data file, and beside anything that runs in the page itself
   - beside the two buttons: a place for an answer, an open question of the data file, and a contradiction in a record that nobody decided. An answered one is shown with its answer, and one that an engine up to v0.1.5 put before the open list with the proposal that a yes takes
   - data-unread-only with another word than "off"
   - a report with no place, a place with no report, and a report that holds the answer to a gate
@@ -70,6 +74,8 @@ from urllib.parse import unquote
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build import ASK_FIRST, GATE, ID, LATER, OPEN_LIST, SENTENCE, SKELETON, TEMPLATE, Refusal, gate_named, glossary_of, json_file, name_of, one_line, open_ones, press_of, refuse, shape, stands_of, whole_letters  # noqa: E402
+import final  # noqa: E402
+import pictures  # noqa: E402
 from ids import VOID, before_end, listed, look, used, with_block  # noqa: E402
 
 # What an open tag of these ends, as a browser does it when the closing tag is left out, and the tags it cannot reach out of.
@@ -105,7 +111,7 @@ LOADS = {'script': ('src',), 'link': ('href',), 'img': ('src',), 'source': ('src
 STYLED = {'style', 'fill', 'stroke', 'filter', 'mask', 'clip-path', 'cursor', 'marker', 'marker-start', 'marker-mid', 'marker-end'}
 CSS_LOADS = re.compile(r'(?:url|src)\(\s*(?:"([^"]*)|\'([^\']*)|([^"\')]*))|@import\s*["\']([^"\']*)', re.I)
 # What data-kit can name.
-SLOTS = ('bar', 'progress', 'next', 'unread', 'changes', 'parts', 'back', 'undo', 'saved', 'news', 'key', 'everything', 'state', 'read', 'note', 'answer', 'done', 'gate', 'report', 'example')
+SLOTS = ('bar', 'progress', 'next', 'unread', 'changes', 'parts', 'back', 'undo', 'saved', 'news', 'key', 'everything', 'state', 'read', 'note', 'answer', 'done', 'gate', 'report', 'example', *final.PLACES)
 KIT_WORDS = 'kit-words'
 # What stands before the page of an example, with template/example.js: the policy lets its scripts and styles run and loads nothing. The frame takes everything
 # else from it (template/kit.js).
@@ -147,7 +153,7 @@ ABOUT_GATE = re.compile(r'\W*(?:(?:yes|i)\b\W*)?(?:approve|reject|send\s+(?:the|
 
 class Node:
     def __init__(self, tag, attrs, line):
-        self.tag, self.attrs, self.line, self.kids, self.closed, self.example = tag, attrs, line, [], True, None
+        self.tag, self.attrs, self.line, self.kids, self.closed, self.example, self.written, self.hidden = tag, attrs, line, [], True, None, None, False
 
     def get(self, name):
         return self.attrs.get(name)
@@ -176,7 +182,7 @@ class Tree(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.top = Node('', {}, 0)
-        self.open, self.first_style = [self.top], None
+        self.open, self.first_style, self.pictures = [self.top], None, []
 
     def end(self, tags, within):
         for i in range(len(self.open) - 1, 0, -1):
@@ -197,6 +203,8 @@ class Tree(HTMLParser):
         if len(self.open) > DEEP:
             refuse(f'More than {DEEP} elements stand inside one another.', 'A browser takes such a page apart in its own way, so the points would hold other words than here.', 'Close the elements that are still open, or nest them less.', n.line)
         self.open[-1].kids.append(n)
+        if tag in pictures.NAMES:
+            self.pictures.append((tag, self.getpos(), len(self.get_starttag_text())))
         return n
 
     def handle_starttag(self, tag, attrs):
@@ -259,6 +267,8 @@ def drawn(node):
     for n in [node, *node.all()]:
         if n.example is not None:
             out.append(['example', n.example])
+        if n.written is not None:
+            out.append([n.get('data-kit'), n.written])
     for n in node.all():
         if n.tag in ('img', 'source', 'video', 'audio'):
             out.append([n.tag, n.get('src') or n.get('srcset') or '', n.get('alt') or ''])
@@ -415,7 +425,7 @@ def pictures_of(srcset):
 
 def loads_nothing(tree):
     """A page carries all that it shows: what it loads from elsewhere can change or be missing, and tells others that it was opened."""
-    fix = 'Put it into the page itself: a style or a script as text, a picture as a data: address.'
+    fix = 'Put it into the page itself: a style or a script as text, and a picture as <img src="shot.png"> with the file beside the article, which this tool puts in.'
     drawings = {id(x) for n in tree.top.all() if n.tag == 'svg' for x in n.all()}
     for n in tree.top.all():
         found = [n.get(a) for a in LOADS.get(n.tag, ()) + ('background',)] + [u for a in ('srcset', 'imagesrcset') for u in pictures_of(n.get(a) or '')]
@@ -690,8 +700,6 @@ def gate_buttons(tree, press, page):
         refuse(f'The buttons of the gate stand at {len(found)} places.', 'One yes is given once.', 'Keep one place, and link to it.', found[1].line)
     if not press:
         refuse('The article has the buttons of a gate, and no data file with their sentences was given.', 'A press would answer nothing.', 'Give the data file that `bf gate open` names, or take data-kit="gate" out.', found[0].line)
-    if press['gate'].startswith('final gate'):
-        refuse('The article has the buttons of a final gate.', "Most of a final page is written by the engine, and this tool does not look for all of it in an article.", "Take data-kit=\"gate\" out. The buttons of a final gate stand on the gate's own page.", found[0].line)
     nothing_runs(page, 'has the buttons of a gate', "take data-kit=\"gate\" out and link the gate's own page")
     return True
 
@@ -791,15 +799,17 @@ def shows_something(n):
 
 
 def counted(node):
-    """The ties of a point that a reader can meet: not one that is struck out or kept aside, nor one on an element with nothing in it."""
-    nodes = [node, *node.seen()]
+    """The ties of a point that a reader can meet: not one that is struck out or kept aside, nor one on an element with nothing in it. On a final page
+    one that is hidden other than in a fold is not met either (final.py)."""
+    nodes = [n for n in [node, *node.seen()] if not n.hidden]
     return {a: list(dict.fromkeys(i for n in nodes if a == 'data-item' or n.get('data-item') or shows_something(n) for i in (n.get(a) or '').split())) for a in TIES}
 
 
-def missing(data, stands, points, tree):
-    """What of the data file the page does not show, one line for each kind."""
+def missing(data, stands, points, tree, facts, on, named):
+    """What of the data file the page does not show, one line for each kind. A final gate asks for less of the promises: the fold with all of them is enough,
+    no question of a record waits there, and the exact words of the rest need no place. It asks for what final.py names."""
     tied = {a: {i for p in points.values() for i in p['shown'][a]} for a in TIES}
-    whole = any(n.get('data-kit') == 'everything' for n in tree.top.seen())
+    whole = any(n.get('data-kit') == 'everything' and not n.hidden for n in tree.top.seen())
     outside = counted(tree.top)
     shown = set(outside['data-promise']) | set(outside['data-item'])
     names = [s['name'] for s in data['sections']]
@@ -808,21 +818,22 @@ def missing(data, stands, points, tree):
     for at, s in enumerate(data['sections']):
         for it in (it for g in s['groups'] for it in g['items']):
             if it.get('approve'):
-                promises += [it['id']] if it['id'] not in tied['data-promise'] | tied['data-item'] else []
+                promises += [it['id']] if 'promises' not in on and it['id'] not in tied['data-promise'] | tied['data-item'] else []
             elif stands.get(it['id'], {}).get('asks'):
-                questions += [it['id']] if it['id'] not in tied['data-question'] | tied['data-item'] else []
+                questions += [it['id']] if not facts and it['id'] not in tied['data-question'] | tied['data-item'] else []
             elif at < own and not whole:
                 entries += [it['id']] if it['id'] not in shown else []
     # tied, but by an element that shows nothing
-    named = {i for p in points.values() for l in p['ties'].values() for i in l}
-    blank = [i for i in promises + questions if i in named]
-    promises, questions = [i for i in promises if i not in named], [i for i in questions if i not in named]
+    tied_to = {i for p in points.values() for l in p['ties'].values() for i in l}
+    blank = [i for i in promises + questions if i in tied_to]
+    promises, questions = [i for i in promises if i not in tied_to], [i for i in questions if i not in tied_to]
     return [(what, ids, how) for what, ids, how in (
         ('promises or questions tied only to an element with no words in it, or to one that is struck out', blank, 'Write the sentence that rests on each into that element, or add data-item="..." to it.'),
-        ('promises that no point is tied to', promises, 'Put data-promise="..." on the sentence that rests on each, inside a point.'),
+        ('promises that no point is tied to', promises, 'Put data-promise="..." on the sentence that rests on each, inside a point.' + (' Or add <div data-kit="promises"></div>, the fold with all of them.' if facts else '')),
         ('questions that stand in no point', questions, 'Put data-question="..." where each is asked, inside a point.'),
         ('entries that a yes closes and the page does not show', entries, 'The fold with everything shows them, and data-item="..." shows one where it belongs.'),
-        ('place for all of the data file, word for word', [] if whole else ['data-kit="everything"'], 'Add <div data-kit="everything"></div>: the exact words count, and the cautions and notes of the data file stand there alone.')) if ids]
+        ('place for all of the data file, word for word', [] if whole or facts else ['data-kit="everything"'], 'Add <div data-kit="everything"></div>: the exact words count, and the cautions and notes of the data file stand there alone.'),
+        *(final.missing(facts, on, named) if facts else [])) if ids]
 
 
 def question_words():
@@ -851,6 +862,12 @@ def words_in(tree):
     return {**words, **own}
 
 
+def places_in(page, tags):
+    """Tags with the place where each begins and ends in the page, from the line and the column that the parser gives."""
+    starts = [0, *(m.end() for m in re.finditer('\n', page))]
+    return [(tag, line, starts[line - 1] + column, starts[line - 1] + column + length) for tag, (line, column), length in tags]
+
+
 def gate_data(name):
     src = Path(name).resolve()
     if not src.is_file():
@@ -872,7 +889,17 @@ def read_gate(d, src):
     press = press_of(d)
     strings = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
     facts = {k[4:].lower(): v for k, v in strings.items() if re.match(r'^fact[A-Z]', k)}
-    return shape(d, src.parent, facts), press, d.get('glossary'), *approved_in(d, src)
+    return shape(d, src.parent, facts), press, d.get('glossary'), *approved_in(d, src), final.facts_of(d, press)
+
+
+def needed(data, tree, points, facts, on):
+    """The part of the data file that a final page carries: the entries that it shows. The rest is most of the file and stands nowhere on it."""
+    ids = {i for n in tree.top.all() for a in TIES for i in (n.get(a) or '').split()}
+    ids |= {p['id'] for p in facts['promises']} if 'promises' in on else {p['id'] for p in final.not_passed(facts)}
+    sections = [{**s, 'groups': [{**g, 'items': [it for it in g['items'] if it['id'] in ids]} for g in s['groups']]} for s in data['sections']]
+    sections = [{**s, 'groups': groups} for s in sections if (groups := [g for g in s['groups'] if g['items']])]
+    used_texts = {f.get('of') for s in sections for g in s['groups'] for it in g['items'] for f in it.get('folds', [])}
+    return {**data, 'intro': '', 'facts': [], 'sections': sections, 'texts': {k: v for k, v in (data.get('texts') or {}).items() if k in used_texts}}
 
 
 def kit_of(data):
@@ -898,6 +925,9 @@ def build(argv):
     except (OSError, UnicodeDecodeError) as e:
         refuse(f'The article cannot be read: {e}', 'The kit goes into a copy of it.', 'Give the path of the page, saved as UTF-8.')
     page_as_written, tree = page, tree_of_page(page)
+    page, shown, weight = pictures.put_in(page, places_in(page, tree.pictures), src.parent)
+    if shown:
+        tree = tree_of_page(page)
     if any(attrs.get('id') == 'kit-data' for _, attrs, _, _ in tags_in(page)):
         refuse('The article holds the kit already.', 'With two of them every control would stand there twice.', 'Give the article as it was written, not the built page.')
     title = next((text_of(n) for n in tree.top.all() if n.tag == 'title' and text_of(n)), '')
@@ -905,7 +935,7 @@ def build(argv):
         refuse('The article has no title.', 'The title names the page and the artifact.', 'Write <title>...</title> at its top.')
     key = name_of({}, {'name': got.name}, title)
 
-    data, press, held, was, lost, why = gate_data(got.gate) if got.gate else ({'sections': []}, None, None, None, '', '')
+    data, press, held, was, lost, why, facts = gate_data(got.gate) if got.gate else ({'sections': []}, None, None, None, '', '', None)
     items = {it['id']: it for s in data['sections'] for g in s['groups'] for it in g['items']}
     words = words_in(tree)
     for t in frames(tree):
@@ -924,6 +954,7 @@ def build(argv):
             example_is_safe(example, items, press, {plain(words[k]) for k in ('askDone', 'askCopy')} if asks else set())
         except Refusal as e:
             raise Refusal(str(e).replace('Refused. ', f'Refused. In the example {name}: ', 1)) from None
+    written, on, named = final.places_of(tree, facts, NO_CONTROL_IN)
     points = points_of(tree, items)
     for n in tree.top.all():
         for a in TIES:
@@ -945,7 +976,8 @@ def build(argv):
 
     stands = stands_of(data)
     buttons = gate_buttons(tree, press, page)
-    waits = asks_nothing(data, stands, tree, got.draft) if buttons else []
+    # the work of a final gate is done, so an open question of its records changes nothing in it, and it is only named below
+    waits = asks_nothing(data, {} if facts else stands, tree, got.draft) if buttons else []
     answered = answers_of(tree, items, ids, press)
     if answered:
         nothing_runs(page)
@@ -955,12 +987,15 @@ def build(argv):
     report = report_of(got.report, tree, press, got.draft)
     links_lead(tree, points)
     near = none_copied(tree, items)
-    lack = missing(data, stands, points, tree) if got.gate else []
+    lack = missing(data, stands, points, tree, facts, on, named) if got.gate else []
     if lack and not got.draft:
         refuse('The page leaves something out: ' + '; '.join(f'{len(i)} {what} ({", ".join(i[:20])}{" ..." if len(i) > 20 else ""})' for what, i, _ in lack),
                'The reader would approve or close what the page never showed them.', ' '.join(how for _, _, how in lack) + ' For a look at an unfinished page add --draft.')
 
     labels = {k[4:].lower(): v for k, v in json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8')).items() if re.match(r'^fact[A-Z]', k)}
+    whole = any(n.get('data-kit') == 'everything' for n in tree.top.seen())
+    if facts and not whole:
+        data = needed(data, tree, points, facts, on)
     kit = {'key': key, 'build': hash_of({i: p['h'] for i, p in points.items()}), 'points': {i: p['h'] for i, p in points.items()},
            'head': {'title': data.get('title', ''), 'intro': data.get('intro', ''), 'facts': [{'label': f['label'] or labels.get(f['k'], f['k']), 'value': f['value']} for f in data.get('facts', [])]},
            'sections': data['sections'], 'stands': stands, 'texts': data.get('texts') or {}, 'words': words if answered else {k: v for k, v in words.items() if not re.match(r'ask[A-Z]', k)}}
@@ -973,6 +1008,8 @@ def build(argv):
         said = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
         kit['press'] = {'gate': press['gate'], 'promises': press['promises'], 'note': press['note'], 'starts': press['starts'], **({'starts_later': press['starts_later']} if 'starts_later' in press else {}), **{k: sentence_on(press, k, NO_PAGE) for k in buttons_of(press)},
                         'words': {**{k: v for k, v in said.items() if PRESSES.match(k)}, 'sendTyped': question_words()['sendTyped']}}
+    if written:
+        kit['final'] = written
     if report:
         kit['report'] = report
     if why:
@@ -1007,14 +1044,23 @@ def build(argv):
             held = {'contract': CONTRACT, 'name': key, 'title': title, 'gate': press['gate'] if press else '', 'page_data_hash': sha(Path(got.gate).read_bytes()), 'page': 'index.html', 'page_hash': sha(page.encode('utf-8')), 'answered': answered,
                     'entries': {i: {'h': items[i]['h'], 'text': items[i]['text']} for i in sorted({i for p in points.values() for i in p['ids']} & set(items))},
                     'points': [{'id': i, 'h': p['h'], 'title': p['title'], 'text': p['text'], 'drawn': p['drawn'], 'marks': p['marks'], 'ids': p['ids'], 'promises': p['shown']['data-promise'], 'questions': p['shown']['data-question'], 'items': p['shown']['data-item']} for i, p in points.items()]}
-            held.update({k: v for k, v in (('press', page_id), ('report', sha(report.encode('utf-8')) if report else '')) if v})
+            held.update({k: v for k, v in (('press', page_id), ('checked', final.FORM if facts else ''), ('report', sha(report.encode('utf-8')) if report else '')) if v})
             manifest.write_text(json.dumps(held, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
-        whole = any(n.tag in ('html', 'body') for n in tree.top.all())
-        (out / 'preview.html').write_text(page if whole else f'{SKELETON}{page}</body></html>', encoding='utf-8')
+        is_document = any(n.tag in ('html', 'body') for n in tree.top.all())
+        (out / 'preview.html').write_text(page if is_document else f'{SKELETON}{page}</body></html>', encoding='utf-8')
     except OSError as e:
         refuse(f'The page cannot be written: {e}', 'The page is a folder of its own under --out.', 'Give --out a folder that you may write into, and that is no file.')
     asked = {i for n in tree.top.all() for i in (n.get('data-question') or '').split()}
     print(f'{title} · {len(points)} points · {len({i for p in points.values() for i in p["shown"]["data-promise"]})} promises open from them · {len(asked)} questions · {len(page) / 1000:.0f} KB')
+    if shown:
+        print(f'{shown} picture{"s" if shown > 1 else ""} from files went into the page, {pictures.size(weight)}')
+        blind = [str(n.line) for n in tree.top.seen() if n.tag == 'img' and not (n.get('alt') or '').strip()]
+        if blind:
+            print(f'note: a picture without alt="..." says nothing to who cannot see it: line {", ".join(blind)}')
+    if facts:
+        asked_still = [i for i, x in stands.items() if x.get('open')]
+        if asked_still:
+            print(f'note: these questions or contradictions of the records have no answer, and a yes settles none of them: {listed(asked_still)}')
     if lost:
         print(lost)
     if was:

@@ -3,7 +3,7 @@
 
 use super::events::{content_from_json, GATE_OPENED};
 use super::gather::Gathered;
-use super::pagedata::{row_id, Entry, Section};
+use super::pagedata::{row_id, Entry, Folded, Section};
 use super::reasons::{refusal, words};
 use crate::facts::trunk::{checkout_of, short, since, stands, After, Is, Since, Stand, With};
 use crate::flow::decide::{
@@ -294,45 +294,68 @@ fn open_folders<'a>(reasons: &[Reason], g: &Gathered, places: &'a [Place]) -> Ve
 /// compared with where that is not the local trunk, and that the fetched one holds what the local one lacks. The fetched
 /// trunk itself is called by its name.
 fn trunk_lines(stands: &[Stand], is_start: bool) -> Vec<String> {
-    stands.iter().flat_map(|s| lines_of(s, is_start)).collect()
+    let said = |s| keys_of(s, is_start).into_iter().map(|key| say(key, s));
+    stands.iter().flat_map(said).collect()
 }
 
-fn lines_of(s: &Stand, is_start: bool) -> Vec<String> {
+/// The sentence of one of these keys, with the branches and the commits of where the verified commit stands.
+fn say(key: &str, s: &Stand) -> String {
     let fetched = s.fetched.as_ref();
     let of = [
         ("branch", s.branch.as_str()),
         ("fetched", fetched.map_or("", |f| short(&f.commit))),
     ];
-    let say = |key: &str| t(key, &[&values(s)[..], &of].concat());
+    t(key, &[&values(s)[..], &of].concat())
+}
+
+/// The same lines for a page: each in words, without a commit, with the line that names them. The page shows the
+/// words in the open and the other line in a fold under them.
+fn page_lines(stands: &[Stand]) -> Vec<Folded> {
+    let lines = |s| {
+        keys_of(s, false).into_iter().map(|key| {
+            let words = key.replacen("on_commit.", "on_commit.page.", 1);
+            Folded {
+                words: say(&words, s),
+                full: say(key, s),
+                of: "commits",
+            }
+        })
+    };
+    stands.iter().flat_map(lines).collect()
+}
+
+/// Which sentences there are to say.
+fn keys_of(s: &Stand, is_start: bool) -> Vec<&'static str> {
+    let fetched = s.fetched.as_ref();
     // The main checkout is not the trunk, so only its "no" says anything.
     if s.with == With::Nothing || (s.with == With::Checkout && s.is != Is::Old) {
-        return vec![say("flowcmd.on_commit.unknown.no_trunk")];
+        return vec!["flowcmd.on_commit.unknown.no_trunk"];
     }
     if s.is == Is::Unknown {
-        return vec![say("flowcmd.on_commit.unknown")];
+        return vec!["flowcmd.on_commit.unknown"];
     }
     if fetched.is_some_and(|f| f.commit == s.commit) {
-        return vec![say("flowcmd.on_commit.is_fetched")];
+        return vec!["flowcmd.on_commit.is_fetched"];
     }
     let mut out = Vec::new();
     match s.is {
         Is::Old if is_start && s.with == With::Checkout => {
-            return vec![say("flowcmd.on_commit.old.start.checkout")];
+            return vec!["flowcmd.on_commit.old.start.checkout"];
         }
-        Is::Old if is_start => out.push(say("flowcmd.on_commit.old.start")),
-        Is::Beside if !is_start => out.push(say(match s.branch.is_empty() {
+        Is::Old if is_start => out.push("flowcmd.on_commit.old.start"),
+        Is::Beside if !is_start => out.push(match s.branch.is_empty() {
             true => "flowcmd.on_commit.not_trunk.no_branch",
             false => "flowcmd.on_commit.not_trunk",
-        })),
+        }),
         _ => {}
     }
     if s.with == With::Fetched {
-        out.push(say("flowcmd.on_commit.with.fetched"));
+        out.push("flowcmd.on_commit.with.fetched");
     }
     match fetched.map(|f| f.is_held) {
-        Some(true) => out.push(say("flowcmd.on_commit.fetched.held")),
-        Some(false) => out.push(say("flowcmd.on_commit.fetched")),
-        None if s.is_fetched_unknown => out.push(say("flowcmd.on_commit.fetched.unknown")),
+        Some(true) => out.push("flowcmd.on_commit.fetched.held"),
+        Some(false) => out.push("flowcmd.on_commit.fetched"),
+        None if s.is_fetched_unknown => out.push("flowcmd.on_commit.fetched.unknown"),
         None => {}
     }
     out
@@ -402,6 +425,7 @@ pub fn jobs_section(lines: &[String]) -> Option<Section> {
         parts: Vec::new(),
     };
     (!lines.is_empty()).then(|| Section {
+        answered: false,
         name: t("flowcmd.on_commit.jobs.title", &[]),
         note: t("flowcmd.on_commit.jobs.note", &[]),
         entries: lines.iter().enumerate().map(entry).collect(),
@@ -420,6 +444,8 @@ pub struct About {
     /// That it is not the trunk or that this could not be checked, what it was compared with, and that the fetched trunk is
     /// another one than the local.
     pub trunk: Vec<String>,
+    /// The same for the page: the words without commits, each with the line that names them.
+    pub page: Vec<Folded>,
     /// The jobs whose work it does not hold.
     pub jobs: Vec<String>,
 }
@@ -458,6 +484,7 @@ pub fn may_open(
     )?;
     Ok(About {
         trunk: trunk_lines(&stands, false),
+        page: page_lines(&stands),
         jobs: jobs_lines(g, &standing, jobs),
     })
 }

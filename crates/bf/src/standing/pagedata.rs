@@ -107,6 +107,8 @@ pub struct GateData<'a> {
     pub round: u64,
     /// What the human must see before they approve, at the top of the page; empty when there is nothing.
     pub caution: &'a str,
+    /// Lines of the caution that name commits or records. The page shows each in words and its names in a fold.
+    pub folded: &'a [Folded],
     /// The records as given: (file name, text).
     pub records: &'a [(String, String)],
     pub open: &'a [Entry],
@@ -124,6 +126,8 @@ pub struct Section {
     pub name: String,
     pub note: String,
     pub entries: Vec<Entry>,
+    /// What was answered already: the page shows it closed.
+    pub answered: bool,
 }
 
 /// The text of a record from its first section or item on: its title and head lines are the page's own.
@@ -180,18 +184,12 @@ fn named_session(word: &str) -> Option<(&str, &str, &str)> {
 struct Sessions(BTreeSet<String>);
 
 impl Sessions {
-    /// Whether the sentence of an entry says who: the one of the final verification.
-    fn in_sentence(e: &Entry) -> bool {
-        e.kind == t("verify.final.kind", &[])
-    }
-
     fn of(g: &GateData) -> Sessions {
         let sections = g.extra.iter().flat_map(|s| &s.entries);
         let mut ids = BTreeSet::new();
         for e in g.open.iter().chain(g.notes).chain(sections) {
             let parts = e.parts.iter().filter(|(name, _)| name == "who");
-            let sentence = Sessions::in_sentence(e).then_some(&e.sentence);
-            for text in parts.map(|(_, text)| text).chain(sentence) {
+            for text in parts.map(|(_, text)| text) {
                 let found = text.split([' ', '\n']).filter_map(named_session);
                 ids.extend(found.map(|(id, ..)| id.to_string()));
             }
@@ -237,9 +235,6 @@ impl Sessions {
     /// The entry as the page shows it.
     fn shown(&self, e: &Entry) -> Entry {
         let mut e = e.clone();
-        if Sessions::in_sentence(&e) {
-            e.sentence = self.said(&e.sentence);
-        }
         for (name, text) in &mut e.parts {
             if name == "who" {
                 *text = self.said(text);
@@ -277,6 +272,25 @@ const FACTS: [(&str, &str); 10] = [
     ("cost", "flowcmd.page.fact.cost"),
     ("waits", "flowcmd.page.fact.waits"),
 ];
+
+/// The field of the page data that says what each warning is about.
+pub const WHICH: &str = "which";
+
+/// A warning as a page shows it: its words in the open, and the line that names commits or records in a fold
+/// under them.
+pub struct Folded {
+    pub words: String,
+    /// The whole line, as a terminal prints it.
+    pub full: String,
+    /// What the fold is named for: `commits` or `records`.
+    pub of: &'static str,
+}
+
+/// What that field holds.
+pub fn which_json(folded: &[Folded]) -> Value {
+    let one = |f: &Folded| json!({"under": f.words, "lines": f.full, "of": f.of});
+    Value::Array(folded.iter().map(one).collect())
+}
 
 /// The lines under the title: what the gate is, and the caution when there is one, each on a line of its own.
 fn intro(g: &GateData, vals: &[(&str, &str)]) -> String {
@@ -374,7 +388,7 @@ pub fn render(g: &GateData) -> String {
 const FIELDS: [&str; 6] = ["quote", "more", "problem", "options", "undo", "state"];
 
 /// The text of a promise as a snapshot keeps it, cut into its sentence and its parts, each on one line.
-fn promise_lines(text: &str) -> (String, Vec<String>) {
+pub fn promise_lines(text: &str) -> (String, Vec<String>) {
     let mut lines = text.lines();
     let first = lines.next().unwrap_or("");
     let sentence = match first.strip_prefix("- ").map(|r| r.splitn(3, '|')) {
@@ -638,7 +652,12 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
             }
             json!([{"id": "", "name": "", "items": items}])
         };
-        json!({"name": s.name, "note": s.note, "groups": groups})
+        let mut section = json!({"name": s.name, "note": s.note, "groups": groups, "engine": true});
+        if s.answered {
+            section["folded"] = json!(true);
+            section["answered"] = json!(true);
+        }
+        section
     };
     let mut sections: Vec<Value> = Vec::new();
     let open_note = if g.open.is_empty() {
@@ -655,6 +674,7 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
         "name": t("flowcmd.page.open.title", &[]),
         "note": open_note,
         "groups": groups,
+        "engine": true,
     }));
     sections.extend(g.extra.iter().map(own));
     sections.extend(record_sections(pages, g.promises));
@@ -663,6 +683,7 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
             "name": t("flowcmd.page.notes.title", &[]),
             "note": t("flowcmd.page.notes.note", &[]),
             "folded": true,
+            "engine": true,
             "groups": [{"id": "", "name": "", "items": entries(g.notes)}],
         }));
     }
@@ -670,7 +691,14 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
     out.insert("title".into(), json!(t("flowcmd.page.title", &vals)));
     out.insert("version".into(), json!(g.round));
     out.insert("name".into(), json!(g.page));
-    out.insert("intro".into(), json!(intro(g, &vals)));
+    let mut top = intro(g, &vals);
+    for f in g.folded {
+        top = top.replace(&f.full, &f.words);
+    }
+    out.insert("intro".into(), json!(top));
+    if !g.folded.is_empty() {
+        out.insert(WHICH.into(), which_json(g.folded));
+    }
     out.insert("gate".into(), json!(t("flowcmd.page.question", &vals)));
     out.insert("fact_labels".into(), Value::Object(labels));
     // Which items an approval covers is said on each of them, never by kind: a kind that one record names in its
@@ -724,17 +752,21 @@ mod tests {
             entry(2, format!("{}/judge-1", ids[1])),
             entry(3, format!("Sam in {}", ids[2])),
             entry(4, "main/judge-1".to_string()),
-            // The final gate says who verified in the sentence.
+            // The final gate says who verified in a part of its own.
             Entry {
                 id: "V-1".into(),
                 kind: t("verify.final.kind", &[]),
-                sentence: format!("Verified by {}/ver-1, asked for by {}.", ids[2], ids[2]),
-                parts: vec![],
+                sentence: "Checked.".into(),
+                parts: vec![(
+                    "who".into(),
+                    format!("Verified by {}/ver-1, asked for by {}.", ids[2], ids[2]),
+                )],
             },
         ];
         let recs = records();
         let g = GateData {
             caution: "",
+            folded: &[],
             name: "d1",
             page: "gate-d1-first-0",
             kind: "design",
@@ -849,6 +881,7 @@ mod tests {
         let recs = records();
         let g = GateData {
             caution: "",
+            folded: &[],
             name: "d1",
             page: "gate-d1-first-0",
             kind: "design",
@@ -881,6 +914,7 @@ mod tests {
         let recs = records();
         let g = GateData {
             caution: "",
+            folded: &[],
             name: "d1",
             page: "gate-d1-first-0",
             kind: "design",
@@ -913,6 +947,7 @@ mod tests {
         };
         let g = GateData {
             caution: "",
+            folded: &[],
             name: "d1",
             page: "gate-d1-first-0",
             kind: "look",
@@ -944,6 +979,7 @@ mod tests {
         let pages = vec![parse("a", REC).unwrap(), parse("b", REC2).unwrap()];
         let g = GateData {
             caution: "",
+            folded: &[],
             name: "d1",
             page: "gate-d1-first-0",
             kind: "design",
@@ -979,6 +1015,7 @@ mod tests {
         let pages = vec![parse("a", REC).unwrap(), parse("b", REC2).unwrap()];
         let g = GateData {
             caution: "",
+            folded: &[],
             name: "d1",
             page: "gate-d1-first-0",
             kind: "design",
@@ -1025,6 +1062,7 @@ mod tests {
         let recs = vec![("full.md".to_string(), FULL.to_string())];
         let g = GateData {
             caution: "",
+            folded: &[],
             name: "d1",
             page: "gate-d1-first-0",
             kind: "design",
@@ -1075,6 +1113,7 @@ mod tests {
         let pages = vec![parse("a", REC).unwrap()];
         let g = GateData {
             caution: "",
+            folded: &[],
             name: "d1",
             page: "gate-d1-first-0",
             kind: "look",

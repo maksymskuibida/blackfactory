@@ -268,7 +268,7 @@ fn a_no_after_a_yes_that_did_not_count_is_what_the_page_names() {
         let p = fx.project();
         verify(&fx, &p, &[]);
         let opened = bf::flowcmd::gate::open_at(&mut bf::statecache::Cx::new(&p), "done", "final", None, &[]).unwrap();
-        let page = fs::read_to_string(&opened.data_json).unwrap();
+        let page = crate::final_article::own_page(&opened.data_json);
         assert_eq!(page.matches("Not approved yet").count(), 1, "{later}: {page}");
         assert!(page.contains(says), "{later}: {page}");
     }

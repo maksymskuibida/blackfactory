@@ -176,7 +176,7 @@ fn two_runs_with_a_gate_of_one_name_share_no_page() {
         ok(&fx, &["gate", "open", "plan", "--kind", "design", "--intent", run])
     };
     let command = |said: &str| {
-        let mut words = said.split('`').filter(|w| w.starts_with("python3 "));
+        let mut words = said.split('`').filter(|w| w.starts_with("python3 ") && w.contains("/build.py "));
         words.next().unwrap_or_else(|| panic!("no command: {said}")).to_string()
     };
     let folder = |said: &str| {

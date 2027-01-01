@@ -35,7 +35,8 @@ Put `data-kit="..."` on an empty element wherever you want the thing, as often a
 - `news`: what changed since their last yes and since they last looked, with links, and which points are gone since they last looked. It is empty when there is nothing. So is what is new, changed or gone since their last yes. Put it near the top. On a page without it, a line below the first heading names what is gone since that yes.
 - `key`: what the signs of a change mean. `news` holds it already.
 - `example`: a small page of yours to try, see "An example to try".
-- `everything`: a closed fold with the promises, questions and entries of the data file, word for word. With a data file the tool demands it.
+- `everything`: a closed fold with the promises, questions and entries of the data file, word for word. With the data file of a design the tool demands it.
+- `cautions`, `promises`, `edits` and `checks`: for the page of a final gate, see "The page of a final gate".
 - Inside a point `state`, `read` and `note`: where these stand. A point with none of the three gets them at its end.
 
 **Only what is unread.** The page opens with what is unread or changed, so on the first visit everything is there. A point that is marked as read leaves at once.
@@ -95,8 +96,23 @@ Write the example as a page of its own, with its styles and scripts in it, in a 
 - A yes takes no note along, because the engine takes its sentence only alone. The page says how many notes stay.
 - The sentence names the round, the content of the data file and this built page. The engine takes it only while this page is the one that `bf page set gate-NAME <url> --built .bf/pages/NAME` recorded last, and only for a press after that. One exception: when the gate had no link yet since it was opened, its first link also takes an older press that was read in the thread of that very page. So publish and record again after each build.
 - Publish the page under the article's own title, the one in its `<title>`. When another is named, the artifact service writes that one into the page, and then the page is not the built file.
-- The page runs nothing of yours but an example to try, as with answers, and it needs `{"db": {}, "comments": {}}` and the same care about who can edit it. A draft has no buttons, and a final gate has them only on its own page.
+- The page runs nothing of yours but an example to try, as with answers, and it needs `{"db": {}, "comments": {}}` and the same care about who can edit it. A draft has no buttons.
 - It guards against an old article and one that was edited and built again. A file that somebody changes at its link after you recorded it still sends the old sentence, and the engine does not see that.
+
+## The page of a final gate
+
+`bf page set gate-NAME <url> --built .bf/pages/NAME` takes the article of a final gate as that of a design. It has two buttons. These places are written from the data of the gate, each on an empty element. Never type what stands in them.
+
+- `cautions`, in the open: the lines at the top of the engine's own page, such as the security pass, missing receipts or a commit that could not be checked, and each promise that did not pass. A read mark never hides it. Put it near the top.
+- `promises`: a fold with all promises, each with what was seen. It stands for a point of each promise.
+- `edits` with `data-edit="P-1 P-4"`, inside a point: a fold with the changed words of the edits of these promises, and of no others. Each promise that differs from the design as it was approved first has one edit, from that text to the one now, also when the judge called it a fix or it was edited several times. One that is back at its first text has none. One change that several of them share is shown once. Name each edit at the place of the decision behind it.
+- `checks`: each check with what it proves and its result. The names and commands stand in a fold.
+
+The tool refuses the page while an edit is named in no point, an open entry stands nowhere or in something hidden (show it with `data-item`, a fold is fine), `cautions` is missing or stands in a fold, or a check that failed, that did not run in this verification, or that the verifier asked for and did not get, is not shown. It does not ask for `everything`: without it the page carries only the entries that it shows. A question that a record left open is named and not refused.
+
+## Pictures
+
+`<img src="desk.png" alt="...">` with the file in the folder of the article, or below it. The tool puts it into the page, also `<source srcset="desk-dark.png">` in a `<picture>`. It takes png, jpg, gif, webp and svg, at most 2 MB for one and 8 MB together, and refuses a file outside that folder.
 
 ## The report of the reader
 
@@ -105,7 +121,7 @@ Write the example as a page of its own, with its styles and scripts in it, in a 
 ## Your look
 
 - Everything of the kit stands in the CSS layer `bf-kit`, so every rule of yours wins, also a plain `button { }` or a reset. The parts have the classes of `template/kit.css`.
-- Text and lines take your colours. Only three colours are the kit's: `--kit-changed`, `--kit-look` and `--kit-needs`. Set them on `:root` where they clash with yours.
+- Text and lines take your colours. Only five colours are the kit's: `--kit-changed`, `--kit-look`, `--kit-needs`, and for the changed words of an edit `--kit-gone` and `--kit-fresh`. Set them on `:root` where they clash with yours.
 - A point has `data-state="unread"`, `"changed"` or `"read"`. The page has `data-changes="on"` or `"off"`.
 - Other words or another language: `<script type="application/json" id="kit-words">{"read": "Gelesen"}</script>` with the names of `template/kit.json`, and for the answers those of `template/questions.json` behind `ask`, such as `askDone`. The form of what Done sends cannot be changed.
 - For a script of yours: `bfKit.go(id)` leads to a point and opens what hides it, `bfKit.state(id)` gives its state, and the document gets the event `bf-kit` after each change.
@@ -141,7 +157,7 @@ Keep collections of your own under other names.
 
 ## What the tool checks
 
-With the data file of the gate it refuses a page that leaves out what a yes covers or closes:
+With the data file of the gate it refuses a page that leaves out what a yes covers or closes. For a design:
 
 - Each promise is tied to a point by `data-promise` or `data-item`. So is each question by `data-question` or `data-item`: an item of the kind `question`, or one with options. The fold with everything does not stand in for that. With the buttons of the gate it also has to be answered: say it in the item with `answer: ten minutes`, or `picked:` for a contradiction, and the page shows it, or turn the item into the choice it became, with `other:` and no `options:`. A contradiction that stood in the records of a moved run at the gate of the move was settled by the yes to that gate, which took its proposal: write the id that the proposal names into `picked:`, because without it the tool counts the item as open. Proposed rules and other entries of the open list stay as they are.
 - `data-kit="everything"` is on the page. Each entry of the open list stands there, and with `data-item` also where you want it.
@@ -149,7 +165,7 @@ With the data file of the gate it refuses a page that leaves out what a yes cove
 
 It keeps the words of a promise in one place, the data file. It refuses the exact words of a promise (of five words or more) typed anywhere in the article, also in an attribute such as `data-title`, `title` or `alt`, a quotation (`<q>` or `<blockquote>` of three words or more) under `data-promise`, and anything of yours inside an element with `data-item`. A sentence that is nearly a promise is a note: look whether it is an old or a wrong quotation. **A wrong quotation in a sentence of your own is not caught for sure**, so let the button or `data-item` show the exact words, and quote none yourself.
 
-With or without the data file it refuses a link inside the page that leads nowhere, an id used on two points, and what the page would load from outside itself, a file beside it included: by a tag, a style, a drawing or a set of pictures. It prints the points that carry the most promises, and the words that look like ids and have no tooltip.
+With or without the data file it refuses a link inside the page that leads nowhere, an id used on two points, and what the page would load from outside itself, a file beside it included: by a tag, a style, a drawing or a set of pictures. Only a picture file as above goes in by itself. It prints the points that carry the most promises, and the words that look like ids and have no tooltip.
 
 What it does not see:
 

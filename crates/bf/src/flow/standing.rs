@@ -204,6 +204,8 @@ pub struct Standing {
     pub shown_gone: Vec<Shown>,
     /// Every change the human's word covered, in the order of the words.
     pub kept_changes: Vec<KeptChange>,
+    /// The design as it was approved first: each promise with the text that the human's word covered first.
+    pub approved_first: BTreeMap<Id, Fp>,
     pub open_list: Vec<Open>,
     /// The entries of the open list that no list and no page has shown as they are now. The next list says it
     /// shows them.

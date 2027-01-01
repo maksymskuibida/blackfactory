@@ -119,7 +119,7 @@ impl Build {
     }
 
     fn page(&self) -> String {
-        fs::read_to_string(gate::data_path(&self.fx.project(), "done")).unwrap()
+        crate::final_article::own_page(&gate::data_path(&self.fx.project(), "done"))
     }
 }
 
@@ -158,7 +158,7 @@ fn names_the_job(b: &Build, o: &Out, holds: bool, case: &str) {
     for text in shown {
         assert_eq!(text.contains(LACKS), !holds, "{case}: {text}");
     }
-    assert!(!o.stdout.contains("not the trunk"), "{case}: {}", o.all());
+    assert!(!o.stdout.contains("is not the main branch"), "{case}: {}", o.all());
 }
 
 #[test]
@@ -224,9 +224,21 @@ fn a_commit_ahead_of_the_trunk_or_beside_it_opens_the_gate_and_is_said() {
         b.verify(&dir);
         let o = b.open(Some(&dir));
         assert_eq!(o.code, 0, "{}", o.all());
-        let said = format!("commit {} of code on the branch door. It is not the trunk main, which stands at commit {}", b.at("door"), b.at("main"));
+        let said = format!("What was checked is not the main branch main of code. It is commit {} on the branch door, and main stands at commit {}", b.at("door"), b.at("main"));
         assert!(o.stdout.contains(&said) && b.page().contains(&said), "{}", o.all());
         assert!(!o.stdout.contains(LACKS), "{}", o.all());
+        // On the page the warning stands in words and in the open, and its commits in the field of the fold under it.
+        let data = fs::read_to_string(gate::data_path(&b.fx.project(), "done")).unwrap();
+        let data: serde_json::Value = serde_json::from_str(&data).unwrap();
+        let words = "What was checked is on the branch door, not on the main branch main of code. A yes accepts what was checked. It does not say that main holds this work.";
+        for top in [&data["intro"], &data["final"]["lines"].as_array().unwrap().iter().map(|l| [l.as_str().unwrap(), "\n"].concat()).collect::<String>().into()] {
+            let top = top.as_str().unwrap();
+            assert!(top.lines().any(|l| l == words) && !top.contains(&b.at("door")) && !top.contains(&b.at("main")), "{top}");
+        }
+        for which in [&data["which"], &data["final"]["which"]] {
+            assert_eq!(which[0]["under"], words, "{which}");
+            assert!(which[0]["lines"].as_str().unwrap().starts_with(&said), "{which}");
+        }
     }
 }
 
@@ -238,7 +250,7 @@ fn a_later_commit_of_records_makes_no_commit_old() {
     b.fx.commit_all("records");
     assert_ne!(git(&dir, &["rev-parse", "HEAD"]).trim(), git(&b.fx.root, &["rev-parse", "main"]).trim());
     let o = b.open(Some(&dir));
-    assert!(o.code == 0 && !o.stdout.contains("not the trunk"), "{}", o.all());
+    assert!(o.code == 0 && !o.stdout.contains("is not the main branch"), "{}", o.all());
 }
 
 #[test]
@@ -275,26 +287,26 @@ fn a_fetched_trunk_refuses_nothing_while_there_is_a_local_one() {
     git(&b.fx.root, &["remote", "add", "origin", &remote]);
     git(&b.fx.root, &["fetch", "-q", "origin"]);
     let (local, theirs) = (b.at("main"), b.at("origin/main"));
-    let newer = format!("The fetched trunk main of code stands at commit {theirs} and holds commits that the local one at commit {local} lacks.");
+    let newer = format!("As fetched last it stands at commit {theirs}, the local branch at commit {local}, and the code here is commit ");
     let o = b.open(None);
     assert_eq!(o.code, 0, "{}", o.all());
     for text in [o.stdout.clone(), b.page(), b.starts(None)] {
-        assert!(text.contains(&newer) && text.contains("does not have all of them"), "{text}");
-        assert!(!text.contains("not the trunk"), "{text}");
+        assert!(text.contains(&newer) && text.contains("not all of them are in the code here"), "{text}");
+        assert!(!text.contains("is not the main branch"), "{text}");
     }
     // The newer commit is called what it is.
-    let is_it = format!("Commit {theirs} of code is the fetched trunk main. The local trunk stands at commit {local}");
+    let is_it = format!("The code here is the main branch main of code as this machine fetched it last, at commit {theirs}. The local branch main lacks commits of it and stands at commit {local}");
     b.verify(&dir);
     let o = b.open(Some(&dir));
     assert_eq!(o.code, 0, "{}", o.all());
     for text in [o.stdout.clone(), b.page(), b.starts(Some(&dir))] {
-        assert!(text.contains(&is_it) && !text.contains("not the trunk"), "{text}");
+        assert!(text.contains(&is_it) && !text.contains("is not the main branch"), "{text}");
     }
     // Work on top of it has what the local trunk lacks.
     commit(&dir, "on-top.txt");
     b.verify(&dir);
     let o = b.open(Some(&dir));
-    assert!(o.stdout.contains("not the trunk") && o.stdout.contains(&newer) && o.stdout.contains("has them"), "{}", o.all());
+    assert!(o.stdout.contains("is not the main branch") && o.stdout.contains(&newer) && o.stdout.contains("has them"), "{}", o.all());
 }
 
 /// A build whose main checkout is on no branch, with a folder at the tip of the trunk and one behind it.
@@ -324,14 +336,14 @@ const UNKNOWN: &str = "could not check that commit";
 
 /// The gate opens, and its answer, its page and the start of a verification say one line and no other of the trunk.
 fn opens_unknown(b: &Build, dir: &Path, why: &str) {
-    let line = format!("{UNKNOWN} {} of code, which is verified here, is the newest of the trunk main: {why}", &git(dir, &["rev-parse", "HEAD"])[..12]);
+    let line = format!("{UNKNOWN} {} of code, which is checked here, is the newest of the main branch main: {why}", &git(dir, &["rev-parse", "HEAD"])[..12]);
     let starts = b.starts(Some(dir));
     b.verify(dir);
     let o = b.open(Some(dir));
     assert_eq!(o.code, 0, "{}", o.all());
     for text in [o.stdout.clone(), b.page(), starts] {
         assert!(text.contains(&line), "{line}: {text}");
-        for other in ["not the trunk", "has gone on", "was compared with", "The fetched trunk"] {
+        for other in ["is not the main branch", "has gone on", "was compared with", "has newer commits"] {
             assert!(!text.contains(other), "{other}: {text}");
         }
     }
@@ -362,14 +374,14 @@ fn a_fetched_trunk_is_compared_with_where_there_is_no_local_one() {
         for more in &remotes[1..] {
             git(&b.fx.root, &["remote", "add", more, "/nowhere"]);
         }
-        let used = format!("was compared with the fetched trunk main at commit {at}");
+        let used = format!("was compared with the main branch main as this machine fetched it last, at commit {at}");
         let starts = b.starts(Some(&tip));
         b.verify(&tip);
         let o = b.open(Some(&tip));
         assert_eq!(o.code, 0, "{}", o.all());
         for text in [o.stdout.clone(), b.page(), starts] {
             assert_eq!(text.matches(&used).count(), 1, "{text}");
-            assert!(!text.contains(UNKNOWN) && !text.contains("not the trunk"), "{text}");
+            assert!(!text.contains(UNKNOWN) && !text.contains("is not the main branch"), "{text}");
         }
         let starts = b.starts(Some(&old));
         assert!(starts.contains("No final gate opens on it") && starts.contains(&used), "{starts}");
@@ -387,7 +399,7 @@ fn a_gate_without_any_trunk_opens_and_says_that_nothing_was_checked() {
     let (b, tip, old) = on_no_branch();
     git(&b.fx.root, &["branch", "-q", "-D", "main"]);
     for dir in [&tip, &old] {
-        opens_unknown(&b, dir, "this clone has no branch of that name");
+        opens_unknown(&b, dir, "this machine has no branch of that name");
     }
 }
 
@@ -396,7 +408,7 @@ fn the_main_checkout_stands_for_a_missing_trunk_only_to_refuse() {
     let (b, tip, old) = on_no_branch();
     git(&b.fx.root, &["checkout", "-q", "-B", "session"]);
     git(&b.fx.root, &["branch", "-q", "-D", "main"]);
-    opens_unknown(&b, &tip, "this clone has no branch of that name");
+    opens_unknown(&b, &tip, "this machine has no branch of that name");
     let gone_on = format!("the branch of the main checkout has gone on from there to commit {}", b.at("session"));
     let starts = b.starts(Some(&old));
     assert!(starts.contains(&gone_on) && starts.contains("No final gate opens on it"), "{starts}");
@@ -427,8 +439,8 @@ fn a_commit_with_the_files_of_the_trunk_is_not_old_where_the_history_is_cut() {
         let o = b.open(Some(&dir));
         assert_eq!(o.code, 0, "{}", o.all());
         for text in [o.stdout.clone(), b.page(), starts] {
-            assert!(!text.contains(UNKNOWN) && !text.contains("not the trunk"), "{text}");
-            assert_eq!(text.contains("no local branch main that git can compare with"), is_fetched, "{text}");
+            assert!(!text.contains(UNKNOWN) && !text.contains("is not the main branch"), "{text}");
+            assert_eq!(text.contains("There is no local branch main here that git can compare with"), is_fetched, "{text}");
         }
     }
 }
@@ -450,7 +462,7 @@ fn a_shallow_clone_refuses_only_what_it_can_see() {
         commit(&tip, "ahead.txt");
         b.verify(&tip);
         let o = b.open(Some(&tip));
-        assert!(o.code == 0 && o.stdout.contains("not the trunk main") && !o.stdout.contains(UNKNOWN), "{}", o.all());
+        assert!(o.code == 0 && o.stdout.contains("is not the main branch main") && !o.stdout.contains(UNKNOWN), "{}", o.all());
     }
     // A cut that lies before both hides nothing between them.
     let (b, _, old) = on_no_branch();
@@ -486,7 +498,7 @@ fn a_damaged_clone_refuses_nothing_that_git_cannot_compare() {
     opens_unknown(&b, &old, "git could not compare it");
     // So is the tip.
     fs::remove_file(object(git(&tip, &["rev-parse", "HEAD"]).trim())).unwrap();
-    opens_unknown(&b, &old, "this clone has no branch of that name that git can read");
+    opens_unknown(&b, &old, "this machine has no branch of that name that git can read");
 }
 
 #[test]
@@ -497,9 +509,9 @@ fn a_fetched_trunk_that_cannot_be_compared_with_the_local_one_is_said() {
     cut(&b, "main");
     b.verify(&tip);
     let o = b.open(Some(&tip));
-    let said = "git could not compare the local trunk";
+    let said = "git could not compare the local branch";
     assert!(o.code == 0 && o.stdout.contains(said) && b.page().contains(said), "{}", o.all());
-    assert!(!o.stdout.contains("holds commits that the local one"), "{}", o.all());
+    assert!(!o.stdout.contains("has newer commits"), "{}", o.all());
 }
 
 #[test]
@@ -529,7 +541,7 @@ fn a_branch_that_is_gone_is_named_at_the_gate_only() {
     b.verify(&b.fx.root);
     b.fx.commit_all("records");
     let o = b.open(None);
-    let gone = "Whether the branch gone of the job k is in the verified commit is not known";
+    let gone = "Nobody can tell whether the work of the job k is in the checked commit: no branch gone is here.";
     assert!(o.stdout.contains(gone) && b.page().contains(gone), "{}", o.all());
     assert!(!o.stdout.contains("job l"), "{}", o.all());
     for list in ["status", "next"] {
@@ -682,7 +694,7 @@ fn an_approved_commit_that_has_some_of_the_fetched_trunk_is_not_said_to_lack_it_
     let line = b.status_of_the_trunk().expect("the fetched trunk went on");
     assert!(line.contains(&said) && !line.contains("too"), "{line}");
     let o = b.open(Some(&approved));
-    assert!(o.stdout.contains("does not have all of them") && !o.stdout.contains("lacks them"), "{}", o.all());
+    assert!(o.stdout.contains("not all of them are in the code here") && !o.stdout.contains("lacks them"), "{}", o.all());
 }
 
 /// The clone lacks the approved commit, as a shallow one can. The two trunks can be compared all the same.

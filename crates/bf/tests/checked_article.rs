@@ -2,7 +2,6 @@
 //! The articles are built with the shipped page tool from the data file that the engine wrote.
 
 use crate::common;
-use crate::light_final::{designed, open_final, verify};
 use bf::context::caller::{Caller, Lack};
 use bf::flowcmd::verdict;
 use bf::statecache::Cx;
@@ -266,33 +265,6 @@ fn a_press_counts_by_the_page_that_was_linked_when_it_came() {
     let o = word(&fx, &yes);
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(is_approved(&fx));
-}
-
-#[test]
-fn a_final_gate_takes_no_article() {
-    let fx = designed();
-    let p = fx.project();
-    verify(&fx, &p, &[]);
-    open_final(&p, &[]);
-    let page = fx.root.join("article.html");
-    let data = p.records_dir().parent().unwrap().join("data/gate-done.json");
-    let tool = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page/article.py");
-    let build = |html: String| {
-        fs::write(&page, html).unwrap();
-        let mut run = Command::new("python3");
-        run.arg("-I").arg(&tool).args([&page, &data]).args(["--name", "fast", "--out"]).arg(fx.root.join("out"));
-        let o = run.output().unwrap();
-        (o.status.success(), String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).to_string())
-    };
-    let whole = ARTICLE.replace("data-promise=\"N-2\"", "");
-    let (ok, said) = build(format!("{whole}{BUTTONS}"));
-    assert!(!ok && said.contains("buttons of a final gate"), "{said}");
-    let (ok, said) = build(whole);
-    assert!(ok, "{said}");
-    let o = fx.refused(&["page", "set", "gate-done", URL, "--built", "out/fast"]);
-    assert!(o.all().contains("the final gate done"), "{}", o.all());
-    let shown = fx.must(&["gate", "show", "done"]).stdout;
-    assert!(shown.contains("https://example.com/pages/done"), "the link of its own page stays: {shown}");
 }
 
 fn data(fx: &Fx, name: &str) -> PathBuf {

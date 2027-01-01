@@ -137,7 +137,9 @@
       (ver ? '<span class="status info"><i></i>' + esc(ver) + '</span>' : '');
     cr.hidden = !cr.innerHTML;
     $('#dp-title').textContent = D.title || '';
-    const intro = $('#dp-intro'); intro.innerHTML = String(D.intro || '').split('\n').map(l => rich(l)).join('<br>'); intro.hidden = !D.intro;
+    const intro = $('#dp-intro'); /* the commits or records that a warning is about stand in a fold right under it, and never the warning */
+    const under = l => (D.which || []).filter(w => w.under === l).map(w => '<details class="d-more"><summary>' + esc(T(w.of === 'records' ? 'whichRecords' : 'whichCommits')) + '</summary><div class="d-morein"><p>' + rich(w.lines) + '</p></div></details>').join('');
+    intro.innerHTML = String(D.intro || '').split('\n').map(l => '<span class="d-top">' + rich(l) + '</span>' + under(l)).join(''); intro.hidden = !D.intro;
     const cap = k => k.charAt(0).toUpperCase() + k.slice(1);
     const facts = (D.facts || []).map(f => {
       const label = f.k ? T('fact' + cap(f.k)) : f.label;
@@ -162,10 +164,12 @@
     kl.hidden = !key.length; if (T('keyLabel')) kl.setAttribute('aria-label', T('keyLabel'));
   }
 
+  /* a row whose id holds a hash shows the promise it is about, or no id */
+  const shortId = id => BY[id] && BY[id].label !== undefined ? BY[id].label : id;
   function changes() {
     const box = $('#dp-changes'), log = D.log || [];
     const live = ids => (ids || []).filter(id => ANCH[id]);
-    const go = ids => '<span class="rv-go">' + ids.map(id => '<a href="#' + esc(ANCH[id]) + '" data-goto="' + esc(ANCH[id]) + '">' + esc(id) + '</a>').join('') + '</span>';
+    const go = ids => '<span class="rv-go">' + ids.map(id => '<a href="#' + esc(ANCH[id]) + '" data-goto="' + esc(ANCH[id]) + '">' + esc(shortId(id) || id) + '</a>').join('') + '</span>';
     const one = e => {
       const tag = '<span class="rv-tag tx-r' + tone(e.version) + '">' + esc(T('revTag', { n: e.version })) + '</span>';
       let h = (e.lines || []).map(l => '<li class="rv-item">' + tag + '<span class="rv-what">' + rich(l) + '</span></li>').join('');
@@ -237,11 +241,23 @@
     $('.d-morein', d).innerHTML = f.of ? linesHtml(f, it.id) : paras(f.text, it.id);
     tips($('.d-morein', d));
   }
+  /* the changed words of an edited promise, on the engine's own page of a final gate: what is gone struck out, what is new beside it */
+  const plainFold = (name, body) => '<details class="d-more"><summary>' + esc(name) + '</summary><div class="d-morein">' + body + '</div></details>';
+  function changedHtml(it) {
+    const c = it.changed; if (!c) return '';
+    const piece = ([kind, words]) => kind === 'gone' ? '<del>' + rich(words, it.id) + '</del>' : kind === 'new' ? '<ins>' + rich(words, it.id) + '</ins>' : rich(words, it.id);
+    let h = c.title ? '<p class="d-chgt">' + rich(c.title, it.id) + '</p>' : '';
+    h += c.rows.map(r => '<p class="d-chg">' + r.map(piece).join(' ') + '</p>').join('');
+    if (c.again) h += '<p class="d-chgn">' + esc(T('chgAbove')) + '</p>';
+    else if (c.also.length) h += '<p class="d-chgn">' + rich(T('chgAlso', { ids: c.also.join(', ') }), it.id) + '</p>';
+    const side = (k, lines) => lines.length ? '<div class="d-part"><span class="d-lbl">' + esc(T(k)) + '</span>' + lines.map(l => '<p>' + rich(l, it.id) + '</p>').join('') + '</div>' : '';
+    return h + (it.full ? plainFold(T('chgFull'), side('chgBefore', it.full.was) + side('chgNow', it.full.now)) : '');
+  }
   function itemHtml(it) {
     const id = it.id;
     let b = '<p class="d-one">' + rich(it.text, id) + '</p><p class="d-stale" data-stale hidden></p>';
     if (it.was && it.was.length) b += '<details class="d-more d-was" data-was hidden><summary></summary><div class="d-morein"></div></details>';
-    b += factsHtml(it.facts, id);
+    b += factsHtml(it.why, id) + changedHtml(it) + factsHtml(it.facts, id);
     if (it.quote) b += '<figure class="d-quote">' + (T('quote') ? '<figcaption class="d-lbl">' + esc(T('quote')) + '</figcaption>' : '') + '<blockquote>' + paras(it.quote, id) + '</blockquote></figure>';
     if (it.problem) b += '<div class="d-part">' + lbl('problem') + paras(it.problem, id) + '</div>';
     if (it.options && it.options.length) b += optionsHtml(it);
@@ -256,13 +272,14 @@
     const links = (it.links || []).filter(l => /^https:\/\//.test(l.href || ''));
     if (links.length) b += '<div class="d-links">' + links.map(l => '<a class="d-link" href="' + esc(l.href) + '" target="_blank" rel="noopener noreferrer">' + esc(l.label || l.href) + '</a>').join('') + '</div>';
     if (it.more) b += foldHtml(T('more'), it.more, 'more', it);
+    if (it.sources) b += plainFold(T('chgSources'), it.sources.map(l => '<p>' + rich(l, id) + '</p>').join(''));
     (it.folds || []).forEach((f, i) => {
       if (f.open) b += (f.name ? '<p class="d-own">' + rich(f.name, id) + '</p>' : '') + '<div class="d-old"><span class="d-lbl">' + esc(f.of) + '</span>' + linesHtml(f, id) + '</div>';
       else b += foldHtml(f.name, f.text, String(i), it);
     });
     const appr = it.approve && T('approve');
     const rev = it.since > 1 ? '<span class="rv-tag tx-r' + tone(it.since) + '">' + esc(T(it.born === it.since ? 'newIn' : 'changedIn', { n: it.since })) + '</span>' : '';
-    const title = '<div class="rc-title gr-title"><span class="rd-mark unread"></span><span class="rc-id">' + esc(id) + '</span>' +
+    const title = '<div class="rc-title gr-title"><span class="rd-mark unread"></span><span class="rc-id">' + esc(shortId(id)) + '</span>' +
       '<span class="d-kind"' + (appr ? ' title="' + esc(T('approve')) + '"' : '') + '>' + (it.approve ? FLAG : '') + esc(it.kind) + '</span>' +
       (appr ? '<span class="d-appr"><span>' + esc(T('approve')) + '</span></span>' : '') + rev +
       '<span class="d-acts">' + (T('read') ? '<button class="rd-toggle" type="button" aria-pressed="false" data-read>' + esc(T('read')) + '</button>' : '') + '</span></div>';
@@ -342,7 +359,8 @@
     const set = (k, text, show) => put($('[data-t="' + k + '"]', g), show ? text : '');
     set('read', T('tallyRead', { read: rd(COUNTED), all: COUNTED.length }), true);
     set('approve', T('tallyApprove', { read: rd(appr), all: appr.length }), appr.length > 0);
-    set('answers', T('tallyAnswers', { n: qs.filter(it => ASKS_NOTHING ? !isOpen(it.id) : answerOf(it.id)).length, all: qs.length }), qs.length > 0);
+    /* on a final gate nothing is said of questions while none is open */
+    set('answers', T('tallyAnswers', { n: qs.filter(it => ASKS_NOTHING ? !isOpen(it.id) : answerOf(it.id)).length, all: qs.length }), qs.length > 0 && (ASKS_NOTHING || !D.press || openQuestions() > 0));
     set('not', N('tallyNot', ITEMS.filter(it => pickOf(it.id).value === 'not').length), true);
     set('notes', N('tallyNotes', ITEMS.filter(it => noteOf(it.id).trim()).length), true);
   }

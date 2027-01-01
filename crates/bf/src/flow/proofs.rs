@@ -47,6 +47,7 @@ fn final_gate_from_any_standing() {
         open_changes: if open { vec![change] } else { vec![] },
         shown_gone: vec![],
         kept_changes: vec![],
+        approved_first: BTreeMap::new(),
         open_list: vec![],
         unshown: vec![],
         redo_asked: few(redo as usize),

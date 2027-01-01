@@ -7,6 +7,7 @@ use crate::words::clauses;
 pub mod decision;
 mod declined;
 pub use crate::state::flow as events;
+pub mod final_facts;
 pub mod final_page;
 pub mod gate;
 pub use crate::facts::gather;

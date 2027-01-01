@@ -50,8 +50,8 @@
 "around.ledger.shows_last" = "What is shown of it comes from the last version that did."
 "around.ledger.shows_none" = "No version of it has read yet, so nothing of it is shown."
 
-"around.job_work.lacks" = "The verified commit of {repo} does not hold the branch {branch} of the job {job}. A squash or rebase merge reads the same, and so does work that was dropped."
-"around.job_work.unknown" = "Whether the branch {branch} of the job {job} is in the verified commit is not known: no branch of that name is here."
+"around.job_work.lacks" = "Some work may be missing: the checked commit of {repo} does not hold the branch {branch} of the job {job}. A squash or rebase merge reads the same, and so does work that was dropped."
+"around.job_work.unknown" = "Nobody can tell whether the work of the job {job} is in the checked commit: no branch {branch} is here."
 
 "around.progress.design.done" = "design ✓"
 "around.progress.design.open" = "design open"

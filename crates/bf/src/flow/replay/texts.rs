@@ -12,6 +12,11 @@ pub(in crate::flow) struct Texts {
     /// Before the first approval of a gate there is no baseline, so there are no differences.
     pub(in crate::flow) approved_once: bool,
     pub(in crate::flow) kept_changes: Vec<KeptChange>,
+    /// The design as the human approved it first: each promise with the text that their word covered first. One that came
+    /// after that approval is not in it.
+    pub(in crate::flow) first: BTreeMap<Id, Fp>,
+    /// A design was approved, so `first` stands.
+    is_designed: bool,
     pub(in crate::flow) verdicts: Vec<(Id, Fp, Fp, VerdictKind)>,
     /// For each promise the differences shown, in order. A place without a difference says that the one before it is
     /// gone from the list.
@@ -101,6 +106,17 @@ impl Texts {
         }
         self.approved_once = true;
         newer_texts
+    }
+
+    /// After a page was approved: keep the texts approved first, up to the first design.
+    pub(super) fn keep_first(&mut self, is_design: bool) {
+        if self.is_designed {
+            return;
+        }
+        for (id, fp) in &self.approved {
+            self.first.entry(id.clone()).or_insert_with(|| fp.clone());
+        }
+        self.is_designed = is_design;
     }
 
     /// The human turned down a page with these promises. One that was approved and is not on it was shown as removed.
