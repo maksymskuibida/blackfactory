@@ -19,7 +19,8 @@ page_data_hash of the engine), the hash of index.html, and for each point its id
 `bf page set gate-NAME URL --built DIR/NAME` hands that to the engine, and the article is then the page of the gate.
 The engine keeps the manifest of the article that a yes was given on, and names it in the data file of the next round. Then each point that differs from it
 is marked: its new and gone words where it kept its shape, else what it said before in a fold, a new point as new, and a point that is gone by its name near
-the top. What the article marks by hand with <ins>, <del> or data-was stays, and only what these marks do not tell is added. A mark that stood on the article
+the top. A point that stands as it was then counts as seen. Edits of promises that the judge called a fix change no point: one line gives their number.
+What the article marks by hand with <ins>, <del> or data-was stays, and only what these marks do not tell is added. A mark that stood on the article
 of the yes already is not shown.
 Publish it with the capability {"db": {}}. Without it the marks and notes stay in one browser. A page on which questions are answered needs
 {"db": {}, "comments": {}}: the second lets Done send.
@@ -35,9 +36,11 @@ A refusal says what is wrong, why it matters and how to fix it. Nothing is writt
   - a promise, a question or an entry that the data file does not hold, and a place for something that the kit does not have
   - with a data file: a promise or a question of it that no point is tied to, and an entry that a yes would close and that the page does not show.
     data-kit="everything" shows every entry, and the page of a design has to have it: all of the data file, word for word, in a closed fold. A promise and a question need a point of their own choice, by data-promise, data-question or data-item
-  - for a final gate, where the fold data-kit="promises" stands for a point of each promise and nothing asks for data-kit="everything": an edit of a promise that no point names with
-    data-kit="edits", an entry that a yes would close and that the page does not show, no data-kit="cautions" in the open while the top of the engine's own page says something or a
-    promise did not pass, no data-kit="checks" while a check did not hold, did not run or was asked for and not made, and a data file that an engine up to 0.1.6 wrote (final.py)
+  - with a data file: a promise that is gone since the last yes, when no point has its entry of the open list (data-item="chg-P-1" on an empty element). A yes lets go only
+    what the page said is gone, with the words that it had
+  - for a final gate, where the fold data-kit="promises" stands for a point of each promise and nothing asks for data-kit="everything": edits of promises
+    without data-kit="edits", the one fold that shows all of them, that place without the link to the article of the design or the word that there is none, an entry that a yes
+    would close and that the page does not show, no data-kit="cautions" in the open while the top of the engine's own page says something or a promise did not pass, no data-kit="checks" while a check did not hold, did not run or was asked for and not made, and a data file that an engine up to 0.1.6 wrote (final.py)
   - a link inside the page that leads nowhere, and anything that the page would load from outside itself. A picture file beside the article goes into the page by itself
     (pictures.py). Refused is one outside its folder, one that is no picture, one of more than 2 MB and more than 8 MB together
   - the exact words of a promise typed anywhere, a quotation under data-promise, and anything inside an element with data-item: they would stay when the promise changes
@@ -73,9 +76,10 @@ from urllib.parse import unquote
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build import ASK_FIRST, GATE, ID, LATER, OPEN_LIST, SENTENCE, SKELETON, TEMPLATE, Refusal, gate_named, glossary_of, json_file, name_of, one_line, open_ones, press_of, refuse, shape, stands_of, whole_letters  # noqa: E402
+from build import ASK_FIRST, GATE, ID, LATER, OPEN_LIST, SENTENCE, SKELETON, TEMPLATE, Refusal, gate_named, glossary_of, json_file, name_of, one_line, open_ones, press_of, refuse, removed_in, shape, stands_of, whole_letters  # noqa: E402
 import final  # noqa: E402
 import pictures  # noqa: E402
+from own_final import FIX  # noqa: E402
 from ids import VOID, before_end, listed, look, used, with_block  # noqa: E402
 
 # What an open tag of these ends, as a browser does it when the closing tag is left out, and the tags it cannot reach out of.
@@ -597,20 +601,30 @@ def approved_in(d, src):
     try:
         texts = lambda o, ks: {k: one_line(o.get(k)) for k in ks}
         return {'points': {str(p['id']): {**texts(p, ('h', 'title', 'text', 'drawn')), 'ids': [str(i) for i in p['ids']], 'marks': [[str(k), str(t)] for k, t in p.get('marks', [])]} for p in m['points']},
-                'entries': {str(i): texts(e, ('h', 'text')) for i, e in m['entries'].items()}}, '', ''
+                'entries': {str(i): texts(e, ('h', 'text', 'fp')) for i, e in m['entries'].items()}}, '', ''
     except (AttributeError, KeyError, TypeError, ValueError):
         return None, lost, 'noManifest'
 
 
-def since_yes(points, items, was):
+def since_yes(points, items, was, prints):
     """What differs from the article that was approved last, for the kit: the points that are new, those that say or show something else with what they said, and
     the names of those that are gone. The entries of the data file are compared by themselves. `marks` are those that stood on that
-    article already."""
+    article already, and `had` the hash that each point of `points` had there. `fixes` are the entries whose edits the judge called a fix and nothing else,
+    and a point in which only such an entry changed is no changed one: it is named in `corrected`. `prints` has the fingerprint of each promise now."""
     out = {'new': [i for i in points if i not in was['points']], 'gone': [p['title'] or i for i, p in was['points'].items() if i not in points], 'points': {}, 'entries': {},
-           'marks': {i: old for i, p in points.items() if i in was['points'] and (old := [m for m in was['points'][i]['marks'] if m in p['marks']])}}
+           'marks': {i: old for i, p in points.items() if i in was['points'] and (old := [m for m in was['points'][i]['marks'] if m in p['marks']])}, 'had': {}, 'fixes': [], 'corrected': []}
     for i, e in was['entries'].items():
         if i in items and items[i]['h'] != e['h']:
             out['entries'][i] = e['text']
+    # An old fix stays in the data when a change that was approved later came after it. Only the one that leads from the text of the yes to the text now counts, with every
+    # line under the sentence. The id of a fix ends in the start of both fingerprints. A manifest of an engine up to 0.1.7 has none, and then the edit is shown as a change.
+    fixed = set()
+    for x in items.values():
+        m = FIX.match(x['id']) if x['kind'] == 'fix' else None
+        before, now = (was['entries'].get(m.group(1), {}).get('fp'), prints.get(m.group(1))) if m else ('', '')
+        if before and now and x['id'].endswith(f'-{before[:6]}{now[:6]}'):
+            fixed.add(m.group(1))
+    out['fixes'] = [i for i in out['entries'] if i in fixed and f'chg-{i}' not in items]
     for i, p in points.items():
         w = was['points'].get(i)
         if not w or w['h'] == p['h']:
@@ -621,6 +635,10 @@ def since_yes(points, items, was):
         told.update({k: v for k, v in lists.items() if v})
         if w['drawn'] != p['drawn']:
             told['drawn'] = True
+        if set(told) == {'moved'} and set(told['moved']) <= set(out['fixes']):
+            out['corrected'].append(i)
+            continue
+        out['had'][i] = w['h']
         # a point whose words only a script fills, or that nothing here tells apart, still says that it changed
         out['points'][i] = told or {'drawn': True}
     return out
@@ -805,7 +823,20 @@ def counted(node):
     return {a: list(dict.fromkeys(i for n in nodes if a == 'data-item' or n.get('data-item') or shows_something(n) for i in (n.get(a) or '').split())) for a in TIES}
 
 
-def missing(data, stands, points, tree, facts, on, named):
+def told_gone(tree, removed):
+    """The promises that the article says are gone: an element in a point shows the entry of each, in the open or in a fold, and nothing else hides it."""
+    out, left = set(), [(tree.top, False)]
+    while left:
+        n, in_point = left.pop()
+        if final.shut_by(n) not in ('', '<details>'):
+            continue
+        in_point = in_point or n.get('data-point') is not None
+        out |= {removed[i] for i in (n.get('data-item') or '').split() if in_point and i in removed}
+        left += [(k, in_point) for k in n.kids if isinstance(k, Node) and k.tag not in final.ASIDE]
+    return out
+
+
+def missing(data, stands, points, tree, facts, on):
     """What of the data file the page does not show, one line for each kind. A final gate asks for less of the promises: the fold with all of them is enough,
     no question of a record waits there, and the exact words of the rest need no place. It asks for what final.py names."""
     tied = {a: {i for p in points.values() for i in p['shown'][a]} for a in TIES}
@@ -827,13 +858,16 @@ def missing(data, stands, points, tree, facts, on, named):
     tied_to = {i for p in points.values() for l in p['ties'].values() for i in l}
     blank = [i for i in promises + questions if i in tied_to]
     promises, questions = [i for i in promises if i not in tied_to], [i for i in questions if i not in tied_to]
+    told = told_gone(tree, data['removed'])
+    gone = [item for item, i in data['removed'].items() if i not in told]
     return [(what, ids, how) for what, ids, how in (
         ('promises or questions tied only to an element with no words in it, or to one that is struck out', blank, 'Write the sentence that rests on each into that element, or add data-item="..." to it.'),
         ('promises that no point is tied to', promises, 'Put data-promise="..." on the sentence that rests on each, inside a point.' + (' Or add <div data-kit="promises"></div>, the fold with all of them.' if facts else '')),
         ('questions that stand in no point', questions, 'Put data-question="..." where each is asked, inside a point.'),
+        ('promises that are gone, and no point shows that', gone, 'Put an empty <div data-item="..."></div> into the point that tells why it went: it says that the promise is gone and what it said. The fold with everything does not stand in for it.'),
         ('entries that a yes closes and the page does not show', entries, 'The fold with everything shows them, and data-item="..." shows one where it belongs.'),
         ('place for all of the data file, word for word', [] if whole or facts else ['data-kit="everything"'], 'Add <div data-kit="everything"></div>: the exact words count, and the cautions and notes of the data file stand there alone.'),
-        *(final.missing(facts, on, named) if facts else [])) if ids]
+        *(final.missing(facts, on) if facts else [])) if ids]
 
 
 def question_words():
@@ -889,7 +923,8 @@ def read_gate(d, src):
     press = press_of(d)
     strings = json.loads((TEMPLATE / 'strings.json').read_text(encoding='utf-8'))
     facts = {k[4:].lower(): v for k, v in strings.items() if re.match(r'^fact[A-Z]', k)}
-    return shape(d, src.parent, facts), press, d.get('glossary'), *approved_in(d, src), final.facts_of(d, press)
+    data = shape(d, src.parent, facts)
+    return {**data, 'removed': removed_in(d, data), 'prints': {str(i): one_line(x) for i, x in (d.get('fingerprints') or {}).items()}}, press, d.get('glossary'), *approved_in(d, src), final.facts_of(d, press)
 
 
 def needed(data, tree, points, facts, on):
@@ -935,7 +970,7 @@ def build(argv):
         refuse('The article has no title.', 'The title names the page and the artifact.', 'Write <title>...</title> at its top.')
     key = name_of({}, {'name': got.name}, title)
 
-    data, press, held, was, lost, why, facts = gate_data(got.gate) if got.gate else ({'sections': []}, None, None, None, '', '', None)
+    data, press, held, was, lost, why, facts = gate_data(got.gate) if got.gate else ({'sections': [], 'removed': {}}, None, None, None, '', '', None)
     items = {it['id']: it for s in data['sections'] for g in s['groups'] for it in g['items']}
     words = words_in(tree)
     for t in frames(tree):
@@ -954,7 +989,7 @@ def build(argv):
             example_is_safe(example, items, press, {plain(words[k]) for k in ('askDone', 'askCopy')} if asks else set())
         except Refusal as e:
             raise Refusal(str(e).replace('Refused. ', f'Refused. In the example {name}: ', 1)) from None
-    written, on, named = final.places_of(tree, facts, NO_CONTROL_IN)
+    written, on = final.places_of(tree, facts, NO_CONTROL_IN)
     points = points_of(tree, items)
     for n in tree.top.all():
         for a in TIES:
@@ -987,7 +1022,7 @@ def build(argv):
     report = report_of(got.report, tree, press, got.draft)
     links_lead(tree, points)
     near = none_copied(tree, items)
-    lack = missing(data, stands, points, tree, facts, on, named) if got.gate else []
+    lack = missing(data, stands, points, tree, facts, on) if got.gate else []
     if lack and not got.draft:
         refuse('The page leaves something out: ' + '; '.join(f'{len(i)} {what} ({", ".join(i[:20])}{" ..." if len(i) > 20 else ""})' for what, i, _ in lack),
                'The reader would approve or close what the page never showed them.', ' '.join(how for _, _, how in lack) + ' For a look at an unfinished page add --draft.')
@@ -1014,7 +1049,7 @@ def build(argv):
         kit['report'] = report
     if why:
         kit['noCompare'] = why
-    since = since_yes(points, items, was) if was else None
+    since = since_yes(points, items, was, data.get('prints', {})) if was else None
     if since is not None:
         kit['yes'] = since
     style = f'<style>\n{(TEMPLATE / "kit.css").read_text(encoding="utf-8")}</style>\n'
@@ -1042,9 +1077,9 @@ def build(argv):
             manifest.unlink(missing_ok=True)
         if got.gate and not got.draft:
             held = {'contract': CONTRACT, 'name': key, 'title': title, 'gate': press['gate'] if press else '', 'page_data_hash': sha(Path(got.gate).read_bytes()), 'page': 'index.html', 'page_hash': sha(page.encode('utf-8')), 'answered': answered,
-                    'entries': {i: {'h': items[i]['h'], 'text': items[i]['text']} for i in sorted({i for p in points.values() for i in p['ids']} & set(items))},
+                    'entries': {i: {'h': items[i]['h'], 'text': items[i]['text'], **({'fp': data['prints'][i]} if i in data.get('prints', {}) else {})} for i in sorted({i for p in points.values() for i in p['ids']} & set(items))},
                     'points': [{'id': i, 'h': p['h'], 'title': p['title'], 'text': p['text'], 'drawn': p['drawn'], 'marks': p['marks'], 'ids': p['ids'], 'promises': p['shown']['data-promise'], 'questions': p['shown']['data-question'], 'items': p['shown']['data-item']} for i, p in points.items()]}
-            held.update({k: v for k, v in (('press', page_id), ('checked', final.FORM if facts else ''), ('report', sha(report.encode('utf-8')) if report else '')) if v})
+            held.update({k: v for k, v in (('removed', sorted(told_gone(tree, data['removed']))), ('press', page_id), ('checked', final.FORM if facts else ''), ('report', sha(report.encode('utf-8')) if report else '')) if v})
             manifest.write_text(json.dumps(held, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
         is_document = any(n.tag in ('html', 'body') for n in tree.top.all())
         (out / 'preview.html').write_text(page if is_document else f'{SKELETON}{page}</body></html>', encoding='utf-8')
@@ -1061,11 +1096,21 @@ def build(argv):
         asked_still = [i for i, x in stands.items() if x.get('open')]
         if asked_still:
             print(f'note: these questions or contradictions of the records have no answer, and a yes settles none of them: {listed(asked_still)}')
+        if 'edits' in on:
+            shown = written['edits']
+            print(f'the changed words of {len(shown["all"])} promises stand in one fold: {", ".join(e["id"] for e in shown["all"])}. Look yourself that a sentence of yours tells the decision behind each')
+            if not shown['design']:
+                print('note: the page links to no article of the design, so the sentence of each decision has to say what was approved and what is so now')
     if lost:
         print(lost)
     if was:
         told = [f'{len(l)} {what}: {listed(l)}' for l, what in ((list(since['points']), 'changed'), (since['new'], 'new'), (since['gone'], 'gone')) if l]
         print('since the last yes, marked by the tool: ' + ('; '.join(told) or 'no point changed'))
+        if since['fixes']:
+            print(f'edits that the judge called a fix, in one line of the page: {listed(since["fixes"])}')
+        if press and press['gate'].startswith('design gate') and len(since['gone']) * 2 > len(was['points']):
+            print(f'note: {len(since["gone"])} of the {len(was["points"])} points that stood on the approved article are gone. This looks like a page of changes. The reader wants the whole design with the changes marked on it. '
+                  'Edit the article that was approved, and keep the ids of its points')
         if since['marks']:
             print(f'note: marks of a change stood there at the last yes already, so they are not shown. Take them out of the article: {listed(since["marks"])}')
     unended = next((start for _, _, start, end in tags_in(page_as_written) if end >= len(page_as_written.rstrip())), None)
@@ -1074,6 +1119,15 @@ def build(argv):
     crowded = sorted(((len(p['ties']['data-promise']), i) for i, p in points.items() if len(p['ties']['data-promise']) >= CROWDED), reverse=True)[:3]
     if crowded:
         print('the most promises on one point: ' + ', '.join(f'{i} {n}' for n, i in crowded) + '. Can each be judged there?')
+    # A promise that is gone has to stand in the open or in a fold of the article, whatever the sentence says: the yes covers it only so.
+    twice = {}
+    for i, p in points.items():
+        told = [x for x in p['shown']['data-item'] if x not in data['removed'] and x not in p['shown']['data-question'] and not items[x].get('approve') and not stands.get(x, {}).get('asks') and not any(f['k'] == 'waits' for f in items[x].get('facts', []))]
+        if told and len(plain(p['text']).split()) >= COPIED:
+            twice[i] = told
+    if twice:
+        print('note: these entries stand in the open beside a sentence of yours: ' + listed([f'{", ".join(l)} at {i}' for i, l in twice.items()])
+              + '. Where the sentence tells it already, name the entry with data-promise in place of data-item, and it opens with Exact words')
     for i, line, x in near[:12]:
         print(f'note: line {line} nearly says {i}, and not in its exact words: "{one_line(x)[:90]}". If it is a quotation, show the exact words with data-item="{i}"')
     if len(near) > 12:

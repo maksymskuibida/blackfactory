@@ -3,7 +3,7 @@
 
 use super::{out, Args};
 use crate::around::setters::{Act, Asker};
-use crate::context::caller::who::under_another;
+use crate::context::caller::who::{human_typed_in, under_another};
 use crate::events::{Item, REMOTE_CHECK};
 use crate::facts::security::{self, New, Who};
 use crate::flowcmd::decision::{self, NewDecision};
@@ -88,8 +88,21 @@ fn settle(args: &Args, cx: &mut Cx, asker: &Asker, by: Who, how: Settles) -> R<(
         }
         Settles::Fixed => None,
     };
-    if matches!(by, Who::Agent | Who::Session) {
-        return Err(from_key("security.no.below", &[("word", word)]));
+    // The human's own words in a session under another set a finding aside there. Its own judgement does not.
+    let on_word = by == Who::Session
+        && quoted.is_some()
+        && asker
+            .told()
+            .cloned()
+            .is_some_and(|who| human_typed_in(cx, &who));
+    match (by, how) {
+        (Who::Session, Settles::Aside) if !on_word => {
+            return Err(from_key("security.no.aside_below", &[]));
+        }
+        (Who::Session, Settles::Fixed) | (Who::Agent, _) => {
+            return Err(from_key("security.no.below", &[("word", word)]));
+        }
+        _ => {}
     }
     let log = cx.log_lines()?;
     let open = security::findings(&p, &log).into_iter();

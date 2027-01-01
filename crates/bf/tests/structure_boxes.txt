@@ -350,6 +350,7 @@ flowcmd/word/elsewhere.rs
 flowcmd/word/later.rs
 flowcmd/word/names.rs
 flowcmd/word/refusals.rs
+flowcmd/word/removed.rs
 flowcmd/word/whole.rs
 flowcmd/yes.rs
 run.rs

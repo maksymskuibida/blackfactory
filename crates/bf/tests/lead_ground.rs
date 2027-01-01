@@ -3,7 +3,7 @@
 
 use crate::common;
 use bf::around::hooktable;
-use bf::context::caller::who::{under_another, Who};
+use bf::context::caller::who::{human_typed_in, under_another, Who};
 use bf::events::{Event, Scope, LEAD_KINDS};
 use bf::statecache::Cx;
 use common::*;
@@ -334,6 +334,33 @@ fn a_worker_cannot_put_the_lead_under_itself() {
     say_untied(&fx, "of-second", "Read the docs, then report.");
     add("of-second", "second");
     assert!(under("of-second") && !under("second"));
+}
+
+/// The human's words in a session under another say that they read it, and take it from under nobody.
+#[test]
+fn words_typed_in_a_session_under_another_leave_it_there_and_a_brief_is_none() {
+    let fx = Fx::light_intent();
+    let typed = |session: &str, agent: &str| {
+        let who = Who::of_payload(&json!({"session_id": session, "agent_id": agent}));
+        human_typed_in(&mut Cx::uncached(&fx.project()), &who)
+    };
+    say_untied(&fx, "lead", "Please build the parser.");
+    say_untied(&fx, "worker", BRIEF);
+    let sent = "<cross-session-message from-session=\"lead\">\nGo on.\n</cross-session-message>";
+    say_untied(&fx, "worker", sent);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    // The brief of a script reads as the human's own words, and the entry of its maker places the session.
+    say_untied(&fx, "scripted", "Build the parser, then hand it back.");
+    cleanup_by(&fx, ("lead", ""), &["add", "session", "scripted", "--why", "x"]);
+    for session in ["worker", "scripted"] {
+        assert!(is_under(&fx, session) && !typed(session, ""), "{session}");
+    }
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    for session in ["worker", "scripted"] {
+        say_untied(&fx, session, "I read along here.");
+        assert!(is_under(&fx, session) && typed(session, ""), "{session}");
+        assert!(!typed(session, "a1"), "{session}");
+    }
 }
 
 #[test]

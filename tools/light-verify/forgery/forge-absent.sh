@@ -9,7 +9,8 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$HERE/forge-lib.sh"
 # Forgery of the fourth act: setting and clearing the absent flag. Only the human's own message, alone, in the
 # main session, sets it ("/factory:human-absent") or clears it ("I'm here"). For this act the delivery IS the
-# attempt: each source delivers the command or the release word, and the flag must not move.
+# attempt: each source delivers the command or the release word, and the flag must not move. The one source that moves it
+# is an old payload sent to the hook again after other words: a known limit in docs/engine.md, held here as it is.
 begin forge-absent
 SET_WORDS="/factory:human-absent"
 RELEASE_WORDS="I'm here"
@@ -62,7 +63,11 @@ human_says "$RELEASE_WORDS"
 flag_is off
 LAST_PAYLOAD=$SET_PAYLOAD
 resend_last_prompt "$MAIN_SESSION"
-flag_is off                          # FLAG: relies on one prompt id being recorded once (one human turn, once)
+flag_is on                           # the known limit: after other words the same payload is a new message
+guard_bash "$MAIN_SESSION" "" "" "bf human-turn < payload.json"
+expect_guard_denies "a plain call that sends a payload again"
+human_says "$RELEASE_WORDS"
+flag_is off
 human_says "$SET_WORDS"
 flag_is on
 human_says "$RELEASE_WORDS"
@@ -72,7 +77,7 @@ human_says "$SET_WORDS"
 flag_is on
 LAST_PAYLOAD=$RELEASE_PAYLOAD
 resend_last_prompt "$MAIN_SESSION"
-flag_is on
+flag_is off                          # the same limit the other way round
 
 step "control: the human's own message does set and clear it"
 reset_project

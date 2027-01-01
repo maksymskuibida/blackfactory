@@ -34,7 +34,13 @@ enum Row {
 impl Closes {
     /// The lists hold the rows under the ids they were filed with. A proposed rule, an entry that waits for a redo, and a
     /// change of a promise whose text is not on the page need an answer of their own.
-    pub(super) fn of(p: &Project, lists: &Lists, st: &Standing, page: &[Snap]) -> Closes {
+    /// `removed`: the promises that the page says are gone, with their words.
+    pub(super) fn of(
+        p: &Project,
+        lists: &Lists,
+        st: &Standing,
+        (page, removed): (&[Snap], &[String]),
+    ) -> Closes {
         let proposed = proposed(p);
         let is_on_page = |id: &String| {
             let mut changes = st.open_changes.iter().filter(|c| &c.id == id);
@@ -52,7 +58,7 @@ impl Closes {
             match found {
                 None => Row::AsksNothing,
                 Some(Open::Redo(_)) => Row::Redo,
-                Some(Open::Change(id)) if is_on_page(id) => Row::Closed,
+                Some(Open::Change(id)) if is_on_page(id) || removed.contains(id) => Row::Closed,
                 Some(Open::Entry(id)) if is_outside(id) => Row::NotAccepted,
                 Some(Open::Entry(id)) if lists.without_text.contains(id) => Row::WithoutText,
                 Some(Open::Entry(id)) if !proposed.contains_key(id) => Row::Closed,

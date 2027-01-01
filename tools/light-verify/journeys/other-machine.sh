@@ -70,14 +70,17 @@ flow_new_intent
 flow_design_approved
 git_commit "The approved design"
 
-step "a branch with no upstream: sync says no, prints the one git command, and changes nothing"
+step "a remote that holds nothing yet: sync says no, asks for one yes to the branch and the address, and changes nothing"
 git init -q --bare -b main "$REMOTE"
 claude_bash "git remote add origin '$REMOTE'"
 BEFORE=$(tree_state)
 bfx sync
 expect_refused
 expect_four_parts
-expect_out 'git (-C [^ ]+ )?(push (-u|--set-upstream)|branch (-u|--set-upstream-to))'
+expect_out 'yes or no, whether the records may go to the branch main of origin'
+expect_that "the question names the address" grep -Fq "The address is $REMOTE." "$LAST_ALL"
+expect_out "bf sync --send yes --quote"
+expect_that "nothing went to the remote" same "" "$(git -C "$REMOTE" for-each-ref)"
 expect_that "nothing changed in the working tree" same "$BEFORE" "$(tree_state)"
 claude_bash "git push -q -u origin main"
 

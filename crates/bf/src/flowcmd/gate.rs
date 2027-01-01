@@ -7,7 +7,7 @@
 use super::built;
 use super::events::{
     content_json, gate_kind_name, gate_kind_of, gate_opened, list_shown, page_name, Built, Decoded,
-    CHECKS, GATE_OPENED, LIST_SHOWN, PAGE_HASH, REPORT, VERIFY_RECORDED,
+    CHECKS, GATE_OPENED, LIST_SHOWN, PAGE_HASH, REMOVED, REPORT, VERIFY_RECORDED,
 };
 use super::final_facts::{self, FINAL};
 use super::gather::{
@@ -17,13 +17,13 @@ use super::gather::{
 use super::kept_page::{self, APPROVED_PAGE};
 use super::listing::shown_of;
 use super::on_commit::{jobs_section, may_open, JobsOn};
-use super::openlist::lists;
+use super::openlist::{lists, removed_with_words, CHANGE_PREFIX};
 use super::pagedata::{
     built_name, group_of, render, render_json, set_apart, slug, which_json, Entry, Folded,
     GateData, Section, WHICH,
 };
 use super::said::{self, Said};
-use super::snapshot::{also, also_json, take};
+use super::snapshot::{also, also_json, take, Snap};
 use super::word::press::{self, PRESS};
 use super::yes;
 use crate::facts::security;
@@ -43,6 +43,8 @@ use std::path::{Component, Path, PathBuf};
 
 /// The longest gate name: it is also the name of its page.
 const NAME_MAX: usize = 60;
+/// The field of the page data with the fingerprint of each promise. The page tool keeps them with an article, and knows by them which text a fix came from.
+const PRINTS: &str = "fingerprints";
 
 /// What `bf gate open` did.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,7 +157,9 @@ pub fn open_with(
     let (caution, reminder) = with_security(cx, &g, is_final.then_some(dirs), caution)?;
     let top: Vec<String> = caution.lines().map(str::to_string).collect();
     extra.splice(0..0, jobs_section(&about.jobs));
-    let closes = yes::Closes::of(cx.project(), &lists, &standing, &snapshot);
+    let removed = removed_with_words(&g, &standing);
+    let of_page = (&snapshot[..], &removed[..]);
+    let closes = yes::Closes::of(cx.project(), &lists, &standing, of_page);
     let open_note = open_list(&closes, &mut used, &mut lists.open);
     for s in &mut extra {
         set_apart(&mut used, "row", &mut s.entries);
@@ -196,18 +200,16 @@ pub fn open_with(
         }
         false => None,
     };
+    let of_log = (&g.log, facts, &removed[..], &snapshot[..]);
     let (data_md, data_json, json_form, press, no_page) =
-        write_data(cx.project(), &data, &mut pages, names, (&g.log, facts))?;
+        write_data(cx.project(), &data, &mut pages, names, of_log)?;
+    let changes: Vec<_> = standing.open_changes.iter().map(shown_of).collect();
     let mut payload = gate_opened(
         name,
         gate_kind,
         &snapshot,
         &lists.shown,
-        &standing
-            .open_changes
-            .iter()
-            .map(shown_of)
-            .collect::<Vec<_>>(),
+        &changes,
         &util::sha256_hex(json_form.as_bytes()),
     );
     add(
@@ -216,14 +218,12 @@ pub fn open_with(
             ("also", others),
             ("checks", seals),
             (PRESS, press::for_log(&press)),
+            ("without_text", json!(lists.without_text)),
+            (REMOVED, json!(removed)),
         ],
     );
-    payload["without_text"] = json!(lists.without_text);
     if is_final {
-        // What the human approves with a final gate, so that a later merge can be compared with it.
-        payload["content"] = content_json(&g.content);
-        // Where it stands, to be read again when the human's word comes.
-        payload["checkouts"] = said::checkouts_json(&places_of(cx.project(), dirs)?);
+        add_content(cx, &mut payload, &g, dirs)?;
     }
     append(cx, lines_of(payload, &standing))?;
     Ok(OpenedGate {
@@ -259,7 +259,15 @@ fn lines_of(payload: Value, standing: &Standing) -> Vec<(String, Value)> {
     lines
 }
 
-fn add(payload: &mut Value, fields: [(&str, Value); 3]) {
+/// What the human approves with a final gate, so that a later merge can be compared with it, and where it stands, to be read again
+/// when the human's word comes.
+fn add_content(cx: &Cx, payload: &mut Value, g: &Gathered, dirs: &[String]) -> R<()> {
+    payload["content"] = content_json(&g.content);
+    payload["checkouts"] = said::checkouts_json(&places_of(cx.project(), dirs)?);
+    Ok(())
+}
+
+fn add(payload: &mut Value, fields: [(&str, Value); 5]) {
     for (key, value) in fields {
         payload[key] = value;
     }
@@ -463,7 +471,7 @@ fn write_data(
     data: &GateData,
     pages: &mut [Page],
     names: Glossary,
-    (log, facts): (&Decoded, Option<Value>),
+    (log, facts, removed, snapshot): (&Decoded, Option<Value>, &[String], &[Snap]),
 ) -> R<(PathBuf, PathBuf, String, Value, Vec<String>)> {
     let md = render(data);
     let dir = data_dir(p);
@@ -483,6 +491,11 @@ fn write_data(
     if let Some(facts) = facts {
         json_form[FINAL] = facts;
     }
+    if !removed.is_empty() {
+        json_form[REMOVED] = removed_json(removed, data.open);
+    }
+    let prints = snapshot.iter().map(|s| (s.id.clone(), json!(s.fp)));
+    json_form[PRINTS] = Value::Object(prints.collect());
     // The buttons of the page name its data, so they are made last.
     let of = (data.name, data.kind);
     let press = press::of_page(of, p.intent(), data.round, data.promises.len(), &json_form);
@@ -494,6 +507,19 @@ fn write_data(
     util::atomic_write(&data_json, json_form.as_bytes())?;
     let no_page = no_page.into_iter().collect();
     Ok((data_md, data_json, json_form, press, no_page))
+}
+
+/// What the page tool demands of a page about the removed promises: each with the entry of the open list that says that it is gone.
+fn removed_json(removed: &[String], open: &[Entry]) -> Value {
+    let entry_of = |id: &String| {
+        let filed = [CHANGE_PREFIX, id].concat();
+        let is_own = |(name, text): &(String, String)| name == "id" && *text == filed;
+        // The page gives an entry another id when a record holds an item with its own.
+        let set_apart = open.iter().find(|e| e.parts.iter().any(is_own));
+        let item = set_apart.map_or(filed.clone(), |e| e.id.clone());
+        json!({"id": id, "item": item})
+    };
+    Value::Array(removed.iter().map(entry_of).collect())
 }
 
 /// The line for a page that does not go on from the one of the rounds before: an engine of before built that under the name of

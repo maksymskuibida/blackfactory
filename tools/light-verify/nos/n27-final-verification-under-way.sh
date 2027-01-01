@@ -61,9 +61,10 @@ expect_ok "the final gate is opened again"
 bf_page_set final-1
 human_says "Approved, except N-2."
 bf_gate_approve final-1 "$LAST_QUOTE" N-2
+expect_refusal "N-28b a yes with an exception is a no to the page"
 final_approved no "N-28b the final gate does not count as approved"
 bfx status
-expect_out 'leaves out' "N-28b the status says why"
+expect_out 'asked for a change at the gate final-1, so it is not approved' "N-28b the status says why"
 
 step "N-28: a yes that asks for a redo in the same message"
 bf_decision_important "The word is written in lower case." "The human said hello, not Hello."
@@ -72,8 +73,11 @@ expect_ok "the final gate is opened again"
 bf_page_set final-1
 human_says "Approved, but redo D-1."
 bf_word --quote "$LAST_QUOTE" --gate final-1 --redo D-1
-expect_ok "the word is recorded"
+expect_refusal "N-28c a yes with a redo is a no to the page"
+expect_out 'recorded as a no' "N-28c the word is recorded"
 final_approved no "N-28c the final gate does not count as approved"
+as_main next
+expect_out 'D-1.*redo' "N-28c the redo that the human asked for is recorded beside the no"
 bf_redo_done D-1
 
 step "repair: the gate is opened again and approved whole"

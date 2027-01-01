@@ -66,13 +66,18 @@ CHANGE_PAGE=$(gate_data prototype2) || CHANGE_PAGE=""
 expect_file_has "$CHANGE_PAGE" 'Put exit code 2 back in the text' "the gate page says how to take the change back"
 expect_file_has "$CHANGE_PAGE" 'Five minutes' "the gate page says what a redo costs"
 
-step "yes, except one: the approval covers everything but the named promise"
+step "yes, except one: a yes that comes with a change is a no to the whole page"
 bfx gate open design --kind design
 expect_exit 0
 bfx page set gate-design https://example.invalid/pages/design-2
 human_says "Yes, approved, except U-2."
 bfx gate approve design --except U-2 --quote "$LAST_HUMAN"
-expect_exit 0
+expect_refused
+expect_four_parts
+expect_out 'read as that: "except U-2"'
+expect_out 'recorded as a no to the page'
+bfx gate list
+expect_out 'design.*(asked for a change|not approved)'
 bfx next
 expect_out 'U-2'
 bfx gate open final --kind final

@@ -31,7 +31,7 @@ In whatever form suits the design:
 
 - What will be different from today, for the people who use the thing and for the reader.
 - Each choice of theirs, at the place where it shows its effect: "You chose ten minutes, so a slot that nobody confirms is free again after ten."
-- Each choice you made without asking, also while they were away, marked as yours, with the other option and why, so that they can object: "I chose one file for each month. The other way is one large file, which is simpler and slow after a year."
+- Each choice you made without asking, also while they were away, marked as yours, with the other option and why, so that they can object: "I chose one file for each month. The other way is one large file, which is simpler and slow after a year." Say it once: when your sentence tells the choice, its entry goes behind Exact words (`data-promise="P-31 D-1"`) and not below it in the open.
 - How they disagree: they write it into the note of that point and press Reject. An article without a gate has no Reject, so it tells them to type their objection in the chat, such as `Change the reminders: not at night`. The change is made, and only the points it changed come back.
 - Each promise they are asked to approve, at the place it belongs to, with its exact words at hand. Take the words from the gate's data file by script and do not retype them.
 - What would surprise them.
@@ -130,10 +130,10 @@ The reader comes back several times and does not want to read the same thing twi
 A design changes after it was read and after it was approved. This is where trust is lost most easily.
 
 - Apply a change everywhere: the sentence, every other place that says the same, numbers, pictures, headings, the choices it settles. A page that still says the old thing somewhere is worse than none.
-- Colour the changed words where they stand in the text, what is new and what is gone, with a word or a sign beside them, never by colour alone.
+- Colour the changed words where they stand in the text, what is new and what is gone, new words underlined and gone words struck out, never by colour alone.
 - The reader has a switch that turns these marks off.
 - Only a changed point comes back as unread. When a promise under a point changes, the point has changed, also when your sentence still fits.
-- What differs since their last yes and what is new since they last looked are two kinds of change, and they do not look alike. Words changed in both ways say both, and neither mark is lost.
+- There is one kind of mark: against their last yes. What is new since they last looked is only the state of the point, "Changed" or "Changed again since you read it". Before there is a yes, the marks are against what they last looked at.
 - They last looked at a point when they last marked it as read, or else in the version they opened before this one.
 - Taking a read mark back keeps the change marks.
 - A changed word is never hidden in a closed fold: open the fold, or say on its label that it holds a change.
@@ -141,13 +141,27 @@ A design changes after it was read and after it was approved. This is where trus
 - Do not polish the wording of points that did not change, because the reader would have to check them again.
 - An answer they gave stays visible with what it led to.
 
+## An approved design that changes
+
+After a review, an answer, a finding or a guess made while they were away, it goes back to its own article. One design has one article and one link. Never write a page of changes, with old beside new.
+
+- Settle each edited promise with the judge, open the design gate again under the same name, and edit the same article with the ids of its points kept. Build from the new data file, publish to the same link and record it with `--built`.
+- The article stays whole: every part is there and true as of now. Mark the change in your sentences, which are in plain words. Many edits of records are often one changed sentence, or none.
+- When a promise under a point changed and your sentence did not, change the sentence, so that the reader sees the change there. Of a sentence that is wholly new, the new one stands open and the old one in a fold.
+- Near the top, under a heading of its own, stands one short list: a sentence for each decision, whose decision it was, with a link to the place. A choice of yours is marked as yours. Put `key` there and not `news`, so that there is one list.
+- The exact words of a changed promise are one press away at its point. No list of them stands in the open.
+- Edits that the judge called a fix change nothing for the reader, such as a renamed file. The kit gives them one line with their number and one fold beside `key`, so write nothing about them.
+- A promise that is gone is named as gone at the place it belonged to, with its words shown by `data-item="chg-ID"`. Then Approve on the page, or typed words that are nothing but a yes, cover its removal. With other words the command names it with `--change ID`.
+- When the design of their last yes has no article, as from an older version or a page of `build.py`, write the article once, as the design is now, and mark by hand with `<ins>`, `<del>` or `data-was` what changed since that yes.
+- One or two promises that change in a few words are asked in the chat (`small-work.md` of the factory skill). The article is brought up to date in the same step, so that it is never older than the design.
+
 ## The kit, and what you build yourself
 
 `python3 .claude/skills/factory/page/article.py ARTICLE.html GATE.json --name NAME --out .bf/pages` puts a kit into a copy of your page. GATE.json is the file that `bf gate open` names. Without it you get the marks and notes, and no words of a promise.
 
 The kit is behaviour and no form. It has no layout, asks for no order and changes nothing that you do not mark. Use all of it, some or none, give every part of it your own look, and build your own where yours is better for this reader. [kit.md](kit.md) lists the marks, the places, what is stored and how to restyle.
 
-- **It gives you, where you ask for it:** read marks and notes, only what is unread, a bar with the progress, the buttons of the gate, a place for the reader's report, the parts with what waits in each, the way back, both kinds of change marks with one switch, promises that open in their exact words, a fold with everything the data file holds, and tooltips. It saves as this skill asks, and says what is not saved.
+- **It gives you, where you ask for it:** read marks and notes, only what is unread, a bar with the progress, the buttons of the gate, a place for the reader's report, the parts with what waits in each, the way back, the change marks with one switch, promises that open in their exact words, a fold with everything the data file holds, and tooltips. It saves as this skill asks, and says what is not saved.
 - **Publish** with the capability `{"db": {}}`, and every version to the same link and with the same `--name`, or the marks are left behind. Record the link before you hand it over: `bf page set gate-NAME <url> --built .bf/pages/NAME`, or `bf page set NAME <url>` for an article of no gate. In a cloud session a press on a page that is not recorded is not taken.
 - **After a Reject** read every line of it: the notes of the points come with it, each with its point. A yes brings none, so read them from the page's database then.
 - **An article without a gate,** such as an explanation, may hold questions, answered where they stand and sent with one Done. [kit.md](kit.md) says how, under "Answers and Done".
@@ -160,7 +174,7 @@ What your page cannot do, and says where it matters:
 
 - No control of yours approves or rejects a gate. Only the buttons that the page tool makes do, and yours must never look like them, look like a part of the app, or send their sentence. The kit's tool refuses what it recognises of this, and it does not see what a script puts together.
 - A read mark or a note is never their yes. Read them from the database yourself before you ask.
-- Where the database cannot be reached, marks stay in that one browser. The kit says so where you place `saved` or the bar.
+- Where the database cannot be reached, marks stay in that one browser. The kit says so where you place `saved` or the bar, on a phone behind More.
 
 ## Before you hand it over
 

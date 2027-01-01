@@ -831,3 +831,106 @@ fn an_example_that_could_be_taken_for_the_page_or_does_nothing_is_refused() {
         no("<p>x</p>", &body, word);
     }
 }
+
+/// The data of a later round, whose last yes was given on `first`, and the page built from it.
+fn after_yes(first: &Built, body: &str, mut data: Value) -> Built {
+    let manifest = fs::read_to_string(first.dir.path().join("out/page/manifest.json")).unwrap();
+    let hash = bf::util::sha256_hex(manifest.as_bytes());
+    data["approved_page"] = json!({"file": "approved.json", "sha256": hash});
+    run_beside(&[("approved.json", &manifest)], body, Some(&sealed(data)), &[])
+}
+
+#[test]
+fn an_edit_that_the_judge_called_a_fix_changes_no_point() {
+    let body = format!("<p data-point=\"slots\" data-promise=\"P-1\">A time is given once.</p>{REST}");
+    let with = |text: &str, print: &str| {
+        let mut d = gate(text);
+        d["fingerprints"] = json!({"P-1": print});
+        d
+    };
+    let first = run(&body, Some(&sealed(with("One slot.", "012345"))), &[]);
+    let mut data = with("One slot for each.", "6789ab");
+    let row = |id: &str, kind: &str| json!({"id": id, "kind": kind, "text": "P-1 was edited."});
+    let items = data["sections"][0]["items"].as_array_mut().unwrap();
+    items.push(row("fix-P-1-0123456789ab", "fix"));
+    let b = after_yes(&first, &body, data.clone());
+    let since = b.kit()["yes"].clone();
+    assert_eq!((&since["fixes"], &since["points"]), (&json!(["P-1"]), &json!({})));
+    assert_eq!(since["corrected"], json!(["slots", "rest"]));
+    assert_eq!(since["entries"], json!({"P-1": "One slot."}), "its changed words are at hand");
+    assert!(b.said.contains("called a fix, in one line of the page: P-1") && b.said.contains("no point changed"), "{}", b.said);
+    // An older fix stays in the data. It leads to another text than the one now, or from another than the one of the yes, so it says nothing of this change.
+    // Nor can anybody tell for the article of a yes that an earlier version built, which kept no fingerprints.
+    let unknown = run(&body, Some(&gate("One slot.")), &[]);
+    for (yes, from, to) in [(&first, "012345", "aaaaaa"), (&first, "aaaaaa", "6789ab"), (&unknown, "012345", "6789ab")] {
+        let mut later = data.clone();
+        *later["sections"][0]["items"].as_array_mut().unwrap().last_mut().unwrap() = row(&format!("fix-P-1-{from}{to}"), "fix");
+        let since = after_yes(yes, &body, later).kit()["yes"].clone();
+        assert_eq!((&since["fixes"], &since["corrected"]), (&json!([]), &json!([])));
+        assert_eq!(since["points"]["slots"], json!({"moved": ["P-1"]}));
+    }
+    // The same promise with a change that waits for a yes is a change, and so is a sentence that is another one.
+    data["sections"][0]["items"].as_array_mut().unwrap().push(row("chg-P-1", "change"));
+    let since = after_yes(&first, &body, data.clone()).kit()["yes"].clone();
+    assert_eq!((&since["fixes"], &since["corrected"]), (&json!([]), &json!([])));
+    assert_eq!(since["points"]["slots"], json!({"moved": ["P-1"]}));
+    assert_eq!(since["had"]["slots"], first.kit()["points"]["slots"], "the state can say whether the reader read a change before");
+    data["sections"][0]["items"].as_array_mut().unwrap().pop();
+    let since = after_yes(&first, &body.replace("once", "twice"), data).kit()["yes"].clone();
+    assert_eq!((&since["points"]["slots"]["text"], &since["corrected"]), (&json!("A time is given once."), &json!(["rest"])));
+}
+
+#[test]
+fn a_page_that_lost_most_of_the_approved_points_is_named_and_built() {
+    let points = |n: usize| (0..n).map(|i| format!("<p data-point=\"p{i}\">Thought {i}.</p>")).collect::<String>() + REST;
+    let data = || gate("One slot.");
+    let first = run(&points(5), Some(&data()), &[]);
+    let note = "This looks like a page of changes. The reader wants the whole design with the changes marked on it.";
+    // Of six points three are left, and then two.
+    let half = after_yes(&first, &points(2), data());
+    assert!(half.ok && half.said.contains("3 gone") && !half.said.contains(note), "{}", half.said);
+    let lost = after_yes(&first, &points(1), data());
+    assert!(lost.ok && lost.said.contains(&format!("note: 4 of the 6 points that stood on the approved article are gone. {note}")), "{}", lost.said);
+    // Only the page of a design has to be whole.
+    let mut look = data();
+    look["press"]["gate"] = json!("look gate plan of shop, round 1");
+    let look = after_yes(&first, &points(1), look);
+    assert!(look.ok && !look.said.contains(note), "{}", look.said);
+}
+
+#[test]
+fn a_change_has_one_kind_of_mark_and_its_words_stand_in_the_files_of_the_page() {
+    let read = |name: &str| fs::read_to_string(tool("template").join(name)).unwrap();
+    let (css, js, words): (_, _, Value) = (read("kit.css"), read("kit.js"), serde_json::from_str(&read("kit.json")).unwrap());
+    let rule = |of: &str| css.lines().find(|l| l.trim_start().starts_with(of)).unwrap_or_else(|| panic!("no rule for {of}")).to_string();
+    let (new, gone) = (rule("ins, .bf-word-new {"), rule("del, .bf-word-gone {"));
+    assert!(new.contains("underline") && new.contains("background") && gone.contains("line-through"), "{new}{gone}");
+    for frame in ["outline", "border:", "content"] {
+        assert!(!new.contains(frame) && !gone.contains(frame), "{frame}: {new}{gone}");
+    }
+    assert!(!css.contains("ins::before") && !css.contains("del::before"), "no sign stands before a changed word");
+    assert_eq!((&words["key"], &words["keyNew"], &words["keyGone"]), (&json!("{new}, {gone}."), &json!("New words"), &json!("words that are gone")));
+    // Who cannot see the look hears the word, here and on the page that the engine writes.
+    assert_eq!((&words["markNew"], &words["markGone"]), (&json!("new"), &json!("gone")));
+    let page: Value = serde_json::from_str(&read("strings.json")).unwrap();
+    assert_eq!((&page["markNew"], &page["markGone"]), (&words["markNew"], &words["markGone"]));
+    assert!(read("page.js").contains("spoken('markGone')") && js.contains("spoken('markNew')"));
+    assert!(!words.to_string().contains("since your last yes: {ids}"), "no line under a point lists ids");
+}
+
+#[test]
+fn an_entry_that_a_sentence_tells_goes_behind_the_exact_words() {
+    let note = "stand in the open beside a sentence of yours: D-1 at choice.";
+    let page = |own: &str| format!("<div data-point=\"choice\"><p>{own}</p><div data-item=\"D-1\"></div></div>{REST}");
+    let b = run(&page("My choice: a tool is kept for two days."), Some(&gate("One slot.")), &[]);
+    assert!(b.ok && b.said.contains(note), "{}", b.said);
+    // Without a sentence of its own the point shows the entry, and nothing stands there twice.
+    let b = run(&page("My choice:"), Some(&gate("One slot.")), &[]);
+    assert!(b.ok && !b.said.contains("stand in the open"), "{}", b.said);
+    // Named like a promise it opens with the exact words, its point still rests on it, and the page shows it.
+    let quiet = format!("<p data-point=\"choice\" data-promise=\"P-1 D-1\">My choice: a tool is kept for two days.</p>{REST}");
+    let b = run(&quiet, Some(&gate("One slot.")), &[]);
+    assert!(b.ok && !b.said.contains("stand in the open"), "{}", b.said);
+    let manifest: Value = serde_json::from_str(&fs::read_to_string(b.dir.path().join("out/page/manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["points"][0]["ids"], json!(["D-1", "P-1"]));
+}

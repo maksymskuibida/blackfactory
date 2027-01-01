@@ -98,6 +98,8 @@
   "beside": "Beside it",
   "whichCommits": "Which commits",
   "whichRecords": "Which records",
+  "markNew": "new",
+  "markGone": "gone",
   "chgFull": "The whole text, before and now",
   "chgBefore": "Before",
   "chgNow": "Now",

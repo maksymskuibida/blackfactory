@@ -304,9 +304,63 @@ fn a_list_that_a_session_under_another_printed_was_not_shown_to_the_human() {
         ok(&fx, &["next"]);
         !lines(&fx, "list.shown").is_empty()
     };
-    assert!(!list_counts([brief, "Carry on."]));
+    assert!(!list_counts([brief, brief]));
+    // Once the human typed there, they read its lists.
+    assert!(list_counts([brief, "Carry on."]));
     // A brief that a person pastes into a session of their own changes nothing.
     assert!(list_counts(["Hello.", brief]));
+}
+
+/// The first message of the test's session, which another session sent a minute ago.
+fn started_by_another(fx: &Fx) {
+    let payload = json!({"session_id": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab", "cwd": fx.root,
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "Task (from the session that started this one):\n\nBuild it."});
+    let at = (bf::util::now_secs() - 60).to_string();
+    let env = [("BF_TEST_NOW", at.as_str())];
+    let o = fx.bf_env(&fx.root, &["human-turn"], &payload.to_string(), &env);
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+/// The human types in a session that another one started, reads the changes there and says yes.
+#[test]
+fn a_yes_in_a_started_session_counts_once_the_human_typed_there_before_the_list() {
+    let fx = Fx::new().light();
+    started_by_another(&fx);
+    write(&fx, DESIGN);
+    open_and_link(&fx, "plan");
+    say(&fx, "Yes, I approve the plan.");
+    ok(&fx, &["word", "--quote", "I approve the plan", "--gate", "plan"]);
+    write(&fx, &DESIGN.replace("in a second", "in a minute"));
+    judged(&fx);
+    let said = ok(&fx, &["next"]);
+    assert!(!said.contains("does not count"), "{said}");
+    say(&fx, "Yes, a minute is fine.");
+    ok(&fx, &["word", "--quote", "a minute is fine", "--change", "N-1"]);
+    assert!(standing(&fx).open_changes.is_empty());
+}
+
+/// Before the human typed there, the list covers nothing and says so. What the line says to do works.
+#[test]
+fn a_list_of_a_started_session_says_why_it_does_not_count_until_the_human_typed_there() {
+    let fx = Fx::new().light();
+    started_by_another(&fx);
+    decision(&fx, "D-1");
+    for list in [&["next"][..], &["status"], &["decision", "list"]] {
+        let said = ok(&fx, list);
+        assert!(said.contains("does not count") && said.contains("under another one"), "{said}");
+    }
+    assert!(lines(&fx, "list.shown").is_empty());
+    say(&fx, "I saw the list.");
+    let said = no(&fx, &["word", "--quote", "I saw the list", "--seen"]);
+    assert!(said.contains("had shown") && said.contains("any session that the human has typed in"), "{said}");
+    // An agent of the session still shows nobody anything, and reads no such line.
+    let said = fx.in_harness("r-1", &["next"]).stdout;
+    assert!(!said.contains("does not count") && lines(&fx, "list.shown").is_empty(), "{said}");
+    assert!(!ok(&fx, &["next"]).contains("does not count"));
+    say(&fx, "Now I saw the list.");
+    ok(&fx, &["word", "--quote", "Now I saw the list", "--seen"]);
+    assert!(standing(&fx).open_list.is_empty());
 }
 
 /// Keep covers what a list had shown, or what the human's own words name.

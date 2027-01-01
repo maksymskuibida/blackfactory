@@ -41,6 +41,20 @@ pub fn kept_text(log: &Decoded, id: &str, fp: &str) -> Option<String> {
         .map(|s| s.text.clone())
 }
 
+/// The words that a changed promise had when it was approved, where the log holds them.
+pub fn words_before(g: &Gathered, c: &OpenChange) -> Option<String> {
+    let text = kept_text(&g.log, &c.id, c.approved.as_deref()?)?;
+    (!text.trim().is_empty()).then_some(text)
+}
+
+/// The promises that the open list says are gone, with the words that they had.
+pub fn removed_with_words(g: &Gathered, standing: &Standing) -> Vec<String> {
+    let changes = standing.open_changes.iter();
+    let removed = changes.filter(|c| c.kind == ChangeKind::Removed);
+    let shown = removed.filter(|c| words_before(g, c).is_some());
+    shown.map(|c| c.id.clone()).collect()
+}
+
 fn now_text(snap: &[Snap], id: &str, fp: Option<&str>) -> Option<String> {
     snap.iter()
         .find(|s| s.id == id && fp.is_none_or(|f| s.fp == f))

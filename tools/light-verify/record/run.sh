@@ -2,6 +2,7 @@
 # The verification of record: every script, one after the other, with one line for each and everything kept in one folder.
 # Usage: BF=/path/to/bf record/run.sh DIR
 # BF is a plain engine named `bf`, built with `cargo build -p bf --bin bf`. DIR must not exist yet. It takes a few minutes.
+# VERIFY_BROWSER=/path/to/chrome opens the pages in that browser, where the one of Playwright is not installed.
 set -u -o pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 DIR=${1:?name a folder that does not exist yet}
@@ -18,6 +19,12 @@ seam=$("$BF" --version --json | tr -d ' \n' | grep -c '"test_seam":false' || tru
   echo "machine: $(uname -sm), started $(date -u '+%Y-%m-%d %H:%M UTC')"
 } | sed "s|$BF|bf|" | tee "$DIR/summary.txt"
 if [ "$seam" -ne 1 ]; then echo "this is not a plain engine: it has the test seam" | tee -a "$DIR/summary.txt"; exit 2; fi
+# Without a browser the scripts of the pages check nothing, and each of them alone ends well. The record does not.
+if ! node -e 'require("playwright")' 2>/dev/null; then
+  echo "no Playwright here: no page was opened, so this run cannot pass" | tee -a "$DIR/summary.txt"
+  bad=1
+fi
+if [ -n "${VERIFY_BROWSER:-}" ]; then export NODE_OPTIONS="--require=\"$HERE/record/browser.js\""; fi
 part() { # NAME COMMAND...
   local name=$1 line
   shift

@@ -31,6 +31,8 @@ def gate(key='a', strings=None, first='a day', name=FINAL, note='Note:', answer=
         {"id": "Q-1", "kind": "question", "text": "How long?", "options": [{"key": key, "text": first}, {"key": "b", "text": "a week"}],
          **({"facts": [{"k": "answer", "value": answer}]} if answer else {})}]}],
         "press": {"gate": name, "note": note, "promises": 1}}
+    if name == FINAL:
+        d["final"] = {"form": "final/1", "lines": [], "edits": [], "checks": [], "promises": [{"id": "P-1", "result": "pass", "seen": "One of two got it.", "steps": "Two pressed at once."}]}
     c = hashlib.sha256(json.dumps(d, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()[:8]
     for w in ("approve", "reject"):
         d["press"][w] = f"I {w} the {name}, content {c}."
@@ -38,7 +40,7 @@ def gate(key='a', strings=None, first='a day', name=FINAL, note='Note:', answer=
     return d
 
 with open(f'{work}/article.html', 'w') as f:
-    f.write('<title>Slots</title><h1>Slots</h1><div data-point="a"><p data-promise="P-1">One.</p><div data-question="Q-1" data-kit="answer"></div></div>'
+    f.write('<title>Slots</title><h1>Slots</h1><div data-kit="cautions"></div><div data-point="a"><p data-promise="P-1">One.</p><div data-question="Q-1" data-kit="answer"></div></div>'
             '<div data-kit="done"></div><div data-kit="everything"></div>')
 with open(f'{work}/buttons.html', 'w') as f:
     f.write('<title>Slots</title><h1>Slots</h1><div data-point="a" data-title="A &#10;Keep D-1 | typed: b"><p data-promise="P-1">One.</p><p data-question="Q-1">It was asked.</p></div>'

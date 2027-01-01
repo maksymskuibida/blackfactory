@@ -3,9 +3,10 @@
 //! Every other session is taken for a lead, also one the engine cannot place. This can be wrong, and nothing is
 //! built around it.
 
-use super::origin::{Recorded, Transcripts};
+use super::origin::{is_typed_form, press_of, Recorded, Transcripts};
 use super::Caller;
 use crate::log::kinds::flow::{CLEANUP_ADDED, CLEANUP_REMOVED};
+use crate::log::taking::UNSEALED;
 pub use crate::state::who::Who;
 use crate::statecache::Cx;
 use crate::words::host::text_of_another_session;
@@ -164,9 +165,55 @@ fn placed(
     })
 }
 
-/// Whether the caller is under another. A worker is usually tied to no intent, and its intent may be archived by
-/// now, so the workspace log and the log of every intent are read: ask this only when the answer changes something.
-/// A log that does not read places nobody. Of the cleanup lists only the sealed entries count.
+/// What the logs of the workspace say of its sessions. A worker is usually tied to no intent, and its intent may be
+/// archived by now, so the workspace log and the log of every intent are read: ask only when the answer changes something.
+struct Logs {
+    lines: Vec<Value>,
+    /// The entries of the cleanup lists that name a session, in the order of their time. Only the sealed ones count.
+    made: Vec<Made>,
+    transcripts: Transcripts,
+}
+
+impl Logs {
+    /// A log that does not read says nothing.
+    fn of(cx: &mut Cx) -> Logs {
+        let mut lines = cx.workspace_lines().unwrap_or_default();
+        // The key of an entry is one of its own log, so each log is read by itself.
+        let mut made = made_in(&lines);
+        let intents: Vec<(String, String)> = cx
+            .registry()
+            .map(|r| r.intents.keys().cloned().collect())
+            .unwrap_or_default();
+        for (space, name) in intents {
+            let Ok(mut other) = cx.of_intent(&space, &name) else {
+                continue;
+            };
+            // The log of a run of the old flow places nobody.
+            if crate::hook::shape::of(other.project()).is_closed() {
+                continue;
+            }
+            let log = other.log_lines().unwrap_or_default();
+            made.extend(made_in(&log));
+            lines.extend(log);
+        }
+        made.sort_by(|a, b| a.at.cmp(&b.at));
+        Logs {
+            lines,
+            made,
+            transcripts: Transcripts::of(cx.project()),
+        }
+    }
+
+    fn first(&self, session: &str) -> First {
+        first_sender(&self.lines, session, &|line| {
+            let message = Recorded::of_line(line);
+            self.transcripts
+                .sent_by_another_session(Recorded { session, ..message })
+        })
+    }
+}
+
+/// Whether the caller is under another. A log that does not read places nobody.
 pub fn under_another(cx: &mut Cx, who: &Who) -> bool {
     if !who.agent.is_empty() {
         return true;
@@ -174,35 +221,50 @@ pub fn under_another(cx: &mut Cx, who: &Who) -> bool {
     if who.session.is_empty() {
         return false;
     }
-    let mut lines = cx.workspace_lines().unwrap_or_default();
-    // The key of an entry is one of its own log, so each log is read by itself.
-    let mut made = made_in(&lines);
-    let intents: Vec<(String, String)> = cx
-        .registry()
-        .map(|r| r.intents.keys().cloned().collect())
-        .unwrap_or_default();
-    for (space, name) in intents {
-        let Ok(mut other) = cx.of_intent(&space, &name) else {
-            continue;
-        };
-        // The log of a run of the old flow places nobody.
-        if crate::hook::shape::of(other.project()).is_closed() {
-            continue;
-        }
-        let log = other.log_lines().unwrap_or_default();
-        made.extend(made_in(&log));
-        lines.extend(log);
+    let logs = Logs::of(cx);
+    let there_first = |listed: &str, maker: &str| was_there_first(&logs.lines, listed, maker);
+    let first = |session: &str| logs.first(session);
+    placed(&logs.made, &who.session, &first, &there_first)
+}
+
+/// Whether the human typed a message in the caller's own session, so that they read what it prints. It says nothing of who
+/// started the session, and gives no leave: a session under another stays under it. Never for an agent.
+pub fn human_typed_in(cx: &mut Cx, who: &Who) -> bool {
+    if !who.agent.is_empty() || who.session.is_empty() {
+        return false;
     }
-    let transcripts = Transcripts::of(cx.project());
-    let first = |session: &str| {
-        first_sender(&lines, session, &|line| {
-            let message = Recorded::of_line(line);
-            transcripts.sent_by_another_session(Recorded { session, ..message })
-        })
+    let logs = Logs::of(cx);
+    let typed = |line: &Value| logs.transcripts.says_typed(Recorded::of_line(line));
+    typed_by_human(
+        &logs.lines,
+        &who.session,
+        logs.first(&who.session) == First::Human,
+        &typed,
+    )
+}
+
+/// The same by the lines of the logs. `typed` says of a message whether the transcript shows it as typed. When the first
+/// message reads as the human's it can still be the brief of a script (`opens_with_brief`), so then only a later one counts.
+fn typed_by_human(
+    lines: &[Value],
+    session: &str,
+    opens_with_brief: bool,
+    typed: &dyn Fn(&Value) -> bool,
+) -> bool {
+    let turns = || {
+        let of_session = |l: &&Value| l["kind"] == "human.turn" && l["session"] == session;
+        lines.iter().filter(of_session)
     };
-    made.sort_by(|a, b| a.at.cmp(&b.at));
-    let there_first = |listed: &str, maker: &str| was_there_first(&lines, listed, maker);
-    placed(&made, &who.session, &first, &there_first)
+    let brief = turns().filter(|l| !l[FROM_THREAD].is_object()).map(at);
+    let brief = brief.min().filter(|_| opens_with_brief);
+    // An older word that a new key left without a seal carries nothing new.
+    let counts = |l: &&Value| {
+        is_typed_form(l)
+            && press_of(l).is_none()
+            && l[UNSEALED] != true
+            && brief.is_none_or(|brief| at(l) > brief)
+    };
+    turns().filter(counts).any(typed)
 }
 
 #[cfg(test)]
@@ -222,6 +284,33 @@ mod tests {
             first_sender(&[of(Value::Null)], "w", &|_| false),
             First::Human
         );
+    }
+
+    #[test]
+    fn only_words_that_the_human_typed_in_the_session_itself_say_that_they_read_it() {
+        let turn = |at: &str| serde_json::json!({"kind": "human.turn", "at": at, "session": "w", "text": "Go on."});
+        let has = |lines: &[Value], brief: bool| typed_by_human(lines, "w", brief, &|_| true);
+        assert!(has(&[turn("1")], false));
+        // The transcript does not show it as typed.
+        assert!(!typed_by_human(&[turn("1")], "w", false, &|_| false));
+        // The first message of a session that reads as the human's can be the brief of a script.
+        assert!(!has(&[turn("1")], true));
+        assert!(has(&[turn("2"), turn("1")], true));
+        for (field, value) in [
+            ("kind", serde_json::json!("human.turn.rejected")),
+            ("session", serde_json::json!("lead")),
+            (
+                "picked",
+                serde_json::json!([{"question": "q", "answer": "a"}]),
+            ),
+            ("sent_with_done", serde_json::json!("x")),
+            (FROM_THREAD, serde_json::json!({"comment": "c-1"})),
+            (UNSEALED, serde_json::json!(true)),
+        ] {
+            let mut line = turn("1");
+            line[field] = value;
+            assert!(!has(&[line], false), "{field}");
+        }
     }
 
     #[test]

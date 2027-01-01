@@ -341,9 +341,59 @@ jobs:
           claude plugin test harness/claude/panel
           python3 views/dev/build.py --check
 
+  # The verification of record: the journeys, the "noes" and the pages in a browser, on the release engine.
+  # See tools/light-verify/record/README.md.
+  verify-record:
+    needs: build-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The check of old hooks installs the harness of an old commit, so the whole history is needed.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Configure git for the tests
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The pages open in the Chrome of the runner, so no browser is downloaded.
+      - name: Install Playwright
+        run: |
+          npm install --global playwright@1.63.0
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+          google-chrome --version
+      - name: Take the release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifact
+          path: ${{ runner.temp }}/handed-on
+      - name: Unpack it where the build left it
+        run: |
+          tar -xf "${{ runner.temp }}/handed-on/release-bf.tar"
+          test -x target/release/bf
+      - name: Run the verification of record
+        env:
+          BF: ${{ github.workspace }}/target/release/bf
+          VERIFY_BROWSER: /usr/bin/google-chrome
+        run: tools/light-verify/record/run.sh "${{ runner.temp }}/record"
+      - name: Keep what the scripts printed
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-of-record
+          path: ${{ runner.temp }}/record/*.txt
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
+
   check:
     if: ${{ always() }}
-    needs: [lint, build-tests, build-release, test-rest, build-tests-macos, build-release-macos, test-macos, doc-tests, timing, panel]
+    needs: [lint, build-tests, build-release, test-rest, build-tests-macos, build-release-macos, test-macos, doc-tests, timing, panel, verify-record]
     runs-on: ubuntu-latest
     steps:
       - name: Every job is green

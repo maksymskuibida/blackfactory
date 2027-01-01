@@ -110,6 +110,15 @@ pub fn press_of(line: &Value) -> Option<Untyped> {
     crate::words::done::is_press_of(&text, &whole, picked).then_some(Untyped::Press)
 }
 
+/// Whether a recorded message has the form of one that is typed in the chat: not picked in a question box, not sent with Done
+/// and not read in the thread of a page.
+pub fn is_typed_form(line: &Value) -> bool {
+    line["kind"] == "human.turn"
+        && !line["picked"].is_array()
+        && line[FROM_THREAD].is_null()
+        && line[SENT_WITH_DONE].is_null()
+}
+
 /// A message as a log holds it.
 #[derive(Clone, Copy)]
 pub struct Recorded<'a> {
@@ -232,6 +241,22 @@ impl Transcripts {
         }
         self.why_unmarked(message)
             .filter(|_| !self.sent_with_done(message))
+    }
+
+    /// Whether a row says that the human typed this recorded message, and none says otherwise. [`Self::why_untyped`] lets a
+    /// message of an older Claude Code pass, which marks nothing. Here it does not, because the brief of a script reads the same.
+    pub fn says_typed(&self, message: Recorded) -> bool {
+        let is_it = |r: &Row| {
+            !r.is_aside
+                && r.says() == Some(Origin::Human)
+                && (r.is(message.text) || r.has_lines(message.text))
+        };
+        let files = self.files(message.session);
+        let asks = [Ask::OfPrompt(message.prompt), Ask::OfAnyPrompt];
+        self.why_untyped(message).is_none()
+            && asks
+                .iter()
+                .any(|ask| self.rows(&files, *ask).iter().any(is_it))
     }
 
     /// Whether a row of the session says that the human typed just these words, at `since` or later. Here the row has to be
@@ -769,6 +794,36 @@ mod tests {
             std::fs::write(dir.join("s-1.jsonl"), rows).unwrap();
         }
         Transcripts::below(tmp.path().into()).marked_untyped(message)
+    }
+
+    #[test]
+    fn a_message_is_said_to_be_typed_only_where_a_row_says_so() {
+        let says = |rows: &[Value]| {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join("project");
+            std::fs::create_dir(&dir).unwrap();
+            let rows: String = rows.iter().map(|r| format!("{r}\n")).collect();
+            std::fs::write(dir.join("s-1.jsonl"), rows).unwrap();
+            let all = Transcripts::below(tmp.path().into());
+            let message = Recorded {
+                session: "s-1",
+                prompt: "p-1",
+                text: WORDS,
+                is_picked: false,
+                is_from_thread: false,
+            };
+            (all.says_typed(message), all.why_untyped(message).is_none())
+        };
+        for (source, turn, kind, is) in TABLE {
+            let one = row(marked(source, turn, kind), WORDS);
+            assert_eq!(says(std::slice::from_ref(&one)).0, *is == Typed, "{one}");
+        }
+        assert!(says(&[waiting("human", WORDS)]).0);
+        // An older version marks nothing, so a script's brief passes as a message there, and nothing says that it was typed.
+        let mut old = row(marked("sdk", "", ""), WORDS);
+        old["version"] = json!("2.1.100");
+        assert_eq!(says(&[old]), (false, true));
+        assert_eq!(says(&[]), (false, false));
     }
 
     fn refused(rows: &[Value]) -> Option<String> {

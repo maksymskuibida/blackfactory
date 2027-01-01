@@ -1,6 +1,7 @@
 //! The acts that a command asks for, from what its options name.
 
 use super::names::{entries_ever, id_forms};
+use super::removed::removed_on_page;
 use super::WordIn;
 use crate::flow::decide::{Act, ChangeKind, OpenChange, Standing};
 use crate::flowcmd::gather::Gathered;
@@ -16,17 +17,6 @@ pub fn open_change<'a>(st: &'a Standing, id: &str) -> Option<&'a OpenChange> {
     st.open_changes
         .iter()
         .find(|c| c.id == id || bare == Some(c.id.as_str()))
-}
-
-/// The changes the page of the gate's newest opening showed as removed.
-fn removed_on_page(g: &Gathered, gate: &str) -> Vec<String> {
-    let at = g.log.opened.iter().rposition(|o| o.gate == gate);
-    at.and_then(|i| g.log.shown_changes.get(i))
-        .into_iter()
-        .flatten()
-        .filter(|(_, _, to)| to.is_none())
-        .map(|(id, _, _)| id.clone())
-        .collect()
 }
 
 pub(in crate::flowcmd) fn refuse_ids(key: &str, ids: &[String]) -> crate::refusal::Fail {
@@ -62,15 +52,13 @@ fn item_of(c: &OpenChange) -> (String, Option<String>) {
     (c.id.clone(), now)
 }
 
-/// The approval of a gate, without what the human leaves out of it. `said` tells whether the command names a change
-/// itself.
+/// The approval of a gate, without what the human leaves out of it.
 fn gate_acts(
     gate: &str,
     except: &[String],
     st: &Standing,
     g: &Gathered,
     entries: &BTreeSet<String>,
-    said: impl Fn(&String) -> bool,
 ) -> R<Vec<Act>> {
     let Some(open) = g.log.opened.iter().rev().find(|o| o.gate == gate) else {
         return Err(from_key("flowcmd.word.gate_unknown", &[("name", gate)]));
@@ -96,25 +84,6 @@ fn gate_acts(
         return Err(from_key(
             "flowcmd.word.except_unknown",
             &[("name", gate), ("ids", &unknown.join(", "))],
-        ));
-    }
-    // The approval of a gate covers what its page holds. A promise that is gone is in no page, so the
-    // human's word on it is a part of its own, and this turn is the one chance to record it.
-    let unsaid: Vec<String> = removed
-        .iter()
-        .filter(|id| {
-            st.open_changes
-                .iter()
-                .any(|c| &c.id == *id && c.kind == ChangeKind::Removed)
-                && !except.contains(id)
-                && !said(id)
-        })
-        .cloned()
-        .collect();
-    if !unsaid.is_empty() {
-        return Err(from_key(
-            "flowcmd.word.removed_unsaid",
-            &[("name", gate), ("ids", &unsaid.join(", "))],
         ));
     }
     let mut acts = vec![Act::ApproveGate {
@@ -167,8 +136,7 @@ pub(super) fn acts_of(w: &WordIn, st: &Standing, g: &Gathered, unsealed: &[Strin
         }
     }
     if let Some((gate, except)) = &w.gate {
-        let said = |id: &String| approve.iter().chain(&redo_changes).any(|c| &c.id == id);
-        acts.extend(gate_acts(gate, except, st, g, &entries, said)?);
+        acts.extend(gate_acts(gate, except, st, g, &entries)?);
     }
     if let Some((gate, why)) = &w.turn_down {
         acts.push(Act::TurnDown {

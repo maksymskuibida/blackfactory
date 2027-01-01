@@ -5,27 +5,29 @@
      data-point="reminders"     one thought that is read and marked alone. The id stays when the text changes
      data-title="..."           on a point: its name in lists, else its first heading or its first words
      data-promise="P-1 P-2"     this rests on these: a button opens their exact words. On a <button>, that button does
-     data-item="D-4"            on an empty element: the entry of the data file stands here
+     data-item="D-4"            on an empty element: the entry of the data file stands here, in the open. Where the sentence of the point tells it already, name it
+                                with data-promise, and it opens with the exact words
      data-question="Q-3"        a question stands here. data-answer="picked" says that an answer is chosen and not sent, "sent" that it is given.
                                 The page sets it, also later by script, and the kit does for a question that is answered here. Without it the question is open
-     data-part="Prices"         a part of the page with its name. While every point in it is hidden, it is hidden too
+     data-part="Prices"         a part of the page with its name. It always stays: where points of it are hidden, a quiet line says how many and shows them
      <ins>, <del>               new and gone since the last yes. data-was="a week" on an element writes both: what it said before, and that it is new.
-                                When article.py knows the page of the last yes, the kit writes them itself where the article has none
+                                When article.py knows the page of the last yes, the kit writes them itself where the article has none. Without one it writes
+                                them against what the reader last looked at, in each point where the article has none. There is no other mark of a change
      data-live                  on an element that a script of the page writes into: its words are not compared with those of an earlier visit
      <a href="#id" data-marks>  gets what waits behind it: unread, changed, waiting for an answer. aria-current stands on the one being read
    Where something of the kit stands, each on an empty element, anywhere, as often as wanted
      data-kit="bar"             all of the next eight in one bar that stays in sight, and Done where questions are answered. How many read points are hidden,
                                 Show all and the way to take a read mark back always stand in it. Without a bar these three stand at the lower edge of the screen
      data-kit="progress" "next" "unread" "changes" "parts" "back" "undo" "saved"
-     data-kit="news"            what changed since the last yes and since the reader last looked, with links, and what is gone. Without it a line below the
-                                first heading names the points that are gone since the last yes
-     data-kit="key"             what the signs of a change mean
+     data-kit="news"            what changed since the last yes, or before there is one since the reader last looked, with links, and what is gone. Without it a
+                                line below the first heading names the points that are gone since the last yes
+     data-kit="key"             one line: what the marks of a change look like
      data-kit="everything"      a fold with all that the data file holds, word for word
      data-kit="example"         with data-file="try.html" and a title: that page to try, in a frame that cannot reach this one
    On the page of a final gate, also on empty elements. final.py says what stands there and what has to be on the page
      data-kit="cautions"        the lines of the top of the engine's own page and each promise that did not pass, in the open
      data-kit="promises"        a fold with all promises, each with what was seen when it was checked
-     data-kit="edits"           with data-edit="P-1 P-4": a fold with the changed words of the edits of these promises, and of no others
+     data-kit="edits"           with data-design="https://...": the link to the article of the design, and one fold with the changed words of every edit
      data-kit="checks"          each check with what it proves and its result
    Answering, also on empty elements, in a page that has no script of its own. answers.js does it, as on a question page
      data-kit="answer"          on the element with data-question or inside it: the question in the words of the data file, its options, Other and a text
@@ -33,9 +35,9 @@
    The answer to the gate, on an empty element, once and in a page that has no script of its own
      data-kit="gate"            Approve and Reject, with sentences that article.py wrote for this very page
      data-kit="report"          a fold with what a reader found who did not write the page, as plain text
-   Inside a point data-kit="state", "read" and "note" place these three. A point with none of them gets all three at its end. A point takes
-   the attribute data-only-read when it wants no note.
-   The page opens with only what is unread or changed. A point with an unfinished note, an open question or an entry that waits for an answer is never hidden, nor
+   Inside a point data-kit="state", "read" and "note" place these three. A point with none of them gets one row at its end: its state, Read, Note and Exact
+   words, one button for all that the point rests on. A point takes the attribute data-only-read when it wants no note.
+   The page opens with only what is unread or changed. A point that stands as it was at the last yes counts as seen, and no read mark is written for it. A point with an unfinished note, an open question or an entry that waits for an answer is never hidden, nor
    is one that holds the buttons of the gate, Done, everything or cautions. data-unread-only="off" on any element of the kit: the page opens with all of it. What the reader
    chose last is kept and comes before that.
 
@@ -45,8 +47,8 @@
    gets the event "bf-kit" after each change.
 
    Stored in the database of the page, one document for each point: "marks" (read, read_h, read_text, note, note_done, note_sent and their times) and "opened"
-   (the words of the version that was opened last and of the one before). "picks" holds one document for each question that is answered here, and "view" what the reader chose to see. A point that changed is unread again, and what changed is coloured
-   against the words the reader last marked as read, else against the version they opened before this one. */
+   (the words of the version that was opened last and of the one before). "picks" holds one document for each question that is answered here, and "view" what the reader chose to see. A point that changed is unread again. Before there
+   is a yes, what changed is marked against the words the reader last marked as read, else against the version they opened before this one. */
 {
   /* The data is the script right before this one, where article.py put it. Looked up by its id, an element of the page could stand for it. */
   const isScript = e => e instanceof HTMLScriptElement || e instanceof SVGScriptElement, me = Object.getOwnPropertyDescriptor(Document.prototype, 'currentScript').get.call(document), given = isScript(me) ? me.previousElementSibling : null;
@@ -65,8 +67,9 @@
   const now = () => new Date().toISOString();
 
   /* what differs from the article that the last yes was given on, as article.py found it. Without one nothing does */
-  const Y = Object.assign({ new: [], gone: [], points: {}, entries: {}, marks: {} }, D.yes); ['points', 'entries', 'marks'].forEach(k => { Y[k] = Object.assign(Object.create(null), Y[k]); });
-  const yesTag = k => own('span', 'bf-tag change bf-yes', T(k));
+  const Y = Object.assign({ new: [], gone: [], points: {}, entries: {}, marks: {}, had: {}, fixes: [], corrected: [] }, D.yes); ['points', 'entries', 'marks', 'had'].forEach(k => { Y[k] = Object.assign(Object.create(null), Y[k]); });
+  /* the word of a mark, for who cannot see its look */
+  const spoken = k => own('span', 'bf-sr', ' ' + T(k) + ' ');
 
   /* ---------------------------------------------------------------- the entries of the data file, by id */
   const ITEMS = Object.create(null);
@@ -83,18 +86,21 @@
   }
   /* filled when it is first opened, and never a part of the words that are compared */
   const late = (name, fill, cls) => { const d = el('details', cls || '', el('summary', '', name)); d.dataset.live = ''; d.addEventListener('toggle', () => { if (d.open && !d.dataset.full) { d.dataset.full = '1'; d.append(...fill()); } }); return d; };
-  /* one entry as it stands in the data file: every part of it, and nothing in it is read as markup */
-  function entry(id) {
+  /* One entry as it stands in the data file, and nothing in it is read as markup. `marks`: its first text is marked against the last yes. `all`: with the
+     session that wrote it, which says nothing about the design and stands only in the fold with everything. */
+  function entry(id, { marks = true, all = false } = {}) {
     const it = ITEMS[id]; if (!it) return own('p', 'bf-entry', T('wordsNone', { id }));
-    const e = own('div', 'bf-entry', el('p', 'bf-id-line', it.kind.charAt(0).toUpperCase() + it.kind.slice(1) + ' ' + id)), said = el('div', '', ...paras(it.text));
-    /* against the article of the last yes */
-    if (id in Y.entries) {
-      const was = String(Y.entries[id]).split('`').join(''), flat = s => cut(s).map(x => x.w).join(' '), told = [];
-      if (flat(was) === flat(words(said).text)) told.push(yesTag('entryYesChanged')); else colour(said, was, n => told.push(n), YES);
-      said.append(...told);
-    }
-    e.append(...said.childNodes); rest(it, e);
+    const said = el('div', 'bf-entry-text', ...paras(it.text)), e = own('div', 'bf-entry', named(id), said);
+    if (marks && id in Y.entries) against(said, Y.entries[id]);
+    rest(all ? it : { ...it, facts: (it.facts || []).filter(f => it.approve || f.k !== 'who' || !/\bsession \S/.test(f.value)) }, e);
     return e;
+  }
+  const named = id => el('p', 'bf-id-line', (ITEMS[id] ? ITEMS[id].kind.charAt(0).toUpperCase() + ITEMS[id].kind.slice(1) + ' ' : '') + id);
+  const bare = s => String(s).split('`').join(''), flat = s => cut(s).map(x => x.w).join(' ');
+  function against(said, was) {
+    const told = [];
+    if (flat(bare(was)) === flat(words(said).text)) told.push(el('p', 'bf-told', T('entryDetails'))); else colour(said, bare(was), n => told.push(n));
+    said.append(...told);
   }
   /* all of an entry but its first text */
   function rest(it, e) {
@@ -118,17 +124,16 @@
   /* a word is one piece, and so are an id such as P-12 and each sign beside them */
   const cut = s => Array.from(s.matchAll(/(?<![\p{L}\p{N}_-])[A-Z]{1,4}-\d+(?:\.\d+)*(?![\p{L}\p{N}_])|[\p{L}\p{M}\p{N}_]+|[^\s\p{L}\p{M}\p{N}_]/gu), m => ({ w: m[0], at: m.index, end: m.index + m[0].length }));
   function words(root) {
-    const spots = [], struck = [], fresh = []; let s = '';
+    const spots = [], fresh = []; let s = '';
     (function walk(n) {
       n.childNodes.forEach(k => {
         if (k.nodeType === 3) { spots.push({ node: k, at: s.length }); s += k.nodeValue; return; }
-        if (k.nodeType === 1 && k.localName === 'del') struck.push({ el: k, at: s.length, words: cut(k.textContent).map(x => x.w) });
         if (k.nodeType !== 1 || k.matches(PASS) || (k.dataset && 'bf' in k.dataset)) return;
         const gap = BLOCKS.has(k.localName), at = s.length; if (gap) s += ' '; walk(k); if (gap) s += ' ';
         if (k.localName === 'ins') fresh.push({ at, end: s.length });
       });
     })(root);
-    return { list: cut(s), spots, struck, fresh, text: s.split(/\s+/).filter(Boolean).join(' ') };
+    return { list: cut(s), spots, fresh, text: s.split(/\s+/).filter(Boolean).join(' ') };
   }
   /* The runs in which two lists of words differ: [from, to) of the new list, and [old, end) of the earlier one. Null when more than half is new,
      unless `any` is set. */
@@ -148,23 +153,14 @@
     }
     return runs;
   }
-  /* The two kinds of change: since the reader last looked, and since the last yes. The second are the marks that an article writes itself. */
-  const titled = (e, k) => { e.title = T(k); return e; };
-  const LOOK = { fold: 'bf-before', before: 'before', gone: t => titled(own('s', 'bf-gone', t), 'lookGone'), fresh: () => titled(el('span', 'bf-new'), 'lookNew'), tag: () => own('span', 'bf-tag look bf-other', T('pointChanged')) };
-  const YES = { fold: 'bf-yes', before: 'yesBefore', gone: t => titled(el('del', 'bf-cut', t), 'yesGone'), fresh: () => titled(el('ins'), 'yesNew'), tag: () => yesTag('pointYesChanged'), byHand: true };
+  /* Changes that are parted by one or two equal words read as one change. */
+  const ISLAND = 3, size = r => Math.max(r.to - r.from, r.end - r.old);
+  const calm = runs => runs.reduce((l, r) => { const x = l[l.length - 1]; if (x && r.from - x.to < ISLAND && Math.min(size(x), size(r)) >= ISLAND) { x.to = r.to; x.end = r.end; } else l.push({ ...r }); return l; }, []);
+  /* The two marks. There is one kind of them: against the last yes, and before there is one against what the reader last looked at. */
+  const gone = t => el('del', 'bf-auto', spoken('markGone'), t), fresh = t => el('ins', 'bf-auto', spoken('markNew'), t);
+  const before = was => own('details', 'bf-before', el('summary', '', T('before')), el('p', '', was));
   const LETTER = /[\p{L}\p{N}]/u;
   const holds = (l, part) => (' ' + l.join(' ') + ' ').includes(' ' + part.join(' ') + ' ');
-  /* What of a run of gone words no <del> strikes out yet, as [from, to) of the earlier words: a <del> beside the run that holds nothing else gets this mark too. */
-  function unsaid(r, then, now, by) {
-    const run = then.slice(r.old, r.end).map(x => x.w), near = [];
-    for (const d of now.struck) {
-      const n = now.list.filter(x => x.end <= d.at).length, between = n < r.from ? now.list.slice(n, r.from) : n > r.to ? now.list.slice(r.to, n) : [];
-      if (between.some(x => LETTER.test(x.w)) || !d.words.length || !holds(run, d.words)) continue;
-      near.push(...d.words); const s = by.gone(''); s.append(...d.el.childNodes); d.el.append(s);
-    }
-    if (!near.length) return [[r.old, r.end]];
-    return differ(run, near, true).filter(x => run.slice(x.old, x.end).some(w => LETTER.test(w))).map(x => [r.old + x.old, r.old + x.end]);
-  }
   /* The words of an element as its own marks say that they stood before: with what is struck out and without what is marked as new. Where these are the
      earlier words, the marks of the article tell all of the change, and where they differ, they do not. A mark can end inside a word or between two words
      with no blank, so both readings are tried. */
@@ -187,14 +183,14 @@
   }
   /* Whether new words that the article marks beside this place hold the run: then it stands there still. What is struck out between the two does not part them. */
   const stands = (r, then, now) => { const run = then.slice(r.old, r.end).map(x => x.w); return now.fresh.some(f => { const n = now.list.filter(x => x.end <= f.at).length, between = n < r.from ? now.list.slice(n, r.from) : now.list.slice(r.to, n); return between.every(x => x.del) && holds(f.words, run); }); };
-  /* Colours what differs from the words that stood there. The words stay in their elements, each run is only wrapped. */
-  function colour(root, was, put, by = LOOK) {
-    const then = cut(was), now = by.byHand ? beforeMarks(root, then) : words(root), runs = by.byHand ? now.runs : differ(then.map(x => x.w), now.list.map(x => x.w));
-    if (!runs) { put(own('details', by.fold, el('summary', '', T(by.before)), el('p', '', was))); return; }
+  /* Marks what differs from the words that stood there. The words stay in their elements, each run is only wrapped. What is mostly new stays plain, with its earlier words in a fold. */
+  function colour(root, was, put) {
+    const then = cut(was), now = beforeMarks(root, then), hand = !!root.querySelector('ins, del'), runs = now.runs && !hand ? calm(now.runs) : now.runs;
+    if (!runs || (!hand && runs.reduce((n, r) => n + r.to - r.from, 0) * 2 > now.list.length)) { put(before(was)); return; }
     const edits = []; let unseen = false;
     runs.forEach(r => {
-      const at = now.list[r.from], end = now.list[r.from - 1], gone = r.end === r.old || (by.byHand && stands(r, then, now)) ? [] : by.byHand ? [[r.old, r.end]] : unsaid(r, then, now, by);
-      gone.forEach(([a, z]) => edits.push({ at: at ? at.at : end ? end.end : 0, gone: was.slice(then[a].at, then[z - 1].end) }));
+      const at = now.list[r.from], end = now.list[r.from - 1];
+      if (r.end > r.old && !stands(r, then, now)) edits.push({ at: at ? at.at : end ? end.end : 0, gone: was.slice(then[r.old].at, then[r.end - 1].end) });
       if (r.to > r.from) edits.push({ at: at.at, end: now.list[r.to - 1].end });
     });
     now.spots.slice().reverse().forEach(({ node, at, del }) => {
@@ -202,30 +198,47 @@
       edits.slice().reverse().forEach(e => {
         if (e.gone !== undefined) {
           if (e.done || drawn || e.at < at || e.at > stop) return;
-          e.done = true; if (del) del.before(by.gone(e.gone)); else node.splitText(e.at - at).before(by.gone(e.gone)); return;
+          e.done = true; if (del) del.before(gone(e.gone)); else node.splitText(e.at - at).before(gone(e.gone)); return;
         }
         const from = Math.max(e.at, at), to = Math.min(e.end, stop, at + node.length); if (from >= to || !node.nodeValue.slice(from - at, to - at).trim()) return;
         if (drawn) { unseen = true; return; }
-        if (del || (by.byHand && node.parentElement.closest('ins'))) return;
-        const mid = node.splitText(from - at); mid.splitText(to - from); const s = by.fresh(); mid.replaceWith(s); s.append(mid);
+        if (del || node.parentElement.closest('ins')) return;
+        const mid = node.splitText(from - at); mid.splitText(to - from); const s = fresh(''); mid.replaceWith(s); s.append(mid);
       });
     });
-    /* in a drawing no mark can stand, so the point says it */
-    if (unseen || edits.some(e => e.gone !== undefined && !e.done)) put(by.tag());
+    /* in a drawing no mark can stand, so a line says it */
+    if (unseen || edits.some(e => e.gone !== undefined && !e.done)) put(own('p', 'bf-told', T('pointChanged')));
   }
-  /* One entry of the data file against what the reader last saw under its id. What changed where no word of it shows, as in a fold or a picture, is said. */
-  function compare(box, id, was) {
-    plain(box); if (!was || !ITEMS[id]) return;
-    const w = was[id], tag = k => box.append(' ', own('span', 'bf-tag look bf-other', T(k)));
-    if (!w) tag('entryNew'); else if (w.h !== ITEMS[id].h) { if (w.t === words(box).text) tag('entryChanged'); else colour(box, String(w.t), n => box.append(n)); }
+  /* The changed words of an entry and a few beside them, as one line, and how many words that is. Null when nobody knows what it said before. */
+  const AROUND = 9;
+  function brief(id, was) {
+    const now = bare(ITEMS[id].text); if (!was) return null; was = bare(was);
+    if (flat(was) === flat(now)) return { n: 0, kids: [el('p', '', T('entryDetails'))] };
+    const a = cut(was), b = cut(now), got = differ(a.map(x => x.w), b.map(x => x.w)), runs = got && calm(got);
+    if (!runs) return { n: b.length, kids: [el('p', '', now), before(was)] };
+    const p = el('p'), put = (...k) => p.append(...k); let at = 0, n = 0;
+    const same = (to, last) => {
+      const from = at ? b[at - 1].end : 0, end = last ? now.length : b[to] ? b[to].at : now.length, right = last ? 0 : AROUND; n += Math.min(to - at, AROUND + right);
+      if (to - at <= AROUND + right + 1) put(now.slice(from, end)); else put(now.slice(from, b[at + AROUND - 1].end), ' \u2026 ', right ? now.slice(b[to - right].at, end) : '');
+    };
+    runs.forEach(r => {
+      same(r.from, false); n += size(r);
+      if (r.end > r.old) put(gone(was.slice(a[r.old].at, a[r.end - 1].end)));
+      if (r.to > r.from) put(fresh(now.slice(b[r.from].at, b[r.to - 1].end)));
+      at = r.to;
+    });
+    if (at < b.length) same(b.length, true);
+    return { n, kids: [p] };
   }
   /* the entries that a point was tied to when the reader last looked, by id, or null when nobody knows */
   const lastOf = l => { try { const o = l && JSON.parse(l.of); return o && typeof o === 'object' ? Object.assign(Object.create(null), o) : null; } catch (e) { return null; } };
-  const MARKS = 'ins, del, .bf-yes, .bf-new, .bf-gone, .bf-before, .bf-tag.look:not([hidden])';
+  const MARKS = 'ins, del, .bf-told, .bf-before';
+  /* takes back what the kit marked itself */
   function plain(root) {
-    $$('del > .bf-gone', root).forEach(e => e.replaceWith(...e.childNodes));
-    $$('.bf-gone, .bf-before, .bf-other', root).forEach(e => e.remove());
-    $$('.bf-new', root).forEach(e => e.replaceWith(...e.childNodes)); root.normalize();
+    /* not in an entry that is marked against the yes: those marks stay */
+    const mine = q => $$(q, root).filter(e => { const x = e.closest('[data-entry]'); return !x || !(x.dataset.entry in Y.entries); });
+    mine('del.bf-auto, .bf-told, .bf-before, ins.bf-auto > .bf-sr').forEach(e => e.remove());
+    mine('ins.bf-auto').forEach(e => e.replaceWith(...e.childNodes)); root.normalize();
   }
 
   /* ---------------------------------------------------------------- the points, and what the reader left on them */
@@ -235,62 +248,75 @@
   const unmark = e => { const s = e.localName === 'del' ? '' : el('span'); if (s) { [...e.attributes].forEach(a => s.setAttribute(a.name, a.value)); s.append(...e.childNodes); } e.replaceWith(s); };
   if (D.yes) {
     $$('ins').filter(e => $$('[data-point]', e).some(x => x.dataset.point in D.points && !Y.new.includes(x.dataset.point))).forEach(unmark);
-    const flat = s => cut(s).map(x => x.w).join(' ');
     Object.keys(Y.marks).forEach(id => {
       const e = $$('[data-point]').find(x => x.dataset.point === id), old = Y.marks[id].map(([k, t]) => k + ' ' + flat(t)); if (!e) return;
       [e, ...$$('ins, del', e)].filter(x => x.matches('ins, del') && old.includes(x.localName + ' ' + flat(words(x).text))).forEach(unmark);
     });
   }
-  $$('ins').forEach(e => { e.title = e.title || T('yesNew'); }); $$('del').forEach(e => { e.title = e.title || T('yesGone'); });
+  /* a point that is new as a whole stands plain: its state says that it is new */
+  Y.new.forEach(id => {
+    const e = $$('[data-point]').find(x => x.dataset.point === id); if (!e) return;
+    const w = words(e), around = e.closest('ins'); if (around) { if ($$('[data-point]', around).every(x => Y.new.includes(x.dataset.point))) unmark(around); return; }
+    if (w.fresh.length && w.list.every(x => !LETTER.test(x.w) || w.fresh.some(f => f.at <= x.at && f.end >= x.end))) $$('ins', e).forEach(unmark);
+  });
+  const byHand = new Set($$('[data-point]').filter(e => e.closest('ins') || e.querySelector('ins, del')).map(e => e.dataset.point));
+  $$('ins').forEach(e => e.prepend(spoken('markNew'))); $$('del').forEach(e => e.prepend(spoken('markGone')));
   $$('[data-item]').forEach(e => e.dataset.item.split(/\s+/).filter(Boolean).forEach(id => { const x = entry(id); x.dataset.entry = id; e.append(x); }));
   $$('[data-point]').forEach(e => {
     const id = e.dataset.point; if (P[id] || !(id in D.points)) return;
     const ties = ['promise', 'question', 'item'].flatMap(k => [e, ...$$('[data-' + k + ']', e)].flatMap(x => (x.dataset[k] || '').split(/\s+/))).filter(x => ITEMS[x]);
     const head = e.querySelector('h1, h2, h3, h4, h5, h6'), text = words(e).text;
     if (!e.id && !document.getElementById(id)) e.id = id;
-    P[id] = { id, el: e, h: D.points[id], ties: [...new Set(ties)], text, shut: [], below: [], yes: [], title: e.dataset.title || clip(head && words(head).text || text) || id }; IDS.push(id);
+    P[id] = { id, el: e, h: D.points[id], ties: [...new Set(ties)], text, shut: [], below: [], title: e.dataset.title || clip(head && words(head).text || text) || id }; IDS.push(id);
   });
-  /* Something about a point that is no word of it stands at its end, or right after it where nothing may stand inside. */
-  function below(p, n, kept = p.below) {
-    kept.push(n);
-    if (p.el.matches('tr') && p.el.cells.length) p.el.cells[p.el.cells.length - 1].append(n); else if (p.el.matches('p, h1, h2, h3, h4, h5, h6, table, ul, ol, dl')) p.el.after(n); else p.el.append(n);
-  }
-  /* What changed in a point against what the reader last saw. A point that came back always says why. */
-  function mark(p, l) {
-    const was = lastOf(l), same = !l.text || l.text === p.text; let told = !same;
-    if (!same) colour(p.el, l.text, n => below(p, n));
-    $$('[data-entry]', p.el).forEach(x => compare(x, x.dataset.entry, was));
-    if (was) {
-      /* a tie that came or went, and an entry that the point names and does not open */
-      const opens = i => [p.el, ...$$('[data-promise], [data-item]', p.el)].some(x => ((x.dataset.promise || '') + ' ' + (x.dataset.item || '')).split(/\s+/).includes(i));
-      const came = p.ties.filter(i => !was[i]), went = Object.keys(was).filter(i => !p.ties.includes(i)), moved = p.ties.filter(i => was[i] && was[i].h !== ITEMS[i].h), hid = moved.filter(i => !opens(i));
-      const said = [[came, 'tiesNew'], [went, 'tiesGone'], [hid, 'tiesChanged']].filter(([i]) => i.length).map(([i, k]) => T(k, { ids: i.join(', ') }));
-      if (said.length) below(p, own('details', 'bf-before', el('summary', '', said.join('. ')), ...went.concat(hid).map(i => el('p', '', T('tiesWas', { id: i }) + ' ' + String(was[i].t))), ...came.map(entry)));
-      told = told || said.length > 0 || moved.length > 0;
+  /* Something about a point that is no word of it stands above its row, else at its end, or right after it where nothing may stand inside. */
+  const atEnd = (p, n) => { if (p.el.matches('tr') && p.el.cells.length) p.el.cells[p.el.cells.length - 1].append(n); else if (p.el.matches('p, h1, h2, h3, h4, h5, h6, table, ul, ol, dl')) p.el.after(n); else p.el.append(n); };
+  function below(p, n) { p.below.push(n); if (p.acts) p.acts.before(n); else atEnd(p, n); }
+  /* What differs in a point, as { text, came, went, moved, drawn, was }: its words before, when they were others, the entries that it newly rests on, those that it
+     no longer does with what they said, those that say something else now, whether something without words changed, and what each entry said. */
+  const sinceYes = p => { const y = Y.points[p.id]; return y ? { came: [], went: [], moved: [], ...y, was: Y.entries } : null; };
+  function sinceLook(p, l) {
+    const had = lastOf(l), was = Object.create(null), d = { text: !l.text || l.text === p.text ? undefined : l.text, came: [], went: [], moved: [], was };
+    if (had) {
+      Object.keys(had).forEach(i => { if (had[i] && typeof had[i].s === 'string') was[i] = had[i].s; });
+      d.came = p.ties.filter(i => !had[i]); d.moved = p.ties.filter(i => had[i] && had[i].h !== ITEMS[i].h); d.went = Object.keys(had).filter(i => !p.ties.includes(i)).map(i => [i, was[i] || '']);
     }
-    if (!told) below(p, own('span', 'bf-tag look', T('pointChanged')));
+    d.drawn = d.text === undefined && !d.came.length && !d.moved.length && !d.went.length;
+    return d;
   }
-  /* What differs in a point from the article of the last yes. It is written once and stays: it does not depend on what the reader has read. */
-  function markYes(p) {
-    const say = n => below(p, n, p.yes), y = Y.points[p.id];
-    if (Y.new.includes(p.id)) {
-      const w = words(p.el), whole = p.el.closest('ins') || (w.fresh.length && w.list.every(x => !LETTER.test(x.w) || w.fresh.some(f => f.at <= x.at && f.end >= x.end)));
-      if (!whole) say(yesTag('pointYesNew'));
+  /* Words up to which the changed exact words stand in the open, under a sentence that stayed. */
+  const SHORT = 45;
+  /* A point that is new since the yes has nothing there to be compared with. Once the reader has read it, a later change is marked against that. */
+  const byLook = id => !D.yes || Y.new.includes(id);
+  function explain(p, d) {
+    const open = $$('[data-entry]', p.el), shown = i => open.some(x => x.dataset.entry === i), put = n => below(p, n);
+    if (d.text !== undefined) colour(p.el, d.text, put);
+    if (byLook(p.id)) open.forEach(x => { const i = x.dataset.entry; if (d.moved.includes(i) && d.was[i] && !(i in Y.entries)) against(x.querySelector('.bf-entry-text'), d.was[i]); });
+    if (d.drawn) put(own('p', 'bf-told', T('pointChanged')));
+    /* an entry that the point shows in the open is marked there. `near`: a button of the point opens its exact words. `fix`: the judge called its edit one */
+    const opened = new Set([p.el, ...$$('[data-promise]', p.el)].filter(e => !e.closest('del')).flatMap(e => (e.dataset.promise || '').split(/\s+/))), row = () => !byLook(p.id) || [p.el, ...$$('[data-promise]', p.el)].some(x => x.dataset.promise && !x.matches('button'));
+    const bits = [...d.moved.filter(i => !shown(i)).map(i => ({ ...brief(i, d.was[i]), near: opened.has(i), fix: Y.fixes.includes(i) })),
+      ...d.came.filter(i => !shown(i) && !d.moved.includes(i)).map(i => ({ n: cut(ITEMS[i].text).length, kids: [el('p', '', fresh(bare(ITEMS[i].text)))], near: opened.has(i) })),
+      ...d.went.map(([, t]) => ({ ...(t && { n: cut(t).length, kids: [el('p', '', gone(bare(t)))] }), near: row() }))];
+    const line = (k, l = []) => put(own('div', 'bf-told', el('p', '', T(k)), ...l.flatMap(b => b.kids))), known = bits.filter(b => b.kids), far = known.filter(b => !b.near);
+    if (d.text === undefined) {
+      if (!bits.length) return;
+      const near = known.some(b => b.near), lost = known.length < bits.length;
+      if (!lost && (!near || known.reduce((n, b) => n + b.n, 0) <= SHORT)) line('sameSentence', known);
+      else { line(near ? 'sameSentenceLong' : 'sameSentenceLost'); if (far.length) line('alsoRests', far); }
+      return;
     }
-    if (!y) return;
-    if (y.text !== undefined) colour(p.el, y.text, say, YES);
-    const went = y.went || [], came = y.came || [], open = $$('[data-entry]', p.el).map(x => x.dataset.entry), moved = (y.moved || []).filter(i => !open.includes(i));
-    const said = [[came, 'tiesYesNew'], [went.map(x => x[0]), 'tiesYesGone'], [moved, 'tiesYesChanged']].filter(([i]) => i.length).map(([i, k]) => T(k, { ids: i.join(', ') }));
-    if (said.length) say(own('details', 'bf-yes', el('summary', '', said.join('. ')), ...went.concat(moved.map(i => [i, Y.entries[i]])).map(([i, t]) => el('p', '', T('tiesWas', { id: i }) + ' ' + t)), ...came.map(entry)));
-    if (y.drawn && !p.yes.some(n => n.matches('.bf-tag'))) say(yesTag('pointYesChanged'));
+    /* another sentence of the point changed, and that alone would leave these unsaid */
+    const also = bits.filter(b => !b.fix && (b.near || !b.kids)); if (also.length) line(also.some(b => b.kids) ? 'alsoWords' : 'alsoLost');
+    const rests = far.filter(b => !b.fix); if (rests.length) line('alsoRests', rests);
   }
-  const texts = p => { const o = {}; p.ties.forEach(i => { o[i] = { h: ITEMS[i].h, t: words(entry(i)).text }; }); return JSON.stringify(o); };
+  const texts = p => { const o = {}; p.ties.forEach(i => { o[i] = { h: ITEMS[i].h, s: ITEMS[i].text }; }); return JSON.stringify(o); };
   const saw = p => ({ h: p.h, text: p.text, of: texts(p) });
 
   /* What the store holds is data from outside: only known fields of the known kinds are taken. */
   const taken = (texts, flags) => v => { const o = {}; if (v && typeof v === 'object') { texts.forEach(k => { if (typeof v[k] === 'string') o[k] = v[k]; }); flags.forEach(k => { if (typeof v[k] === 'boolean') o[k] = v[k]; }); } return o; };
   const READ = ['read_h', 'read_text', 'read_of', 'was_h', 'was_text', 'was_of', 'read_at'], NOTE = ['note', 'note_h', 'note_sent', 'note_at'], SEEN = ['h', 'text', 'of', 'was_h', 'was_text', 'was_of', 'title', 'build', 'was_build', 'seen_at'];
-  let ready = false; const known = id => id in P;
+  const drawn = Object.create(null); let ready = false; const known = id => id in P;
   const marks = bfStore({ key: 'bf-article-' + D.key, name: 'marks', known, clean: taken(READ.concat(NOTE, 'title'), ['read', 'note_done']), kinds: { read: ['read', ...READ], note: ['note_done', ...NOTE] }, paint: () => ready && paint(), status: () => ready && status() });
   const opened = bfStore({ key: 'bf-article-' + D.key + '-opened', name: 'opened', known, clean: taken(SEEN, ['fresh']), kinds: { seen: ['fresh', ...SEEN] }, paint: () => ready && visit(), status: () => ready && status() });
   /* What the reader chose to see is kept for them on this page, one document for all of it. */
@@ -316,7 +342,14 @@
     const m = marks.M[id] || {}, o = opened.M[id] || {}, pick = (x, k) => x[k + '_h'] ? { h: x[k + '_h'], text: x[k + '_text'] || '', of: x[k + '_of'] || '' } : null;
     return m.read === true ? pick(m, 'read') : m.read === false ? pick(m, 'was') || pick(m, 'read') : o.build === D.build ? pick(o, 'was') : null;
   }
-  const stateOf = id => { const m = marks.M[id] || {}, l = last(id); return m.read === true && m.read_h === P[id].h ? 'read' : l && l.h !== P[id].h ? 'changed' : 'unread'; };
+  /* What stands as it was at the last yes counts as seen. That is a rule of showing: no read mark is written. */
+  const approved = id => !!D.yes && !Y.new.includes(id) && !(id in Y.points) && !byHand.has(id);
+  const marked = id => { const m = marks.M[id] || {}; return m.read === true && m.read_h === P[id].h; };
+  const differs = id => { const m = marks.M[id] || {}, l = last(id); return m.read === true || (D.yes ? !Y.new.includes(id) : !!l && l.h !== P[id].h); };
+  const stateOf = id => marked(id) || approved(id) ? 'read' : differs(id) ? 'changed' : 'unread';
+  /* "again" when what the reader marked as read was a change already */
+  const again = id => { const m = marks.M[id] || {}; return m.read === true && (D.yes ? m.read_h !== Y.had[id] : !!m.was_h); };
+  const saysState = id => ({ read: () => marked(id) ? (P[id].reads.length ? '' : T('stateRead')) : T(Y.corrected.includes(id) ? 'stateCorrected' : 'stateApproved'), changed: () => T(again(id) ? 'stateAgain' : 'stateChanged'), unread: () => T(Y.new.includes(id) ? 'stateNew' : 'stateUnread') })[stateOf(id)]();
   function setRead(id, on) {
     const p = P[id], s = saw(p), l = last(id), w = l && l.h !== p.h ? l : { h: '', text: '', of: '' };
     marks.change(id, on ? { read: true, read_h: s.h, read_text: s.text, read_of: s.of, was_h: w.h, was_text: w.text, was_of: w.of, title: p.title, read_at: now() } : { read: false, read_at: now() });
@@ -334,7 +367,7 @@
   /* until it is known what the reader chose last, nothing leaves the page */
   const byItself = !document.querySelector('[data-kit][data-unread-only="off"]'), chosen = () => (view.M[ALL] || {}).all;
   const only = () => typeof chosen() === 'boolean' ? !chosen() : byItself && (settled(view.state()) || view.state().late);
-  const seeAll = all => { stay.clear(); view.change(ALL, { all, all_at: now() }); paint(); };
+  const seeAll = all => { stay.clear(); GAPS.forEach(g => { g.open = false; }); view.change(ALL, { all, all_at: now() }); paint(); };
   const stay = new Set(), writing = new Set();
   /* an answer that is being typed does not leave the page under the reader */
   const typing = id => { const a = document.activeElement; return !!a && a.matches('.bf-answer textarea') && P[id].el.contains(a); };
@@ -344,28 +377,61 @@
   const stand = id => (D.stands || {})[id] || {}, forYou = id => (ITEMS[id].facts || []).some(f => f.k === 'waits' && /^you$/i.test(f.value));
   const waiting = id => openQs().some(q => P[id].el.contains(q.el)) || P[id].ties.some(i => forYou(i) || (stand(i).open && !ASKED.has(i))) || holdsEnd(P[id].el);
   const holdsEnd = e => e.matches(ENDS) || !!e.querySelector(ENDS);
-  const hides = id => only() && stateOf(id) === 'read' && !stay.has(id) && !unfinished(id) && !writing.has(id) && !typing(id) && !waiting(id);
+  const canHide = id => only() && stateOf(id) === 'read' && !stay.has(id) && !unfinished(id) && !writing.has(id) && !typing(id) && !waiting(id);
+  const hides = id => canHide(id) && !GAPS.some(g => g.open && g.ids.includes(id));
   const parts = $$('[data-part]').map((e, i) => { if (!e.id) e.id = 'part-' + (i + 1); return { el: e, ids: IDS.filter(id => e.contains(P[id].el)) }; });
-  /* A part goes with its points when nothing but headings stands beside them. A question beside them that was answered goes too, and a
-     contradiction whose proposal a yes takes does not. */
-  const HEADS = 'h1, h2, h3, h4, h5, h6, th, caption, summary', THINGS = 'img, svg, picture, video, audio, canvas, iframe, input, select, textarea, button, [data-kit], [data-item]';
-  const beside = n => [...n.childNodes].some(k => k.nodeType === 3 ? !!k.nodeValue.trim() : k.nodeType === 1 && !k.matches('[data-point], [data-bf], script, style, template, noscript, ' + HEADS)
-    && !Q.some(q => q.el === k && standing(q) === 'sent' && !idsOf(q.el).some(i => stand(i).taken)) && (k.matches(THINGS) || beside(k)));
-  const emptied = p => p.ids.length > 0 && !p.el.matches('[data-kit]') && p.ids.every(id => P[id].el.hidden) && !beside(p.el);
+  /* Where points are hidden a quiet line says how many, and one press shows them there, so that the whole design stays in sight. One line for each part, and
+     outside of the parts for each heading. It stands before the first point, and never in a table, a list or a line. */
+  const GAPS = [], HEADS = $$('h1, h2, h3, h4').filter(h => !h.closest('[data-point], [data-part], [data-bf], table'));
+  IDS.forEach(id => {
+    const e = P[id].el, part = e.parentElement.closest('[data-part]'), key = part || HEADS.filter(h => h.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING).pop() || null, g = GAPS.find(x => x.key === key);
+    if (g) { g.ids.push(id); return; }
+    let up = e; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (x.matches('table, ul, ol, dl, p')) up = x;
+    const n = { key, ids: [id], open: false, said: own('span'), line: null }; n.act = button('', () => { n.open = !n.open; paint(); }, 'bf-link'); n.line = own('p', 'bf-gap', n.said, ' ', n.act); up.before(n.line); GAPS.push(n);
+  });
+  function gaps() {
+    GAPS.forEach(g => {
+      const ids = g.ids.filter(canHide), yes = ids.filter(approved).length, read = ids.length - yes;
+      show(g.line, ids.length); say(g.said, [yes && N('gapApproved', yes), read && N('gapRead', read)].filter(Boolean).join(' ')); say(g.act, T(g.open ? 'gapHide' : 'gapShow')); g.act.setAttribute('aria-expanded', String(g.open));
+    });
+  }
+
+  /* ---- the exact words: what changed in them alone, and the whole text one press further. Where nothing changed, the whole text at once. */
+  const openers = [];
+  function opens(b, box, ids, p, whole) {
+    const fill = () => {
+      const d = (p && p.diff) || {}, yes = D.yes && !(p && p.diff && byLook(p.id)), was = yes ? Y.entries : d.was || {}, moved = ids.filter(i => ITEMS[i] && (yes ? i in was : (d.moved || []).includes(i))), came = (d.came || []).filter(i => ids.includes(i) && !moved.includes(i)), went = whole ? d.went || [] : [];
+      const text = () => [...ids.map(i => entry(i, { marks: false })), ids.some(i => ITEMS[i] && ITEMS[i].approve) ? el('p', '', T('wordsCount')) : ''];
+      const bits = [...moved.map(i => [i, brief(i, was[i])]).filter(x => x[1]).map(([i, x]) => el('div', 'bf-bit', named(i), ...x.kids)), ...came.map(i => el('div', 'bf-bit', named(i), el('p', '', fresh(bare(ITEMS[i].text))))),
+        ...went.filter(x => x[1]).map(([i, t]) => el('div', 'bf-bit', named(i), el('p', '', gone(bare(t)))))];
+      box.replaceChildren(...(bits.length ? [...bits, ids.length ? late(T('wordsWhole'), text) : ''] : text()), button(T('wordsClose'), () => { turn(false); b.focus(); })); drawnFor = key();
+    };
+    const key = () => p && p.diff ? drawn[p.id] || 'yes' : ''; let drawnFor = '';
+    const turn = on => { if (on) fill(); box.hidden = !on; b.setAttribute('aria-expanded', String(on)); };
+    box.hidden = true; b.setAttribute('aria-expanded', 'false'); b.addEventListener('click', () => turn(box.hidden));
+    return () => { if (!box.hidden && drawnFor !== key()) fill(); };
+  }
 
   /* ---- the controls of a point */
   function controls(id) {
-    const p = P[id], slot = k => $$('[data-kit="' + k + '"]', p.el), some = ['state', 'read', 'note'].some(k => slot(k).length), all = k => slot(k).concat(p.box ? $$('[data-kit="' + k + '"]', p.box) : []);
-    if (!some) {
-      const kinds = 'onlyRead' in p.el.dataset ? ['state', 'read'] : ['state', 'read', 'note'], box = own('div', 'bf-acts', ...kinds.map(k => { const s = el('span'); s.dataset.kit = k; return s; }));
-      if (p.el.matches('tr') && p.el.cells.length) p.el.cells[p.el.cells.length - 1].append(box);
-      else if (p.el.matches('p, h1, h2, h3, h4, h5, h6, table, ul, ol, dl')) { p.el.after(box); p.box = box; } else p.el.append(box);
+    const p = P[id], slot = k => $$('[data-kit="' + k + '"]', p.el), some = ['state', 'read', 'note'].flatMap(slot), all = k => slot(k).concat(p.box ? $$('[data-kit="' + k + '"]', p.box) : []);
+    if (!some.length) {
+      const kinds = 'onlyRead' in p.el.dataset ? ['state', 'read'] : ['state', 'read', 'note'], box = p.acts = own('div', 'bf-acts', ...kinds.map(k => { const s = el('span'); s.dataset.kit = k; return s; }));
+      atEnd(p, box); if (!p.el.contains(box)) p.box = box;
     }
     p.states = all('state'); p.reads = all('read').map(s => { const b = button(T('read'), () => press(id)); s.append(b); return b; });
-    p.states.forEach(s => s.classList.add('bf-state')); p.notes = all('note').map(s => note(id, s));
+    p.states.forEach(s => s.classList.add('bf-state')); exact(p, some); p.notes = all('note').map(s => note(id, s));
+  }
+  /* one button in the row for the exact words of all that the point rests on */
+  function exact(p, some) {
+    const ids = [...new Set([p.el, ...$$('[data-promise]', p.el)].filter(e => !e.matches('button') && !e.closest('del')).flatMap(e => (e.dataset.promise || '').split(/\s+/).filter(Boolean)))], went = D.yes && Y.points[p.id] && Y.points[p.id].went;
+    if (!ids.length && !(went && went.length)) return;
+    const box = own('div', 'bf-words'), b = button(T('words'), () => {}, 'bf-open'); b.setAttribute('aria-label', T('words') + ': ' + ids.concat((went || []).map(x => x[0])).join(', '));
+    if (p.acts) p.acts.append(b, box); else { const last = some[some.length - 1]; last.after(' ', b); atEnd(p, box); if (!p.el.contains(box)) p.shut.push(() => { if (!box.hidden) b.click(); }); }
+    openers.push(opens(b, box, ids, p, true));
   }
   function press(id) {
-    const on = stateOf(id) !== 'read', b = P[id].reads[0];
+    const on = !marked(id), b = P[id].reads[0];
     stay.delete(id); if (!on) stay.add(id);
     setRead(id, on); undo = on ? id : ''; paint();
     /* the control under the finger is gone with its point: the keyboard goes on at the next one */
@@ -393,11 +459,11 @@
   }
 
   IDS.forEach(controls);
-  IDS.forEach(id => markYes(P[id]));
+  if (D.yes) IDS.forEach(id => { const p = P[id]; p.diff = sinceYes(p); if (p.diff) explain(p, p.diff); });
 
   /* ---------------------------------------------------------------- answering: the page says where, and answers.js keeps and sends what is picked
      Every word here comes from the data file or from the kit, so nothing that the page says stands for a question, an option or what Done sends. */
-  const idsOf = e => e.dataset.question.split(/\s+/).filter(Boolean), asked = [], canAnswer = Object.create(null), saysHere = [], byHand = [], keptHere = [];
+  const idsOf = e => e.dataset.question.split(/\s+/).filter(Boolean), asked = [], canAnswer = Object.create(null), saysHere = [], copies = [], keptHere = [];
   let A = null, tell = null, stays = false, quiet = 0, how = 'saved';
   if (D.send) {
     const words = (k, v) => k in D.send ? Object.keys(v || {}).reduce((s, n) => s.split('{' + n + '}').join(String(v[n])), D.send[k]) : T('ask' + k.charAt(0).toUpperCase() + k.slice(1), v);
@@ -405,7 +471,7 @@
     tell = (s, stay) => { clearTimeout(quiet); stays = !!stay; saysHere.forEach(e => say(e, s)); if (!stay) quiet = setTimeout(() => saysHere.forEach(e => say(e, '')), 8000); };
     A = bfAnswers({ key: 'bf-article-' + D.key + '-picks', Q: asked, T: words, el, rich, named: q => 'bf-q-' + q.id, cls, on: {
       place: () => document.querySelector('h1') || document.body, changed: () => { if (stays && !A.busy()) tell(''); paint(); }, paint: () => ready && paint(), say: tell,
-      byHand: on => byHand.forEach(e => show(e, on)), saving: (s, h) => { how = h; keptHere.forEach(e => say(e, s)); if (ready) status(); },
+      byHand: on => copies.forEach(e => show(e, on)), saving: (s, h) => { how = h; keptHere.forEach(e => say(e, s)); if (ready) status(); },
       others: () => [...new Set($$('[data-question]').filter(e => e.dataset.answer !== 'sent').flatMap(idsOf))].filter(id => !canAnswer[id])
     } });
     $$('[data-kit="answer"]').forEach(s => {
@@ -421,7 +487,7 @@
   function doneIn(s) {
     const b = button(T('askDone'), () => {}, 'bf-done'), c = button(T('askCopy'), () => {}), area = own('textarea', 'bf-area'), said = own('span', 'bf-said');
     area.readOnly = true; area.rows = 4; area.hidden = c.hidden = true; area.setAttribute('aria-label', T('askHandTitle')); said.setAttribute('role', 'status');
-    A.done(b); A.copy(c, area); byHand.push(c); saysHere.push(said); s.append(b, c);
+    A.done(b); A.copy(c, area); copies.push(c); saysHere.push(said); s.append(b, c);
     if (!s.closest('[data-kit="bar"]')) { const kept = own('span', 'bf-saved'); keptHere.push(kept); s.append(kept); }
     s.append(said, area);
   }
@@ -435,24 +501,18 @@
     });
   }
 
-  /* ---- the exact words behind a sentence */
-  const openers = $$('[data-promise]').map(e => {
-    const ids = e.dataset.promise.split(/\s+/).filter(Boolean), at = e.closest('[data-point]'), b = e.matches('button') ? e : button(ids.length > 1 ? T('wordsMany', { n: ids.length }) : T('words'), () => {}, 'bf-open');
-    const tag = own('span', 'bf-tag look', T('wordsChanged')); tag.hidden = true;
+  /* ---- a promise on a button of the article, or in no point: its own button opens the exact words */
+  $$('[data-promise]').forEach(e => {
+    const ids = e.dataset.promise.split(/\s+/).filter(Boolean), at = e.closest('[data-point]'), p = at && P[at.dataset.point]; if (p && !e.matches('button')) return;
+    const b = e.matches('button') ? e : button(T('words'), () => {}, 'bf-open');
     /* the words go below the line that names them, and never into a line, a heading or a row */
     let host = e; while (host.parentElement && host.matches('a, abbr, b, button, cite, code, em, h1, h2, h3, h4, h5, h6, i, label, mark, p, q, small, span, strong, summary, u, ins')) { if (host.matches('p, h1, h2, h3, h4, h5, h6, summary')) break; host = host.parentElement; }
     if (host.matches('table, thead, tbody')) host = host.closest('table'); else if (host.matches('tr')) host = host.cells[host.cells.length - 1] || host; else if (host.matches('ul, ol, dl') ) host = host.lastElementChild || host;
-    const box = own('div', 'bf-words'); box.hidden = true; if (host.matches('p, h1, h2, h3, h4, h5, h6, table, summary')) host.after(box); else host.append(box);
+    const box = own('div', 'bf-words'); if (host.matches('p, h1, h2, h3, h4, h5, h6, table, summary')) host.after(box); else host.append(box);
     if (b !== e) { if (e.matches('table, thead, tbody, tr, ul, ol, dl')) box.before(b); else e.append(' ', b); b.setAttribute('aria-label', b.textContent + ': ' + ids.join(', ')); }
-    b.append(tag); b.setAttribute('aria-expanded', 'false');
-    const fill = () => { box.replaceChildren(...ids.map(entry), ids.some(i => ITEMS[i] && ITEMS[i].approve) ? el('p', '', T('wordsCount')) : '', button(T('wordsClose'), () => { turn(false); b.focus(); })); tint(); };
-    const tint = () => { const l = old(); ids.forEach((i, n) => { if (box.children[n]) compare(box.children[n], i, l); }); };
-    const old = () => at && P[at.dataset.point] && stateOf(at.dataset.point) === 'changed' ? lastOf(last(at.dataset.point)) : null;
-    const turn = on => { if (on) fill(); box.hidden = !on; b.setAttribute('aria-expanded', String(on)); };
-    b.addEventListener('click', () => turn(box.hidden));
+    openers.push(opens(b, box, ids, p, false));
     /* words that stand below a point and not in it go with it */
-    if (at && P[at.dataset.point] && !at.contains(box)) P[at.dataset.point].shut.push(() => turn(false));
-    return () => { const l = old(), c = !!l && ids.some(i => ITEMS[i] && (!l[i] || l[i].h !== ITEMS[i].h)); show(tag, c); if (!box.hidden) tint(); };
+    if (p && !at.contains(box)) p.shut.push(() => { if (!box.hidden) b.click(); });
   });
 
   /* ---------------------------------------------------------------- questions: the page says how each stands */
@@ -484,7 +544,7 @@
     const here = scrollY, at = document.activeElement;
     IDS.forEach(id => { const x = P[id].el; if (x === e || x.contains(e) || e.contains(x)) stay.add(id); });
     /* a place in a part whose points are all hidden comes with them: a heading alone tells nothing */
-    if (!IDS.some(id => P[id].el.contains(e))) parts.forEach(p => { if (p.el.contains(e) && emptied(p)) p.ids.forEach(id => stay.add(id)); });
+    if (!IDS.some(id => P[id].el.contains(e))) parts.forEach(p => { if (p.el.contains(e) && p.ids.every(id => P[id].el.hidden)) p.ids.forEach(id => stay.add(id)); });
     filter();
     for (let d = e; d; d = d.parentElement) if (d.tagName === 'DETAILS') d.open = true;
     /* what a wide bar at the top covers is left free above the place */
@@ -520,7 +580,7 @@
   const shut = () => tops.forEach(f => f());
   slots('bar').forEach(b => {
     if (b.children.length) return;
-    const part = k => { const s = el('span'); s.dataset.kit = k; return s; }, more = own('div', 'bf-more', ...['unread', 'changes', 'parts', 'back'].map(part));
+    const part = k => { const s = el('span'); s.dataset.kit = k; return s; }, more = own('div', 'bf-more', ...['unread', 'changes', 'parts', 'back', 'saved'].map(part));
     const turn = button(T('more'), () => { more.classList.toggle('open'); turn.setAttribute('aria-expanded', String(more.classList.contains('open'))); }, 'bf-more-btn'); turn.setAttribute('aria-expanded', 'false');
     tops.push(() => { more.classList.remove('open'); turn.setAttribute('aria-expanded', 'false'); $$('.bf-parts', b).forEach(d => { d.open = false; }); });
     b.append(part('progress'), ...(Q.length ? [part('next')] : []), ...(A ? [part('done')] : []), part('saved'), turn, more, own('div', 'bf-sight', part('hidden'), part('undo')));
@@ -528,7 +588,7 @@
   /* A page without a bar of the kit has these three at the lower edge, with as much room below its end. */
   const strip = !document.querySelector('.bf-sight') && IDS.length ? own('div', 'bf-strip', ...['hidden', 'undo'].map(k => { const s = el('span'); s.dataset.kit = k; return s; })) : null, room = own('div');
   if (strip) { strip.setAttribute('role', 'region'); strip.setAttribute('aria-label', T('sight')); document.body.append(room, strip); }
-  place('progress', s => { const m = own('progress'), t = own('span'); s.classList.add('bf-progress'); s.append(m, t); m.max = IDS.length || 1; return () => { const read = IDS.filter(id => stateOf(id) === 'read').length; m.value = read; say(t, T('progress', { read, all: IDS.length })); m.setAttribute('aria-label', t.textContent); }; });
+  place('progress', s => { const m = own('progress'), t = own('span'); s.classList.add('bf-progress'); s.append(m, t); m.max = IDS.length || 1; return () => { const read = IDS.filter(id => stateOf(id) === 'read').length; m.value = read; say(t, T('progress', { read, left: IDS.length - read, all: IDS.length })); m.setAttribute('aria-label', t.textContent); }; });
   place('next', s => { const b = button('', next); s.append(b); return () => { const l = openQs(), p = l.filter(q => standing(q) === 'picked').length; say(b, !l.length ? T('nextNone') : N('next', l.length) + (p ? ', ' + N('nextPicked', p) : '')); b.setAttribute('aria-disabled', String(!l.length)); }; });
   place('done', s => { if (A) doneIn(s); });
   place('unread', s => { const b = button(T('unreadOnly'), () => seeAll(only())); s.append(b); return () => b.setAttribute('aria-pressed', String(only())); });
@@ -537,10 +597,10 @@
   place('hidden', s => { const h = own('span', 'bf-hid'), b = button('', () => seeAll(only())); h.setAttribute('role', 'status'); s.append(h, ' ', b); return () => {
     const n = hidden(), back = !only() && chosen() === true && IDS.some(id => stateOf(id) === 'read'); show(s, n || back); say(h, n ? N('hidden', n) : ''); say(b, T(back ? 'hideRead' : 'showAll'));
   }; });
-  const changed = () => !!document.querySelector(MARKS);
+  const changed = () => $$(MARKS).some(e => !e.closest('.bf-key'));
   place('changes', s => { const b = button(T('changes'), () => { ROOT.dataset.changes = ROOT.dataset.changes === 'off' ? 'on' : 'off'; bars(); }); s.append(b); return () => { show(b, changed()); b.setAttribute('aria-pressed', String(ROOT.dataset.changes !== 'off')); }; });
   place('back', s => { const b = button(T('back'), back); s.append(b); return () => show(b, trail.length); });
-  place('undo', s => { const b = button('', () => { const id = undo; undo = ''; setRead(id, false); stay.add(id); paint(); go(P[id].el); }); s.append(b); return () => { show(b, undo && stateOf(undo) === 'read'); if (undo) { say(b, T('undo', { title: P[undo].title })); b.title = T('undoSay', { title: P[undo].title }); } }; });
+  place('undo', s => { const b = button('', () => { const id = undo; undo = ''; setRead(id, false); stay.add(id); paint(); go(P[id].el); }); s.append(b); return () => { show(b, undo && marked(undo)); if (undo) { say(b, T('undo', { title: P[undo].title })); b.title = T('undoSay', { title: P[undo].title }); } }; });
   place('saved', s => { s.classList.add('bf-saved'); s.setAttribute('role', 'status'); });
   place('parts', s => {
     if (!parts.length) return null;
@@ -549,52 +609,75 @@
     const sum = el('summary', '', T('parts')), d = own('details', 'bf-parts', sum, list); s.append(d);
     return () => { const a = list.querySelector('[aria-current]'); say(sum, T('parts') + (a ? ': ' + a.firstChild.textContent : '')); };
   });
-  const key = () => own('ul', 'bf-key', ...[['ins', 'yesNew'], ['del', 'yesGone'], ['.bf-new', 'lookNew'], ['.bf-gone, .bf-before', 'lookGone']].filter(([q]) => $$(q).some(e => !e.closest('.bf-key'))).map(([q, w]) => el('li', '', q === 'ins' || q === 'del' ? el(q, '', T(w)) : el(q === '.bf-new' ? 'span' : 's', q === '.bf-new' ? 'bf-new' : 'bf-gone', T(w)))));
-  place('key', s => () => s.replaceChildren(key()));
+  /* what the marks look like, in one line, each word in its own look */
+  const key = () => own('p', 'bf-key', ...T('key').split(/(\{new\}|\{gone\})/).map(x => x === '{new}' ? el('ins', '', T('keyNew')) : x === '{gone}' ? el('del', '', T('keyGone')) : x));
+  const anyMark = () => $$('ins, del').some(e => !e.closest('.bf-key'));
+  place('key', s => () => s.replaceChildren(...(anyMark() ? [key()] : [])));
   const links = ids => ids.flatMap((id, i) => { const a = el('a', '', P[id].title); a.href = '#' + encodeURIComponent(P[id].el.id || id); return i ? [', ', a] : [a]; });
   /* there was a yes, and nothing to compare this page with */
   const noCompare = ['noArticle', 'noManifest'].includes(D.noCompare) ? T(D.noCompare) : '';
   place('news', s => { s.classList.add('bf-news'); return () => {
-    const yes = IDS.filter(id => !Y.new.includes(id) && (id in Y.points || P[id].el.querySelector('ins, del'))), look = IDS.filter(id => stateOf(id) === 'changed'), fresh = IDS.filter(id => { const o = opened.M[id]; return o && o.fresh && o.build === D.build && stateOf(id) !== 'read'; });
-    const before = IDS.map(id => opened.M[id]).filter(o => o && o.build === D.build).map(o => o.was_build).find(Boolean), gone = before ? Object.values(opened.rest).filter(o => o && o.build === before && typeof o.title === 'string') : [];
+    const yes = IDS.filter(id => !Y.new.includes(id) && (id in Y.points || byHand.has(id))), look = D.yes ? [] : IDS.filter(id => stateOf(id) === 'changed' && !byHand.has(id)), fresh = D.yes ? [] : IDS.filter(id => { const o = opened.M[id]; return o && o.fresh && o.build === D.build && stateOf(id) !== 'read'; });
+    const before = IDS.map(id => opened.M[id]).filter(o => o && o.build === D.build).map(o => o.was_build).find(Boolean), gone = before && !D.yes ? Object.values(opened.rest).filter(o => o && o.build === before && typeof o.title === 'string') : [];
     const line = (k, kids) => own('p', '', el('strong', '', T(k) + ': '), ...kids);
     s.replaceChildren(...[look.length && line('newsLook', links(look)), fresh.length && line('newsNew', links(fresh)), gone.length && line('newsGone', [gone.map(o => o.title).join(', ')]), yes.length && line('newsYes', links(yes)), Y.new.length && line('newsYesNew', links(Y.new.filter(id => id in P))), Y.gone.length && line('newsYesGone', [Y.gone.join(', ')]), noCompare && own('p', '', noCompare)].filter(Boolean));
-    if (s.children.length) s.append(key());
+    if (s.children.length && anyMark() && !slots('key').length) s.append(key());
   }; });
   /* A point that is gone is named near the top, and so is that nothing can be compared, also where the article has no place for the news. */
   if ((Y.gone.length || noCompare) && !slots('news').length) {
     const h = document.querySelector('h1'), over = h && h.closest('[data-point], [data-part]'), n = noCompare ? own('p', 'bf-news', noCompare) : own('p', 'bf-news', el('strong', '', T('newsYesGone') + ': '), Y.gone.join(', '));
     if (over) over.before(n); else if (h) h.after(n); else document.body.prepend(n);
   }
+  /* Edits that the judge called a fix change nothing of what was approved: one line with their number, and one fold. */
+  if (Y.fixes.length) {
+    const d = late(N('fixes', Y.fixes.length), () => Y.fixes.filter(i => ITEMS[i]).map(i => el('div', 'bf-bit', named(i), ...(brief(i, Y.entries[i]) || { kids: [el('p', '', bare(ITEMS[i].text))] }).kids)), 'bf-fixes bf-all'), by = slots('key').concat(slots('news'))[0], all = slots('everything')[0]; d.dataset.bf = '';
+    if (by) by.after(d); else if (all) all.before(d); else document.body.append(d);
+  }
   place('everything', s => { s.append(late(T('everything'), () => [el('p', '', T('everythingNote')), el('h3', '', D.head.title), ...paras(D.head.intro), ...D.head.facts.map(f => el('p', '', f.label ? el('span', 'bf-lbl', f.label + ': ') : '', ...rich(f.value)))].concat(D.sections.map(x => {
-    const kids = () => [x.face, x.note].filter(Boolean).flatMap(paras).concat(x.groups.flatMap(g => [g.name && el('p', 'bf-lbl', (g.id ? g.id + ' ' : '') + g.name), ...(g.note ? paras(g.note) : []), ...g.items.map(it => entry(it.id))].filter(Boolean)));
+    const kids = () => [x.face, x.note].filter(Boolean).flatMap(paras).concat(x.groups.flatMap(g => [g.name && el('p', 'bf-lbl', (g.id ? g.id + ' ' : '') + g.name), ...(g.note ? paras(g.note) : []), ...g.items.map(it => entry(it.id, { all: true }))].filter(Boolean)));
     return x.folded ? late(x.name, kids) : el('section', '', el('h3', '', x.name), ...kids());
   })), 'bf-all')); s.firstChild.dataset.bf = ''; });
 
   /* ---- an example to try. Its frame may run scripts and nothing else: it has no origin, so this page, its database and its sending are out of its reach, and it
-     can open, send and lead nowhere. A browser lets it post a message all the same. The kit listens to none, article.py refuses a script that names postMessage, and
+     can open, send and lead nowhere. A browser lets it post a message all the same. The kit takes none that a script of it sends (see below), article.py refuses a script that names postMessage, and
      what starts to listen on this page after the kit hears none of them. What listened before does, and so does the app around the page. */
-  const tries = [], examples = slots('example').filter(s => D.examples && typeof D.examples[s.dataset.file] === 'string');
+  let letIn; const tries = [], examples = slots('example').filter(s => D.examples && typeof D.examples[s.dataset.file] === 'string');
   if (examples.length) {
     /* no frame of this page may go to an address. It stands before the first example does, whose own page has none */
     const m = el('meta'); m.httpEquiv = 'Content-Security-Policy'; m.content = 'frame-src about:'; document.head.append(m);
     const isTheirs = w => { for (let up = null; w && w !== up; up = w, w = w.parent) if (tries.some(f => f.contentWindow === w)) return true; return false; };
-    addEventListener('message', e => { if (isTheirs(e.source)) e.stopImmediatePropagation(); }, true);
+    /* The one message that is taken from an example is the first of its frame. example.js sends it before any script of the example runs: the end of a channel that no script
+       there can reach, over which it says that the reader really pressed in the example. */
+    addEventListener('message', e => {
+      if (!isTheirs(e.source)) return;
+      e.stopImmediatePropagation(); const f = tries.find(x => x.contentWindow === e.source); if (!f || met.has(f)) return;
+      met.add(f); const port = e.data === 'bf-press' && e.ports[0]; if (port) { tells.add(f); port.onmessage = () => pressed(f); }
+    }, true);
     /* An example can call the focus to itself while the reader types. It is closed (inert) only while the focus is in a field that takes text, because a closed one is
        hidden from a screen reader too, and it opens when they leave the field, point at it or go on with Tab. The browser still gives a closed one the focus when its
-       script asks, so then the focus goes back to the field. */
-    let field = null;
-    const close = is => tries.forEach(f => { f.inert = is; });
+       script asks, so then the focus goes back to the field.
+       A tap that begins on an inert frame is lost, and no pointer comes near before it as a mouse does. So for a finger the frame is inert only while they type, and for a
+       moment after, and a tap in a pause counts at once. One that took the focus without a press stays inert from then on, and its first tap is lost. */
+    let field = null, finger = matchMedia('(pointer: coarse)').matches, typing = false, rests;
+    const met = new Set(), shut = new Set(), tells = new Set(), caught = new Map();
+    const set = (f, is) => { if (is) shut.add(f); else shut.delete(f); f.inert = is && !(finger && !typing && tells.has(f) && !caught.has(f)); };
+    const close = is => tries.forEach(f => set(f, is));
+    const types = () => { typing = true; clearTimeout(rests); rests = setTimeout(() => { typing = false; shut.forEach(f => set(f, true)); }, 400); close(true); };
+    /* the word of a press can come a little after the focus went and was given back */
+    const pressed = f => { if (performance.now() - caught.get(f) < 500) { caught.delete(f); set(f, false); f.focus({ preventScroll: true }); } else set(f, false); };
+    addEventListener('pointerdown', e => { finger = e.pointerType !== 'mouse'; }, true);
+    letIn = (f, s) => ['pointermove', 'pointerdown'].forEach(k => s.addEventListener(k, () => set(f, false)));
     const takesText = e => e.isContentEditable || e.matches('textarea, input:not([type=radio], [type=checkbox], [type=button], [type=submit], [type=reset], [type=image], [type=range], [type=color], [type=file])');
-    const taken = () => { const f = document.activeElement; return tries.includes(f) && f.inert; };
+    const taken = () => shut.has(document.activeElement);
     document.addEventListener('focusin', e => { if (tries.includes(e.target)) return; field = takesText(e.target) ? e.target : null; close(!!field); });
     document.addEventListener('focusout', () => setTimeout(() => { if (!takesText(document.activeElement || document.body) && !taken()) close(false); }));
-    document.addEventListener('keydown', e => { if (takesText(e.target)) close(e.key !== 'Tab'); }, true);
-    addEventListener('blur', () => setTimeout(() => { if (taken() && field) field.focus({ preventScroll: true }); }));
+    document.addEventListener('keydown', e => { if (!takesText(e.target)) return; if (e.key === 'Tab') close(false); else types(); }, true);
+    document.addEventListener('beforeinput', e => { if (takesText(e.target)) types(); }, true);
+    addEventListener('blur', () => setTimeout(() => { const f = document.activeElement; if (!taken() || !field) return; if (!caught.has(f)) caught.set(f, performance.now()); set(f, true); field.focus({ preventScroll: true }); }));
   }
   examples.forEach(s => {
     const f = own('iframe', 'bf-example'); f.setAttribute('sandbox', 'allow-scripts'); f.title = s.title; f.srcdoc = D.examples[s.dataset.file]; tries.push(f);
-    ['pointermove', 'pointerdown'].forEach(k => s.addEventListener(k, () => { f.inert = false; }));
+    letIn(f, s);
     s.append(f, own('p', 'bf-example-note', T('exampleNote')));
   });
 
@@ -610,7 +693,7 @@
   }
 
   /* ---- what a final gate shows from its data. final.py found it, and changed.py the changed words */
-  const F = D.final || {}, PIECE = { same: t => t, gone: t => el('s', 'bf-word-gone', t), new: t => el('b', 'bf-word-new', t) };
+  const F = D.final || {}, PIECE = { same: t => t, gone: t => el('s', 'bf-word-gone', spoken('markGone'), t), new: t => el('b', 'bf-word-new', spoken('markNew'), t) };
   const failed = { fail: 'promiseFailed', unproven: 'promiseUnproven', unchecked: 'promiseUnchecked' };
   /* one promise: its exact words, what was seen, and the rest of it behind a fold. The first two are no <p>, so that the space that the page gives its paragraphs
      does not make a wall of a long list */
@@ -626,12 +709,14 @@
   }
   place('promises', s => { const l = F.promises || [], d = late(N('promisesAll', l.length), () => [el('p', '', T('promisesNote')), el('ol', '', ...l.map(p => proved(p, 'li')))], 'bf-all bf-exact'); d.dataset.bf = ''; s.append(d); });
   place('edits', s => {
-    const l = (F.edits || {})[(s.dataset.edit || '').split(/\s+/).filter(Boolean)[0]] || [], one = e => el('div', 'bf-edit',
+    const { all: l = [], design } = F.edits || {}, one = e => el('div', 'bf-edit',
       el('p', 'bf-edit-name', ...rich(e.title), e.title && ' ', el('span', 'bf-id-line', e.id), e.what === 'added' && el('span', 'bf-tag', T('editAdded')), e.what === 'removed' && el('span', 'bf-tag', T('editRemoved'))),
       e.what === 'unknown' && el('p', '', T('editUnknown')),
       ...e.rows.map(r => el('p', '', ...r.flatMap(([k, t], i) => i ? [' ', PIECE[k](t)] : [PIECE[k](t)]))),
       e.also.length && el('p', '', T('editAlso', { ids: e.also.join(', ') })), !e.rows.length && !e.also.length && el('p', '', T('editSame')));
-    const d = late(N('edits', l.length), () => [el('p', 'bf-edit-key', PIECE.gone(T('editGone')), ' ', PIECE.new(T('editNew'))), ...l.map(one)], 'bf-all bf-exact'); d.dataset.bf = ''; s.append(d);
+    const d = late(N('edits', l.length), () => [el('p', 'bf-edit-key', PIECE.gone(T('editGone')), ' ', PIECE.new(T('editNew'))), ...l.map(one)], 'bf-all bf-exact'); d.dataset.bf = '';
+    if (design) { const a = el('a', '', T('editsDesign')); a.href = design; a.target = '_blank'; a.rel = 'noopener'; s.append(own('p', 'bf-design', a)); }
+    s.append(d);
   });
   place('checks', s => {
     const l = F.checks || [], said = c => T('check_' + c.result) || c.result; if (!l.length) { s.append(own('p', '', T('checksNone'))); return; }
@@ -671,9 +756,8 @@
 
   /* ---------------------------------------------------------------- paint */
   function filter() {
-    IDS.forEach(id => { const h = hides(id); show(P[id].el, !h); if (P[id].box) show(P[id].box, !h); P[id].below.concat(P[id].yes).forEach(n => show(n, !h)); if (h) P[id].shut.forEach(f => f()); });
-    parts.forEach(p => show(p.el, !emptied(p)));
-    bars();
+    IDS.forEach(id => { const h = hides(id); show(P[id].el, !h); if (P[id].box) show(P[id].box, !h); P[id].below.forEach(n => show(n, !h)); if (h) P[id].shut.forEach(f => f()); });
+    gaps(); bars();
     if (strip) { show(strip, [...strip.children].some(s => !s.hidden && [...s.querySelectorAll('button')].some(b => !b.hidden))); room.style.height = strip.offsetHeight + 'px'; }
   }
   function status() {
@@ -681,25 +765,27 @@
     const k = all.some(x => x.failed) || how === 'not' || how === 'none' ? 'saveFailed' : all.some(x => x.busy) || how === 'saving' ? 'saving' : wait ? (s.late ? 'notLoaded' : 'loading') : s.mode === 'live' ? 'saved' : s.mode === 'local' ? 'savedLocal' : 'loading';
     slots('saved').forEach(e => { e.dataset.saved = k; say(e, T(k)); });
   }
-  /* a changed word in a closed fold is named on the fold */
+  /* that a closed fold of the article holds a changed word is said on the fold */
   function folds() {
     $$('details').forEach(d => {
       if (d.closest('[data-bf]')) return;
-      const s = d.querySelector(':scope > summary'), has = !!d.querySelector(MARKS), tag = s && s.querySelector(':scope > .bf-tag.change');
-      if (s && has && !tag) s.append(own('span', 'bf-tag change', T('holdsChange'))); else if (tag && !has) tag.remove();
+      const s = d.querySelector(':scope > summary'), has = !!d.querySelector('ins, del, .bf-told, .bf-before') || $$('[data-point]', d).some(e => Y.new.includes(e.dataset.point)), tag = s && s.querySelector(':scope > .bf-holds');
+      if (s && has && !tag) s.append(own('span', 'bf-holds', T('holdsChange'))); else if (tag && !has) tag.remove();
     });
   }
   const bars = () => ups.forEach(f => f());
-  const drawn = Object.create(null);
   function paint() {
     standAll();
     IDS.forEach(id => {
-      const p = P[id], st = stateOf(id), l = st === 'changed' ? last(id) : null, k = l ? l.h : '';
+      const p = P[id], st = stateOf(id), l = byLook(id) && st === 'changed' ? last(id) : null, k = l ? l.h : '';
       if (p.el.dataset.state !== st) p.el.dataset.state = st;
       /* a pressed button Read says it already */
-      p.states.forEach(s => say(s, st === 'read' ? (p.reads.length ? '' : T('stateRead')) : T(st === 'changed' ? 'stateChanged' : 'stateUnread')));
-      p.reads.forEach(b => b.setAttribute('aria-pressed', String(st === 'read'))); p.notes.forEach(f => f());
-      if (drawn[id] !== k) { if (drawn[id]) { p.below.splice(0).forEach(n => n.remove()); plain(p.el); } drawn[id] = k; if (l) mark(p, l); }
+      p.states.forEach(s => say(s, saysState(id)));
+      p.reads.forEach(b => b.setAttribute('aria-pressed', String(marked(id)))); p.notes.forEach(f => f());
+      if (byLook(id) && (drawn[id] || '') !== k) {
+        if (drawn[id]) { p.below.splice(0).forEach(n => n.remove()); if (!byHand.has(id)) plain(p.el); }
+        drawn[id] = k; p.diff = l && l.h !== p.h ? sinceLook(p, l) : null; if (p.diff && !byHand.has(id)) explain(p, p.diff);
+      }
     });
     Q.forEach(q => { const st = standing(q); q.tag.className = 'bf-tag ' + (st === 'open' ? 'waits' : st); say(q.tag, T(st === 'sent' && (settledBy(q.el) || []).some(i => stand(i).taken) ? 'taken' : st === 'open' ? 'waits' : st === 'picked' ? 'picked' : 'answered')); if (!q.tag.isConnected) (q.el.querySelector('.bf-asked') || q.el).append(q.tag); });
     openers.forEach(f => f()); ways.forEach(count); folds(); filter(); status();

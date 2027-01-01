@@ -21,6 +21,7 @@ pub(super) mod later;
 mod names;
 pub(crate) mod press;
 mod refusals;
+mod removed;
 mod sent;
 mod whole;
 
@@ -205,14 +206,16 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         return Err(from_key("flowcmd.word.ends_asking", &[]));
     }
     press::refuse_part(&m, w)?;
+    let human = cx.project().policy.human.clone();
+    removed::refuse_more_than_a_yes(&asked, &m, &asked.reader(&all_ids, &names, &human))?;
     asked.judge(cx, w, &m, &read, &all_ids, &names)?;
     elsewhere::refuse_carried(cx, &asked, &asked.acts, &m)?;
     elsewhere::refuse_named(cx, &asked, &m)?;
     elsewhere::refuse_unnamed_after_a_guess(cx, &asked, &m)?;
+    removed::cover(&mut asked, &m)?;
 
     // A press on the page of a gate is about that gate alone.
     if !m.picked && !m.is_press {
-        let human = cx.project().policy.human.clone();
         let reader = asked.reader(&all_ids, &names, &human);
         let noes = asked.noes_beside(&reader, &m.text, m.turn);
         asked.acts.extend(noes);

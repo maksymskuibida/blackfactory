@@ -6,8 +6,8 @@
 //! do not cover it when it returns. A line is written only for what is new, never on a machine without the key
 //! and never in a run of the old flow. Only a list for a reader's eyes counts, never the data form.
 //!
-//! Only the main session shows the human something. A list that an agent or a session under another printed was
-//! shown to nobody but them, so it writes no line. The guard names the caller of the call. A call the engine cannot
+//! A list is shown to the human in the main session, and in a session under another once they typed a message there. Any
+//! other list of such a session, and every one of an agent, was shown to nobody but them, so it writes no line. The guard names the caller of the call. A call the engine cannot
 //! place writes no line either: a list that counts by mistake would let a word close what the human never saw. That
 //! a shown change is gone is noted whoever finds it, because that shows nothing and only ends older words.
 
@@ -15,7 +15,7 @@ use super::events::{list_shown, LIST_SHOWN, POLICY_NOTICED};
 use super::gather::append;
 use super::renamed::Renamed;
 use crate::base::args::Args;
-use crate::context::caller::who::{of_caller, under_another};
+use crate::context::caller::who::{human_typed_in, of_caller, under_another};
 use crate::context::caller::{told, Told};
 use crate::flow::decide::{Open, OpenChange, Shown, Standing};
 use crate::refusal::R;
@@ -32,12 +32,13 @@ pub fn shown_of(c: &OpenChange) -> Shown {
 /// on when the line cannot be written; a later word on what was shown then says what to do.
 ///
 /// The answer has a line for the list when it holds something new and does not count, so that nobody asks the human
-/// about a list that covers nothing. A caller that is known to be under another needs none: the human reads another.
+/// about a list that covers nothing. An agent needs none: the human reads another.
 pub fn note(args: &Args, cx: &mut Cx, st: &Standing, prints: Prints) -> Noted {
     let counts = write(cx, st, prints, &|cx| who_prints(args, cx));
     let counts = counts.unwrap_or(Counts::Yes);
     let line = match counts {
-        Counts::Yes | Counts::NotForTheHuman => None,
+        Counts::Yes | Counts::OfAnAgent => None,
+        Counts::NobodyTyped => Some(t("flowcmd.listing.nobody_typed", &[])),
         Counts::Contested => Some(t("flowcmd.listing.contested", &[])),
         Counts::Untold => Some(t("flowcmd.listing.untold", &[])),
     };
@@ -76,8 +77,10 @@ pub enum Prints {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Counts {
     Yes,
-    /// An agent or a session under another prints it.
-    NotForTheHuman,
+    /// An agent prints it.
+    OfAnAgent,
+    /// A session under another prints it, and the human typed nothing there.
+    NobodyTyped,
     /// Somebody else has a line with the same command under way.
     Contested,
     Untold,
@@ -86,8 +89,14 @@ enum Counts {
 /// Whether the list counts, and the session that shows it.
 fn who_prints(args: &Args, cx: &mut Cx) -> (Counts, String) {
     let counts = match told(cx.project(), args) {
-        Told::By(caller) if under_another(cx, &of_caller(&caller)) => Counts::NotForTheHuman,
-        Told::By(caller) => return (Counts::Yes, caller.session),
+        Told::By(caller) if !caller.agent.is_empty() => Counts::OfAnAgent,
+        Told::By(caller) => {
+            let who = of_caller(&caller);
+            match under_another(cx, &who) && !human_typed_in(cx, &who) {
+                true => Counts::NobodyTyped,
+                false => return (Counts::Yes, caller.session),
+            }
+        }
         Told::Contested { .. } => Counts::Contested,
         Told::Untold => Counts::Untold,
     };

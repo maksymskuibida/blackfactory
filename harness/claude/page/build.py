@@ -906,6 +906,18 @@ def press_of(d):
     return {**{k: p[k] for k in ('gate', 'content', 'promises', 'note', 'approve', 'reject')}, 'starts': starts, **later}
 
 
+def removed_in(d, data):
+    """The promises that a yes to this gate lets go, by the entry that says that each is gone. The engine names them, and a yes covers one only because the
+    page shows what it said, so an entry without those words is refused."""
+    out = {str(r['item']): str(r['id']) for r in d.get('removed') or []}
+    items = {it['id']: it for s in data['sections'] for g in s['groups'] for it in g['items']}
+    lack = [i for item, i in out.items() if not any(f['k'] == 'was' and f['value'].strip() for f in items.get(item, {}).get('facts', []))]
+    if lack:
+        refuse(f'The data file names promises that are gone, and does not show what they said: {", ".join(lack)}', 'A yes to the gate would let them go, and the reader would not know what goes.',
+               'Open the gate again and build from the file that `bf gate open` names, without an edit.')
+    return out
+
+
 # ---------------------------------------------------------------- the page
 def slug_of(title):
     return re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') or 'page'
@@ -1316,6 +1328,7 @@ def build(argv):
             data['yesStartsLater'] = press.pop('starts_later')
         data['press'] = press
     data['stands'] = stands_of(data)
+    removed_in(d, data)
     if press and press['gate'].startswith('final gate') and isinstance(d.get('final'), dict):
         answered = next((n for n, s in enumerate(d['sections']) if s.get('answered')), None)
         data['engine'] = [n for n, s in enumerate(d['sections']) if s.get('engine')]

@@ -503,6 +503,57 @@ fn only_the_main_session_sets_a_finding_aside_and_gives_a_reason() {
     fx.refused(&aside);
 }
 
+/// A session that another one started sets a finding aside on the words that the human typed there, and on nothing else.
+#[test]
+fn a_started_session_sets_a_finding_aside_only_on_words_that_the_human_typed_there() {
+    let fx = Fx::new().light();
+    let session = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
+    let from_another = |text: &str, ago: u64| {
+        let payload = json!({"session_id": session, "cwd": fx.root, "hook_event_name": "UserPromptSubmit",
+            "prompt": format!("Task (from the session that started this one):\n\n{text}")});
+        let at = (bf::util::now_secs() - ago).to_string();
+        let env = [("BF_TEST_NOW", at.as_str())];
+        let o = fx.bf_env(&fx.root, &["human-turn"], &payload.to_string(), &env);
+        assert_eq!(o.code, 0, "{}", o.all());
+    };
+    from_another("Build it. Leave the token for later.", 60);
+    let id = finds(&fx, "A token stands in the log.");
+    let aside = ["check", "security", "aside", id.as_str(), "--why", "It can wait."];
+    let quoted = [&aside[..], &["--quote", "Leave the token for later."]].concat();
+    let is_refused = |agent: &str, args: &[&str], with: &str| {
+        let o = fx.in_harness(agent, args);
+        assert!(o.code == 2 && o.stderr.contains(with), "{agent}, {args:?}: {}", o.all());
+    };
+    // Nobody typed here, and the brief has the very words.
+    is_refused("", &aside, "under another one");
+    is_refused("", &quoted, "refused: ");
+    assert_eq!(fx.human("Leave the token for later.").code, 0);
+    // An agent of the session, its own judgement, and the mark of a fix.
+    is_refused("agent-7", &quoted, "only the main session decides that");
+    is_refused("", &aside, "under another one");
+    is_refused("", &["check", "security", "fixed", &id, "--why", "x"], "only the main session decides that");
+    let o = fx.in_harness("", &quoted);
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+/// The brief of a script reads as the human's words. In a session that its maker lists, it sets nothing aside.
+#[test]
+fn the_brief_of_a_listed_session_sets_no_finding_aside() {
+    let fx = Fx::new().light();
+    // The maker was there before the session that it lists.
+    let payload = json!({"session_id": "lead", "cwd": fx.root, "hook_event_name": "UserPromptSubmit", "prompt": "Hello."});
+    let at = (bf::util::now_secs() - 60).to_string();
+    fx.bf_env(&fx.root, &["human-turn"], &payload.to_string(), &[("BF_TEST_NOW", at.as_str())]);
+    let id = finds(&fx, "A token stands in the log.");
+    assert_eq!(fx.human("Build it. Leave the token for later.").code, 0);
+    let listed = json!({"thing": "session", "key": "C-1", "target": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab",
+        "who": "lead", "by": "lead", "why": "a builder"});
+    bf::flowcmd::gather::append(&mut bf::statecache::Cx::new(&fx.project()), vec![("cleanup.added".into(), listed)]).unwrap();
+    let quoted = ["check", "security", "aside", &id, "--why", "x", "--quote", "Leave the token for later."];
+    let o = fx.in_harness("", &quoted);
+    assert!(o.code == 2 && o.stderr.contains("under another one"), "{}", o.all());
+}
+
 #[test]
 fn a_machine_without_the_key_sets_nothing_aside() {
     let fx = near();
