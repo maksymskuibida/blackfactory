@@ -8,6 +8,7 @@ use super::load::{load_log_unlocked, Log};
 use super::tail::{check_after_sized, check_tail, read_after_unlocked, CachedHead};
 use super::taking::settled;
 use super::{ending, remembered};
+use crate::base::crash;
 use crate::project::head::write_head_at;
 use crate::project::seal::event_hash;
 use crate::refusal::R;
@@ -271,6 +272,7 @@ pub(crate) fn append_lines<B: Beside>(
     // Heal a torn last line left by a killed process.
     if base.file_len != base.valid_len {
         crate::project::kept::keep_whole(p, &log_path)?;
+        crash::at("heal", "kept");
         let f = fs::OpenOptions::new().write(true).open(&log_path)?;
         f.set_len(base.valid_len)?;
     }
@@ -279,14 +281,17 @@ pub(crate) fn append_lines<B: Beside>(
         .create(true)
         .append(true)
         .open(&log_path)?;
-    f.write_all(sealed.text.as_bytes())?;
+    crash::at("log", "before");
+    crash::write(&mut f, sealed.text.as_bytes(), "log")?;
     f.flush()?;
+    crash::at("log", "written");
     if lines.waiting + lines.due > 0 || !first.files.is_empty() {
         // The spooled messages are in the log now: their files go. A stop before this leaves files
         // whose `spool` id the log holds, and the next drain only removes them.
         let _ = f.sync_all();
         remove(&first.files);
     }
+    crash::at("log", "tidied");
     let input = guard_input(&sealed.stored, &lines);
     let is_guard_input = input.is_some();
     let is_to_take_in = finish(p, place, &base, before, &sealed, input, |all, new| {

@@ -13,12 +13,12 @@ const SESSION: &str = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
 const DESIGN: &str = "# Design\n\napprove: rule\n\n- N-1 | promise | It works in a second.\n";
 
 /// A project with a line in its workspace log whose key file is gone. The key is what the file held.
-struct Cloud {
-    fx: Fx,
+pub(crate) struct Cloud {
+    pub(crate) fx: Fx,
     key: String,
     /// What was printed, and the words of each command that worked.
     said: RefCell<Vec<Out>>,
-    done: RefCell<Vec<Vec<String>>>,
+    pub(crate) done: RefCell<Vec<Vec<String>>>,
 }
 
 fn cloud() -> Cloud {
@@ -30,9 +30,14 @@ fn cloud() -> Cloud {
 }
 
 fn without_key_file(fx: Fx) -> Cloud {
-    let p = fx.project();
-    let key = p.read_key().unwrap();
-    fs::remove_file(p.key_path()).unwrap();
+    let c = with_key_file(fx);
+    fs::remove_file(c.fx.project().key_path()).unwrap();
+    c
+}
+
+/// The same with the key file left in its place, which wins over the variable.
+pub(crate) fn with_key_file(fx: Fx) -> Cloud {
+    let key = fx.project().read_key().unwrap();
     Cloud {
         fx,
         key,
@@ -46,7 +51,7 @@ impl Cloud {
         self.with_env(args, stdin, &[(VARIABLE, value)])
     }
 
-    fn with_env(&self, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {
+    pub(crate) fn with_env(&self, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {
         let o = self.fx.bf_env(&self.fx.root, args, stdin, env);
         if o.code == 0 {
             let words = args.iter().map(|a| a.to_string()).collect();
@@ -62,11 +67,11 @@ impl Cloud {
     }
 
     /// A command with the right key in the variable.
-    fn bf(&self, args: &[&str]) -> Out {
+    pub(crate) fn bf(&self, args: &[&str]) -> Out {
         ok(self.with(&self.key, args, ""))
     }
 
-    fn human(&self, text: &str) -> Out {
+    pub(crate) fn human(&self, text: &str) -> Out {
         let tr = self.fx.transcript_root().join("transcript.jsonl");
         let payload = json!({"session_id": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab",
             "transcript_path": tr.to_string_lossy(), "cwd": self.fx.root.to_string_lossy(),
@@ -105,7 +110,7 @@ impl Cloud {
     }
 
     /// Every kind of sealed act of an intent and of the workspace, with hooks and the guard between them.
-    fn journey(&self) {
+    pub(crate) fn journey(&self) {
         let fx = &self.fx;
         self.bf(&["doctor"]);
         self.bf(&["init"]);
@@ -313,7 +318,11 @@ fn a_missing_and_a_wrong_key_are_a_reader() {
     for (value, wrong) in [(UNSET_VARIABLE, false), ("", false), ("0123456789abcdef", true)] {
         let status = ok(c.with(value, &["status"], ""));
         assert!(status.stdout.contains("so it is a reader"), "{}", status.all());
+        // A reader is no problem. The variable may hold the key of another project, and the row says that it does not fit.
         let doctor = ok(c.with(value, &["doctor"], ""));
+        let row = "the key in the variable BF_PROJECT_KEY does not fit";
+        assert_eq!(doctor.stdout.contains(row), wrong, "{}", doctor.all());
+        assert!(doctor.stdout.contains("key: ok"), "{}", doctor.all());
         assert!(doctor.stdout.contains("it is a reader"), "{}", doctor.all());
         for o in [&status, &doctor] {
             assert_eq!(o.stdout.contains(wrong_words), wrong, "{value:?}: {}", o.all());
@@ -417,6 +426,25 @@ fn a_stray_file_or_an_unreadable_key_is_no_key_for_the_guard() {
     assert!(o.stdout.contains("deny"), "{}", o.all());
 }
 
+/// The key that was given up sealed the older lines of the log, and the doctor asks about the newest.
+#[test]
+fn the_doctor_names_a_key_that_was_given_up() {
+    let c = cloud();
+    ok(c.with(UNSET_VARIABLE, &["init", "--new-key"], ""));
+    let new = fs::read_to_string(c.fx.project().key_path()).unwrap();
+    assert_eq!(c.fx.human("take the logs").code, 0);
+    c.fx.must(&["head", "accept", "--quote", "take the logs"]);
+    for (key, fits) in [(c.key.as_str(), false), (new.as_str(), true)] {
+        let o = c.with(key, &["doctor"], "");
+        assert_eq!(o.stdout.contains("BF_PROJECT_KEY holds another key"), !fits, "{}", o.all());
+        assert!(o.stdout.contains("key: ok") && !o.all().contains(key), "{}", o.all());
+    }
+    // In use it is a problem: a key file that did not seal the newest line.
+    fs::write(c.fx.project().key_path(), &c.key).unwrap();
+    let o = c.with(UNSET_VARIABLE, &["doctor"], "");
+    assert_eq!(o.code, 2, "{}", o.all());
+}
+
 #[test]
 fn a_key_that_no_line_can_confirm_is_not_called_wrong() {
     let c = cloud();
@@ -455,7 +483,11 @@ fn a_key_file_wins_over_the_variable() {
     let file = c.fx.project().key_path();
     fs::write(&file, &c.key).unwrap();
     for value in ["0123456789abcdef", c.key.as_str()] {
-        let o = ok(c.with(value, &["doctor"], ""));
+        // The file is right, and a variable that does not fit is named all the same.
+        let (o, fits) = (ok(c.with(value, &["doctor"], "")), value == c.key);
+        assert!(o.stdout.contains("key: ok"), "{}", o.all());
+        assert_eq!(o.stdout.contains("The variable BF_PROJECT_KEY holds another key"), !fits, "{}", o.all());
+        assert!(!o.all().contains(value), "{}", o.all());
         assert!(o.stdout.contains("It comes from the key file"), "{}", o.all());
         ok(c.with(value, &["cleanup", "add", "build", "/tmp/a", "--why", "x"], ""));
         ok(c.with(value, &["log", "--verify"], ""));

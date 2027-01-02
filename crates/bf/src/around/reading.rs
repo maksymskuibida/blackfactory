@@ -62,7 +62,7 @@ pub fn of(root: &Path, session: &str) -> Option<Tie> {
 }
 
 /// Whether the session has a tie of its own, which the human's words made.
-fn has_its_own(p: &Project, session: &str) -> bool {
+pub fn has_its_own(p: &Project, session: &str) -> bool {
     let file = crate::session::files::read(p, session).ok().flatten();
     file.is_some_and(|f| f.intent.is_some())
 }

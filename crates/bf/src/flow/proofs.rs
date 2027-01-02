@@ -41,6 +41,7 @@ fn final_gate_from_any_standing() {
         mode: JudgeMode::Normal,
         loosen_allowed: kani::any(),
         half_moved: Vec::new(),
+        worktrees_left: Vec::new(),
         gates: vec![],
         approved: BTreeMap::new(),
         needs_verdict: vec![],

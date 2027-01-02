@@ -232,7 +232,6 @@ fn the_settings_fragment_wires_one_guard_one_human_turn_and_no_human_act_in_the_
         for human in [
             "bf word",
             "bf gate approve",
-            "bf judge",
             "bf hooks add",
             "bf oldrun",
             "bf human-turn",
@@ -241,6 +240,9 @@ fn the_settings_fragment_wires_one_guard_one_human_turn_and_no_human_act_in_the_
         ] {
             assert!(!r.contains(human), "the allow list holds `{r}`");
         }
+        // The bare form reads the mode. With a mode behind it, or a quote, it sets one.
+        let reads_the_mode = ["Bash(bf judge mode)", "Bash(bf judge mode --json)"].contains(&r);
+        assert!(reads_the_mode || !r.contains("bf judge"), "the allow list holds `{r}`");
     }
 }
 

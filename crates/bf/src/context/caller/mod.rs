@@ -164,14 +164,11 @@ fn open_note(sd: &Path, who: &Caller) -> PathBuf {
 /// Keep that a pass or a mark waits for its tool call, so that it can be taken away without a search.
 /// One that `waits` belongs to a line in the background, which goes on after its tool call.
 fn note_open(sd: &Path, who: &Caller, pass: &Path, call: &str, waits: bool) {
-    use std::io::Write;
     let line = json!({"pass": pass, "call": call, "at": util::now_secs(), "waits": waits,
         "session": who.session});
     let note = open_note(sd, who);
     let _ = fs::create_dir_all(sd.join(OPEN));
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(note) {
-        let _ = writeln!(f, "{line}");
-    }
+    let _ = util::append_line(&note, &line.to_string());
 }
 
 /// Tool calls that a session starts side by side reach the guard within this many seconds.
@@ -180,9 +177,11 @@ const SIDE_BY_SIDE_SECS: u64 = 2;
 /// Go through the notes of one file. `keep` says of each whether its pass stays, and may change the note. With no pass
 /// waiting this is one failed read.
 fn sweep(sd: &Path, note: &Path, keep: &dyn Fn(&mut Value) -> bool) {
-    let Ok(text) = fs::read_to_string(note) else {
+    let Ok(bytes) = fs::read(note) else {
         return;
     };
+    // A note that was cut off is passed over, and nobody reads what a hook could say of it. Its pass runs out by itself.
+    let text = String::from_utf8_lossy(&bytes);
     let mut kept = String::new();
     for line in text.lines() {
         let Ok(mut v) = serde_json::from_str::<Value>(line) else {
@@ -1035,6 +1034,8 @@ mod tests {
         for (pass, word, sub) in commands.chain([(PassKind::List, "next", "--json")]) {
             let call = match (word, sub) {
                 ("space", "edit") => "bf space edit accept".to_string(),
+                // A bare word with more behind it may be no command, as `bf ledger a` is none.
+                (_, "") => format!("bf {word} --token t --file f"),
                 _ => format!("bf {word} {sub} a b --token t --file f"),
             };
             let alone = named(&call);

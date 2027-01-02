@@ -228,6 +228,8 @@ pub fn scan(dir: &Path) -> Scan {
             Ok(k) if k.pid == pid as u64 && proc::matches_live(pid, &k.proc_start) => {
                 s.live.push(pid)
             }
+            // On Linux the start of a live process can stand there in clock ticks: its file is not to be removed.
+            Ok(k) if k.pid == pid as u64 && proc::is_the_one(pid, &k.proc_start) => {}
             Ok(_) => s.removable.push((name, None)),
             Err(why) => {
                 if proc::is_running(pid) {
@@ -297,6 +299,30 @@ impl Vars {
             engine: get("BF_SESSION"),
         }
     }
+}
+
+/// The session that runs this process, for a read of the panel and for nothing else. Claude Code runs the panel's reads with
+/// no variable of the session, and on Linux it writes the start of a process in clock ticks, which [`resolve`] does not
+/// take. It never refuses: where nothing sure is found the session stays unknown. The file can be behind the session for a
+/// moment, such as at its start after `--continue`, so nothing else may rest on this.
+pub fn for_the_panel(vars: &Vars) -> Option<String> {
+    let Folder::Sound { dir, .. } = open_folder() else {
+        return None;
+    };
+    if vars.harness.is_some() || vars.engine.is_some() {
+        return None;
+    }
+    let mut pid = std::process::id();
+    for _ in 0..MAX_STEPS {
+        let found = read_file(&dir.join(crate::adapter::session_file_name(pid))).ok();
+        if let Some(k) = found {
+            if k.pid == pid as u64 && proc::is_the_one(pid, &k.proc_start) {
+                return Some(k.session_id).filter(|id| valid_id(id));
+            }
+        }
+        pid = proc::parent_of(pid).filter(|p| *p > 1 && *p != pid)?;
+    }
+    None
 }
 
 /// Resolve the id of this process from the disk and the variables.

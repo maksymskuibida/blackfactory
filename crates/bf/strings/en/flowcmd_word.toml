@@ -385,7 +385,7 @@
 "flowcmd.word.change_later.do_this.2" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the changed words, or for more than one or two small edits the article of the design gate opened again, and ask again."
 "flowcmd.word.change_later.worked_when" = "`bf word` records the approval from a message written after the change was shown."
 
-"flowcmd.word.entry_later.refused" = "keep the entries {ids} with these words"
+"flowcmd.word.entry_later.refused" = "keep {ids} with these words"
 "flowcmd.word.entry_later.because" = "no list and no page had shown them, as they are now, before the human wrote that message, and the words do not name them"
 "flowcmd.word.entry_later.do_this.1" = "Leave these ids out to record the rest of the message."
 "flowcmd.word.entry_later.do_this.2" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the list and ask again."
@@ -415,6 +415,19 @@
 "flowcmd.word.removed_more.do_this.1" = "When the human's words agree to the removal, add `--change {list}`."
 "flowcmd.word.removed_more.do_this.2" = "When they do not, the gate is not approved. Put the promises back or ask the human about them, and open the gate again."
 "flowcmd.word.removed_more.worked_when" = "`bf word` records the approval with the removed promises answered."
+
+# A question plainly keeps a promise where one of `keep` stands beside nothing but words of the promise and those of `plain`.
+"flowcmd.word.removed_asked.keep" = "keep|keeps|keeping|kept|stay|stays|remain|remains|restore"
+# A part with one of these keeps nothing for sure: it says no, or it tells of something instead of asking for it.
+"flowcmd.word.removed_asked.against" = "not|no|never|stop|without|out|off|that|which|who|now|because|since|if|when|while"
+# A question with one of these offers a choice, and the answer picked one side of it.
+"flowcmd.word.removed_asked.choice" = "or"
+"flowcmd.word.removed_asked.plain" = "approve|gate|should|shall|will|must|may|does|too|also|still|then|promise"
+"flowcmd.word.removed_asked.refused" = "approve the gate `{name}` with this answer"
+"flowcmd.word.removed_asked.because" = "the question that the human answered says that these promises are kept, and they are gone: {ids}. The answer says yes to that question and not to the removal"
+"flowcmd.word.removed_asked.do_this.1" = "To keep what the question names, put {ids} back into the records, open the gate `{name}` again and ask for a yes to the new page."
+"flowcmd.word.removed_asked.do_this.2" = "When the removal is right, ask in a question box `Do you approve the gate {name}, and can {said} go?`, and run `bf word --quote \"<the answer>\" --gate {name} --change {list}`."
+"flowcmd.word.removed_asked.worked_when" = "`bf word` records the approval of the gate."
 
 "flowcmd.word.removed_pressed.refused" = "approve the gate `{name}` with this press"
 "flowcmd.word.removed_pressed.because" = "the page that was pressed does not say that these promises are gone, with the words that they had: {ids}"
@@ -513,8 +526,10 @@
 "flowcmd.word.done.recorded" = "Recorded the human's word of turn {turn}."
 "flowcmd.word.done.gate" = "Approved the gate {name}."
 "flowcmd.word.done.gate_except" = "Approved the gate {name}, leaving out {ids}."
+"flowcmd.word.done.gone" = "This yes lets go of these promises. Tell the human each of them now:"
+"flowcmd.word.done.gone_back" = "When the human wants one back, put it into the records again and open the gate for a new yes."
 "flowcmd.word.done.closed" = "This word also closed these entries of the list. Tell the human each of them:"
-"flowcmd.word.done.closed_one" = "- {id}: {line}"
+"flowcmd.word.done.closed_one" = "- {entry}: {line}"
 "flowcmd.word.done.not_accepted" = "NOT in force: the change of the rule file behind {id}. The yes closed the question and accepted nothing: the engine goes on with the accepted text, and the file stays as it was changed. To put it in force, the human types `Keep {id}`, and you record it with `bf word --quote \"Keep {id}\" --keep {id}`."
 "flowcmd.word.done.turned_down" = "Recorded as a no to the gate {name}."
 "flowcmd.word.done.build_waits" = "The build of {name} waits for the human's word: build nothing of it until they say so. Record that word with `bf word --quote \"...\" --build {name}`."
@@ -534,7 +549,7 @@
 "flowcmd.word.done.redo_changes" = "Asked to take back the changes {ids}."
 "flowcmd.word.done.redo_stands" = "{ids} stays on the list: the human asked to redo it before, and that stands until `bf decision redone` records it."
 "flowcmd.word.done.newer_shown" = "Not approved with the gate: {ids}. The human was shown another text of it after the page. Show the text again and ask."
-"flowcmd.word.done.without_text" = "Still open: {id}. Its text could not be shown, so this word does not close it. Show the human the policy as it stands now with `bf policy --all`. `Keep {id}` in a message of theirs closes it."
+"flowcmd.word.done.without_text" = "Still open: {entry}. Its text could not be shown, so this word does not close it. Show the human the policy as it stands now with `bf policy --all`. `Keep {id}` in a message of theirs closes it."
 "flowcmd.word.done.came_later" = "Still open: {ids}. No list and no page had shown it, as it is now, before the human's message. Show it to the human."
 "flowcmd.word.done.loosen" = "The human allowed a less strict judge once."
 "flowcmd.word.done.absent" = "The human is away."

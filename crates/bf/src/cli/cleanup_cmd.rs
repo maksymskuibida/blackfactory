@@ -19,7 +19,7 @@ use crate::store::Project;
 use crate::strings::t;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const MEASURE_CAP: Duration = Duration::from_secs(3);
@@ -41,6 +41,7 @@ pub(crate) fn cmd_cleanup(args: &Args, make_cx: &MakeCx) -> R<()> {
     let joined = own::cleanup_list(&own::sealed_cleanup(&log), &log, &lines);
     let reader = crate::reader::is_reader(&p);
     match sub {
+        "add" if args.has("settle") => settle(args, &mut cx, reader),
         "add" => add(args, &mut cx, &joined.entries, reader),
         "done" => {
             let marked = done(args, &p, &joined, &log, reader);
@@ -196,6 +197,92 @@ fn add(args: &Args, cx: &mut Cx, entries: &[Entry], reader: bool) -> R<()> {
     }
     refresh_targets(p, cx);
     said(args, "added", done, failed)
+}
+
+/// `bf cleanup add KIND PATH .. --settle`: lists each path as staying where it is still on the disk, and as gone where it is
+/// not. An entry that names the path already is the one that is closed.
+fn settle(args: &Args, cx: &mut Cx, reader: bool) -> R<()> {
+    let p = &cx.project().clone();
+    let kind = args.pos.get(2).map(|x| x.as_str()).unwrap_or("");
+    if !cleanup::names_a_path(kind) || args.has("remote") || args.flag("key").is_some() {
+        return Err(from_key("around.cleanup.refuse.settle", &[]));
+    }
+    let (targets, why) = (several(args, 3), args.flag("why").unwrap_or(""));
+    // Each is looked at before the first is written.
+    for target in &targets {
+        cleanup::add_event(&[], kind, target, "", why, None)
+            .map_err(|e| input_error(e, kind, ""))?;
+    }
+    let paths = targets.iter().map(|x| super::start_dir(args).join(x));
+    let paths: BTreeSet<String> = paths.map(|x| crate::around::worktrees::norm(&x)).collect();
+    let (mut lines, mut failed) = (Vec::new(), None);
+    for path in &paths {
+        if let Err(e) = settle_one(args, cx, reader, (kind, path, why), &mut lines) {
+            failed = Some(e);
+            break;
+        }
+    }
+    refresh_targets(p, cx);
+    said(args, "settled", lines, failed)
+}
+
+/// Closes every open entry of the path, or makes one and closes it. What was done is added to `lines`.
+fn settle_one(
+    args: &Args,
+    cx: &mut Cx,
+    reader: bool,
+    (kind, path, why): (&str, &str, &str),
+    lines: &mut Vec<(Value, String)>,
+) -> R<()> {
+    let p = &cx.project().clone();
+    let list = own::whole_cleanup(p, &cx.log_lines()?);
+    let real = |x: &str| crate::around::worktrees::resolved(x.as_ref());
+    let here = real(path);
+    let is_it = |e: &&Entry| {
+        let is_open = e.state != cleanup::State::Done && !own::elsewhere(p, &list, e);
+        is_open && path_of(e).is_some() && real(&e.target) == here
+    };
+    let held = list.entries.iter().filter(is_it);
+    let mut held: Vec<(String, String)> = held.map(|e| (e.key.clone(), e.kind.clone())).collect();
+    let was_listed = !held.is_empty();
+    if !was_listed {
+        let (k, data) = cleanup::add_event(&list.entries, kind, path, &who(), why, None)
+            .map_err(|e| input_error(e, kind, ""))?;
+        held.push((add_line(args, cx, reader, &k, data)?, kind.to_string()));
+    }
+    let stays = Path::new(path).exists();
+    // Of a path that no entry named, nobody knows whether anything was ever there.
+    let (event, line) = match (stays, was_listed) {
+        (true, _) => (cleanup::STAYS, "around.cleanup.stays_done"),
+        (false, true) => (cleanup::REMOVED, "around.cleanup.settled_gone"),
+        (false, false) => (cleanup::REMOVED, "around.cleanup.settled_nothing"),
+    };
+    let now = list_now(cx)?;
+    for (key, kind) in &held {
+        may_close(args, p, &now, key, reader, "stays")?;
+        let data = json!({"key": key, "why": why.trim()});
+        close(args, p, reader, (event.to_string(), data))?;
+        let of = [("key", key.as_str()), ("kind", kind), ("target", path)];
+        let data = json!({"key": key, "kind": kind, "target": path, "stays": stays});
+        lines.push((data, t(line, &of)));
+    }
+    Ok(())
+}
+
+fn list_now(cx: &mut Cx) -> R<CleanupList> {
+    let log = cx.log_lines()?;
+    Ok(own::whole_cleanup(cx.project(), &log))
+}
+
+/// Writes the line of a new entry of this machine that takes the next key, and gives that key.
+fn add_line(args: &Args, cx: &mut Cx, reader: bool, k: &str, mut data: Value) -> R<String> {
+    let p = &cx.project().clone();
+    if reader {
+        data["place"] = json!("machine");
+        return own::write(p, &speaker(args), k, data);
+    }
+    data["machine"] = json!(own::machine(p)?);
+    crate::flowcmd::numbered::append(cx, k, data)
 }
 
 /// The entries to which a sync gave a new key: the present one, and those they had before.

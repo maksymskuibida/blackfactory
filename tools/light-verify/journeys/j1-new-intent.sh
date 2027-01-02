@@ -98,11 +98,13 @@ expect_no_out 'stray-checkout'
 step "the final gate opens: design approved, nothing open, a current passing verification, a clean checkout"
 bfx gate open final --kind final
 expect_exit 0
+expect_out 'cannot say what was built'
 FINAL_FILE=$(gate_data final) || FINAL_FILE=""
 expect_that "the engine wrote page data for the final gate" test -f "$FINAL_FILE"
 for id in U-1 U-2 U-3 U-4; do
   expect_file_has "$FINAL_FILE" "$id" "the final page data holds $id"
 done
+expect_file_has "$FINAL_FILE" 'Do you accept the finished work' "the final page data asks for the finished work"
 expect_page_builds final
 if grep -Eqi 'pass' "$FINAL_FILE"; then ok "the final page data shows the results"; else bad "the final page data shows the results"; fi
 expect_file_has "$FINAL_FILE" 'Units are held as exact decimals' "the final page data lists what was decided without the human"

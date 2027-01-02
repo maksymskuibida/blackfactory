@@ -857,6 +857,7 @@ const DATA: &[(&str, &[&str], &str)] = &[
             "version: {}\n",
             "name: {}\n",
             "approve: {}\n",
+            "as-written: {}\n",
             "intro: {}\n",
             "gate-question: {}\n",
             "fact.{f}: {}\n",

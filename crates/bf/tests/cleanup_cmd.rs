@@ -282,3 +282,33 @@ fn a_call_with_one_bad_target_or_one_key_for_several_writes_nothing() {
     assert!(o.stderr.contains("mine"), "{}", o.stderr);
     assert!(entries(&fx).is_empty());
 }
+
+#[test]
+fn settle_closes_the_entry_that_is_there_and_takes_only_paths_of_this_machine() {
+    let fx = Fx::new();
+    let path = worktree(&fx, "wt").display().to_string();
+    fx.must(&["cleanup", "add", "worktree", &path, "--why", "a branch"]);
+    let said = fx.must(&["cleanup", "add", "worktree", &path, "--settle", "--why", "still read"]).stdout;
+    assert!(said.contains("C-1") && said.contains("stays"), "{said}");
+    let e = entries(&fx);
+    assert_eq!((e.len(), &e[0]["state"], &e[0]["stays_why"]), (1, &"stays".into(), &"still read".into()), "{e:?}");
+    git(&fx.root, &["worktree", "remove", &path]);
+    fx.must(&["cleanup", "add", "worktree", &path, "--settle", "--why", "merged"]);
+    assert_eq!(entries(&fx)[0]["state"], "done");
+    for more in [&["session", "s1"][..], &["copy", "x", "--remote"], &["copy", "x", "--key", "k"]] {
+        let o = fx.refused(&[&["cleanup", "add"], more, &["--settle", "--why", "w"]].concat());
+        assert!(o.stderr.contains("--settle"), "{}", o.stderr);
+    }
+    fx.refused(&["cleanup", "add", "worktree", &path, "--settle"]);
+    assert_eq!(entries(&fx).len(), 1);
+    // Every open entry of the path is closed, whatever it calls it.
+    fx.must(&["cleanup", "add", "worktree", &path, "--why", "one"]);
+    fx.must(&["cleanup", "add", "copy", &path, "--why", "two"]);
+    let said = fx.must(&["cleanup", "add", "worktree", &path, "--settle", "--why", "merged"]).stdout;
+    assert!(said.contains("C-2") && said.contains("C-3") && said.contains("is gone"), "{said}");
+    assert!(entries(&fx).iter().all(|e| e["state"] == "done"), "{:?}", entries(&fx));
+    // Of a path that nobody listed it is not said that something went away.
+    let never = fx.root.join("never").display().to_string();
+    let said = fx.must(&["cleanup", "add", "worktree", &never, "--settle", "--why", "merged"]).stdout;
+    assert!(said.contains("nothing is on the disk") && !said.contains("is gone"), "{said}");
+}

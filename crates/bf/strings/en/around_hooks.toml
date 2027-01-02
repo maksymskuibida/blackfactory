@@ -89,6 +89,11 @@
 "around.hooks.cmd.refuse.empty_command.do_this.1" = "Give the command line after `--command`."
 "around.hooks.cmd.refuse.empty_command.worked_when" = "`bf hooks add <event> --command <line>` prints the id of the new entry."
 
+"around.hooks.cmd.refuse.guard.refused" = "add a command that a hook may not run"
+"around.hooks.cmd.refuse.guard.because" = "the guard refuses the same command to everybody: {why}"
+"around.hooks.cmd.refuse.guard.do_this.1" = "Give a command after `--command` that neither speaks as the human nor reaches the engine's own files."
+"around.hooks.cmd.refuse.guard.worked_when" = "`bf hooks add <event> --command <line>` prints the id of the new entry."
+
 "around.hooks.cmd.refuse.command_long.refused" = "add a command of {count} characters"
 "around.hooks.cmd.refuse.command_long.because" = "a command line holds at most {max} characters"
 "around.hooks.cmd.refuse.command_long.do_this.1" = "Put the work in a script and give its short command line."

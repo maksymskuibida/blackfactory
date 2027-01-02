@@ -6,11 +6,14 @@ use crate::events::{DUTY_PROVED, UNSEALED};
 use crate::evidence::{read_receipt_file, Receipt};
 use crate::gitx::{self, How};
 use crate::log::kinds::lead::LET_GO;
-use crate::log::once::{is_let_go, is_of_text, is_word_for, last_in_git, state_of, GONE};
+use crate::log::once::{
+    is_let_go, is_of_text, is_word_for, last_in_git, never_held_more, shown_intent, state_of, GONE,
+};
 use crate::store::Project;
 use crate::strings::t;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 /// How many names stand in one sentence.
 const NAMED: usize = 8;
@@ -24,6 +27,8 @@ pub struct Kept {
     missing: Vec<String>,
     /// Receipts that cannot be read.
     unread: Vec<String>,
+    /// Receipts that a killed process left unfinished, as the human names them.
+    unfinished: Vec<String>,
     /// Receipts that a link stands in the place of.
     linked: Vec<String>,
     /// The folders of the receipts and of the evidence that are links.
@@ -53,8 +58,12 @@ impl Kept {
     /// One sentence for each thing that is wrong, and one for what was let go.
     pub fn sentences(&self) -> Vec<String> {
         let said = self.wrong().into_iter();
-        said.map(|(key, names)| t(&format!("verify.kept.{key}"), &[("names", &some(names))]))
-            .collect()
+        said.map(|(key, names)| {
+            let of = [("names", some(names)), ("first", names[0].clone())];
+            let of = of.each_ref().map(|(k, v)| (*k, v.as_str()));
+            t(&format!("verify.kept.{key}"), &of)
+        })
+        .collect()
     }
 
     /// The same for a page: each sentence in words, without the names, with the sentence that has them.
@@ -69,6 +78,7 @@ impl Kept {
         let said = [
             ("missing", &self.missing),
             ("unread", &self.unread),
+            ("unfinished", &self.unfinished),
             ("linked", &self.linked),
             ("linked_folders", &self.linked_folders),
             ("unsealed", &self.unsealed),
@@ -148,6 +158,18 @@ fn in_lines(lines: &[Value]) -> BTreeSet<String> {
     out
 }
 
+/// Whether the file of a receipt is one that a killed process left unfinished: it cannot be read, git is known to hold no
+/// other text of it, and no line of the log names it as a proof. `lines` are those of the intent's log that count.
+pub fn is_unfinished(p: &Project, lines: &[Value], file: &Path) -> bool {
+    let is_file = std::fs::symlink_metadata(file).is_ok_and(|m| m.is_file());
+    let name = file.file_stem().unwrap_or_default().to_string_lossy();
+    is_file
+        && numbered(&name).is_some()
+        && read_receipt_file(file).is_none()
+        && !in_lines(lines).contains(&*name)
+        && never_held_more(p, &p.layout.root_relative(file))
+}
+
 /// The names of the receipts that a commit of this branch ever added. None where git cannot say.
 fn in_git(p: &Project) -> BTreeSet<String> {
     let folder = p.layout.root_relative(&p.receipts_dir());
@@ -215,7 +237,10 @@ fn receipts(p: &Project, lines: &[Value], sealed: &[Receipt], out: &mut Kept) {
         if file.is_symlink() {
             out.linked.push(name.to_string());
         } else if read_receipt_file(&file).is_none() {
-            out.unread.push(name.to_string());
+            match is_unfinished(p, lines, &file) {
+                true => out.unfinished.push(format!("{}/{name}", shown_intent(p))),
+                false => out.unread.push(name.to_string()),
+            }
         }
     }
     let mut missing: BTreeSet<String> = in_lines(lines).into_iter().chain(in_git(p)).collect();
@@ -254,6 +279,7 @@ fn receipts(p: &Project, lines: &[Value], sealed: &[Receipt], out: &mut Kept) {
     out.foreign.extend(foreign.map(|r| r.id().to_string()));
     out.linked = linked;
     out.unread.sort();
+    out.unfinished.sort();
     out.linked.sort();
 }
 

@@ -93,6 +93,13 @@ The tests of record puts and of the test-mode grant (`e2e`, `flow`, `run_questio
 Every fixture repository has git's automatic maintenance switched off (`gc.auto = 0`), so no detached `git gc` writes in a build folder while it is copied.
 On a copied run the policy's acceptance lands in the records commit, and the run's own changes stay uncommitted, as after the calls.
 
+## Killing the engine, and denying the network
+
+`BF_CRASH_AT=<what>.<step>` makes a test build kill its own process at that point (`src/base/crash.rs` names the points, `tests/crash.rs` uses them).
+A release build holds neither the variable nor a stop, and `crash::a_release_build_has_no_such_switch` looks into the release build that `BF_RELEASE_ARTIFACT` names.
+`tests/network_denied.rs` runs the commands that need no network in a process that the system keeps from it: by a seccomp filter on Linux (x86_64 and aarch64) and by `sandbox-exec` on macOS.
+On any other system those tests are listed as ignored. A new row in the table of commands fails the test until a call of it runs there.
+
 ## Lifecycle states are copied too
 
 `Fx::state_copy(name, build)` (and `Fx::state_copy_with(name, switch, build)`) gives a state of a run, units started, built or landed, built once per test program and key by a build function of the test file on `Fx::new()`, and copied per test.

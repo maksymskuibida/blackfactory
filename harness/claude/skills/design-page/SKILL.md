@@ -96,7 +96,7 @@ Where no text says it, write that no text says it. Do not fill the gap with what
 - **Everything equally loud.** What they have to judge and what will surprise them comes first and stands out. Many read on a phone, so the first screen says how much is asked of them.
 - **One shape over and over.** Ten look-alike boxes are a list again.
 - **Walls of text and stacks of folds.** A fold says what it holds. A fold inside a fold gets lost.
-- **Ids and design terms inside a sentence.** An id is never the subject. Give each id a tooltip.
+- **Ids and design terms inside a sentence.** An id is never the subject. Give each id a tooltip. A made-up name in a sample screen or in sample data must not look like the id of a record: write order 1041, not F-1041.
 - **Words of the machine.** Nothing on a page for them holds a path on a machine or an internal name of a record, such as its file. Say what the record says.
 - **A change far from the thing it changes.**
 - **Too long.** Every subject is there, and most of it is short. What the reader has to judge stands in the open: ten minutes at most for a small tool, at about 230 words a minute. Count the words of the open part and say its reading time at the top, and beside it the time that the exact words take, because a yes covers them.
@@ -139,13 +139,15 @@ A design changes after it was read and after it was approved. This is where trus
 - A changed word is never hidden in a closed fold: open the fold, or say on its label that it holds a change.
 - Say near the top what changed and lead there. Name what is gone, or nobody notices.
 - Do not polish the wording of points that did not change, because the reader would have to check them again.
-- An answer they gave stays visible with what it led to.
+- An answer they gave stays visible with what it led to, and is told once: where else it matters, link that place.
+- A decision that a later version overturned is compared with their last yes, not the last version, and the new sentence must not sound looser than the one they approved.
 
 ## An approved design that changes
 
 After a review, an answer, a finding or a guess made while they were away, it goes back to its own article. One design has one article and one link. Never write a page of changes, with old beside new.
 
 - Settle each edited promise with the judge, open the design gate again under the same name, and edit the same article with the ids of its points kept. Build from the new data file, publish to the same link and record it with `--built`.
+- Near the top, your own words say that version N changes what they approved and needs a new yes, and what that yes covers, with each new and each removed promise. Word it so that it stays true after the yes.
 - The article stays whole: every part is there and true as of now. Mark the change in your sentences, which are in plain words. Many edits of records are often one changed sentence, or none.
 - When a promise under a point changed and your sentence did not, change the sentence, so that the reader sees the change there. Of a sentence that is wholly new, the new one stands open and the old one in a fold.
 - Near the top, under a heading of its own, stands one short list: a sentence for each decision, whose decision it was, with a link to the place. A choice of yours is marked as yours, and `data-version="3"` on each names the version in which it came. Write no number of decisions yourself: `data-kit="decisions"` counts those that are shown. Put `key` above it and not `news`, so that there is one list.
@@ -192,5 +194,5 @@ What your page cannot do, and says where it matters:
   7. Name each of these that the page neither shows nor says is undecided: each kind of user's way from start to end, also when something goes wrong; the folder tree and where a new file goes; when a file is split; how the code is written; the patterns, in general and here; the data kept; the tests; who reviews the code; the order of the work. Say too where a sample does something else than the page tells. For each that it calls undecided, look whether a record decides it.
   8. Give for each finding the place, the sentence, the record and its words. Say what you did not check.
   9. Write apart from that a short report for the page. The human reads it: what you checked, found and did not check, with no path on a machine and no internal name of a record.
-- Check each finding against its record, ask them in one message all that only they can settle, mend what is right, say why you refuse the rest, and have the mended points read again. Tell the human what nobody checked.
+- Check each finding against its record, ask them in one message all that only they can settle, mend what is right, say why you refuse the rest, and have the mended points read again. After that second reading mend only a wrong claim and what else blocks their decision, have nothing read again, name the rest to them in plain words, and say which mends nobody read. Tell the human what nobody checked.
 - Put the last report for the page on it as the reader wrote it, in a text file: `--report FILE`, shown at `data-kit="report"`. One that holds such a path or name goes back to the reader, or stays off the page. Without one `bf page set --built` and `bf gate show` warn. Never write it yourself: neither the tool nor the engine can tell who did.

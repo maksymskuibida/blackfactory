@@ -61,7 +61,13 @@ fn word_of(args: &Args, cx: &mut Cx, asker: &Asker, id: &str) -> R<Option<Value>
         return Ok(None);
     }
     let quote = args.flag("quote").unwrap_or("");
-    let word = asker.may_set(cx, Some(quote), &Act::Set(&[id]))?.word;
+    let (p, log) = (cx.project().clone(), cx.log_lines()?);
+    let open = security::findings(&p, &log);
+    let finding = open.iter().find(|pass| pass.id == id);
+    // An id that is not open is told after the words.
+    let ids = [id];
+    let act = finding.map_or(Act::Set(&ids), Act::Aside);
+    let word = asker.may_set(cx, Some(quote), &act)?.word;
     Ok(word.map(|w| json!({"quote": w.quote, "message": w.message})))
 }
 

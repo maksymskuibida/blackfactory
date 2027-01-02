@@ -154,8 +154,8 @@ fn seen_covers_the_list_as_it_stood_when_the_human_spoke() {
     let said = no(&fx, &["word", "--quote", "seen the list", "--keep", "D-2"]);
     assert!(said.contains("before the human wrote"), "{said}");
     let said = ok(&fx, &["word", "--quote", "seen the list", "--seen"]);
-    let named = said.contains("- D-1: ") && !said.contains("- D-2: ");
-    assert!(named && said.contains("Still open: D-2."), "{said}");
+    let named = said.contains("- The decision D-1: ") && !said.contains("D-2: ");
+    assert!(named && said.contains("Still open: the decision D-2."), "{said}");
     assert_eq!(standing(&fx).open_list, [Open::Entry("D-2".into())]);
 }
 
@@ -170,7 +170,7 @@ fn an_entry_that_no_list_showed_stays_open() {
     assert!(lines(&fx, "list.shown").is_empty());
     say(&fx, "I have seen the list.");
     let said = no(&fx, &["word", "--quote", "seen the list", "--seen"]);
-    assert!(said.contains("had shown D-1") && said.contains("Run `bf next`"), "{said}");
+    assert!(said.contains("had shown the decision D-1") && said.contains("Run `bf next`"), "{said}");
     assert!(lines(&fx, "word.recorded").is_empty(), "the message is not used up");
     assert_eq!(standing(&fx).open_list, [Open::Entry("D-1".into())]);
     // Shown once is noted once, by whatever list comes first.

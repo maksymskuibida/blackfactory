@@ -10,6 +10,7 @@ Read `SKILL.md` of this folder first. This part judges the components, the decis
 - Every target can be measured, and this design can reach it. A timing target is stated relative to a calibration run on the same machine, never as a bare number of seconds.
 - The files that several units will change are named, and the pattern that keeps the units apart is stated. A shared file with no owner is a finding.
 - The code itself: the folder tree, what goes where, when a file is split, how the code is written, the patterns, the kept data and the tests are each decided with an example, or written down as open with who decides. A change that touches none of them needs none. A subject that is silent is a finding.
+- For each step that waits on something slow or outside, the design says what is held while it waits, how many such steps can run at once, and what stops working when every place is taken.
 - The reach of a failure: for each component, what stops working when it fails, and whether the design says so.
 - A claim about code is read in the code, with the file and function named.
 - Threats cover each requirement that handles data, money, identity or the network, each permission or grant a component takes, and each test copy that shares an identity with the real thing.

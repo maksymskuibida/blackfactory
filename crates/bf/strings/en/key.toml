@@ -2,6 +2,9 @@
 "key.doctor.file" = "This machine holds the project's key. It comes from the key file in the state folder."
 "key.doctor.environment" = "This machine holds the project's key. It comes from the variable BF_PROJECT_KEY of the environment."
 "key.doctor.wrong" = "This machine does not hold the project's key: it is a reader. The variable BF_PROJECT_KEY is set, but its value is not the key of this project."
+"key.doctor.unfit" = "the key of this machine does not fit: it did not seal the newest line of {log}. Put the right key into the variable BF_PROJECT_KEY or the key file. Only when the key is lost for good, `bf init --new-key` makes another and `bf head accept` takes the log under it, on the human's words."
+"key.doctor.unfit_beside" = "this machine holds the sealing key, in its key file, and uses it. The variable BF_PROJECT_KEY holds another key, which did not seal the newest line of {log}. It is not used here, and it may be the key of another project."
+"key.doctor.unfit_unused" = "this machine has no key file, and the key in the variable BF_PROJECT_KEY does not fit: it did not seal the newest line of {log}. It may be the key of another project. It is not used, so this machine is a reader. To make it more than that, put the key of this project into the variable."
 "key.doctor.unconfirmed" = "This machine does not hold the project's key: it is a reader. No line of a log in this copy of the project can confirm the value of BF_PROJECT_KEY, so it is not used. Check out the factory's state branch and run `bf sync`."
 "key.doctor.unreadable" = "This machine does not hold the project's key: it is a reader. There is a key file in the state folder and it cannot be read: {why}"
 

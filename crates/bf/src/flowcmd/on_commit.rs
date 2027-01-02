@@ -426,6 +426,7 @@ pub fn jobs_section(lines: &[String]) -> Option<Section> {
     };
     (!lines.is_empty()).then(|| Section {
         answered: false,
+        as_written: false,
         name: t("flowcmd.on_commit.jobs.title", &[]),
         note: t("flowcmd.on_commit.jobs.note", &[]),
         entries: lines.iter().enumerate().map(entry).collect(),

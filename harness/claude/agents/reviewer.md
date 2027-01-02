@@ -24,7 +24,7 @@ Find what is wrong with one piece of work before others build on it. You come to
 
 What you read, what you run, how deep you go and in what order. Look first where a mistake would cost the most. The knowledge skills in `.claude/skills` hold review guides and audits: the first lines of each say what it is for. Load one when it helps.
 
-Say it plainly when you find nothing, and name what you did not look at. End with the findings, the worst first, and one sentence on whether you would build on this work. What only the human can decide goes into its own line with the options.
+Name the commit or the version you read, because your result counts for that content alone. Say it plainly when you find nothing, and name what you did not look at. End with the findings, the worst first, and one sentence on whether you would build on this work. What only the human can decide goes into its own line with the options.
 
 ## Rules for you
 

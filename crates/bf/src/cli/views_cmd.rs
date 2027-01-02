@@ -5,7 +5,8 @@ use super::{out, Args};
 use crate::around::checklist::{self};
 use crate::around::policy::{self, Seen};
 use crate::around::view::{
-    content_of_the_gate, facts, gate_rows, log_values, notice, policy_seen, view, view_for, View,
+    content_of_the_gate, facts, gates_with_pages, log_values, notice, policy_seen, view, view_for,
+    View,
 };
 use crate::around::{limits, progress, space_rules, wake, way};
 use crate::context::caller::who::{under_another, Who};
@@ -14,7 +15,7 @@ use crate::flow::decide::Standing;
 use crate::flowcmd::gather::records_line;
 use crate::flowcmd::listing::{self, Prints};
 use crate::refusal::R;
-use crate::standing::own;
+use crate::standing::{left_behind, own};
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
@@ -219,6 +220,7 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
     let no_guard = without_guard(args, &p);
     let value = json!({
         "progress": line,
+        "progress_plain": crate::reader::mark(&p, &progress::plain(&v.standing)),
         "workspace_log": bad_log,
         "guard": no_guard,
         "waiting": v.waiting,
@@ -227,12 +229,13 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
         "notes": v.data["notes"],
         "commits": v.data["commits"],
         "trunk": trunk,
-        "gates": gate_rows(&v.standing),
+        "gates": gates_with_pages(&v.standing, &events),
         "design_approved": v.standing.design_approved,
         "build_waits": v.standing.builds_waiting(),
         "final_approved": v.standing.final_approved,
         "absent": v.standing.absent,
-        "finished": v.standing.finished,
+        "finished": v.standing.is_said_finished(),
+        "worktrees_left": v.standing.worktrees_left,
         "nothing_checked": v.standing.final_of_nothing().is_some(),
         "ignored_events": ignored,
         "events": count,
@@ -263,9 +266,25 @@ pub(crate) fn cmd_status(args: &Args, cx: &mut Cx) -> R<()> {
 /// The status line's command: one line, or nothing. It never fails the harness.
 pub(crate) fn cmd_progress(args: &Args, cx: &mut Cx) -> R<()> {
     let p = cx.project().clone();
+    // The project of an old layout opens on its first intent, also where the session works on none.
+    if !p.layout.has_intent() || super::no_intent_ctx(args).is_some() {
+        let Ok(rows) = open_waits(cx) else {
+            return Ok(());
+        };
+        if let Some(line) = progress::of_open(&rows) {
+            let of = |r: &progress::OpenIntent| json!({"space": r.space, "intent": r.name, "waits": r.waits});
+            let rows: Vec<Value> = rows.iter().map(of).collect();
+            match args.has("json") {
+                true => out(args, &json!({"line": line, "intents": rows}), String::new),
+                false => println!("{line}"),
+            }
+        }
+        return Ok(());
+    }
     let mut line = || -> R<String> {
         let mut g = facts(cx)?;
-        let standing = own::standing(cx, &mut g)?;
+        let mut standing = own::standing(cx, &mut g)?;
+        left_behind::note_if_finished(cx, &mut standing);
         Ok(crate::reader::mark(&p, &progress::progress(&standing)))
     };
     if let Ok(line) = line() {
@@ -277,6 +296,21 @@ pub(crate) fn cmd_progress(args: &Args, cx: &mut Cx) -> R<()> {
         }
     }
     Ok(())
+}
+
+/// The open intents with what waits for the human in each, in the words of `bf intent list`.
+pub(crate) fn open_waits(cx: &mut Cx) -> R<Vec<progress::OpenIntent>> {
+    let p = cx.project().clone();
+    let mut rows = Vec::new();
+    for (space, name) in crate::session::notice::open_intents_cx(cx)? {
+        // An intent that does not read hides no other, and says so in its place.
+        let kinds = crate::standing::summary::of(cx, &space, &name)
+            .map_or_else(|_| vec!["records".to_string()], |s| s.wait_kinds);
+        let waits = super::intent::waits_words(&kinds);
+        let waits = waits.iter().map(|w| crate::reader::mark(&p, w)).collect();
+        rows.push(progress::OpenIntent { space, name, waits });
+    }
+    Ok(rows)
 }
 
 /// The policy file's text, the first lines of it unless `--all`. Reading a changed file records that it

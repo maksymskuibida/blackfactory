@@ -4,7 +4,9 @@
 //! gate say the same. The engine writes it again whenever a gate is opened; a session never edits it.
 //! The words of the section come from the strings, none from here.
 
+use crate::flow::decide::GateKind;
 use crate::flow::page::{Item, Page};
+use crate::state::flow::gate_kind_name;
 use crate::strings::t;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
@@ -128,6 +130,8 @@ pub struct Section {
     pub entries: Vec<Entry>,
     /// What was answered already: the page shows it closed.
     pub answered: bool,
+    /// Lines of the ledger: what the page cannot show as a link or a picture stands there as text.
+    pub as_written: bool,
 }
 
 /// The text of a record from its first section or item on: its title and head lines are the page's own.
@@ -302,6 +306,17 @@ fn intro(g: &GateData, vals: &[(&str, &str)]) -> String {
         .join("\n")
 }
 
+/// What the page asks. A final gate asks for the finished work, and says what the yes covers.
+fn question(g: &GateData) -> String {
+    let is_final = g.kind == gate_kind_name(GateKind::Final);
+    let key = match (is_final, g.promises.is_empty()) {
+        (false, _) => "flowcmd.page.question",
+        (true, false) => "flowcmd.page.question.final",
+        (true, true) => "flowcmd.page.question.final_of_nothing",
+    };
+    t(key, &[])
+}
+
 /// The sections that the engine writes itself, as text of the record format.
 fn sections_text(out: &mut String, sections: &[Section], who: &Sessions) {
     for s in sections {
@@ -338,12 +353,12 @@ pub fn render(g: &GateData) -> String {
             kinds.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
+    if let Some(s) = g.extra.iter().find(|s| s.as_written) {
+        out.push_str(&format!("as-written: {}\n", s.name));
+    }
     // A head line of the record format is one line.
     out.push_str(&format!("intro: {}\n", intro(g, &vals).replace('\n', " ")));
-    out.push_str(&format!(
-        "gate-question: {}\n",
-        t("flowcmd.page.question", &vals)
-    ));
+    out.push_str(&format!("gate-question: {}\n", question(g)));
     for (f, key) in FACTS {
         out.push_str(&format!("fact.{f}: {}\n", t(key, &[])));
     }
@@ -657,6 +672,9 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
             section["folded"] = json!(true);
             section["answered"] = json!(true);
         }
+        if s.as_written {
+            section["as_written"] = json!(true);
+        }
         section
     };
     let mut sections: Vec<Value> = Vec::new();
@@ -699,7 +717,7 @@ pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
     if !g.folded.is_empty() {
         out.insert(WHICH.into(), which_json(g.folded));
     }
-    out.insert("gate".into(), json!(t("flowcmd.page.question", &vals)));
+    out.insert("gate".into(), json!(question(g)));
     out.insert("fact_labels".into(), Value::Object(labels));
     // Which items an approval covers is said on each of them, never by kind: a kind that one record names in its
     // `approve:` line can stand in another record that does not.

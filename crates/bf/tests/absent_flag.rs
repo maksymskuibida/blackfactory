@@ -386,3 +386,28 @@ fn the_human_never_says_twice_that_they_are_back() {
     assert_eq!(word.code, 0, "{}", word.all());
     assert!(!on(&fx));
 }
+
+/// Words typed in a session that another one started move the flag with `bf word`, which finds them in the transcript. The
+/// hook says so, and sends nobody to another session.
+#[test]
+fn words_typed_in_a_started_session_move_the_flag_with_the_command_that_the_hook_names() {
+    let fx = Fx::new().light();
+    let session = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
+    let word = |quote: &str, how: &str| fx.in_harness("", &["word", "--quote", quote, how]);
+    say(&fx, session, &format!("{BRIEF} I'm here"));
+    let short = "/human-absent";
+    let o = say(&fx, session, short);
+    assert!(!on(&fx) && human_text(&o).contains("This session records it now"), "{}", o.all());
+    assert!(context_text(&o).contains("`bf word --quote \"/human-absent\" --absent`"), "{}", o.all());
+    let o = word(short, "--absent");
+    assert!(o.code == 0 && on(&fx), "{}", o.all());
+    // The brief is nobody's word.
+    assert_eq!(word("I'm here", "--back").code, 2);
+    let o = say(&fx, session, short);
+    assert!(human_text(&o).contains("on already") && context_text(&o).contains("still away"), "{}", o.all());
+    let o = say(&fx, session, "I'm here");
+    assert!(on(&fx) && human_text(&o).contains("this session ends the flag"), "{}", o.all());
+    assert!(context_text(&o).contains("--back`"), "{}", o.all());
+    let o = word("I'm here", "--back");
+    assert!(o.code == 0 && !on(&fx), "{}", o.all());
+}

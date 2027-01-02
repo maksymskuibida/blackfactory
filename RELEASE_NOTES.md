@@ -4,6 +4,73 @@ The commit that raises the version writes a few plain lines here, under a headin
 The release of that version carries the lines of that section and nothing else.
 Write plain lines: the section ends at any line that looks like a heading or starts with a version.
 
+## 0.1.10
+
+The panel:
+
+- The panel is one page now. On top stands what this session does now, then what waits for you with its link, the other sessions with the state of each, the ledger, and what the engine knows.
+- It draws the words of a ledger that it knows: what happens now and next, a bar for the progress, coloured states, links and folded sections. Any other line stands as it was written.
+- A session that works on a job sees its own state first. A text that says something runs is marked as old when its session worked on after it, or after an hour.
+- A section draws its first 30 items and a press opens the next ones; past 300 of one file, one line says how many more are in it. What waits for you and what is blocked or failed is always drawn.
+- The panel follows an edit of a ledger or of a state within seconds.
+- Where you see it: Claude Code draws a pane in the terminal, the desktop app and VS Code. A phone draws no pane, and a cloud session does not show the panel in every session.
+- A test session has seen the panel work in a real terminal, and no person has yet. Nobody has seen it in the desktop app, in VS Code or on a phone: there it has passed automatic tests only, so it may look wrong or not open at all.
+- For a phone the panel now gives the app a short card in the chat, under the last call that said where the work stands: now, next, the progress, what waits with its link, and the other sessions. Nobody has yet seen whether the app draws it.
+- So that you know it on a phone too, Claude is asked to end its turn with one line of where the work stands when you may be reading there.
+- A new file of the factory skill, `ledger.md`, tells a session how to say where it stands.
+- Fixed: after `/clear` the panel stopped and said "Reading the factory" until you started Claude Code again. It starts again by itself now.
+- Fixed: on Linux, as in a cloud session, the panel did not find which session it belongs to, and said that no intent is chosen.
+- The installer and `bf harness check` both name an old panel that stays in a project because somebody changed it. That copy wins over the plugin.
+
+Your words:
+
+- In a session that another session started, words that you type there now tie it to your work without the name of the intent, as in an ordinary session.
+- In such a session `/human-absent` and `I'm here` no longer send you to the main session: the session records them itself.
+- Fixed: a picked "Yes" to a question such as "Approve the plan, and keep the printing?" no longer lets the printing go when the page shows it as gone.
+- After a yes to a page, the session is told each promise that went with it, so that you hear of it at once and can have it back.
+- A security finding is set aside on your words only when they are newer than the finding and about it, or answer a question about it.
+- Fixed: a "No." to "May this finding wait?" set the finding aside. A plain no such as "No." or "Not now." does not do that any more, and a "Yes" to "Shall I fix it now?" does not either.
+- Fixed: an answer that you picked, such as "Later" or "No, set it aside", was refused for a finding. It counts now.
+- Fixed: a typed "No." alone could make or archive an intent or a space, set a rule or a duty, ask for a redo or switch the away mode. A plain no that the engine knows, such as "No." or "No, thanks.", is refused there now, also in some other languages. A no in words that it does not know, such as "n" or "I disagree.", and a no with more words in it can still be taken for a yes, there and for a finding.
+- `bf` now says in words what an entry of its own is, such as "the change of the policy, P-1", because a project can number its promises the same way. A yes reports what it closed in the same words.
+- Fixed: `bf next` showed a promise under the title of an edit of the policy when both had the same id.
+
+Pages:
+
+- A question page starts with "Unanswered only" switched on, as "Unread only" does on the page of a design, and it keeps your choice.
+- Fixed: in the article of a changed design, the words of a promise that is gone stood twice in its point. They stand there once now, in the entry that says that the promise is gone and what it said.
+- Fixed: where several cells of a table had changed, the page of a design put all struck-out words into the first of them. Such a point now stands plain, with its earlier words under How it read before. Words of a last cell or of a whole table that went can still stand struck out in the text beside it.
+- Fixed: a line of the ledger with a link that is no https address, or with a picture that is missing, kept the page of a finished work from being built. Such a line stands on the page as text now. Records and promises are read as strictly as before.
+- The page of a finished work that the engine writes itself now asks whether you accept the finished work, and says what your yes covers.
+- When nobody wrote down what was built, that page says so in a sentence, and `bf gate open` tells the session what to add. An empty part of a page no longer says "0 items".
+- When the file of the linked article changed since its link, `bf gate open` says so in one line. Before, the version had no text and nobody said why.
+
+When a work is finished:
+
+- The factory no longer calls a work finished while a worktree that was made for it is still on your disk and nobody listed it. It says that the work is approved and how many worktrees are left, with one command that lists each as gone or as staying.
+- That refuses nothing and takes no yes of yours back. A worktree that you had before the work began is only shown.
+- New: `bf cleanup add KIND PATH --settle --why "..."` lists a path in one step, as staying when it is still there and as gone when it is not.
+
+Commands:
+
+- A mistyped command is called no command, with the nearest one, and an option that a command does not have is refused with the ones it has. Before, such an option was passed over without a word.
+- In a session that works on no intent, `bf progress` names the open intents and what waits for you in each. Before, it printed nothing.
+- `bf intent list`, `bf repo list`, `bf audit` and the bare `bf judge mode` only read, and no longer ask for permission once the new harness is installed.
+- `bf hooks add` itself now refuses a command that speaks as the human or reaches the engine's own files, also when you type it in a terminal. Before, only the guard of a session did.
+- A command that a line hands to `bf` in `--command`, or after `--` of a check or a duty, is judged by `bf` itself now, in the folder where it runs. The guard still refuses one that names a key, and words after `--` that speak as the human. It judges the whole command only when the line sends `bf` to another project than the one of the session.
+- `bf doctor` says when the key of a machine, or the variable `BF_PROJECT_KEY`, did not seal the newest line of the log. It is a problem only for a key that is in use.
+- `bf doctor` says when your settings files turn Claude Code's sandbox on and `bf` sees no key. The advice is still to leave the sandbox off.
+- Fixed: on Linux, `bf doctor` could advise to remove the session file of a session that still runs, in a folder with more than 1000 files.
+
+Setting up and several machines:
+
+- Fixed: a `bf init` that was stopped half-way could leave a project without its key, which every later command only read, or a plain project where you asked for a workspace. A stopped one now leaves no project, and the next `bf init` finishes it. In a linked worktree, a submodule or a repository inside a workspace it can still leave one without its key.
+- Fixed: the installer waited for good when a named pipe lay in the folder of the old panel. The pipe is not opened now, and the folder stays.
+- Fixed: the installer took out empty folders that you had made in the folder of the old panel. They stay now.
+- The guides say how to install the released program without Rust, and what the lines mean that Claude Code prints when you install the panel.
+- Two machines that linked different articles in one round of a gate no longer stop at a conflict: `bf sync` keeps the texts of both.
+- A machine whose `bf` is from before 0.1.9 does not send the files in `states/`. The harness now says so, once in a session. The machine needs the new harness for that.
+
 ## 0.1.9
 
 What you see on the page of a design:

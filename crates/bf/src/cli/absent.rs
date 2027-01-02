@@ -36,11 +36,12 @@ pub(crate) fn cmd_absent(args: &Args, make_cx: &MakeCx) -> R<()> {
             .map(|e| e.event)
             .collect(),
     };
-    let journal = crate::hooks::journal_tail(&p, 5);
+    let (journal, torn) = crate::hooks::journal_tail(&p, 5);
     v["checked"] = serde_json::json!(!reader);
     v["hooks_never_reached"] = serde_json::json!((!reader).then_some(&never));
     v["said"] = serde_json::json!(said.all());
     v["waits"] = serde_json::json!(journal);
+    v["torn_waits"] = serde_json::json!(torn);
     out(args, &v, || {
         let mut lines = said.all();
         lines.push(crate::reader::mark_all(&p, &absent::status_text(&st)));
@@ -55,6 +56,9 @@ pub(crate) fn cmd_absent(args: &Args, make_cx: &MakeCx) -> R<()> {
         }
         for l in &journal {
             lines.push(t("absent.status.waits", &[("line", l)]));
+        }
+        if torn > 0 {
+            lines.push(t("absent.status.torn", &[("n", &torn.to_string())]));
         }
         lines.join("\n")
     });

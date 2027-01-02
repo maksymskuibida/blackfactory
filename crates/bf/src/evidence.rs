@@ -7,6 +7,7 @@
 
 pub mod free;
 
+use crate::base::crash;
 use crate::refusal::{err, refuse, R};
 pub use crate::state::receipts::{load_receipts, read_key, read_receipt_file, seal, Receipt};
 use crate::store::Project;
@@ -49,27 +50,46 @@ fn next_receipt_id(p: &Project, stem: &str) -> String {
 pub fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
     let key = read_key(p).ok_or_else(|| crate::reader::no_write(p))?;
     fs::create_dir_all(p.receipts_dir())?;
+    write_output_ignore(p);
     let stem = receipt_stem(p)?;
     loop {
         let id = next_receipt_id(p, &stem);
         v["id"] = json!(id);
         let sl = seal(&key, &v);
         v["seal"] = json!(sl);
-        let path = p.receipts_dir().join(format!("{id}.toml"));
-        let text = toml::to_string_pretty(&crate::store::strip_nulls(v.clone()))?;
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(mut f) => {
-                use std::io::Write;
-                f.write_all(text.as_bytes())?;
-                drop(f);
-                return Ok(v);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e.into()),
+        match put_receipt(p, &id, &v)? {
+            true => return Ok(v),
+            false => continue,
+        }
+    }
+}
+
+/// Write a receipt whole beside its place and put it there. `false` when another one has the name. A process that is
+/// killed on the way leaves no part of a receipt under a name that counts.
+pub(crate) fn put_receipt(p: &Project, id: &str, v: &Value) -> R<bool> {
+    let text = toml::to_string_pretty(&crate::store::strip_nulls(v.clone()))?;
+    let dir = p.receipts_dir();
+    let to = dir.join(format!("{id}.toml"));
+    // Git is told to ignore such a name.
+    let part = dir.join(format!(".output-{}.txt", util::random_hex(8)?));
+    let put = || -> std::io::Result<()> {
+        let mut f = fs::File::create_new(&part)?;
+        crash::write(&mut f, text.as_bytes(), "receipt")?;
+        crash::at("receipt", "ready");
+        util::place_new(&part, &to, &p.state_dir().join("receipts.lock"))
+    };
+    match put() {
+        Ok(()) => {
+            crash::at("receipt", "written");
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => {
+            let _ = fs::remove_file(&part);
+            Err(err(strings::t(
+                "verify.receipt.not_written",
+                &[("file", &to.to_string_lossy()), ("why", &e.to_string())],
+            )))
         }
     }
 }
@@ -137,7 +157,7 @@ const KEPT_OUTPUTS: usize = 40;
 fn write_output_ignore(p: &Project) {
     let ignore = p.receipts_dir().join(".gitignore");
     if !ignore.exists() {
-        let _ = fs::write(&ignore, "output-*.txt\n.output-*.txt\n");
+        let _ = util::atomic_write_of("ignore", &ignore, b"output-*.txt\n.output-*.txt\n");
     }
 }
 

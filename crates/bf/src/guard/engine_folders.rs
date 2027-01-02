@@ -1,6 +1,5 @@
 //! The folders in which a line runs the engine.
 
-use super::budget::spend;
 use super::engine_calls::{engine_args, shell_word};
 use super::programs::{basename, is_flag};
 use super::variables::subst_vars;
@@ -104,8 +103,7 @@ pub(super) fn folders_of_the_engine(cmd: &str, cwd: &str) -> Vec<PathBuf> {
     stands.into_iter().chain(sent).map(PathBuf::from).collect()
 }
 
-/// The lines that a call gives the engine to run: the command of `bf hooks add`, which runs at an event with no
-/// tool call, and the words after `bf verify run ... --`. Each is judged as a line of its own, by every rule.
+/// The lines that a call gives the engine to run: the command of `bf hooks add`, and the words after `--`.
 pub(super) fn lines_for_the_engine(
     words: &[String],
     readings: &[HashMap<String, String>],
@@ -135,46 +133,40 @@ pub(super) fn lines_for_the_engine(
     out
 }
 
-/// Every folder the engine may run such a line in: the one the call stands in, those that `-C` and `--dir` name from
-/// there, the top of the checkout around each, the project and its code repositories. The guard does not work out which
-/// of them it is: a line that reaches a closed place from any is refused. `None` when the budget is spent.
-pub(super) fn folders_of_a_run(table: &Value, call: &[String], start: &str) -> Option<Vec<String>> {
+/// The folders to judge such a line in, when the call goes to another project than the one of the table. The engine judges
+/// it for the project it works on, and does not know that the session belongs to this one. None at all for a call that
+/// stays in the project. The call stands in `start`, which is none where the guard cannot know it, and then in `dir`.
+pub(super) fn folders_in_another_project(
+    table: &Value,
+    call: &[String],
+    readings: &[HashMap<String, String>],
+    start: &Option<String>,
+    dir: &str,
+) -> Vec<String> {
     let args = engine_args(call);
-    let mut named: Vec<&str> = args.flag("C").into_iter().collect();
-    for dir in args.multi.get("dir").into_iter().flatten() {
-        named.push(dir);
-        // `NAME=PATH` names the repository too, and a path may hold the sign itself.
-        named.extend(dir.split_once('=').map(|(_, path)| path));
-    }
-    let mut out = vec![start.to_string()];
-    for path in named
-        .into_iter()
-        .filter(|p| !p.is_empty() && !p.contains(['$', '`']))
-    {
-        if !spend(1 + path.len() / 16) {
-            return None;
-        }
-        out.push(resolve(&expand_home(path), start));
-    }
-    for k in 0..out.len() {
-        let top = Path::new(&out[k])
-            .ancestors()
-            .find(|d| d.join(".git").exists());
-        out.extend(top.map(|d| d.to_string_lossy().into_owned()));
-    }
+    let sent = args.flag("C").unwrap_or(".");
     let root = table["root"].as_str().unwrap_or("");
-    if !root.is_empty() {
-        out.push(root.to_string());
-        let listed = table["runs_in"].as_array().into_iter().flatten();
-        let known = out.len();
-        out.extend(listed.filter_map(|r| r["path"].as_str().map(str::to_string)));
-        if out.len() == known {
-            out.extend(listed_repos(Path::new(root)));
+    // A loop may stand in another folder each time.
+    let mut is_sure = start.is_some() && readings.len() == 1;
+    let mut out: Vec<String> = Vec::new();
+    for vars in readings {
+        let to = expand_home(&subst_vars(sent, vars));
+        is_sure &= !to.contains(['$', '`', '*']);
+        let stands = resolve(&to, dir);
+        let works_on = layout::project_root(Path::new(&stands));
+        if is_sure && works_on.as_deref() == Some(Path::new(root)) {
+            return Vec::new();
         }
+        out.push(stands);
+        out.extend(works_on.map(|d| d.to_string_lossy().into_owned()));
     }
-    let mut seen = std::collections::HashSet::new();
-    out.retain(|d| seen.insert(d.clone()));
-    spend(out.len()).then_some(out)
+    if !is_sure {
+        out.push(root.to_string());
+    }
+    out.retain(|d| !d.is_empty());
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// The folder that `env -C` gives the command behind it, `at` in the words, or `None` without one. The inner `None` is
@@ -218,19 +210,4 @@ pub(super) fn folder_of_env(
         });
     }
     found
-}
-
-/// The code repositories that a workspace's own file lists, for a project whose table is not there.
-fn listed_repos(root: &Path) -> Vec<String> {
-    let file = std::fs::read_to_string(layout::workspace_file(root)).unwrap_or_default();
-    let table: toml::Table = toml::from_str(&file).unwrap_or_default();
-    let repos = table
-        .get("repo")
-        .and_then(|r| r.as_array())
-        .into_iter()
-        .flatten();
-    repos
-        .filter_map(|r| r.get("path")?.as_str())
-        .map(|p| resolve(p, &root.to_string_lossy()))
-        .collect()
 }

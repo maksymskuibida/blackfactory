@@ -25,7 +25,12 @@ pub(crate) fn cmd_sync(args: &Args, cx: &mut Cx) -> R<()> {
     }
     let json_out = args.has("json");
     if let Some(name) = args.flag("let-go") {
-        let said = let_go(args, cx, name)?;
+        let (said, is_unfinished) = let_go(args, cx, name)?;
+        // It stood in the way of no sync, and a project without a remote can hold one too.
+        if is_unfinished {
+            out(args, &json!({"let_go": name}), || said);
+            return Ok(());
+        }
         match json_out {
             true => eprintln!("{said}"),
             false => println!("{said}"),
@@ -69,8 +74,9 @@ fn ask_of(args: &Args) -> R<Ask> {
 }
 
 /// `bf sync --let-go NAME --quote W`: the human lets a receipt or a piece of evidence go as it is now, though it is not
-/// what it was. The line that says so goes to the log of the intent it belongs to.
-fn let_go(args: &Args, cx: &mut Cx, name: &str) -> R<String> {
+/// what it was. The line that says so goes to the log of the intent it belongs to. Gives what to say, and whether it is a
+/// receipt that was never finished.
+fn let_go(args: &Args, cx: &mut Cx, name: &str) -> R<(String, bool)> {
     let p = cx.project().clone();
     if crate::reader::is_reader(&p) {
         return Err(crate::reader::no_write(&p));
@@ -102,10 +108,11 @@ fn let_go(args: &Args, cx: &mut Cx, name: &str) -> R<String> {
         line[field] = value;
     }
     append_many_at(&one.of, Place::Intent, vec![(LET_GO.to_string(), line)])?;
-    Ok(t(
+    let said = t(
         "sync.let_go.done",
         &[("name", &one.name), ("was", &one.was)],
-    ))
+    );
+    Ok((said, one.is_unfinished()))
 }
 
 /// The words are read as those that take a rule off are. A "no" about that says here what is to be let go.

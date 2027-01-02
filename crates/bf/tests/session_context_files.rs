@@ -278,6 +278,27 @@ fn a_command_outside_the_harness_is_refused_while_a_live_file_exists() {
     let _ = other.wait();
 }
 
+/// The start of a live process can stand in its file in clock ticks: doctor never says to remove that file.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_of_a_live_process_in_clock_ticks_is_not_to_be_removed() {
+    use bf::session::id;
+    let pid = std::process::id();
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    let rest = &stat[stat.rfind(')').unwrap() + 1..];
+    let ticks = rest.split_whitespace().nth(19).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let put = |start: &str| {
+        let text = serde_json::json!({"pid": pid, "procStart": start, "sessionId": "sess-a"});
+        fs::write(dir.path().join(format!("{pid}.json")), text.to_string()).unwrap();
+        id::scan(dir.path())
+    };
+    let live = put(ticks);
+    assert!(live.removable.is_empty() && live.keep.is_empty() && live.live.is_empty());
+    // Another process that had this number before.
+    assert_eq!(put(&format!("{ticks}1")).removable.len(), 1);
+}
+
 #[test]
 fn a_folder_past_the_limit_counts_as_live_and_doctor_lists_the_files_to_remove() {
     let fx = Fx::new();
@@ -1085,7 +1106,7 @@ fn the_commands_that_only_read_still_answer_for_a_session_tied_to_nothing() {
         vec!["next", "--json"],
         vec!["doctor", "--json"],
         vec!["log"],
-        vec!["policy", "diff"],
+        vec!["policy"],
     ] {
         let o = run(&fx, &home, &cmd, &vars);
         assert!(o.code != 2, "{cmd:?}: {}", o.all());

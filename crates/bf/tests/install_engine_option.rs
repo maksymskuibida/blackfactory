@@ -72,7 +72,7 @@ fn a_built_engine_is_taken_without_a_build_and_a_fitting_harness_brings_no_warni
     assert!(!built);
     assert!(fx.root.join(".claude/settings.json").is_file());
     assert!(!said(&o).contains("same version"), "{}", said(&o));
-    assert!(!said(&o).contains("could not say"), "{}", said(&o));
+    assert!(!said(&o).contains("too old to say"), "{}", said(&o));
 }
 
 #[test]
@@ -97,14 +97,27 @@ fn a_harness_of_another_version_than_the_engine_is_named() {
     );
 }
 
+/// The first install comes before `bf init`, and the engine says all the same which files it ships.
 #[test]
-fn a_folder_that_is_no_factory_yet_is_installed_and_the_open_question_is_said() {
+fn a_folder_that_is_no_factory_yet_is_installed_and_compared_too() {
     let fx = Fx::new_real();
     let engine = engine(&fx);
     fs::remove_dir_all(fx.root.join("factory")).unwrap();
     let (o, _) = install(&fx, &repo("harness/claude"), engine.to_str().unwrap());
     assert!(o.status.success(), "{}", said(&o));
-    assert!(said(&o).contains("could not say"), "{}", said(&o));
+    assert!(!said(&o).contains("too old to say"), "{}", said(&o));
+    assert!(!said(&o).contains("same version"), "{}", said(&o));
+}
+
+#[test]
+fn an_engine_that_cannot_say_which_files_it_ships_is_named() {
+    let fx = Fx::new_real();
+    let engine = engine(&fx);
+    let script = "#!/bin/sh\n[ \"$1\" = --version ] || exit 2\necho '{\"version\":\"1\",\"test_seam\":false}'\n";
+    fs::write(&engine, script).unwrap();
+    let (o, _) = install(&fx, &repo("harness/claude"), engine.to_str().unwrap());
+    assert!(o.status.success(), "{}", said(&o));
+    assert!(said(&o).contains("too old to say"), "{}", said(&o));
 }
 
 #[test]

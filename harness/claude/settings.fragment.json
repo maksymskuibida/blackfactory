@@ -6,6 +6,11 @@
   "permissions": {
     "allow": [
       "Bash(bf status *)",
+      "Bash(bf intent list *)",
+      "Bash(bf repo list *)",
+      "Bash(bf audit *)",
+      "Bash(bf judge mode)",
+      "Bash(bf judge mode --json)",
       "Bash(bf progress *)",
       "Bash(bf log *)",
       "Bash(bf next *)",

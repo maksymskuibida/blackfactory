@@ -75,3 +75,34 @@ fn the_documents_name_every_setting_of_the_absent_flag_and_the_transcript() {
         assert!(doc.contains(named), "docs/engine.md leaves out {named}");
     }
 }
+
+/// A person without Rust finds the released program by the names that a release has, and the installer that builds nothing.
+#[test]
+fn the_guides_say_how_to_install_the_released_program() {
+    let release = read(".github/workflows/release.yml");
+    for (guide, heading) in [("docs/using.md", "\n## 2. Install the engine\n"), ("docs/first-run.md", "\n## Install it\n")] {
+        let doc = read(guide);
+        let steps = part(&doc, heading);
+        for file in ["bf-x86_64-unknown-linux-gnu", "bf-aarch64-apple-darwin", "SHA256SUMS"] {
+            assert!(steps.contains(file) && release.contains(file), "{guide}: {file}");
+        }
+        for words in ["/releases/download/v$version/", "sha256sum -c", "--engine \"$(command -v bf)\"", "cargo build --release"] {
+            assert!(steps.contains(words), "{guide} leaves out {words}");
+        }
+        assert!(doc.contains("whatever the variable `HOME` says") || doc.contains("not the variable `HOME`"), "{guide}");
+    }
+    assert!(read("README.md").contains("install.sh --engine"));
+    let using = read("docs/using.md");
+    assert!(using.contains("it is refused before the first intent is started"));
+    let panel = read("docs/first-run.md");
+    let panel = part(&panel, "\n## Install the panel\n");
+    let manifest: serde_json::Value = serde_json::from_str(&read("harness/claude/panel/.claude-plugin/plugin.json")).unwrap();
+    for option in manifest["userConfig"].as_object().unwrap().keys() {
+        assert!(panel.contains(&format!("`{option}`")), "the guide leaves out the option {option}");
+    }
+    // What the guide says of the hooks of the panel.
+    let hooks = read("harness/claude/panel/hooks/register.tsx");
+    for event in ["tool.", "prompt."] {
+        assert!(!hooks.contains(&format!("on('{event}")), "the panel has a hook on {event}");
+    }
+}

@@ -4,6 +4,8 @@
 pub mod args;
 pub mod commands;
 pub mod context;
+pub mod crash;
+pub mod forms;
 pub mod home;
 pub mod limits;
 pub mod names;

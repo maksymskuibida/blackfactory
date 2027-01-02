@@ -1,6 +1,6 @@
 //! `bf sync`: commit the factory's own files on the state branch, fetch, put the local commits on top of
 //! the remote's, push. Commits with a product file are not pushed to the main branch of the code ([`product`]). It stops at the first step that cannot be done, with a "no" to its own act. It never
-//! makes a merge commit, never uses the stash and never resolves a conflict in a text file. A log only
+//! makes a merge commit, never uses the stash and never resolves a conflict in a text file, but for the list of the linked articles ([`crate::project::linked`]). A log only
 //! grows, and a machine without the project's key commits none. A log with new lines on both sides is joined
 //! ([`super::join`]). With the key a sync also takes in the waiting branches it finds, and where the remote takes no
 //! push to the state branch, the commits go to this machine's own ([`super::waiting`]).

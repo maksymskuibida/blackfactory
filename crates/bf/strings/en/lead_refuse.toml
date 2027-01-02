@@ -106,6 +106,12 @@
 "around.setters.refuse.doubt.do_this.2" = "Else ask the human for one message that says only what is to change, or ask whoever started you to change it."
 "around.setters.refuse.doubt.worked_when" = "`bf hooks list` or `bf duty list` shows the rule as the human wants it."
 
+"around.setters.refuse.only_no.refused" = "set a rule with a message that is only a no: {words}"
+"around.setters.refuse.only_no.because" = "a no sets nothing, whatever it answers, and the engine does not guess which rule it asks for"
+"around.setters.refuse.only_no.do_this.1" = "Set no rule when the no was to setting it."
+"around.setters.refuse.only_no.do_this.2" = "When the no asks for a rule, have the human say that rule in one sentence, such as \"Nobody pushes today.\", and quote it."
+"around.setters.refuse.only_no.worked_when" = "`bf hooks list` or `bf duty list` shows the rules as the human wants them."
+
 "around.setters.refuse.doubt_off.refused" = "take off the rule {rule} with these words"
 "around.setters.refuse.doubt_off.because" = "the message they stand in holds a word that can mean no, not yet or only in part, and the engine does not guess"
 "around.setters.refuse.doubt_off.do_this.1" = "Read the whole message again: it may say that {rule} stays as it is."

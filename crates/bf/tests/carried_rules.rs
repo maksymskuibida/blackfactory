@@ -200,7 +200,7 @@ fn plain_words_that_name_a_carried_rule_close_it_and_it_stays_out() {
         let o = r.word(&words.replace("ID", &id), &[flag, &id]);
         assert_eq!(o.code, 0, "{words}: {}", o.all());
         // It says what became of the rule, and a no that was asked for is no reason for a caution.
-        assert!(o.stdout.contains(&format!("Closed without effect, so it does not come into force: {id}.")), "{}", o.stdout);
+        assert!(o.stdout.contains(&format!("Closed without effect, so it does not come into force: the proposed rule {id}.")), "{}", o.stdout);
         assert!(!o.stdout.contains("Kept") && !o.stdout.contains("can mean no"), "{}", o.stdout);
         assert!(!r.fx.must(&["decision", "list"]).stdout.contains(&id), "{words}");
         assert!(!r.path(RULES).exists(), "{words}");
@@ -379,7 +379,7 @@ fn a_list_that_was_seen_leaves_a_proposed_rule_that_the_words_do_not_answer() {
     for words in ["I saw the list. Leave everything on it.", "I saw the list and agree with everything."] {
         let (r, id) = waiting();
         let o = r.word(words, &["--seen"]);
-        assert!(o.code == 0 && o.stdout.contains(&format!("Still open: {id}.")), "{words}: {}", o.all());
+        assert!(o.code == 0 && o.stdout.contains(&format!("Still open: the proposed rule {id}.")), "{words}: {}", o.all());
         assert!(!o.stdout.contains("No list and no page"), "{}", o.all());
         assert!(r.row(&id).is_some() && r.row("RF-").is_none(), "{words}");
     }
@@ -567,7 +567,7 @@ fn a_yes_to_a_gate_leaves_a_carried_rule_on_the_list() {
         r.fx.must(&["gate", "open", "plan", "--kind", "design"]);
         r.fx.must(&["page", "set", "gate-plan", "https://example.com/pages/plan"]);
         let o = r.word(words, &["--gate", "plan"]);
-        assert!(o.code == 0 && o.stdout.contains(&format!("Still open: {id}.")), "{words}: {}", o.all());
+        assert!(o.code == 0 && o.stdout.contains(&format!("Still open: the proposed rule {id}.")), "{words}: {}", o.all());
         assert!(r.row(&id).is_some(), "{words}");
         // It holds up nothing: no end of a turn speaks of it, and the next gate opens.
         r.starts();

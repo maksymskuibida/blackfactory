@@ -15,6 +15,7 @@ use super::events::{
 };
 use super::gather::data_dir;
 use crate::flow::decide::in_ranges;
+use crate::project::linked as file;
 use crate::refusal::R;
 use crate::state::fold::Turn;
 use crate::store::Project;
@@ -22,6 +23,7 @@ use crate::strings::t;
 use crate::util;
 use serde_json::{json, Value};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 /// The field of the page data that names the manifest of the page approved last, or in `none` why there is none.
@@ -32,7 +34,7 @@ const LOST: &str = "lost";
 /// The names begin as no other file of the folder does: the name of a gate can hold a dot, so `gate-plan.page.json` could be the
 /// data of a gate of its own.
 fn linked(p: &Project, gate: &str) -> PathBuf {
-    data_dir(p).join(format!("linked-{}.json", page_name(gate)))
+    data_dir(p).join(file::name_of(&page_name(gate)))
 }
 
 fn approved_name(gate: &str) -> String {
@@ -112,19 +114,23 @@ pub fn removed_shown(lines: &[Value], gate: &str, turn: u64, press: Option<&str>
     }
 }
 
-/// The manifests that are kept for this round, as they were built. A file with no list is one manifest: an engine from before wrote it so.
+/// The manifests that are kept for this round, as they were built.
 fn texts_of(p: &Project, gate: &str) -> Vec<String> {
-    let Ok(held) = fs::read_to_string(linked(p, gate)) else {
-        return Vec::new();
+    let held = fs::read_to_string(linked(p, gate));
+    held.map_or(Vec::new(), |held| file::manifests(&held))
+}
+
+/// The file of the linked article, when it is not as a link wrote it: it cannot be read, holds no text, or holds one that is none of
+/// `known`, the hashes that the log names. A file that only lacks a text is none: the lines of the log can come before the files.
+pub fn changed_link(p: &Project, gate: &str, known: &[&str]) -> Option<PathBuf> {
+    let path = linked(p, gate);
+    let held = match fs::read(&path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return None,
+        held => held.unwrap_or_default(),
     };
-    let whole = serde_json::from_str::<Value>(&held).unwrap_or_default();
-    match whole["manifests"].as_array() {
-        Some(list) => {
-            let texts = list.iter().filter_map(|x| x.as_str());
-            texts.map(String::from).collect()
-        }
-        None => vec![held],
-    }
+    let texts = file::manifests(&String::from_utf8_lossy(&held));
+    let is_known = |x: &String| known.contains(&util::sha256_hex(x.as_bytes()).as_str());
+    (texts.is_empty() || !texts.iter().all(is_known)).then_some(path)
 }
 
 /// Keep the manifest of the article that is linked now, beside those that a message without a recorded word could still be about.
@@ -150,8 +156,7 @@ pub fn keep_linked(
     });
     texts.push(manifest.to_string());
     fs::create_dir_all(data_dir(p))?;
-    let held = json!({ "manifests": texts }).to_string();
-    util::atomic_write(&linked(p, gate), held.as_bytes())?;
+    util::atomic_write(&linked(p, gate), file::to_text(&texts).as_bytes())?;
     Ok(hash)
 }
 

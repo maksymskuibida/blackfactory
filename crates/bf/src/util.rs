@@ -1,5 +1,6 @@
 //! Small helpers: time, hashing, atomic writes, glob matching.
 
+use crate::base::crash;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -192,6 +193,11 @@ pub fn sha256_file(path: &Path) -> io::Result<String> {
 
 /// Write a file atomically: write a sibling temp file, then rename over the target.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    atomic_write_of("file", path, bytes)
+}
+
+/// The same for a file that a test of a crash names by `what` (see `base::crash`).
+pub(crate) fn atomic_write_of(what: &str, path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -201,16 +207,87 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension(format!("tmp{}-{n}", std::process::id()));
     let write = || -> io::Result<()> {
         let mut f = fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
+        crash::write(&mut f, bytes, what)?;
         f.flush()?;
         Ok(())
     };
     // A write that did not come through leaves no file of its own beside the place.
-    let done = write().and_then(|()| fs::rename(&tmp, path));
+    let done = write().and_then(|()| {
+        crash::at(what, "ready");
+        fs::rename(&tmp, path)
+    });
+    crash::at(what, "moved");
     if done.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     done
+}
+
+/// Add a line at the end of a file of lines. A process that was killed may have left the last one without its end: the new
+/// one then begins on a line of its own, so that the torn one costs itself alone. Everything goes in one write.
+pub(crate) fn append_line(file: &Path, line: &str) -> io::Result<()> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .read(true)
+        .open(file)?;
+    let mut text = String::with_capacity(line.len() + 2);
+    if f.metadata()?.len() > 0 {
+        let mut last = [0u8; 1];
+        f.seek(SeekFrom::End(-1))?;
+        f.read_exact(&mut last)?;
+        if last[0] != b'\n' {
+            text.push('\n');
+        }
+    }
+    text.push_str(line);
+    text.push('\n');
+    crash::write(&mut f, text.as_bytes(), "line")
+}
+
+/// The text of a file of lines, empty when it cannot be read. A line that was cut inside a letter costs itself alone.
+pub(crate) fn lines_text(file: &Path) -> String {
+    let bytes = fs::read(file).unwrap_or_default();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Put the finished file `from` at `to`, where no file may lie yet: the error `AlreadyExists` says that one does. The
+/// file is there whole or not at all. `from` is gone afterwards, whatever came of it.
+///
+/// A second name for the same file does it, because that fails where the name is taken. Some network drives and mounts
+/// of containers know no second names. There the file is moved, which would write over another one, so whoever moves
+/// holds the file `lock` while it looks and moves.
+pub(crate) fn place_new(from: &Path, to: &Path, lock: &Path) -> io::Result<()> {
+    let done = match second_name(from, to) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => move_new(from, to, lock),
+        done => done,
+    };
+    crash::at("receipt", "placed");
+    let _ = fs::remove_file(from);
+    done
+}
+
+fn second_name(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(feature = "test_seam")]
+    if std::env::var_os("BF_TEST_NO_SECOND_NAMES").is_some() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    fs::hard_link(from, to)
+}
+
+fn move_new(from: &Path, to: &Path, lock: &Path) -> io::Result<()> {
+    if let Some(dir) = lock.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let alone = fs::File::create(lock)?;
+    alone.lock()?;
+    // A link that leads nowhere holds the name too.
+    match fs::symlink_metadata(to) {
+        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => fs::rename(from, to),
+        Err(e) => Err(e),
+    }
 }
 
 /// A word as a shell reads it back: as it is when it holds plain signs alone, else in quotes.
@@ -245,6 +322,13 @@ pub fn percentile(v: &mut [f64], p: f64) -> f64 {
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let i = ((v.len() as f64 - 1.0) * p).round() as usize;
     v[i]
+}
+
+/// The text with a blank for each control character but the end of a line, and trimmed. Another program takes some of them
+/// for the end of a line or for a blank, and would find no text where this one sees some.
+pub fn without_controls(text: &str) -> String {
+    let text = text.replace(|c: char| c.is_control() && c != '\n', " ");
+    text.trim().to_string()
 }
 
 #[cfg(test)]

@@ -16,6 +16,8 @@ pub struct Round {
     page_data_hash: String,
     /// What was shown in it. None while nothing was linked.
     pub shown: Option<Shown>,
+    /// The hash of the manifest of each article that was linked in it, the last one too.
+    pub linked: Vec<String>,
     /// What the last yes of the round was about.
     pub yes: Option<LastYes>,
 }
@@ -38,6 +40,7 @@ impl Round {
             seq,
             page_data_hash: page_data_hash.to_string(),
             shown: None,
+            linked: Vec::new(),
             yes: None,
         }
     }
@@ -62,13 +65,15 @@ pub fn link(rounds: &mut [Round], gate: &str, line: &Value) {
         return;
     };
     let is_article = text(PAGE_HASH).is_some();
+    let manifest = text(MANIFEST).filter(|_| is_article).map(String::from);
+    round.linked.extend(manifest.clone());
     if !is_article && round.shown.as_ref().is_some_and(|s| s.is_article) {
         return;
     }
     round.shown = Some(Shown {
         at: text("at").unwrap_or("").to_string(),
         is_article,
-        manifest: text(MANIFEST).filter(|_| is_article).map(String::from),
+        manifest,
     });
 }
 

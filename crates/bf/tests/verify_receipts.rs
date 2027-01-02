@@ -257,7 +257,7 @@ fn a_command_cannot_plant_a_git_hook_or_edit_the_git_config() {
     assert_eq!(fs::read_to_string(&config).unwrap(), before);
 }
 
-fn token_of(fx: &Fx, n: u64) -> String {
+pub(crate) fn token_of(fx: &Fx, n: u64) -> String {
     let token = bf::flowcmd::token::fresh().unwrap();
     let p = fx.project();
     let places = bf::verify::content::places_of(&p, &[]).unwrap();

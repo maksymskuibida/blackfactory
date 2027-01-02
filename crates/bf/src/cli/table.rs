@@ -154,6 +154,8 @@ mod tests {
         assert!(is_gone(&["roles", "token"]));
         assert!(!is_gone(&["policy"]));
         assert!(is_gone(&["policy", "accept"]));
+        // A mistyped word behind one that is served is no word of the old flow.
+        assert!(!is_gone(&["gate", "opne"]) && !is_gone(&["ledger", "chekc"]));
     }
 
     /// The sub-words of a row, and for the general row of a word one that no other row holds.

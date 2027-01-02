@@ -1,4 +1,4 @@
-import type { FactoryPanelChoices, FactoryPanelSession, FactoryPanelTab } from '../types'
+import type { FactoryPanelChoices, FactoryPanelSession } from '../types'
 import { createRefresh } from './refresh'
 import type { RefreshPorts } from './refresh'
 import { t } from './strings'
@@ -28,10 +28,10 @@ export const EMPTY_SESSION: FactoryPanelSession = {
   isClosed: false,
   wasOpened: false,
   isShown: false,
+  card: '',
 }
 
 export const EMPTY_CHOICES: FactoryPanelChoices = {
-  tab: 'overview',
   folds: {},
 }
 
@@ -50,6 +50,10 @@ export type PanelPorts = RefreshPorts & {
     open: () => Promise<boolean>
     isPlaced: () => Promise<boolean>
   }
+  // The surfaces that are attached now: none in a session that a script runs.
+  surfaces: () => Promise<readonly string[]>
+  // Whether the pane was opened or closed before in this run of Claude Code, also before a `/clear`.
+  hadPane: () => boolean
   // Whether the status line is on screen now: drawn, not collapsed, no survey holding the band.
   isBandDrawn: () => boolean
 }
@@ -59,7 +63,8 @@ export function olderLine(found: string): string {
   return t('olderEngine', { found, panel: VERSION })
 }
 
-const TABS: FactoryPanelTab[] = ['overview', 'ledger', 'cleanup']
+// The fold of the cleanup list: its sizes are measured when the person opens it.
+export const CLEANUP_FOLD = 'cleanup'
 
 export function createPanel(p: PanelPorts) {
   const refresh = createRefresh(p)
@@ -69,11 +74,25 @@ export function createPanel(p: PanelPorts) {
     return s.hasSurface && p.options().panel !== 'off'
   }
 
+  // `/clear` empties what the panel keeps for the session, and no event of the start says so. Then the panel starts again
+  // from what is attached and from what stands on the screen. Whether it did.
+  async function startsAgain(): Promise<boolean> {
+    if (p.options().panel === 'off' || (await p.session.get()).hasSurface) return false
+    const surfaces = await p.surfaces()
+    if (surfaces.length === 0) return false
+    const isShown = await p.ui.isPlaced()
+    await p.session.update(s => ({ ...s, isShown, wasOpened: s.wasOpened || isShown }))
+    await attach(surfaces)
+    return true
+  }
+
   async function maybeOpen(): Promise<void> {
     if (p.options().panel !== 'auto') return
     const s = await p.session.get()
     // Elsewhere a pane takes room from the chat: there the status line stands until the person opens it.
     if (!s.hasDesktop || s.isClosed || s.wasOpened) return
+    // `/clear` empties those three. A pane that is open stays open then, and one that was closed stays closed.
+    if (p.hadPane()) return
     const d = await p.data.get()
     // The pane opens by itself only after a read succeeded in a factory folder.
     if (d.folder !== 'factory' || d.model === null || d.failed) return
@@ -82,32 +101,45 @@ export function createPanel(p: PanelPorts) {
     await p.session.update(x => ({ ...x, isShown: placed }))
   }
 
-  // The person has the Cleanup tab in front of them: only then are sizes measured.
+  // The person has the cleanup list open in front of them: only then are sizes measured.
   async function sizesIfCleanup(): Promise<void> {
-    if ((await p.choices.get()).tab === 'cleanup') await refresh.sizes()
+    if ((await p.choices.get()).folds[CLEANUP_FOLD] === true) await refresh.sizes()
+  }
+
+  // The session started or a client attached, with the surfaces that draw it: none in a session that a script runs.
+  async function attach(surfaces: readonly string[]): Promise<void> {
+    if (surfaces.length > 0) {
+      await p.session.update(s => ({ ...s, hasSurface: true, hasDesktop: s.hasDesktop || surfaces.includes('desktop') }))
+    }
+    if (!(await active())) return
+    await refresh.full()
+    await maybeOpen()
+  }
+
+  // The card of a phone goes under this call, once what stands now was read. A read in flight is older than the call, so
+  // then it is for the next time.
+  async function place(call: string): Promise<void> {
+    if (call === '' || (await p.session.get()).card === call || !(await active())) return
+    if ((await refresh.full()) === 'busy') return
+    await p.session.update(s => ({ ...s, card: call }))
   }
 
   return {
     refresh,
+    attach,
 
-    // The session started or a client attached, with the surfaces that draw it: none in a session that a script runs.
-    async attach(surfaces: readonly string[]): Promise<void> {
-      if (surfaces.length > 0) {
-        await p.session.update(s => ({ ...s, hasSurface: true, hasDesktop: s.hasDesktop || surfaces.includes('desktop') }))
-      }
+    // `call`: the newest call for which a phone wants the card, or nothing.
+    async turnComplete(call = ''): Promise<void> {
+      const hasRead = await startsAgain()
       if (!(await active())) return
-      await refresh.full()
-      await maybeOpen()
-    },
-
-    async turnComplete(): Promise<void> {
-      if (!(await active())) return
-      await refresh.full()
+      if (!hasRead) await refresh.full()
+      if (call !== '') await p.session.update(s => ({ ...s, card: call }))
       await maybeOpen()
     },
 
     // The command: it answers in words, and opens the pane when it can.
     async command(): Promise<string> {
+      await startsAgain()
       const s = await p.session.get()
       if (!s.hasSurface) return t('noSurface')
       if (p.options().panel === 'off') return t('commandOff')
@@ -133,11 +165,16 @@ export function createPanel(p: PanelPorts) {
       if (p.options().pollSeconds <= 0) return false
       if (!(await active())) return false
       const d = await p.data.get()
-      if (d.folder !== 'factory') return false
+      // No read has ended yet, as when the first one after `/clear` was dropped.
+      if (d.phase === 'loading') return true
+      // A first read that failed says nothing of the folder, so it is tried again.
+      if (d.folder !== 'factory' && d.folder !== 'unknown') return false
       return (await p.ui.isPlaced()) || p.isBandDrawn()
     },
 
-    async tick(): Promise<void> {
+    async tick(call = ''): Promise<void> {
+      if (await startsAgain()) return
+      await place(call)
       if (!(await this.shouldPoll())) return
       await refresh.poll()
     },
@@ -150,17 +187,12 @@ export function createPanel(p: PanelPorts) {
         await p.session.update(s => ({ ...s, isClosed: false, wasOpened: true }))
         const placed = await p.ui.open()
         await p.session.update(s => ({ ...s, isShown: placed }))
-        // The pane returns on the tab it left.
+        // The pane returns with the folds as they were left.
         if (placed) await sizesIfCleanup()
-      } else if (key.startsWith('tab:')) {
-        const tab = key.slice(4) as FactoryPanelTab
-        if (TABS.includes(tab)) {
-          await p.choices.update(c => ({ ...c, tab }))
-          await sizesIfCleanup()
-        }
       } else if (key.startsWith('fold:')) {
         const id = key.slice(5)
         await p.choices.update(c => ({ ...c, folds: { ...c.folds, [id]: !c.folds[id] } }))
+        if (id === CLEANUP_FOLD) await sizesIfCleanup()
       }
     },
   }

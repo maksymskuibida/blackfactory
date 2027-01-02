@@ -72,6 +72,7 @@ pub(super) fn standing(facts: Facts, input: &Input) -> Standing {
         mode: facts.judge.mode,
         loosen_allowed: facts.judge.loosen_allowed,
         half_moved: Vec::new(),
+        worktrees_left: Vec::new(),
         gates,
         needs_verdict: differences.needs_verdict,
         open_changes: differences.open,

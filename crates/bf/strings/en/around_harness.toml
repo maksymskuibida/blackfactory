@@ -5,6 +5,7 @@
 "harness.missing" = "Missing: {path}"
 "harness.differs" = "Differs from the shipped file: {path}"
 "harness.retired" = "Belongs to an older harness and must be gone: {path}"
+"harness.old_panel" = "An old copy of the panel lies in .claude/skills/factory-panel and wins over the installed plugin. An update leaves the whole folder, because these files in it are not as the factory wrote them: {files}. Show them to the human and ask once whether to delete the folder or to go on with the old panel."
 "harness.hook_missing" = "Hook not wired: {event} runs `{command}` for {matcher}."
 "harness.hook_short" = "The time limit of the hook for {event} ({command}) is {have} s and must be at least {want} s"
 "harness.matcher.any" = "every use"

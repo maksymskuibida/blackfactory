@@ -45,6 +45,9 @@ pub struct Report {
     /// they decided about.
     pub kept: Vec<String>,
     pub retired_present: Vec<String>,
+    /// The files of the old panel that are not as the factory wrote them. The installer leaves that whole folder, and the
+    /// copy in it wins over the installed plugin.
+    pub old_panel: Vec<String>,
     pub hooks_missing: Vec<HookWant>,
     /// Hooks that are wired with a shorter time limit than wanted, each with the limit it has.
     pub hooks_short: Vec<(HookWant, u64)>,
@@ -59,7 +62,13 @@ pub struct Report {
 }
 
 impl Report {
+    /// Whether everything is as this engine ships it, or as the human wants it.
     pub fn current(&self) -> bool {
+        self.old_panel.is_empty() && self.needs_no_update()
+    }
+
+    /// Whether the installer has nothing to bring. An old panel that it leaves is not for it to settle.
+    pub fn needs_no_update(&self) -> bool {
         self.missing.is_empty()
             && self.differs.is_empty()
             && self.retired_present.is_empty()
@@ -140,12 +149,18 @@ fn behind_a_link(claude_dir: &Path, rel: &str) -> bool {
         .any(|dir| claude_dir.join(dir).is_symlink())
 }
 
+/// The bytes of a file. Anything else, such as a named pipe, is never opened: that would wait for a writer.
+fn file_at(path: &Path) -> Option<Vec<u8>> {
+    path.is_file().then(|| std::fs::read(path).ok()).flatten()
+}
+
 /// Where the installer put the panel before it was a plugin.
 const OLD_PANEL: &str = "skills/factory-panel";
 
-/// Whether the folder of the old panel holds a file that is not as the factory wrote it, or a link. The installer then
+/// What the folder of the old panel holds that is not as the factory wrote it: a changed file, a link or a named pipe. The installer then
 /// leaves the whole folder, so nothing in it waits for an update. A copy that the installer kept does not count.
-fn old_panel_stays(shipped: &Shipped, claude_dir: &Path) -> bool {
+fn changed_in_old_panel(shipped: &Shipped, claude_dir: &Path) -> Vec<String> {
+    let mut changed = Vec::new();
     let is_copy = |name: &str| {
         let numbered = name
             .rsplit_once('.')
@@ -167,16 +182,20 @@ fn old_panel_stays(shipped: &Shipped, claude_dir: &Path) -> bool {
         if !meta.is_symlink() && (name == ".DS_Store" || is_copy(name)) {
             continue;
         }
-        let have = std::fs::read(&path).unwrap_or_default();
+        let Some(have) = file_at(&path) else {
+            changed.push(rel);
+            continue;
+        };
         let hash = crate::util::sha256_hex(&have);
         let mut retired = shipped.retired.iter();
         let is_shipped = retired.any(|(p, hashes)| *p == rel && hashes.contains(&hash))
             || an_earlier_release_had(&rel, &hash);
         if meta.is_symlink() || !is_shipped {
-            return true;
+            changed.push(rel);
         }
     }
-    false
+    changed.sort();
+    changed
 }
 
 /// A settings file as JSON. An editor may have put a byte order mark before it, which is no part of the text.
@@ -217,18 +236,18 @@ pub fn check(shipped: &Shipped, claude_dir: &Path) -> Report {
         all.any(|e| e["kept"] == hash.as_str() && e["kept_text"] == have.as_str())
     };
     for (rel, hash) in &shipped.files {
-        match std::fs::read(claude_dir.join(rel)) {
-            Ok(have) if &crate::util::sha256_hex(&have) == hash => {}
-            Ok(have) if only_set_by_the_human(shipped, rel, &have) => {}
-            Ok(have) if is_kept(rel, hash, Some(&have)) => r.kept.push(rel.clone()),
-            Ok(have) => {
+        match file_at(&claude_dir.join(rel)) {
+            Some(have) if &crate::util::sha256_hex(&have) == hash => {}
+            Some(have) if only_set_by_the_human(shipped, rel, &have) => {}
+            Some(have) if is_kept(rel, hash, Some(&have)) => r.kept.push(rel.clone()),
+            Some(have) => {
                 if !an_earlier_release_had(rel, &known_by(rel, &have)) {
                     r.by_hand.push(rel.clone());
                 }
                 r.differs.push(rel.clone());
             }
-            Err(_) if is_kept(rel, hash, None) => r.kept.push(rel.clone()),
-            Err(_) => {
+            None if is_kept(rel, hash, None) => r.kept.push(rel.clone()),
+            None => {
                 // The installer put it there, so somebody deleted it.
                 if listed.iter().any(|e| e["path"] == rel.as_str()) {
                     r.by_hand.push(rel.clone());
@@ -239,12 +258,12 @@ pub fn check(shipped: &Shipped, claude_dir: &Path) -> Report {
     }
     // A file at the path of an older harness is the factory's only when the installer says it wrote it, or its
     // content is one the factory shipped. Any other is the project's own.
-    let panel_stays = old_panel_stays(shipped, claude_dir);
+    r.old_panel = changed_in_old_panel(shipped, claude_dir);
     for (rel, hashes) in &shipped.retired {
-        if panel_stays && Path::new(rel).starts_with(OLD_PANEL) {
+        if !r.old_panel.is_empty() && Path::new(rel).starts_with(OLD_PANEL) {
             continue;
         }
-        let Ok(have) = std::fs::read(claude_dir.join(rel)) else {
+        let Some(have) = file_at(&claude_dir.join(rel)) else {
             continue;
         };
         if behind_a_link(claude_dir, rel) {
@@ -387,7 +406,7 @@ pub(crate) fn out_of_date(root: &std::path::Path) -> bool {
     let installed = dir.join(".bf-harness").is_file()
         || runs_a_bf_hook(&dir)
         || !report.retired_present.is_empty();
-    installed && !report.current()
+    installed && !report.needs_no_update()
 }
 
 #[cfg(test)]

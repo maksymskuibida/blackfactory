@@ -13,8 +13,8 @@
 # field `test_seam` is the boolean false. Two variables name the build for a test with a stand-in
 # binary: BF_INSTALL_BUILD_COMMAND (default `cargo build --release --locked -p bf`, as CI builds the release, run in the repository's root) and
 # BF_INSTALL_BIN (default `target/release/bf` of the repository). The script asks nothing.
-# With --engine <bf> it builds nothing and takes that program, which is read the same way. At the end that program
-# compares what was installed with what it ships, and the script warns when a file or setting it ships is missing or differs.
+# With --engine <bf> it builds nothing and takes that program, which is read the same way. At the end the script compares its
+# own files with those that the program ships, and warns when they are of another version.
 #
 # It writes over a file only when that file is word for word the text of a release, which released.py judges. It leaves a
 # file that somebody changed by hand, shows the difference and says what to ask. The same holds for the factory's entries in
@@ -28,12 +28,19 @@
 # .claude/.bf-harness: the harness version and each file it wrote with its SHA-256, paths below .claude/.
 # `bf sync` carries the files of that list, but not one that git ignores: the script says when git ignores some.
 #
-# Every line it prints is a key of strings/install.toml, which it reads.
+# Every line it prints is a key of strings/install.toml, which it reads. Claude Code marks the commands of its sessions. Anyone
+# else who runs the script is a person: a key with `.person` at its end is then read in place of the one without, and
+# what is meant for a session alone is not printed.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$here/../.." && pwd)"
 STR="$here/strings/install.toml"
+for_person=1
+if [ -n "${CLAUDECODE:-}${CLAUDE_CODE_SESSION_ID:-}" ]; then
+  for_person=""
+fi
+export BF_INSTALL_FOR_PERSON="$for_person"
 
 # The strings file is read once, by one python3 call, into variables named STR_<key with every character that is not
 # a letter or a digit turned into _>. S <key> [name=value ...] then gives the text of a key with its {name} filled,
@@ -56,6 +63,10 @@ PYS
 )"
 S() {
   local var="STR_${1//[^A-Za-z0-9]/_}"
+  local of_person="${var}_person"
+  if [ -n "$for_person" ] && [ -n "${!of_person+x}" ]; then
+    var="$of_person"
+  fi
   if [ -z "${!var+x}" ]; then
     echo "install.sh: the strings file has no key $1" >&2
     return 1
@@ -462,12 +473,18 @@ EOF_ANSWERS
 # is_in <path below .claude/> <list>
 is_in() { grep -qxF -- "$1" <<<"$2"; }
 
-# The files of the old panel that are not as the factory wrote them. A link among them is never taken out, so an answer to
-# replace one is refused here, before anything is written: a refusal later would leave half a panel.
+# The files of the old panel that are not as the factory wrote them. A link or a named pipe among them is never taken out, so an
+# answer to replace one is refused here, before anything is written: a refusal later would leave half a panel.
 panel_changed="$(sed -n 's/^panel - //p' <<<"$judged")"
 while IFS= read -r name; do
   if [ -n "$name" ] && [ -L "$project/.claude/$name" ] && is_in "$name" "$replace"; then
     refuse_link "$project/.claude/$name" install.refuse.link.file
+  fi
+  if [ -n "$name" ] && [ ! -f "$project/.claude/$name" ] && is_in "$name" "$replace"; then
+    sayerr install.refuse.no_file path="$project/.claude/$name"
+    sayerr install.refuse.no_file.step1
+    sayerr install.refuse.again
+    exit 2
   fi
 done <<EOF_PANEL_LINKS
 $panel_changed
@@ -494,7 +511,7 @@ keep_copy() {
     refuse_link "$bak" install.refuse.link.bak
   fi
   while [ -e "$bak" ] || [ -L "$bak" ]; do
-    if [ ! -L "$bak" ] && cmp -s "$1" "$bak"; then
+    if [ ! -L "$bak" ] && [ -f "$bak" ] && cmp -s "$1" "$bak"; then
       kept_as="${bak#$project/}"
       return 0
     fi
@@ -542,6 +559,12 @@ install_file() {
   local src="$1" dst="$2" rel="${2#$project/}"
   if [ -L "$dst" ]; then
     refuse_link "$dst" install.refuse.link.file
+  fi
+  # A copy into a named pipe would wait for a reader.
+  if [ -e "$dst" ] && [ ! -f "$dst" ]; then
+    sayerr install.row.not_installed path="$rel" why="$(say install.row.not_installed.no_file)"
+    not_installed=$((not_installed + 1))
+    return
   fi
   if [ -f "$dst" ]; then
     if cmp -s "$src" "$dst"; then
@@ -743,10 +766,19 @@ while read -r whose old_file; do
 done <<EOF_RETIRED
 $retired_found
 EOF_RETIRED
-# No empty folder of the old panel stays.
-if [ -z "$panel_stays" ] && [ -d "$project/.claude/$panel_rel" ]; then
-  find "$project/.claude/$panel_rel" -depth -type d -exec rmdir {} \; 2>/dev/null || true
-fi
+# A folder of the old panel goes with the last file that was taken out of it. Any other empty folder is not the factory's.
+while IFS= read -r old_file; do
+  case "$old_file" in
+    ".claude/$panel_rel/"*)
+      d="${old_file%/*}"
+      while [ "$d" != ".claude/${panel_rel%/*}" ] && rmdir "$project/$d" 2>/dev/null; do
+        d="${d%/*}"
+      done
+      ;;
+  esac
+done <<EOF_PANEL_FOLDERS
+$taken_out
+EOF_PANEL_FOLDERS
 # A role file the project holds that the harness no longer has (for example one that was renamed) is named and left.
 if [ -d "$project/.claude/agents" ]; then
   for g in "$project"/.claude/agents/*.md; do
@@ -865,16 +897,17 @@ import json, os, shutil, sys
 frag_path, settings_path, project, strings_path, released_path, version, answer, verdict_path = sys.argv[1:9]
 rel = os.path.relpath(settings_path, project)
 
-def s(key, **kw):
-    text = None
-    for raw in open(strings_path).read().split("\n"):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
+texts = {}
+for raw in open(strings_path).read().split("\n"):
+    line = raw.strip()
+    if line and not line.startswith("#"):
         k, _, v = line.partition("=")
-        if json.loads(k.strip()) == key:
-            text = json.loads(v.strip())
-            break
+        texts[json.loads(k.strip())] = json.loads(v.strip())
+
+def s(key, **kw):
+    text = texts.get(key)
+    if os.environ.get("BF_INSTALL_FOR_PERSON"):
+        text = texts.get(key + ".person", text)
     if text is None:
         sys.exit("install.sh: the strings file has no key " + key)
     for n, v in kw.items():
@@ -1241,19 +1274,13 @@ if [ -n "$path_bf" ] && [ -x "$path_bf" ]; then
 else
   sayerr install.warning.no_bf path="$bin"
 fi
-# A program that was not built here can be of another version than this harness. It knows the hash of every file it
-# ships, so it is asked. A folder that is no factory yet has no answer.
+# A program that was not built here can be of another version than this harness. It said above which files it ships, also in
+# a folder that is no factory yet. An engine from before that answer cannot say it.
 if [ -n "$engine" ] && [ "$update" = 0 ]; then
-  fits="$( (cd "$project" && "$bin" harness check --json 2>/dev/null </dev/null || true) | python3 -c '
-import json, sys
-try:
-    print(json.load(sys.stdin).get("current"))
-except (ValueError, AttributeError):
-    print("None")
-')"
-  if [ "$fits" = "False" ]; then
+  fits="$(python3 -B "$here/released.py" --same <<<"$built_in")" || fits="no_answer"
+  if [ "$fits" = "other_version" ]; then
     sayerr install.warning.engine_differs path="$bin"
-  elif [ "$fits" != "True" ]; then
+  elif [ "$fits" != "yes" ]; then
     say install.engine_not_compared
   fi
 fi
@@ -1269,7 +1296,7 @@ with open(sys.argv[1], encoding="utf-8") as f:
 if [ -n "$panel_repo" ]; then
   say install.panel repo="$panel_repo"
 fi
-if [ "$update" = 0 ]; then
+if [ "$update" = 0 ] && [ -z "$for_person" ]; then
   say install.next.session
 fi
 if [ "$update" = 1 ]; then
@@ -1283,6 +1310,10 @@ else
 fi
 if [ -n "$left" ]; then
   say install.left files="$(printf '%s' "$left" | sed 's|^|.claude/|' | paste -sd ',' - | sed 's/,/, /g')"
+fi
+if [ -n "$panel_stays" ]; then
+  panel_left="$(while IFS= read -r name; do is_in "$name" "$replace" || echo ".claude/$name"; done <<<"$panel_changed" | paste -sd ',' - | sed 's/,/, /g')"
+  say install.left.panel path=".claude/$panel_rel" files="$panel_left"
 fi
 warn_open
 if [ "$not_installed" -gt 0 ]; then

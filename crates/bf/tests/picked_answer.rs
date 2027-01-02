@@ -223,6 +223,19 @@ fn a_no_to_are_you_back_leaves_the_flag_on() {
     }
 }
 
+/// A no that the policy's words of refusal do not hold is a no to a gate all the same.
+#[test]
+fn a_picked_no_in_another_language_approves_no_gate() {
+    let fx = fixture();
+    for (id, answer, code) in [("a", "\u{41d}\u{456}.", 2), ("b", "Nay", 2), ("c", "\u{1f44e}", 2), ("d", "Yes", 0)] {
+        let mut p = payload(&fx, &[("Approve the plan?", json!(answer))]);
+        p["tool_use_id"] = json!(id);
+        hook(&fx, &p);
+        let o = fx.bf(&["word", "--quote", answer, "--gate", "plan"]);
+        assert_eq!(o.code, code, "{answer}: {}", o.all());
+    }
+}
+
 /// "Redo it" is the yes to a redo, though the word refuses an approval.
 #[test]
 fn a_picked_redo_is_taken_and_a_no_is_not() {

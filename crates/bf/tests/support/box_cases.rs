@@ -603,7 +603,7 @@ fn a_program_a_log_and_a_head_are_touched_in_named_places() {
     let found = |rel: &str, text: &str| -> Vec<String> {
         let util = source(
             "util.rs",
-            "pub fn atomic_write() {}\npub fn write_head_at() {}\npub use std::process::Command;",
+            "pub fn atomic_write() {}\npub fn atomic_write_of() {}\npub fn write_head_at() {}\npub use std::process::Command;",
         );
         let sources = vec![source(rel, text), util];
         let uses = uses_of(&sources, &|rel| boxes.box_of(rel));
@@ -654,6 +654,11 @@ fn a_program_a_log_and_a_head_are_touched_in_named_places() {
         (
             "high.rs",
             "fn f() { crate::util::atomic_write(&p.log_path(), t); }",
+            "write high.rs f",
+        ),
+        (
+            "high.rs",
+            "fn f() { crate::util::atomic_write_of(\"a\", &p.log_path(), t); }",
             "write high.rs f",
         ),
         (

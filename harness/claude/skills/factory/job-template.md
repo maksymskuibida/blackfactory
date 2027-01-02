@@ -14,7 +14,7 @@ branch: the branch to work on
 state: open
 ```
 
-The conductor passes `--intent NAME` with that name on every `bf` command, because its session works on no intent. `bf job show NAME` prints the job with the folder of the records and the policy's advice. The hand-back goes into `handbacks/NAME` beside `jobs`, with a `state:` line of its own; `bf job handback NAME` writes it with the duties. Where the job names a branch, a check counts only for the files that the branch holds, so call `bf duty run` in the checkout of that branch and commit the work before the hand-back. While the work waits to land, a head line `waits:` there says for what (a reader, a check, a ruling, the human), and `bf pulse` shows it.
+The conductor passes `--intent NAME` with that name on every `bf` command, because its session works on no intent. `bf job show NAME` prints the job with the folder of the records and the policy's advice. While it works it writes what it does now into `states/NAME`, with a file tool and a line such as `now: ...` (`ledger.md` of this skill). The hand-back goes into `handbacks/NAME` beside `jobs`, with a `state:` line of its own; `bf job handback NAME` writes it with the duties. Where the job names a branch, a check counts only for the files that the branch holds, so call `bf duty run` in the checkout of that branch and commit the work before the hand-back. While the work waits to land, a head line `waits:` there says for what (a reader, a check, a ruling, the human), and `bf pulse` shows it.
 
 ## Goal
 

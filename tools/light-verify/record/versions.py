@@ -17,6 +17,12 @@ BACK = ['When a tool comes back, the next member on the list gets an e-mail with
 DECISIONS = ['', '<li data-version="2">Nine.</li>', '<li data-version="3">A clock.</li>', '<li data-version="4">A card.</li>']
 
 
+# A sample screen of three columns: two cells change, then the yes, then names stand in the cells, and then a row goes.
+SCREEN = [f'<h2>The week</h2><table><tr><th></th><th>1</th><th>2</th></tr>{rows}</table><p>The desk prints it.{TAIL}</p>' for rows in (
+    '<tr><th>17</th><td>free</td><td>free</td></tr><tr><th>18</th><td>taken</td><td>free</td></tr>',
+    '<tr><th>17</th><td>taken</td><td>free</td></tr><tr><th>18</th><td>taken</td><td>taken</td></tr>',
+    '<tr><th>17</th><td>Anna K.</td><td>free</td></tr><tr><th>18</th><td>Cleo M.</td><td>Dan W.</td></tr>',
+    '<tr><th>17</th><td>Anna K.</td><td>free</td></tr>')]
 HEAD = '<div data-kit="key"></div><div data-kit="news"></div>'
 
 
@@ -35,6 +41,11 @@ def build(name, versions, yes=0, kept=5, lost=(), chat=0):
         promise = promise if isinstance(promise, dict) else {'P-1': promise}
         d = {'title': 'Bookings', 'version': n, 'sections': [{'name': 'Promises', 'items': [{'id': i, 'kind': 'promise', 'approve': True, 'text': t} for i, t in promise.items()]}],
              'press': {'gate': f'design gate plan of shop, round {n}', 'note': 'Note:', 'promises': len(promise)}}
+        gone = {i: t for i, t in promise.items() if i.startswith('chg-')}
+        if gone:
+            d['sections'][0]['items'] = [x for x in d['sections'][0]['items'] if x['id'] not in gone]
+            d['sections'].insert(0, {'name': 'Open list', 'items': [{'id': i, 'kind': 'change', 'text': f'{i[4:]} is gone since you last approved.', 'facts': [{'k': 'was', 'label': 'Approved text', 'value': t}]} for i, t in gone.items()]})
+            d['removed'] = [{'id': i[4:], 'item': i} for i in gone]
         if chat and n > chat:
             rows[chat - 1].update(none='no_article', yes='this')
             d['approved_page'] = {'none': 'no_article'}
@@ -97,6 +108,30 @@ def approved_or_not(n):
     return page(p, HEAD + (f'<h2 class="n"><span data-kit="decisions"></span></h2><ol>{items}</ol>' if n > 1 else '')), said
 
 
+def tables(seed, versions, columns):
+    """A sample screen that is a table, with a sentence on each side. By chance cells get other words, and rows come, go and are emptied. The same seed gives the same."""
+    r = random.Random(seed)
+    some = lambda: ' '.join(r.choice('taken free yours Anna Ben K S 17 18'.split()) for _ in range(r.choice([0, 1, 2, 4, 4])))
+    rows, ends, out = [[some() for _ in range(columns)] for _ in range(4)], ['You see the week', 'They press free and then Book'], []
+    for _ in range(versions):
+        cells = ''.join('<tr>' + ''.join(f'<td>{c}</td>' for c in row) + '</tr>' for row in rows)
+        out.append((page({'x': (f'<p>{ends[0]}.{TAIL}</p><table>{cells}</table><p>{ends[1]}.{TAIL}</p>', '')}), P1.format('')))
+        rows = [row[:] for row in rows]
+        how = r.random()
+        if how < .15:
+            rows.insert(r.randrange(len(rows) + 1), [some() for _ in range(columns)])
+        elif how < .3 and len(rows) > 2:
+            del rows[r.randrange(len(rows))]
+        elif how < .7:
+            for _ in range(r.choice([1, 1, 1, 3])):
+                row, at = r.choice(rows), r.randrange(columns)
+                words = row[at].split()
+                row[at] = ' '.join([*words[:1], r.choice(['late', 'Cleo']), *words[2:]]) if r.random() < .8 else some()
+        if r.random() < .5:
+            ends[r.randrange(2)] = r.choice(['You see one day', 'They press taken and then Book', 'You see the week'])
+    return out
+
+
 def by_chance(seed, versions):
     """Points and promises whose words are put in, taken out, replaced and moved by chance from one version to the next. The same seed gives the same."""
     r = random.Random(seed)
@@ -140,9 +175,13 @@ cases = {
     'many': ([SMALL(x) for x in DAYS], {'yes': 1}),
     'blocks': ([approved_or_not(n) for n in (1, 2, 3, 4)], {'yes': 2}),
     **{f'chance{k}': (by_chance(k, n), {'yes': yes}) for k, n, yes in ((1, 3, 1), (2, 4, 2), (3, 5, 3), (4, 4, 1), (5, 5, 2))},
+    **{f'table{k}': (tables(k, 2 + k % 3, 2 + k % 2), {'yes': 1 + k % 2}) for k in range(1, 25)},
+    'screen': ([(page({'x': (SCREEN[n], '')}), P1.format('')) for n in range(4)], {'yes': 2}),
+    'some-by-hand': ([(page({'x': (t, '')}), P1.format('')) for t in (SCREEN[1], SCREEN[2].replace('<td>Anna', '<td data-was="taken">Anna'))], {'yes': 1}),
     'chat': ([SMALL(x) for x in DAYS[:4]], {'chat': 3, 'lost': (3,)}),
     'turned': ([(page({'x': (f'<p>{t}</p>', ''), 'y': (f'<p>{u}</p>', '')}), P1.format('')) for t, u in zip(TURNED, BACK)], {'yes': 1}),
     'gap': ([SMALL(x) for x in DAYS[:4]], {'yes': 1, 'lost': (2,)}),
+    'gone': ([(page({'x': (f'<p>There is {"a" if n < 2 else "no"} clock.{TAIL}</p>' + ('<div data-item="chg-P-2"></div>' if n > 1 else ''), 'P-1 P-2' if n < 2 else 'P-1')}), {'P-1': P1.format(''), 'P-2' if n < 2 else 'chg-P-2': 'The clock stays.'}) for n in (1, 2, 3)], {'yes': 1}),
     'twice': ([SMALL(x) for x in ('early', 'early late', 'early late late')], {'yes': 1}),
 }
 if len(sys.argv) > 3:

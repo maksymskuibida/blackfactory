@@ -27,7 +27,6 @@ use crate::util;
 use crate::verify::content;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The largest file `bf duty prove` takes, in bytes.
@@ -66,7 +65,9 @@ pub fn book(cx: &mut Cx) -> R<Book> {
     let reader = crate::reader::is_reader(&p);
     let mut book = fold(&cx.log_lines()?);
     if reader {
-        book.attached.extend(noted(&p));
+        let (attached, torn) = noted(&p);
+        book.attached.extend(attached);
+        book.torn = torn;
     }
     if book.duties.iter().any(|d| d.proof == Proof::Check) {
         let receipts = cx.receipts()?;
@@ -89,13 +90,14 @@ fn notes_file(p: &Project) -> PathBuf {
     p.layout.intent_bf().join("duties.proved.jsonl")
 }
 
-fn noted(p: &Project) -> Vec<Attached> {
-    std::fs::read_to_string(notes_file(p))
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .map(|v| attached_of(&v, false))
-        .collect()
+/// What is noted there, and how many lines cannot be read.
+fn noted(p: &Project) -> (Vec<Attached>, usize) {
+    let text = util::lines_text(&notes_file(p));
+    let lines = text.lines().filter(|l| !l.trim().is_empty());
+    let all: Vec<Option<Value>> = lines.map(|l| serde_json::from_str(l).ok()).collect();
+    let torn = all.iter().filter(|v| v.is_none()).count();
+    let whole = all.iter().flatten();
+    (whole.map(|v| attached_of(v, false)).collect(), torn)
 }
 
 pub fn note(p: &Project, line: &Value) -> R<()> {
@@ -103,11 +105,7 @@ pub fn note(p: &Project, line: &Value) -> R<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(file)?;
-    writeln!(f, "{line}")?;
+    util::append_line(&file, &line.to_string())?;
     Ok(())
 }
 

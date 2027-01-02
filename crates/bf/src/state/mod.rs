@@ -11,6 +11,7 @@ pub mod fold;
 pub mod hooks;
 mod memo;
 pub mod numbers;
+pub mod own_words;
 pub mod reached;
 pub mod receipts;
 pub mod registry;

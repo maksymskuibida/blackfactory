@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { finished, full, noIntent, quiet, waitsOnGate } from '../fixtures/factory'
+import { before, finished, full, item, noIntent, note, quiet, section, several } from '../fixtures/factory'
 import type { Scenario } from '../fixtures/factory'
-import { bandProps, engine } from './support'
+import { PANE, bandProps, engine, paneProps } from './support'
 
 const BAND = { plugin: 'factory-panel', component: 'AbovePrompt', requestId: 'band' } as const
 const COMMAND_ONLY = { options: { panel: 'command' } } as const
@@ -25,14 +25,35 @@ test('the row names the intent, the progress line as printed and how much waits'
   expect(text).toContain('first')
   expect(text).toContain('design ✓ · 2 open · verify stale · clean 1')
   expect(text).toContain('2 wait')
-  expect(text).not.toContain('Nothing waits on you')
+  expect(text).not.toContain('Nothing waits for you')
   expect(text).toContain('Open panel')
   await ui.unmount()
 })
 
 test('the row says nothing waits when the list is empty', COMMAND_ONLY, async ($, on) => {
   const { ui } = await band($, on, quiet())
-  expect(await rowText(ui)).toContain('Nothing waits on you')
+  expect(await rowText(ui)).toContain('Nothing waits for you')
+  await ui.unmount()
+})
+
+test('the row counts what a session asks in its state, and the same things as the page', COMMAND_ONLY, async ($, on) => {
+  const s = quiet()
+  const asks = { ...item('', 'May the map be blue?', [['waits', 'you']], ''), waits_for_you: true }
+  const state = { ...note('', [['now', 'Drawing']], [section('Questions', [asks])]), waiting_for_you: [asks], written: before(2), worked_after: false }
+  s.ledger = { ...s.ledger, jobs: [{ name: 'map', title: 'The map', open: true, state }] }
+  const { ui, world } = await band($, on, s)
+  expect(await rowText(ui)).toContain('1 wait')
+  expect(await rowText(ui)).not.toContain('Nothing waits for you')
+  for (const scenario of [full(), several()]) {
+    world.scenario = scenario
+    await $.turn.complete({ text: 'done' } as never)
+    const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(64) })
+    const rows = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => pane.find({ key: `wait-row-${i}` }))
+    const count = (await Promise.all(rows)).filter(r => r !== undefined).length
+    expect(count).toBeGreaterThan(0)
+    expect(await rowText(ui)).toContain(` ${count} wait`)
+    await pane.unmount()
+  }
   await ui.unmount()
 })
 
@@ -46,7 +67,7 @@ test('with no intent chosen the row says that', COMMAND_ONLY, async ($, on) => {
   const { ui } = await band($, on, noIntent())
   const text = await rowText(ui)
   expect(text).toContain('No intent chosen')
-  expect(text).not.toContain('Nothing waits on you')
+  expect(text).not.toContain('Nothing waits for you')
   await ui.unmount()
 })
 
@@ -108,7 +129,7 @@ test('nothing is drawn outside a factory or with the engine missing', COMMAND_ON
 
 for (const surface of ['terminal', 'vscode', 'mobile'] as const) {
   test(`with the default option the ${surface} gets the row and no pane until the row is pressed`, async ($, on) => {
-    const { world } = engine(on, full(), 1_000_000, surface)
+    const { world } = engine(on, full(), undefined, surface)
     await $.session.start({ cwd: '/', surface, isInteractive: true })
     await $.turn.complete({ text: 'done' } as never)
     expect(world.opened).toBe(0)

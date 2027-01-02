@@ -8,7 +8,7 @@ import { tokens } from '../src/tokens'
 import { PANE, engine, paneProps } from './support'
 
 // The frames run: mounts the built panel on reads and prints each state as text at the widths
-// 40, 64 and 120: each tab, every visible label with its strings key, every tag and every row of what
+// 40, 64 and 120: as it opens and with every fold open, every visible label with its strings key, every tag and every row of what
 // waits. `frames/run.sh` fills `frames/captures.ts` with reads captured from the built
 // engine; with none, the states come from the fixtures.
 
@@ -67,12 +67,19 @@ function walk(node: any, texts: string[]) {
 }
 
 const BAND = { plugin: 'factory-panel', component: 'AbovePrompt', requestId: 'band' } as const
-const TABS = ['overview', 'ledger', 'cleanup'] as const
+const VIEWS = ['closed', 'open'] as const
 
-async function frame($: any, columns: number, tab: (typeof TABS)[number]): Promise<Frame> {
+async function frame($: any, columns: number, view: (typeof VIEWS)[number]): Promise<Frame> {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(columns) })
-  // With no intent chosen there are no tabs.
-  if (await ui.find({ key: `tab:${tab}` })) await ui.press({ key: `tab:${tab}` })
+  // The folds are kept for the session: each is opened for the one view and closed again behind it.
+  const opened = new Set<string>()
+  while (view === 'open') {
+    const folds: string[] = (await ui.findAll({ type: 'Button' })).map((b: any) => String(b.key ?? '')).filter((k: string) => k.startsWith('fold:'))
+    const next = folds.find(k => !opened.has(k))
+    if (next === undefined) break
+    opened.add(next)
+    await ui.press({ key: next })
+  }
   const texts: string[] = (await ui.findAll({ type: 'Text' })).map((x: { text?: string }) => (x.text ?? '').trim()).filter((x: string) => x !== '')
   const buttons: string[] = (await ui.findAll({ type: 'Button' }))
     .map((b: any) => String(b.props.label ?? ''))
@@ -86,6 +93,7 @@ async function frame($: any, columns: number, tab: (typeof TABS)[number]): Promi
     walk(box, rt)
     rows.push({ index: i + 1, texts: rt })
   }
+  for (const key of [...opened].reverse()) await ui.press({ key })
   await ui.unmount()
   // The one-row band above the prompt, at the same width.
   const bandUi = await $.ui.mount({
@@ -98,9 +106,9 @@ async function frame($: any, columns: number, tab: (typeof TABS)[number]): Promi
   return { texts, buttons, rows, band }
 }
 
-function print(state: string, columns: number, tab: string, f: Frame) {
-  const lines = [`== frame ${state} width ${columns} tab ${tab}`]
-  lines.push(columns < 48 ? 'layout narrow: one column, the header stacked' : 'layout wide: the header in one row')
+function print(state: string, columns: number, view: string, f: Frame) {
+  const lines = [`== frame ${state} width ${columns} folds ${view}`]
+  lines.push(columns < 48 ? 'layout narrow: one column, the header stacked' : columns < 100 ? 'layout middle: one column, the header in one row' : 'layout wide: two columns when there is a ledger')
   for (const t of f.texts) lines.push(`text [${keyOf(t)}] ${t}`)
   for (const b of f.buttons) lines.push(`button [${keyOf(b)}] ${b}`)
   lines.push(`card rows ${f.rows.length}`)
@@ -109,13 +117,17 @@ function print(state: string, columns: number, tab: string, f: Frame) {
   console.log(lines.join('\n'))
 }
 
-// What each built-in state must show on its three tabs; a captured state is only printed.
-const EXPECT: Record<string, Partial<Record<(typeof TABS)[number], string[]>>> = {
-  'gate-waits': { overview: [en.waitsOnYou, en.gateWaits], ledger: [en.ledgerEmpty], cleanup: ['C-1'] },
-  quiet: { overview: [en.nothingWaits, en.nothingLeft, en.gateApproved], cleanup: [en.cleanupEmpty] },
-  full: { overview: ['L-1: Pick a name.', en.gateNoLink], ledger: ['Where the work stands'], cleanup: [en.cleanupNobodys, '/work/forgotten'] },
-  finished: { overview: ['finished'] },
-  'no-intent': { overview: [en.contextNoIntent] },
+// What each built-in state must show as it opens and with every fold open; a captured state is only printed.
+const EXPECT: Record<string, Partial<Record<(typeof VIEWS)[number], string[]>>> = {
+  'gate-waits': { closed: [en.waitsOnYou, en.gateWaits], open: ['C-1'] },
+  quiet: { closed: [en.nothingWaits, en.gateApproved] },
+  full: { closed: ['Pick a name.', en.gateNoLink, 'Where the work stands'], open: [en.cleanupNobodys, '/work/forgotten'] },
+  finished: { closed: ['first'] },
+  'no-intent': { closed: [en.contextNoIntent, en.noIntentHere] },
+  several: { closed: [en.thisSession, en.sessions, 'waits for a reader'], open: ['The data model', 'S-3, step'] },
+  worker: { closed: ['This session: The seat map', en.wholeWork] },
+  'small-fix': { closed: ['fixed'] },
+  research: { closed: ['Q-3 | Is the noise at night a problem for the neighbours'], open: ['A talk with the caretaker.'] },
 }
 
 for (const [state, scenario] of Object.entries(statesOfRun())) {
@@ -123,16 +135,16 @@ for (const [state, scenario] of Object.entries(statesOfRun())) {
     engine(on, scenario)
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     for (const columns of WIDTHS) {
-      for (const tab of TABS) {
-        const f = await frame($, columns, tab)
-        print(state, columns, tab, f)
+      for (const view of VIEWS) {
+        const f = await frame($, columns, view)
+        print(state, columns, view, f)
         expect(f.texts.length).toBeGreaterThan(0)
         expect(f.band).not.toBe('')
         if (Object.keys(captures).length > 0) continue
-        for (const word of EXPECT[state]?.[tab] ?? []) expect(f.texts).toContain(word)
+        for (const word of EXPECT[state]?.[view] ?? []) expect(f.texts).toContain(word)
         const own = (scenario.status.waiting as string[] | undefined) ?? []
-        // One printed row for each thing that waits, on the overview.
-        if (tab === 'overview') expect(f.rows.length).toBe(own.length)
+        // One printed row for each thing that waits.
+        expect(f.rows.length).toBe(own.length)
         if (state === 'quiet') expect(f.band).toContain(en.nothingWaits)
       }
     }
@@ -173,6 +185,6 @@ test('a sentence of the engine is printed as the text it is', async ($, on) => {
   s.status = { ...s.status, waiting: ['<b>bold</b> **x** [a](b)'] }
   engine(on, s)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const f = await frame($, 64, 'overview')
+  const f = await frame($, 64, 'closed')
   expect(f.texts).toContain('<b>bold</b> **x** [a](b)')
 })

@@ -145,6 +145,11 @@ impl Standing {
         (gate.promises == 0).then_some(name)
     }
 
+    /// Whether anybody may be told that the intent is finished: nothing is left on the disk without a reason.
+    pub fn is_said_finished(&self) -> bool {
+        self.finished && self.worktrees_left.is_empty()
+    }
+
     /// The approved design gates whose build waits for the human's word.
     pub fn builds_waiting(&self) -> Vec<&str> {
         let waiting = self.gates.iter().filter(|g| g.build_waits);
@@ -233,6 +238,9 @@ pub struct Standing {
     pub cleanup_stays: Vec<String>,
     /// The final gate opened last is approved and nothing is left to clean up.
     pub finished: bool,
+    /// The worktrees that an approved intent left on the disk and that no cleanup list names, which the function never sees.
+    /// While there is one, nothing says that the intent is finished, and no act is refused because of it.
+    pub worktrees_left: Vec<String>,
     /// The old runs whose move to this intent was started and not finished, by the workspace log, which the function never
     /// sees. While there is one, no gate opens or is approved.
     pub half_moved: Vec<String>,

@@ -13,6 +13,7 @@ use crate::refusal::{from_key, R};
 use crate::state::fold::State;
 use crate::state::fold::Turn;
 use crate::strings::t;
+use crate::words::waits::is_only_no;
 
 /// The kind of a decision, which sets what its message must hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,6 +165,8 @@ pub struct Thing<'a> {
     pub settles: Vec<Vec<String>>,
     /// The caller judges the words of refusal in the message itself.
     pub reads_refusal: bool,
+    /// A no can be the word for it, as "No." to "Shall I build now?" holds the build, or the caller looks for one itself.
+    pub takes_no: bool,
 }
 
 impl<'a> Thing<'a> {
@@ -192,6 +195,7 @@ impl<'a> Thing<'a> {
             answer_needed: false,
             settles: vec![],
             reads_refusal: false,
+            takes_no: false,
         }
     }
 }
@@ -554,6 +558,10 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
             "decisions.check_failed",
             &[("why", &why), ("message", &shown(&turn.text))],
         ));
+    }
+    // A picked no was refused with its question above.
+    if !thing.takes_no && is_only_no(&turn.text) {
+        return Err(refusal("only_no", &[("words", &shown(&turn.text))]));
     }
     // The content shown: a thing that changed since it was listed is listed again.
     if let (Some(a), Some(b)) = (&thing.listed_hash, &thing.current_hash) {

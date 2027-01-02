@@ -2,7 +2,7 @@
 //! and `judge`. Each reads its arguments, makes the context of the command and calls the function of
 //! [`crate::flowcmd`] that does the work.
 
-use super::{checked, not_built, out, read_stdin, Args};
+use super::{checked, no_such_word, out, read_stdin, Args};
 use crate::around::checklist;
 use crate::cli::context_of;
 use crate::context::caller::asked::Called;
@@ -16,6 +16,7 @@ use crate::flowcmd::{change, gate, listing, mode, openlist, said, verdict};
 use crate::hook::MakeCx;
 use crate::refusal::{from_key, R};
 use crate::standing::own;
+use crate::state::own_words;
 use crate::statecache::Cx;
 use crate::strings::t;
 use serde_json::{json, Value};
@@ -28,7 +29,7 @@ fn word_at(args: &Args, i: usize) -> &str {
 /// The words a command of the flow has no handler for.
 fn unknown(args: &Args) -> crate::refusal::Fail {
     let words = [word_at(args, 0), word_at(args, 1)].join(" ");
-    not_built(words.trim())
+    no_such_word(words.trim())
 }
 
 /// Every id of every use of the flag, split at commas.
@@ -100,6 +101,10 @@ fn record_word(args: &Args, cx: &mut Cx, w: &WordIn) -> R<()> {
     let acts: Vec<Value> = done.acts.iter().map(act_json).collect();
     let mut value = json!({"turn": done.turn, "acts": acts, "reminder": done.reminder, "records": folder(cx.project())});
     said::put(&mut value, &done.said);
+    if !done.gone.is_empty() {
+        let row = |(id, was): &(String, String)| json!({"id": id, "was": was});
+        value["gone"] = done.gone.iter().map(row).collect();
+    }
     if !done.closed.is_empty() {
         let row = |(id, line): &(String, String)| json!({"id": id, "what": line});
         value["closed"] = done.closed.iter().map(row).collect();
@@ -408,7 +413,11 @@ fn list_decisions(args: &Args, cx: &mut Cx) -> R<()> {
         why.map(|w| t("reader.decision.why", &[("why", &w)]))
     };
     let row = |key: &str, e: &crate::flowcmd::pagedata::Entry| {
-        let line = t(key, &[("id", &e.id), ("what", &e.sentence)]);
+        let id = match key {
+            "reader.decision.item" => own_words::at_start(&e.id),
+            _ => e.id.clone(),
+        };
+        let line = t(key, &[("id", &id), ("what", &e.sentence)]);
         let line = match e.id.starts_with(own::PREFIX) {
             true => line,
             false => crate::reader::mark(&p, &line),

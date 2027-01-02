@@ -106,6 +106,7 @@
 "duties.list.check_open" = "  check: {check}, under which no command stands now"
 "duties.list.proof" = "  proof: {proof}"
 "duties.list.no_proof" = "  no proof yet"
+"duties.list.torn" = "Notes of this machine on what was shown for a duty that cannot be read and are passed over: {n}. The engine was stopped while it wrote them. Show a duty again when its proof is missing here."
 
 "duties.job.write_handback" = "Hand it back with `bf job handback {name}{at}`. It writes to: {path}"
 "duties.job.rules" = "Rules for this job:"

@@ -227,6 +227,8 @@ pub fn open_with(
         add_content(cx, &mut payload, &g, dirs)?;
     }
     append(cx, lines_of(payload, &standing))?;
+    let lines = [about.trunk, about.jobs, reminder, no_page];
+    let about = to_say(lines, cx.project(), &extra);
     Ok(OpenedGate {
         name: name.to_string(),
         kind: gate_kind,
@@ -236,8 +238,14 @@ pub fn open_with(
         data_md,
         data_json,
         records: cx.project().records_dir(),
-        about: [about.trunk, about.jobs, reminder, no_page].concat(),
+        about,
     })
+}
+
+/// What the opening says beside the page, and what the page lacks.
+fn to_say(lines: [Vec<String>; 4], p: &Project, extra: &[Section]) -> Vec<String> {
+    let lacks = super::final_page::built_warning(p, extra);
+    lines.into_iter().flatten().chain(lacks).collect()
 }
 
 /// The open list as the page shows it: each row under an id of its own, and those that a yes does not answer marked as waiting for
@@ -666,7 +674,10 @@ pub fn opened_text(o: &OpenedGate) -> String {
     ];
     let data = o.data_json.display().to_string();
     let first = [
-        vec![t("flowcmd.gate.opened.line", &places)],
+        vec![match o.promises {
+            1 => t("flowcmd.gate.opened.line.one", &places),
+            _ => t("flowcmd.gate.opened.line", &places),
+        }],
         o.about.clone(),
     ]
     .concat();
@@ -856,10 +867,10 @@ fn last_snapshot(log: &Decoded, name: &str) -> Vec<super::snapshot::Snap> {
 pub fn show_text(r: &GateRow, data: &std::path::Path) -> String {
     let mut lines = vec![
         row_text(r),
-        t(
-            "flowcmd.gate.show.promises",
-            &[("count", &r.promises.to_string())],
-        ),
+        match r.promises {
+            1 => t("flowcmd.gate.show.promises.one", &[]),
+            n => t("flowcmd.gate.show.promises", &[("count", &n.to_string())]),
+        },
     ];
     if let Some(s) = &r.said {
         lines.extend(said::lines(s));

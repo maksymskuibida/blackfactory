@@ -39,11 +39,12 @@ use crate::rulefiles::list::{self as rules, joins};
 use crate::rulefiles::quick;
 pub use crate::standing::openlist::CHANGE_PREFIX;
 use crate::standing::own;
+use crate::state::own_words::{self, with_capital};
 use crate::statecache::Cx;
 use crate::strings::t;
 pub(super) use acts::left_out_of;
 pub use acts::open_change;
-pub(super) use acts::refuse_ids;
+pub(super) use acts::{refuse_entries, refuse_ids};
 use asked::{Asked, Message};
 pub(super) use effect::refuse_without_text;
 use effect::{
@@ -117,6 +118,8 @@ pub struct WordDone {
     pub without_text: Vec<String>,
     /// What the approval of a gate or the list as seen closed besides it, each with its id and its first line.
     pub closed: Vec<(String, String)>,
+    /// The promises that it lets go beside a gate, each with the sentence that it had.
+    pub gone: Vec<(String, String)>,
     /// Entries the word keeps that the human asked to redo before: the redo stands until it is recorded.
     pub redo_stands: Vec<String>,
     /// What the command named and the message says no to, each with the word: these stay as they were.
@@ -278,31 +281,21 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     if by_done {
         payload["sent_with_done"] = json!(true);
     }
-    let mut kept = None;
-    let mut not_kept = false;
-    if let Some((gate, _)) = &w.gate {
-        if let Some(page) = press::article_of(&m, gate, &asked.lines) {
-            payload[PAGE_HASH] = json!(page);
-        }
-        // Wherever the yes was given, it is about the article of its round.
-        let press = m.is_press.then_some(m.text.as_str());
-        if let Some(article) = kept_page::article_at(&asked.lines, gate, m.turn, press) {
-            let hash = kept_page::hash_in(article).unwrap_or_default();
-            kept = kept_page::linked_text(cx.project(), gate, &hash).map(|text| (gate, text));
-            not_kept = kept.is_none();
-            payload[MANIFEST] = json!(kept.as_ref().map_or("", |_| &hash));
-        }
-    }
+    let (kept, mut not_kept) = match &w.gate {
+        Some((gate, _)) => page_of_yes(cx, gate, &asked, &m, &mut payload),
+        None => (None, false),
+    };
     if asked_too {
         payload["judged"] = json!(w.quote);
     }
     write(cx, w, &asked, &m, payload, &unsealed, reminder)?;
-    if let Some((gate, text)) = kept {
+    if let (Some((gate, _)), Some(text)) = (&w.gate, kept) {
         not_kept = !kept_page::keep_approved(cx.project(), gate, &text);
     }
     Ok(WordDone {
         turn: m.turn,
         closed: closed_beside(&asked.g, acts, before, &then, &unsealed),
+        gone: removed::let_go(&asked),
         reminder,
         came_later,
         rules_left,
@@ -319,6 +312,30 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         said,
         acts: asked.acts,
     })
+}
+
+/// Put into the line of a yes which page it was about: the text of the article that has to be kept, and whether it could not
+/// be found.
+fn page_of_yes(
+    cx: &Cx,
+    gate: &str,
+    asked: &Asked,
+    m: &Message,
+    payload: &mut Value,
+) -> (Option<String>, bool) {
+    if let Some(page) = press::article_of(m, gate, &asked.lines) {
+        payload[PAGE_HASH] = json!(page);
+    }
+    // Wherever the yes was given, it is about the article of its round.
+    let press = m.is_press.then_some(m.text.as_str());
+    let Some(article) = kept_page::article_at(&asked.lines, gate, m.turn, press) else {
+        return (None, false);
+    };
+    let hash = kept_page::hash_in(article).unwrap_or_default();
+    let kept = kept_page::linked_text(cx.project(), gate, &hash);
+    payload[MANIFEST] = json!(kept.as_ref().map_or("", |_| &hash));
+    let is_lost = kept.is_none();
+    (kept, is_lost)
 }
 
 /// Append the word, with the reminder that it makes due, and settle what it says of the rule files.
@@ -391,14 +408,26 @@ pub fn done_text(d: &WordDone) -> String {
     lines.extend(new_lines_text(&d.new_lines));
     lines.extend(said::lines(&d.said));
     if !d.left.is_empty() {
+        // A change of a promise can be among them, and only the entries are the engine's own.
+        let is_entry = |id: &String| {
+            let mut acts = d.acts.iter();
+            acts.any(|a| matches!(a, Act::LeaveOpen { entries } if entries.contains(id)))
+        };
         let of = |(id, word): &(String, String)| {
-            t("flowcmd.word.done.left_one", &[("id", id), ("word", word)])
+            let said = match is_entry(id) {
+                true => own_words::entry(id),
+                false => id.clone(),
+            };
+            t(
+                "flowcmd.word.done.left_one",
+                &[("id", &said), ("word", word)],
+            )
         };
         let ids: Vec<String> = d.left.iter().map(of).collect();
         lines.push(t("flowcmd.word.done.left", &[("ids", &join(&ids))]));
     }
     if !d.handed.is_empty() {
-        let ids = join(&d.handed);
+        let ids = own_words::entries(&d.handed);
         lines.push(t("flowcmd.word.done.handed", &[("ids", &ids)]));
     }
     for a in &d.acts {
@@ -425,11 +454,21 @@ pub fn done_text(d: &WordDone) -> String {
             other => act_text(other),
         });
     }
+    if !d.gone.is_empty() {
+        lines.push(t("flowcmd.word.done.gone", &[]));
+        lines.extend(d.gone.iter().map(|(id, was)| {
+            t(
+                "flowcmd.word.done.closed_one",
+                &[("entry", id), ("line", was)],
+            )
+        }));
+        lines.push(t("flowcmd.word.done.gone_back", &[]));
+    }
     lines.extend(closed_lines(&d.closed));
     if !d.redo_stands.is_empty() {
         lines.push(t(
             "flowcmd.word.done.redo_stands",
-            &[("ids", &join(&d.redo_stands))],
+            &[("ids", &with_capital(&own_words::entries(&d.redo_stands)))],
         ));
     }
     if !d.newer_shown.is_empty() {
@@ -439,11 +478,17 @@ pub fn done_text(d: &WordDone) -> String {
         ));
     }
     let without_text = d.without_text.iter();
-    lines.extend(without_text.map(|id| t("flowcmd.word.done.without_text", &[("id", id)])));
+    lines.extend(without_text.map(|id| {
+        let said = own_words::entry(id);
+        t(
+            "flowcmd.word.done.without_text",
+            &[("entry", &said), ("id", id)],
+        )
+    }));
     if !d.came_later.is_empty() {
         lines.push(t(
             "flowcmd.word.done.came_later",
-            &[("ids", &join(&d.came_later))],
+            &[("ids", &own_words::entries(&d.came_later))],
         ));
     }
     lines.extend(d.rules_left.lines());

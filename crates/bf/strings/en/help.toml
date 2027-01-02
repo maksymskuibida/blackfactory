@@ -185,6 +185,8 @@ bf watch --wake slow --every N [--minutes N] [--slow-after N] [--remote]
 "help.of.cleanup" = """
 bf cleanup add KIND TARGET --why TEXT [--key KEY] [--remote]
   Put a thing on the list of what is to be tidied. KIND is worktree, build, copy, clone, session, process or other.
+bf cleanup add KIND PATH [PATH ..] --settle --why TEXT
+  List each path in one step: as staying when it is still on the disk, as gone when it is not.
 bf cleanup done KEY [--why TEXT]
   Take an entry off the list.
 bf cleanup stays KEY --why TEXT

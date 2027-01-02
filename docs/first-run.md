@@ -1,6 +1,6 @@
 # Your first run
 
-The exact steps for trying Black Factory on a project of your own for the first time. For the full picture, see [using.md](using.md). You need Rust, Claude Code, `git` and `python3`.
+The exact steps for trying Black Factory on a project of your own for the first time. For the full picture, see [using.md](using.md). You need Claude Code, `git` and `python3`, and Rust only when you build the engine yourself.
 
 ## Choose a layout
 
@@ -16,19 +16,30 @@ The exact steps for trying Black Factory on a project of your own for the first 
 
 ## Install it
 
-1. Build the engine, from this repository:
+1. Get the engine, `bf`, in one of two ways.
+
+   **The released program.** It needs no Rust. There is one for Linux x86-64 and one for a Mac with Apple silicon. Take the version of the newest release on the repository's releases page. `<owner>/<repo>` are the last two parts of this repository's address on GitHub.
+   ```bash
+   version=<version>                       # the newest release, without the v
+   from=https://github.com/<owner>/<repo>
+   file=bf-x86_64-unknown-linux-gnu        # on a Mac with Apple silicon: bf-aarch64-apple-darwin
+   git clone --branch "v$version" "$from" blackfactory && cd blackfactory
+   curl -fL --remote-name-all "$from/releases/download/v$version/$file" "$from/releases/download/v$version/SHA256SUMS"
+   grep " $file\$" SHA256SUMS | sha256sum -c -     # on a Mac: shasum -a 256 -c -
+   mkdir -p ~/.local/bin && install -m 755 "$file" ~/.local/bin/bf
+   ```
+   The check has to print `OK` beside the file name. The clone holds the installer of step 3, and it has to be of the same version as the program.
+
+   **Or build it,** in a clone of this repository:
    ```bash
    cargo build --release
-   ```
-2. Put `bf` on your `PATH`. This is the one thing the installer cannot do for you:
-   ```bash
    mkdir -p ~/.local/bin && ln -sf "$PWD/target/release/bf" ~/.local/bin/bf
    ```
-   If `~/.local/bin` is not on your `PATH`, add it to your shell's startup file. Open a new terminal and check:
+2. Make sure that `bf` is on your `PATH`. This is the one thing the installer cannot do for you. If `~/.local/bin` is not on your `PATH`, add it to your shell's startup file. Open a new terminal and check:
    ```bash
    bf --help
    ```
-3. Set up the factory, from a shell where the tools your project's checks need (`python3`, `cargo`, `node`) are on the `PATH`. The order matters.
+3. Set up the factory, from a shell where the tools your project's checks need (`python3`, `cargo`, `node`) are on the `PATH`. The order matters. With the released program add `--engine "$(command -v bf)"` right after `install.sh`, so that it builds nothing.
 
    **Project folder:** install the harness, create the factory, commit.
    ```bash
@@ -54,7 +65,7 @@ The exact steps for trying Black Factory on a project of your own for the first 
 
 ## Install the panel
 
-The panel is a pane beside the chat that shows where the run stands and what waits for you. It is a plugin of Claude Code and the factory works without it. Nobody has yet seen it in a real app: it has passed automatic tests only, so it may look wrong or not open at all. The installer prints the install line at the end, with `<owner>/<repo>` filled in: the repository on GitHub that Black Factory comes from.
+The panel is a pane beside the chat that shows what each session does now, what waits for you and where the run stands. It is a plugin of Claude Code and the factory works without it. A test session has seen it work in a real terminal, and no person has yet: in the desktop app, in an editor and on a phone it has passed automatic tests only, so it may look wrong there or not open at all. The installer prints the install line at the end, with `<owner>/<repo>` filled in: the repository on GitHub that Black Factory comes from.
 
 - **For your account, which is the way to reach cloud sessions.** Sign in at claude.ai, open **Customize**, then **Plugins**, choose **Add**, then **Add marketplace**, and enter `<owner>/<repo>`. Add `factory-panel` there and turn on **Sync automatically**, so that new versions arrive by themselves.
 - **For one computer only.** Run this in a terminal:
@@ -67,9 +78,16 @@ The panel is a pane beside the chat that shows where the run stands and what wai
   claude plugin update factory-panel@blackfactory
   ```
 
-Then start a new session in your project and type `/factory-panel`. It opens the pane, or says why it cannot. In the desktop app the pane also opens by itself. In the terminal, VS Code and on a phone the panel shows one line above the prompt where Claude Code draws it, and a press on that line opens the pane too.
+Claude Code may print two lines that look worse than they are:
 
-Earlier versions copied the panel into `.claude/skills/factory-panel` of each project. Run the installer again and it takes that copy out. When somebody changed a file in it, the folder stays and the installer says so. That old copy wins over the plugin until you delete the folder.
+- **A hook that may approve or rewrite tool calls.** The line says what a plugin with code of its own could do, and not what this one does. The panel's code runs when a session starts or an app attaches to it, when a turn ends, by its own timer, when you type `/factory-panel`, when you press or close something of the panel, and when its pane, its line or, on a phone, the row of a tool call is drawn. It sees such a row only once the call has ended, and adds its card below it. It is asked about no tool call before it runs and about no message of yours, so it approves and rewrites none. By itself it runs only `bf` commands that read, listed in `harness/claude/panel/src/reads.ts`.
+- **"3 userConfig options not yet set".** Nothing is missing: each has a default, and you need to set none. `panel` says whether the pane opens by itself (`auto`), only when you ask (`command`) or never (`off`). `pollSeconds` says how often it looks for news while it is on screen, 5 seconds unless you change it. `bf` is the name or path of the engine, for a machine where it is not `bf` on the `PATH`. `/plugin configure factory-panel@blackfactory` in Claude Code changes them.
+
+Then start a new session in your project and type `/factory-panel`. It opens the pane, or says why it cannot. In the desktop app the pane also opens by itself. In the terminal and VS Code the panel shows one line above the prompt, and a press on that line opens the pane too.
+
+A phone draws no pane. There the app is expected to show a short card in the chat, under the last step in which Claude wrote or looked up where the work stands: what happens now and next, the progress, what waits for you with its link, and the other sessions. Nobody has seen it on a phone yet. A cloud session does not draw a plugin every time. Where you see neither, ask Claude where the work stands.
+
+Earlier versions copied the panel into `.claude/skills/factory-panel` of each project. Run the installer again and it takes that copy out. When somebody changed a file in it, the folder stays, and the installer and `bf harness check` name the files. That old copy wins over the plugin until you delete the folder.
 
 ## Run it
 
@@ -82,7 +100,7 @@ Earlier versions copied the panel into `.claude/skills/factory-panel` of each pr
 
 ## Come back later
 
-Open Claude Code in the same folder and say "continue the build", or type `/factory`. The new session has no memory of the old one. It reads the state from the engine and the intent's files, tells you in a few lines where things stand and what it needs from you, and goes on. To stop for the day, just stop. Do not delete `~/.local/state/blackfactory`: it holds the key that seals the log and receipts.
+Open Claude Code in the same folder and say "continue the build", or type `/factory`. The new session has no memory of the old one. It reads the state from the engine and the intent's files, tells you in a few lines where things stand and what it needs from you, and goes on. To stop for the day, just stop. Do not delete `~/.local/state/blackfactory`: it holds the key that seals the log and receipts. The `~` is the home folder of your account as the system knows it, whatever the variable `HOME` says.
 
 ## Cloud sessions
 
@@ -97,10 +115,10 @@ Say in chat that you are away, or type `/human-absent`. The session goes on with
 The engine says "no" only to its own acts: opening a gate, recording a verification, calling the work finished, and a hand-back that lacks a firm duty and gives no reason. Each refusal says what, why, the steps to take and how to check. Do what the steps say. Common causes:
 
 - **No message of yours was recorded, or no human turn after the gate opened.** Claude Code was probably opened in the wrong folder, so the hooks never loaded. Open it in the folder that holds `factory/` and `.claude/settings.json` (for a workspace, the workspace root), check that `.claude/settings.json` has the hooks, and say "continue the build".
-- **`bf: command not found`.** `bf` is not on your `PATH`. Repeat step 2 of "Install it".
+- **`bf: command not found`.** `bf` is not on your `PATH`. Do steps 1 and 2 of "Install it".
 - **The log does not match its head.** Run `bf doctor` and tell the session what it says. Only you decide what to do.
 
-Nothing else is refused except a few plain input errors, and no command is stopped because of what Claude edited. A session or agent under another may also be stopped by a limit that its lead set, and the answer says whom to ask.
+The engine also refuses a few plain input errors, a call by the wrong caller, and what would write its log, state folder or keys, or pose as you. No command is stopped because of what Claude edited. A session or agent under another may also be stopped by a limit that its lead set, and the answer says whom to ask.
 
 ## What to know before you rely on it
 

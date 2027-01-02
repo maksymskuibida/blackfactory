@@ -196,7 +196,7 @@ pub(super) fn as_the_engine_reads(w: &[String]) -> Vec<String> {
 }
 
 /// The words of a call that are the call's own: without the command after `--` that the engine is given to run, which
-/// is judged as a line of its own.
+/// the engine judges itself.
 fn own_words(words: &[String]) -> &[String] {
     let engine = crate::shell::program_index(words)
         .filter(|i| crate::shell::is_engine(&words[*i]))

@@ -490,6 +490,7 @@ pub fn places(sources: &Sources, uses: &Uses, boxes: &Boxes) -> Places {
             calls.map(|(_, at)| *at).collect()
         };
         let mut writes = own("atomic_write");
+        writes.extend(own("atomic_write_of"));
         writes.extend(find_word(code, "set_len"));
         writes.extend(paths.iter().filter_map(|(path, at)| {
             let of =

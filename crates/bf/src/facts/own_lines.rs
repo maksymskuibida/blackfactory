@@ -9,7 +9,6 @@ use crate::util;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 
 /// The format version of a line. A line of another version is skipped, and the list says so.
@@ -116,7 +115,7 @@ pub fn machine(p: &Project) -> R<String> {
     }
     fs::create_dir_all(&dir)?;
     let id = util::random_hex(4)?;
-    fs::write(&file, format!("{id}\n"))?;
+    util::atomic_write_of("machine", &file, format!("{id}\n").as_bytes())?;
     Ok(id)
 }
 
@@ -139,11 +138,7 @@ pub fn write(p: &Project, who: &str, act: &str, data: Value) -> R<String> {
     }))?;
     let dir = folder(p);
     fs::create_dir_all(&dir)?;
-    let mut f = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join(&name))?;
-    writeln!(f, "{line}")?;
+    util::append_line(&dir.join(&name), &line)?;
     Ok(id_of(&name, &line))
 }
 

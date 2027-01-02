@@ -69,9 +69,9 @@ fn a_project_without_rules_behaves_as_before() {
     let lines = next["checklist"].as_array().unwrap().iter();
     let lines: Vec<&str> = lines.filter_map(|l| l.as_str()).collect();
     assert_eq!(lines.len(), 3, "{next}");
-    assert!(lines[0].starts_with("1 entries on the open list"), "{next}");
+    assert!(lines[0].starts_with("1 entry on the open list"), "{next}");
     assert_eq!(lines[1], way);
-    assert!(lines[2].starts_with("RF-"), "{next}");
+    assert!(lines[2].starts_with("The rule files as first seen, RF-"), "{next}");
     // And one while a job is open that nobody watches.
     let jobs = fx.project().layout.jobs_dir();
     std::fs::create_dir_all(&jobs).unwrap();

@@ -10,3 +10,4 @@ pub mod meaning;
 pub mod names;
 pub(crate) mod refuses;
 pub mod thread;
+pub(crate) mod waits;

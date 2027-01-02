@@ -155,6 +155,40 @@ fn a_text_that_is_not_the_one_of_the_log_is_not_used_and_that_is_said() {
     assert!(!said.contains("is kept of version"), "{said}");
 }
 
+/// The text of the last round stands in the file of the linked article alone until the next round opens.
+#[test]
+fn a_linked_file_that_changed_since_its_link_is_said_in_one_line() {
+    let fx = design();
+    recorded(&fx, ARTICLE);
+    open_again(&fx, DESIGN);
+    recorded(&fx, &saying("Two sheets"));
+    let file = data(&fx, "linked-gate-plan.json");
+    let good = fs::read_to_string(&file).unwrap();
+    let edited = good.replace("Two sheets", "Ten sheets");
+    assert_ne!(edited, good);
+    for bad in [edited.as_str(), "", "{\"manifests\": []}"] {
+        fs::write(&file, bad).unwrap();
+        let (d, said) = open_again(&fx, DESIGN);
+        assert_eq!(fields(&before(&d), "none"), [Value::Null, json!("not_kept")], "{bad}");
+        let about: Vec<&str> = said.lines().filter(|l| l.contains("linked-gate-plan.json")).collect();
+        assert!(about.len() == 1 && about[0].contains("was changed since its link"), "{said}");
+        assert!(about[0].contains("version 2 "), "{said}");
+    }
+    // The text of a link of before is no change: the lines of the log can come before the files.
+    let first = fs::read_to_string(data(&fx, &files(&fx)[0])).unwrap();
+    fs::write(&file, json!({"manifests": [first]}).to_string()).unwrap();
+    let (d, said) = open_again(&fx, DESIGN);
+    assert_eq!(before(&d)[1]["none"], "not_kept");
+    assert!(!said.contains("since its link"), "{said}");
+    // Put back, the text is used, and from then on it has a file of its own.
+    fs::write(&file, &good).unwrap();
+    let (d, said) = open_again(&fx, DESIGN);
+    assert!(before(&d)[1]["file"].is_string() && !said.contains("since its link"), "{said}");
+    fs::write(&file, &edited).unwrap();
+    let (d, said) = open_again(&fx, DESIGN);
+    assert!(before(&d)[1]["file"].is_string() && !said.contains("since its link"), "{said}");
+}
+
 /// The list stays short, its numbers go on, and no text is deleted.
 #[test]
 fn the_page_data_lists_the_last_five_versions_and_every_text_stays() {

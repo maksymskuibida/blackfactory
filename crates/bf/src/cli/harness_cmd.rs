@@ -49,6 +49,7 @@ pub(crate) fn cmd_harness(args: &Args) -> R<()> {
         "changed_by_hand": r.by_hand,
         "kept": r.kept,
         "retired_present": r.retired_present,
+        "old_panel": r.old_panel,
         "hooks_missing": hooks,
         "hooks_short_limit": r.hooks_short
             .iter()
@@ -165,7 +166,15 @@ fn text(want: &Shipped, r: &Report, root: &std::path::Path) -> String {
             &[("command", want.status_line.as_deref().unwrap_or(""))],
         ));
     }
+    if !r.old_panel.is_empty() {
+        let files = r.old_panel.join(", ");
+        lines.push(t("harness.old_panel", &[("files", &files)]));
+    }
     lines.extend(kept);
+    if r.needs_no_update() {
+        lines.push(t("harness.nothing_changed", &[]));
+        return lines.join("\n");
+    }
     lines.push(t("harness.nothing_changed", &[]));
     lines.push(t("harness.update", &[("dir", &dir)]));
     lines.push(t("harness.reload", &[]));

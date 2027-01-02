@@ -10,6 +10,7 @@ use crate::refusal::Fail;
 use crate::rulefiles::list::{is_outside, joins, proposed};
 use crate::standing::openlist::CHANGE_PREFIX;
 use crate::standing::waiting::waits_for_you;
+use crate::state::own_words;
 use crate::store::Project;
 use crate::strings::t;
 
@@ -183,7 +184,7 @@ pub(super) fn closed_lines(closed: &[(String, String)]) -> Vec<String> {
     lines.extend(closed.iter().map(|(id, line)| {
         t(
             "flowcmd.word.done.closed_one",
-            &[("id", id), ("line", line)],
+            &[("entry", &own_words::at_start(id)), ("line", line)],
         )
     }));
     let by_hand = closed.iter().filter(|(id, _)| is_outside(id));

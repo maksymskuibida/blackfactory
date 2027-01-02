@@ -517,6 +517,7 @@
 "sync.once.was.failed" = "a failed run of `{check}`, written at {at}"
 "sync.once.was.passed" = "a run of `{check}` that passed, written at {at}"
 "sync.once.was.unread" = "a receipt that does not say how its run ended"
+"sync.once.was.unfinished" = "nothing that can be read"
 "sync.once.was.evidence" = "a file that was kept as evidence"
 "sync.once.tell" = "Tell the human what was changed. These folders are closed to sessions, so putting a file back is theirs."
 "sync.once.back" = "To put {name} back, they run `{command}`.{staged} If `cmp` prints a line, the two files differ and it changed nothing: run the `bf` command again and take the step it prints then. If the same step stops again, remove the copy it names."

@@ -1,6 +1,7 @@
 //! The acts of a word of the human, as sentences.
 
 use crate::flow::decide::Act;
+use crate::state::own_words;
 use crate::state::rulefiles::is_proposal;
 use crate::strings::t;
 
@@ -34,11 +35,19 @@ pub(crate) fn act_text(act: &Act) -> String {
                 ("flowcmd.word.done.declined", closed),
             ];
             let said = said.iter().filter(|(_, ids)| !ids.is_empty());
-            let said: Vec<String> = said.map(|(key, v)| t(key, &[("ids", &join(v))])).collect();
+            let said: Vec<String> = said
+                .map(|(key, v)| t(key, &[("ids", &own_words::entries(v))]))
+                .collect();
             said.join(" ")
         }
-        Act::LeaveOpen { entries } => t("flowcmd.word.done.left_open", &[("ids", &join(entries))]),
-        Act::Redo { entries } => t("flowcmd.word.done.redo", &[("ids", &join(entries))]),
+        Act::LeaveOpen { entries } => t(
+            "flowcmd.word.done.left_open",
+            &[("ids", &own_words::entries(entries))],
+        ),
+        Act::Redo { entries } => t(
+            "flowcmd.word.done.redo",
+            &[("ids", &own_words::entries(entries))],
+        ),
         Act::LoosenMode => t("flowcmd.word.done.loosen", &[]),
         Act::SetAbsent { on: true } => t("flowcmd.word.done.absent", &[]),
         Act::SetAbsent { on: false } => t("flowcmd.word.done.back", &[]),

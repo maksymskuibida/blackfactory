@@ -10,10 +10,12 @@ use crate::facts::{content, numbered, security};
 use crate::flow::decide::Standing;
 use crate::refusal::R;
 use crate::standing::glossary::{self, Glossary};
+use crate::standing::left_behind;
 use crate::standing::openlist::{self, CHANGE_PREFIX};
 use crate::standing::own;
 use crate::standing::pagedata::Entry;
 use crate::standing::waiting::{self, waiting};
+use crate::state::own_words;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
@@ -112,16 +114,22 @@ fn policy_broken(p: &Project) -> bool {
 
 /// What the checklist needs besides the standing: the worktrees no entry names, what each cleanup key
 /// stands for, and whether the advisor's text changed.
-fn extra(p: &Project, events: &[Value]) -> Extra {
+/// And those that the approved intent left behind, which the standing takes.
+fn extra(cx: &mut Cx, events: &[Value], standing: &mut Standing) -> Extra {
+    let p = &cx.project().clone();
     let list = own::whole_cleanup(p, events);
     if p.layout.has_intent() && crate::reader::holds_key(p) {
         crate::standing::cleanup_kept::keep_targets(p, &list);
     }
     let named = crate::standing::cleanup_kept::named(p, &list);
     let sizes = crate::standing::cleanup_kept::kept_sizes(p);
+    let nobodys = crate::standing::cleanup_kept::nobodys(p, &named);
+    left_behind::note(cx, standing, &nobodys);
     Extra {
-        nobodys: crate::standing::cleanup_kept::nobodys(p, &named)
+        // What was left behind has a line of its own.
+        nobodys: nobodys
             .iter()
+            .filter(|x| !standing.worktrees_left.contains(&x.path))
             .map(|x| crate::standing::cleanup::nobody_named(&x.path, &x.runs))
             .collect(),
         cleanup_names: list
@@ -231,9 +239,10 @@ pub(crate) fn view_for(cx: &mut Cx, who: &Who, lead: &Who) -> R<View> {
     let p = cx.project().clone();
     let p = &p;
     let mut g = facts(cx)?;
-    let standing = own::standing(cx, &mut g)?;
+    let mut standing = own::standing(cx, &mut g)?;
     let ledger = crate::standing::ledger::read_ledger(p);
-    let mut extra = extra(p, &log_values(cx));
+    let log = log_values(cx);
+    let mut extra = extra(cx, &log, &mut standing);
     extra.ledger_fault = ledger.fault.clone();
     extra.way_missing = !standing.finished && way::missing(p) == Some(true);
     extra.nobody_watches = watch::nobody_watches(cx, lead) == Some(true);
@@ -267,7 +276,8 @@ pub(crate) fn view_for(cx: &mut Cx, who: &Who, lead: &Who) -> R<View> {
         .collect();
     // Each open entry in its own words, and the notes with their number.
     lines.extend(lists.open.iter().map(|e| {
-        let parts = [("id", e.id.as_str()), ("sentence", e.sentence.as_str())];
+        let id = own_words::at_start(&e.id);
+        let parts = [("id", id.as_str()), ("sentence", e.sentence.as_str())];
         let line = t("around.check.entry", &parts);
         match no_seal(&e.id) {
             true => line,
@@ -365,7 +375,8 @@ fn data(p: &Project, g: &Gathered, s: &Standing, x: &Extra, lists: &openlist::Li
         "design_approved": s.design_approved,
         "build_waits": s.builds_waiting(),
         "final_approved": s.final_approved,
-        "finished": s.finished,
+        "finished": s.is_said_finished(),
+        "worktrees_left": s.worktrees_left,
         "nothing_checked": s.final_of_nothing().is_some(),
     })
 }
@@ -396,6 +407,20 @@ pub(crate) fn gate_rows(s: &Standing) -> Vec<Value> {
             row
         })
         .collect()
+}
+
+/// The rows of the gates, each with the address of its page where one is linked, so that the human can go there.
+pub(crate) fn gates_with_pages(s: &Standing, events: &[Value]) -> Vec<Value> {
+    use crate::flowcmd::events::{page_name, PAGE_PUBLISHED};
+    let mut rows = gate_rows(s);
+    for row in rows.iter_mut().filter(|r| r["page_linked"] == true) {
+        let page = page_name(row["name"].as_str().unwrap_or(""));
+        let is_its = |e: &&Value| e["kind"] == PAGE_PUBLISHED && e["name"] == page.as_str();
+        if let Some(line) = events.iter().rev().find(is_its) {
+            row["page"] = line["url"].clone();
+        }
+    }
+    rows
 }
 
 /// The content that the final gate was opened on last.

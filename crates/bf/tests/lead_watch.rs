@@ -146,7 +146,7 @@ fn watch_ends_on_each_default_slow_place() {
         "--undo", "Paint it", "--redo-cost", "small"]);
     assert_eq!(look_at(&fx, LEAD, 19, &[])["ended"], "time");
     let v = look_at(&fx, LEAD, 25, &[]);
-    assert!(reason(&v).contains("Waiting for 25 min: D-1 "), "{v}");
+    assert!(reason(&v).contains("Waiting for 25 min: The decision D-1 "), "{v}");
 
     // 3. The last two runs of one check in one repository.
     let fx = Fx::light_intent();

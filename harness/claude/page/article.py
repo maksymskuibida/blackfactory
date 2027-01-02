@@ -972,7 +972,7 @@ def missing(data, stands, points, tree, facts, on):
         ('promises that no point is tied to', promises, 'Put data-promise="..." on the sentence that rests on each, inside a point.' + (' Or add <div data-kit="promises"></div>, the fold with all of them.' if facts else '')),
         ('questions that stand in no point', questions, 'Put data-question="..." where each is asked, inside a point.'),
         ('promises that are gone, and no point shows that', gone, 'Put an empty <div data-item="..."></div> into the point that tells why it went: it says that the promise is gone and what it said. The fold with everything does not stand in for it.'),
-        ('entries that a yes closes and the page does not show', entries, 'The fold with everything shows them, and data-item="..." shows one where it belongs.'),
+        (('entry' if len(entries) == 1 else 'entries') + ' that a yes closes and the page does not show', entries, 'The fold with everything shows them, and data-item="..." shows one where it belongs.'),
         ('place for all of the data file, word for word', [] if whole or facts else ['data-kit="everything"'], 'Add <div data-kit="everything"></div>: the exact words count, and the cautions and notes of the data file stand there alone.'),
         *(final.missing(facts, on) if facts else [])) if ids]
 
@@ -1148,6 +1148,8 @@ def build(argv):
     kit = {'key': key, 'build': hash_of({i: p['h'] for i, p in points.items()}), 'points': {i: p['h'] for i, p in points.items()},
            'head': {'title': data.get('title', ''), 'intro': data.get('intro', ''), 'facts': [{'label': f['label'] or labels.get(f['k'], f['k']), 'value': f['value']} for f in data.get('facts', [])]},
            'sections': data['sections'], 'stands': stands, 'texts': data.get('texts') or {}, 'words': words if answered else {k: v for k, v in words.items() if not re.match(r'ask[A-Z]', k)}}
+    if data['removed']:
+        kit['removed'] = data['removed']
     if answered:
         kit['send'] = {k: v for k, v in question_words().items() if SENDS.match(k)}
     if examples:

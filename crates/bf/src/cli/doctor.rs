@@ -25,7 +25,7 @@ pub(crate) fn cmd_doctor(args: &Args, make_cx: &MakeCx) -> R<()> {
             .unwrap_or_default()
             .into_iter()
             .map(|(s, i)| {
-                let st = crate::intents::derive(&cx, &s, &i)
+                let st = crate::standing::left_behind::told(&cx, &s, &i)
                     .map(|d| super::intent::state_text(d.state))
                     .unwrap_or_default();
                 (s, i, st)

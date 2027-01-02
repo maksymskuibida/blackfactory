@@ -1,6 +1,6 @@
 # Driver: desktop panes
 
-For screens whose `interface` is `desktop`, today the factory panel: a pane of Claude Code, which opens by itself in the desktop app and on request in the terminal, an editor or on a phone. No pixels are seen: the frames run mounts the built panel, as the desktop app asks for it, on reads captured from the built engine and prints each state as text. What it proves is the content, the order, the strings keys, the tags, the rows of what waits and the widths (40, 64 and 120 columns). It does not prove the look.
+For screens whose `interface` is `desktop`, today the factory panel: a pane of Claude Code, which opens by itself in the desktop app and on request in the terminal or an editor. No pixels are seen: the frames run mounts the built panel, as the desktop app asks for it, on reads captured from the built engine and prints each state as text. What it proves is the content, the order, the strings keys, the tags, the rows of what waits and the widths (40, 64 and 120 columns). It does not prove the look.
 
 ## Tools needed
 
@@ -17,11 +17,11 @@ Build the engine as your request says. Prepare a throwaway workspace in the scra
 
 For each state, capture the output of each read command the panel runs, into `<scratch>/captures/<state>/`:
 
-- `bf status --json` as `status.json`
-- `bf progress --json` as `progress.json`
-- `bf waiting --json` as `waiting.json`
-- `bf ledger --json` as `ledger.json`
-- `bf cleanup list --json` as `cleanup.json`
+- `bf status --json --panel` as `status.json`
+- `bf progress --json --panel` as `progress.json`
+- `bf waiting --json --panel` as `waiting.json`
+- `bf ledger --json --panel` as `ledger.json`
+- `bf cleanup list --json --panel` as `cleanup.json`
 
 With no intent chosen the last two commands refuse: leave their files out.
 
@@ -29,7 +29,7 @@ Then run the frames from the working copy: `sh harness/claude/panel/frames/run.s
 
 ## Capture evidence
 
-- Each frame starts with `== frame <state> width <n> tab <tab>`. A line `text [<key>] <words>` is a visible label with its strings key (`key?` when the words only fit the key's template and may be the engine's own, `-` for the engine's own text, such as a name or a sentence).
+- Each frame starts with `== frame <state> width <n> folds <closed or open>`. A line `text [<key>] <words>` is a visible label with its strings key (`key?` when the words only fit the key's template and may be the engine's own, `-` for the engine's own text, such as a name or a sentence).
 - Judge a state by its frame: the labels, the tags, the rows of what waits in the engine's order and the line for nothing waiting only when nothing waits.
 - The contrast of each tone is printed after the frames as `tone <name> <theme> <colours> <ratio>`; compare it with the accessibility checklist.
 - Keep `frames.txt`, or the part of it for one state, as the evidence of each step, and say what you saw.

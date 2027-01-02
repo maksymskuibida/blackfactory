@@ -1380,3 +1380,45 @@ fn the_page_tool_sends_the_first_line_that_the_engine_knows() {
     let part = words["sendPart"].as_str().unwrap().replace("{i}", "2").replace("{n}", "3");
     assert_eq!(head(&part), "Questions answered, part 2 of 3. Picks:");
 }
+
+/// "No." was said to something, and nobody can say that it was a yes to this command. Every command that takes the human's
+/// words leaves things as they are on it, as it does on a picked one.
+fn a_bare_no(part: Part) {
+    let acts: [(&str, Make); 7] = [
+        ("word --build", || {
+            let fx = gate();
+            typed(&fx, &["word", "--gate", "plan"], "Approved, build later.");
+            Case::new(fx, &["word", "--build", "plan"], "")
+        }),
+        ("word --keep", || Case::new(gate_and_list(), &["word", "--keep", "D-1"], "")),
+        ("word --seen", || Case::new(gate_and_list(), &["word", "--seen"], "")),
+        ("word --loosen-judge", || Case::new(gate(), &["word", "--loosen-judge"], "")),
+        ("word --redo", || Case::new(gate_and_list(), &["word", "--redo", "D-1"], "")),
+        ("word --absent", || Case::new(gate(), &["word", "--absent"], "")),
+        ("word --back", || {
+            let fx = gate();
+            typed(&fx, &["word", "--absent"], "I am away.");
+            Case::new(fx, &["word", "--back"], "")
+        }),
+    ];
+    // The words for a judge go to that judge with their question, and it reads them.
+    let all = CASES.iter().filter(|(name, _)| *name != "verdict ask").chain(&acts);
+    for (name, make) in part.cells(all) {
+        // A refusal uses nothing up, so one project does for all of them.
+        let mut case = make();
+        for words in ["No.", "No, thanks.", "\u{41d}\u{456}.", "Nay.", "\u{41d}\u{435} \u{437}\u{430}\u{440}\u{430}\u{437}.", "\u{1f44e}", "Hmm, no.", "Stop."] {
+            case.words = words;
+            fs::write(case.file(), text(&[row(json!({"origin": {"kind": "human"}}), json!(words))])).unwrap();
+            case.says();
+            let o = case.runs();
+            assert_eq!(o.code, 2, "{name}, {words}: {}", o.all());
+            common::assert_four_parts(&o.stderr);
+            // The words were found, so they are what was refused.
+            assert!(!o.stderr.contains("the quote is not in the human's message"), "{name}, {words}: {}", o.all());
+        }
+    }
+}
+
+in_parts! {
+    a_bare_no_gives_leave_to_nothing [one two three four five six] => a_bare_no;
+}

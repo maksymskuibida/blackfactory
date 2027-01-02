@@ -20,14 +20,14 @@ fn missing_key_gives_empty_text() {
 
 #[test]
 fn places_are_filled_and_control_characters_stripped() {
-    let t = strings::t("cli.not_built.refused", &[("command", "sp\x1b[31mace\n")]);
+    let t = strings::t("cli.unknown_command.refused", &[("command", "sp\x1b[31mace\n")]);
     assert_eq!(t, "run `bf sp[31mace `");
     assert_eq!(strings::t("cli.state", &[("sign", "x")]), "x ");
 }
 
 #[test]
 fn refusal_from_key_has_four_parts() {
-    let Fail::Refused(r) = from_key("cli.not_built", &[("command", "space")]) else {
+    let Fail::Refused(r) = from_key("cli.unknown_command", &[("command", "space")]) else {
         panic!()
     };
     assert_eq!(r.refused, "run `bf space`");

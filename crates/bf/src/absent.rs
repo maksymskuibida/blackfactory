@@ -139,10 +139,20 @@ pub fn on_turn_with(
             refuse_set(p, &session, &t("absent.reason.nested", &[]), tseq)?;
             wrote = true;
         }
-        if cmd {
-            say.human.push(t("absent.refused.nested", &[]));
+        // Nothing here says yet whether a human typed this, because the line of the transcript comes later. `bf word` asks it.
+        if cmd && !enabled {
+            say.human.push(t("absent.refused.disabled", &[]));
         } else if is_on(&st) {
-            say.human.push(t("absent.nested.human", &[]));
+            let of = match cmd {
+                true => ("absent.nested.still", "absent.stay.conductor"),
+                false => ("absent.nested.human", "absent.ask.conductor"),
+            };
+            say.human.push(t(of.0, &[]));
+            say.conductor.push(t(of.1, &[]));
+        } else if cmd {
+            let words = [("words", prompt.trim())];
+            say.human.push(t("absent.nested.set", &[]));
+            say.conductor.push(t("absent.nested.set.conductor", &words));
         }
     } else if cmd {
         if !enabled {

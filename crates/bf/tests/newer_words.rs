@@ -139,7 +139,7 @@ fn leaves_the_named_rule_open(is_before: bool) {
     for other in NAMING {
         let (r, said) = seen_beside(other, is_before);
         assert!(waits(&r, "RP-1") && !waits(&r, "RP-2"), "{other}");
-        assert!(said.contains("Still open: RP-1. The human named it"), "{other}: {said}");
+        assert!(said.contains("Still open: the proposed rule RP-1. The human named it"), "{other}: {said}");
     }
     for other in ["Keep RP-10.", "Go on with the build."] {
         let (r, said) = seen_beside(other, is_before);

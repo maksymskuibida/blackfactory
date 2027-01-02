@@ -124,3 +124,23 @@ pub fn matches_live(pid: u32, proc_start: &str) -> bool {
         None => false,
     }
 }
+
+/// The same, also for the form the harness writes on Linux: the start of the process in clock ticks since the machine
+/// started, as `/proc` has it. Measured on Claude Code 2.1.358. Only the panel's reads and the advice of `bf doctor` on old
+/// files take this form: no command of a person may be refused or belong to another session by it.
+pub fn is_the_one(pid: u32, proc_start: &str) -> bool {
+    let ticks = || Some(ticks_of(pid)? == proc_start.trim());
+    matches_live(pid, proc_start) || ticks().unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn ticks_of(pid: u32) -> Option<String> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let rest = &stat[stat.rfind(')')? + 1..];
+    rest.split_whitespace().nth(19).map(str::to_string)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn ticks_of(_pid: u32) -> Option<String> {
+    None
+}

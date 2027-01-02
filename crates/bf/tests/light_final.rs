@@ -76,6 +76,14 @@ fn status(fx: &Fx) -> Value {
     fx.must(&["status", "--json"]).json()
 }
 
+/// The yes counts. The second checkout is still on the disk, so the status does not say that the work is finished.
+fn counts(fx: &Fx) {
+    let answer = yes(fx);
+    assert!(answer.get("outdated").is_none(), "{answer}");
+    let v = status(fx);
+    assert_eq!((&v["final_approved"], &v["finished"]), (&true.into(), &false.into()), "{v}");
+}
+
 /// The word is recorded and covers the entry the page showed. The gate, the status, the checklist and the status
 /// line say that it does not count, and why.
 fn does_not_count(fx: &Fx, answer: &Value, why: &str) {
@@ -238,7 +246,7 @@ fn a_verification_that_was_given_up_takes_keep_and_redo_like_any_entry() {
         fx.human(&words);
         fx.must(&["word", flag, &id, "--quote", &words]);
         let v = status(&fx)["checklist"].to_string();
-        assert_eq!(v.contains("asked to redo V-2"), n == 2, "{v}");
+        assert_eq!(v.contains("asked to redo the verification V-2"), n == 2, "{v}");
     }
 }
 
@@ -277,6 +285,126 @@ fn the_lists_say_finished_when_the_status_does_and_not_before() {
     fs::write(dir.join("s1.m1.jsonl"), format!("{line}\n")).unwrap();
     assert_eq!(status(&fx)["finished"], false);
     assert_eq!(listed(), ("building".into(), Value::Array(vec![]), 0.into()));
+}
+
+/// A worktree of the project that no list names, as git made it at `when` (a time that `touch -d` reads), or now.
+fn worktree(fx: &Fx, name: &str, when: Option<&str>) -> String {
+    let dir = fx.root.parent().unwrap().join(name);
+    git(&fx.root, &["worktree", "add", "-q", "--detach", dir.to_str().unwrap()]);
+    if let Some(when) = when {
+        let own = git(&dir, &["rev-parse", "--absolute-git-dir"]);
+        let made = Path::new(own.trim()).join("commondir");
+        let done = std::process::Command::new("touch").args(["-t", when]).arg(made).status();
+        assert!(done.unwrap().success());
+    }
+    fs::canonicalize(dir).unwrap().display().to_string()
+}
+
+fn state_in_the_list(fx: &Fx) -> Value {
+    fx.must(&["intent", "list", "--json"]).json()["intents"][0]["state"].clone()
+}
+
+/// What is said of the intents to a session that works on none, and by `bf doctor` where nothing tells the session.
+fn as_untied_sessions_see_it(fx: &Fx) -> String {
+    let untied = [("BF_SESSION", "sess-untied"), ("BF_TEST_UNTIED", "1")];
+    let status = fx.bf_env(&fx.root, &["status"], "", &untied).stdout;
+    let next = fx.bf_env(&fx.root, &["next", "--json"], "", &untied).stdout;
+    let _ = fs::remove_file(fx.project().state_dir().join("current.json"));
+    let doctor = fx.bf_env(&fx.root, &["doctor"], "", &[("BF_TEST_NO_CURRENT", "1")]).stdout;
+    let of_first = |text: &str| -> String {
+        let lines = text.lines().filter(|l| l.contains("first  ") || l.contains("\"state\": \""));
+        lines.map(|l| format!("{l}\n")).collect()
+    };
+    let said = [status, next, doctor].map(|text| of_first(&text));
+    assert!(said.iter().all(|s| !s.is_empty()), "{said:?}");
+    said.concat()
+}
+
+/// A session with no intent says in its own words that it goes on with the work, and not its name.
+#[test]
+fn words_without_the_name_take_up_an_approved_intent_that_left_a_worktree() {
+    let fx = designed();
+    let p = fx.project();
+    let tree = worktree(&fx, "one", None);
+    verify(&fx, &p, &[]);
+    open_final(&p, &[]);
+    yes(&fx);
+    let root = fx.root.to_string_lossy().to_string();
+    let uses = |session: &str| {
+        let words = "Please tidy up what is left there.";
+        let untied = [("BF_TEST_UNTIED", "1")];
+        let said = serde_json::json!({"session_id": session, "cwd": root, "permission_mode": "default",
+            "hook_event_name": "UserPromptSubmit", "prompt": words});
+        fx.bf_env(&fx.root, &["human-turn"], &said.to_string(), &untied);
+        let call = serde_json::json!({"session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
+            "tool_name": "Bash", "tool_use_id": "t-1",
+            "tool_input": {"command": format!("bf 'intent' 'use' 'first' '--quote' '{words}'")}});
+        fx.bf_env(&fx.root, &["guard", "--root", &root], &call.to_string(), &untied);
+        let env = [("BF_SESSION", session), ("BF_TEST_UNTIED", "1")];
+        fx.bf_env(&fx.root, &["intent", "use", "first", "--quote", words], "", &env)
+    };
+    let o = uses("sess-one");
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["cleanup", "add", "worktree", &tree, "--settle", "--why", "kept"]);
+    let o = uses("sess-two");
+    assert!(o.code != 0 && o.all().contains("first is finished"), "{}", o.all());
+}
+
+#[test]
+fn a_worktree_made_since_the_intent_began_keeps_finished_from_being_said_until_it_is_settled() {
+    let fx = designed();
+    let p = fx.project();
+    let before = worktree(&fx, "before", Some("202001010000"));
+    let (one, two) = (worktree(&fx, "one", None), worktree(&fx, "two", None));
+    verify(&fx, &p, &[]);
+    open_final(&p, &[]);
+    // Nothing of it is refused, and the yes counts.
+    let answer = yes(&fx);
+    assert!(answer.get("outdated").is_none(), "{answer}");
+    let v = status(&fx);
+    assert_eq!((&v["final_approved"], &v["finished"]), (&true.into(), &false.into()), "{v}");
+    assert_eq!(v["worktrees_left"], serde_json::json!([one, two]), "{v}");
+    assert_eq!(v["progress"], "approved, 2 worktrees still on the disk", "{v}");
+    assert_eq!(state_in_the_list(&fx), "building");
+    assert!(!as_untied_sessions_see_it(&fx).contains("complete"), "{}", as_untied_sessions_see_it(&fx));
+    let line = fx.must(&["progress"]).stdout;
+    assert!(!line.contains("finished"), "{line}");
+    // The one from before is the person's own: it is shown apart and not held against the work.
+    let command = format!("bf cleanup add worktree {one} {two} --settle --why");
+    for said in [fx.must(&["next"]).stdout, fx.must(&["status"]).stdout] {
+        assert!(said.contains("The work is approved, but 2 worktrees"), "{said}");
+        assert!(said.contains(&command), "{said}");
+        assert!(said.contains(&format!("no cleanup entry names: {before}.")), "{said}");
+    }
+    // The one command lists the one that is gone as gone, and the other as staying.
+    git(&fx.root, &["worktree", "remove", &one]);
+    let v = fx
+        .must(&["cleanup", "add", "worktree", &one, &two, "--settle", "--why", "still read", "--json"])
+        .json();
+    let stays: Vec<&Value> = v["settled"].as_array().unwrap().iter().map(|x| &x["stays"]).collect();
+    assert_eq!(stays, [false, true], "{v}");
+    let v = status(&fx);
+    assert_eq!((&v["finished"], &v["progress"]), (&true.into(), &"finished".into()), "{v}");
+    assert!(v["checklist"].to_string().contains(&before), "{v}");
+    assert_eq!(state_in_the_list(&fx), "complete");
+    let said = as_untied_sessions_see_it(&fx);
+    assert_eq!(said.matches("complete").count(), 3, "{said}");
+}
+
+#[test]
+fn a_worktree_of_a_later_intent_does_not_take_finished_from_the_one_before() {
+    let fx = designed();
+    let p = fx.project();
+    verify(&fx, &p, &[]);
+    open_final(&p, &[]);
+    yes(&fx);
+    // With no other intent, one made after the yes is of this one.
+    worktree(&fx, "after", Some("203001010000"));
+    assert_eq!(status(&fx)["finished"], false);
+    fx.human("Start a new intent for the desk.");
+    fx.must(&["intent", "new", "desk", "--do-not-make-current", "--quote", "Start a new intent for the desk"]);
+    let v = status(&fx);
+    assert_eq!((&v["finished"], &v["worktrees_left"]), (&true.into(), &Value::Array(vec![])), "{v}");
 }
 
 /// The files on disk are the ones the page showed. The branch stands on a commit that holds others.
@@ -330,9 +458,7 @@ fn the_checkout_the_gate_was_opened_from_is_the_one_that_is_read_again() {
     open_final(&p, &dirs);
     // The word is recorded from the main checkout, which has other files and gets still others.
     commit(&fx.root, "elsewhere.txt", "another line of work\n");
-    let answer = yes(&fx);
-    assert!(answer.get("outdated").is_none(), "{answer}");
-    assert_eq!(status(&fx)["finished"], true);
+    counts(&fx);
 }
 
 #[test]
@@ -404,9 +530,7 @@ fn opened_on_a_copy_that_is_not_clean() -> Fx {
 #[test]
 fn a_clean_checkout_with_the_same_files_stands_for_the_one_that_is_not_clean() {
     let fx = opened_on_a_copy_that_is_not_clean();
-    let answer = yes(&fx);
-    assert!(answer.get("outdated").is_none(), "{answer}");
-    assert_eq!(status(&fx)["finished"], true);
+    counts(&fx);
 }
 
 #[test]
@@ -452,7 +576,7 @@ fn a_yes_that_leaves_something_out_or_has_it_redone_is_a_no_to_the_final_gate() 
         assert_eq!((&v["final_approved"], &v["finished"]), (&false.into(), &false.into()), "{v}");
         let list = v["checklist"].to_string();
         assert!(list.contains("asked for a change at the gate done"), "{list}");
-        assert_eq!(list.contains("asked to redo D-1"), words.contains("D-1"), "{list}");
+        assert_eq!(list.contains("asked to redo the decision D-1"), words.contains("D-1"), "{list}");
         assert!(!fx.must(&["waiting"]).stdout.contains("done"));
         // The yes from before the no is worth nothing.
         let older = fx.bf(&["word", "--gate", "done", "--quote", "Yes, I like it."]);

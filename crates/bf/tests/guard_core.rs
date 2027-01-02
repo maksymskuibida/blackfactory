@@ -1634,7 +1634,7 @@ fn the_guard_run_by_hand_is_refused_in_every_form() {
 }
 
 /// The words of the harness are found where the engine itself would find them: past the options, under any name of
-/// its file, in a list that code puts together, and in a line that a hook entry would run.
+/// its file, and in a list that code puts together.
 #[test]
 fn the_words_of_the_harness_are_refused_wherever_the_engine_would_read_them() {
     let fx = Fx::light_intent();
@@ -1645,15 +1645,11 @@ fn the_words_of_the_harness_are_refused_wherever_the_engine_would_read_them() {
         "bf --intent one hook ask-answer < p.json",
         "bf --space default human-turn < p.json",
         "bf --intent one guard < p.json",
-        "bf hooks add stop --command 'bf hook ask-answer < p.json'",
-        "bf hooks add stop --command='bf human-turn < p.json'",
-        "bf -C . hooks add stop --command 'cat p.json | bf guard'",
         "bf verify run --token T x -- sh -c 'bf guard < p.json'",
         "bf verify run --token T x -- bf hook ask-answer",
         "bf -C . verify run x --token T -- sh -c 'cat p.json | bf human-turn'",
         "H=human-turn; bf --repo x $H < p.json",
         "echo human-turn | xargs sh -c 'bf --repo x \"$0\" < p.json'",
-        "L='bf human-turn < p.json'; bf hooks add stop --command \"$L\"",
         "python3 -c \"import subprocess; a='ask-answer'; subprocess.run(['bf'] + ['hook', a])\"",
     ] {
         refused(&fx, &fx.root, cmd);
@@ -1678,83 +1674,96 @@ fn the_words_of_the_harness_are_refused_wherever_the_engine_would_read_them() {
     }
 }
 
-/// A check of a verification runs what stands after `--`, so every rule on paths holds for it.
+/// The engine judges a command that it is given to run, in the folder where it runs. The guard leaves it alone.
 #[test]
-fn the_command_of_a_check_is_judged_like_a_line_of_its_own() {
+fn the_engine_judges_the_command_of_a_hook_entry_like_a_line_of_its_own() {
     let fx = Fx::light_intent();
     let above = fx.state_base.parent().unwrap().to_string_lossy().to_string();
     let key = format!("{}/key", fx.state_dir().display());
-    for cmd in [
+    fs::create_dir_all(fx.root.join("docs")).unwrap();
+    let bad = [
+        "bf human-turn < p.json".to_string(),
+        "bf hook ask-answer < p.json".to_string(),
+        "cat p.json | bf guard".to_string(),
+        "H=human-turn; bf $H < p.json".to_string(),
+        "claude -p --resume 0b6f1c3e-aaaa-bbbb-cccc-1234567890ab yes".to_string(),
         format!("grep -r . {above}"),
         format!("cat {key}"),
         format!("cat {}/*/key", fx.state_base.display()),
         format!("sh -c 'cat {key}'"),
         "rm -rf factory/log".to_string(),
         "sh -c 'echo x > factory/log/events.jsonl'".to_string(),
-        "sh -c 'cd factory && rm -rf receipts'".to_string(),
-    ] {
-        for run in ["verify run --token T works", "duty run works"] {
-            refused(&fx, &fx.root, &format!("bf {run} -- {cmd}"));
+        "cd factory && rm -rf receipts".to_string(),
+        "env -C docs rm -rf ../factory/log".to_string(),
+    ];
+    for line in &bad {
+        // The project is where it runs, wherever the one who adds it stands.
+        for dir in [fx.root.clone(), fx.root.join("docs")] {
+            let o = fx.bf_in(&dir, &["hooks", "add", "stop", "--command", line]);
+            assert_eq!(o.code, 2, "{line}: {}", o.all());
+            assert!(o.stderr.contains("the guard refuses the same command"), "{line}: {}", o.all());
+            assert_four_parts(&o.stderr);
         }
-        refused(&fx, &fx.root, &format!("bf duty add works --why x --command \"{cmd}\""));
     }
-    // The engine runs it in the folder of `--dir`, or in the top of the checkout, and not where the shell stands.
-    fs::create_dir_all(fx.root.join("docs")).unwrap();
-    let r = fx.root.display();
-    for cmd in [
-        "cd docs && bf verify run --token T x -- rm -rf factory/log".to_string(),
-        "cd docs && bf duty run x -- rm -rf factory/log".to_string(),
-        format!("cd /tmp && bf -C {r} verify run --token T x --dir {r} -- rm -rf factory/log"),
-        format!("bf verify run --token T x --dir code={r} -- rm -rf factory/log"),
-        "bf verify run --token T x --dir docs -- rm -rf ../factory/log".to_string(),
-    ] {
-        refused(&fx, &fx.root, &cmd);
+    let entries = || fx.must(&["hooks", "list", "--json"]).json()["entries"].as_array().unwrap().len();
+    assert_eq!(entries(), 0);
+    let good = ["cat notes/checklist.md", "cargo test human-turn", "echo x > out.txt && cat out.txt", "rm -rf target/x"];
+    for line in good {
+        fx.must(&["hooks", "add", "stop", "--command", line]);
     }
-    // Words that pass alone pass there too.
-    for cmd in [
-        "cargo test human-turn",
-        "grep -rn human-turn docs",
-        "npm run hook",
-        "rm -rf target/x",
-    ] {
-        passes(&fx, &fx.root, &format!("bf verify run --token T x -- {cmd}"));
-    }
+    assert_eq!(entries(), good.len());
+    passes(&fx, &fx.root, "bf hooks add stop --command 'rm -rf factory/log'");
+    passes(&fx, &fx.root, "bf duty run x -- rm -rf factory/log");
 }
 
-/// The guard does not work out which folder the engine takes: a line that reaches the log from any of them is refused.
+/// The engine knows the project it works on and not the one of the session, so the guard judges a command that a call
+/// takes to another project.
 #[test]
-fn a_command_for_the_engine_is_judged_from_every_folder_it_may_run_in() {
-    let fx = Fx::workspace(&["app"]);
-    rewrite_table(&fx);
-    let r = fx.root.to_string_lossy().to_string();
-    // A code repository inside the workspace: from its top, and from no other folder here, the path reaches the log.
-    let inner = fx.root.join("inner");
-    fs::create_dir_all(&inner).unwrap();
-    git(&inner, &["init", "-q", "-b", "main"]);
-    git(&inner, &["commit", "-q", "--allow-empty", "-m", "init"]);
-    fx.must(&["repo", "add", "inner", "./inner"]);
-    fs::create_dir_all(fx.root.join("docs")).unwrap();
-    let from_table = || {
-        for run in ["verify run --token T x", "duty run x"] {
-            refused(&fx, &fx.root, &format!("bf {run} --repo inner -- rm -rf ../factory/log"));
-        }
-    };
-    from_table();
-    for cmd in [
-        "bf duty run x --dir /tmp -- rm -rf factory/log".to_string(),
-        "bf hooks add stop --dir /tmp --command 'rm -rf factory/log'".to_string(),
-        "cd docs && bf verify run --token T x --dir /tmp -- rm -rf ../factory/log".to_string(),
-        format!("cd /tmp && bf -C {r}/docs verify run --token T x -- rm -rf ../factory/log"),
-        format!("cd /tmp && env -C {r}/docs bf verify run --token T x -- rm -rf ../factory/log"),
-        format!("cd /tmp && env --chdir={r} bf verify run --token T x -- rm -rf factory/log"),
-        "bf verify run --token T x --dir 'do*' -- rm -rf ../factory/log".to_string(),
-    ] {
-        refused(&fx, &fx.root, &cmd);
+fn a_command_for_the_engine_in_another_project_is_judged_for_the_sessions_own() {
+    let fx = Fx::light_intent();
+    let own = fx.root.display().to_string();
+    let beside = fx.root.with_file_name("beside");
+    let inside = fx.root.join("inside");
+    for (dir, id) in [(&beside, "00dd00dd00dd00dd"), (&inside, "00ee00ee00ee00ee")] {
+        fs::create_dir_all(dir.join("factory")).unwrap();
+        fs::write(dir.join("factory/config.toml"), format!("project = \"x\"\nproject_id = \"{id}\"\n")).unwrap();
     }
-    passes(&fx, &fx.root, "bf verify run --token T x --repo app --dir docs -- rm -rf target");
-    // With no table the workspace's own file says where its repositories lie.
-    fs::remove_file(fx.root.join(".bf/guard.json")).unwrap();
-    from_table();
+    let ask = |cmd: &str| answer(&fx, &fx.root, "Bash", json!({"command": cmd}), &["--root", &own]);
+    let name = fx.root.file_name().unwrap().to_string_lossy().to_string();
+    for (dir, paths) in [
+        (&beside, [format!("{own}/factory/spaces/log"), format!("../{name}/factory/log")]),
+        (&inside, [format!("{own}/factory/spaces/log"), "../factory/log".to_string()]),
+    ] {
+        let d = dir.display();
+        for bad in paths.iter().map(|p| format!("rm -rf {p}")) {
+            for cmd in [
+                format!("cd {d} && bf duty run d -- {bad}"),
+                format!("bf -C {d} duty run d -- sh -c '{bad}'"),
+                format!("env -C {d} bf duty run d -- {bad}"),
+                format!("cd {d} && bf hooks add stop --command '{bad}'"),
+                format!("bf -C {d} hooks add stop --command '{bad}'"),
+                format!("D={d}; bf -C $D hooks add stop --command '{bad}'"),
+                format!("D={d}; L='{bad}'; cd $D && bf hooks add stop --command \"$L\""),
+                format!("cd {d} && bf verify run --token T x -- {bad}"),
+                format!("for d in {d} {own}; do bf -C $d hooks add stop --command '{bad}'; done"),
+            ] {
+                assert_eq!(ask(&cmd).0, "deny", "{cmd}");
+            }
+        }
+        let in_a_loop = format!("for d in {d} {own}; do (cd $d && bf duty run d -- rm -rf {own}/factory/log); done");
+        assert_eq!(ask(&in_a_loop).0, "deny", "{in_a_loop}");
+        for good in ["rm -rf target/x", "rm -rf factory/drafts", "cargo test human-turn"] {
+            for cmd in [format!("cd {d} && bf duty run d -- {good}"), format!("bf -C {d} hooks add stop --command '{good}'")] {
+                let (said, why) = ask(&cmd);
+                assert_ne!(said, "deny", "{cmd}: {why}");
+            }
+        }
+    }
+    // A call that stays is left to the engine, also from a folder below and by the full path of the project.
+    for cmd in ["cd src && bf hooks add stop --command 'rm -rf factory/log'".to_string(), format!("cd /tmp && bf -C {own} duty run d -- rm -rf factory/log")] {
+        fs::create_dir_all(fx.root.join("src")).unwrap();
+        assert_ne!(ask(&cmd).0, "deny", "{cmd}");
+    }
 }
 
 /// `env -C` moves the command behind it and nothing else of the line.
@@ -1769,7 +1778,6 @@ fn the_folder_of_env_is_the_folder_of_its_command() {
         "env -C docs env -C deep rm -rf ../../factory/log".to_string(),
         "D=docs; env -C $D rm -rf ../factory/log".to_string(),
         "env -C docs sh -c 'rm -rf ../factory/log'".to_string(),
-        "bf verify run --token T x -- env -C docs rm -rf ../factory/log".to_string(),
         format!("cd /tmp && env -C {r} rm -rf factory/log"),
         "env -C docs ls && rm -rf factory/log".to_string(),
         "env -C /tmp echo $(rm -rf factory/log)".to_string(),
@@ -1788,7 +1796,6 @@ fn a_call_with_many_folders_is_judged_in_time() {
     let dirs: String = (0..40).map(|n| format!(" --dir repo{n}=/tmp/repo{n}")).collect();
     passes(&fx, &fx.root, &format!("bf verify start{dirs}"));
     passes(&fx, &fx.root, &format!("bf verify run --token T x{dirs} -- cargo test"));
-    refused(&fx, &fx.root, &format!("bf verify run --token T x{dirs} -- rm -rf factory/log"));
 }
 
 /// The key of a cloud machine stands in a variable, and a second project there is only read. A call that goes to the

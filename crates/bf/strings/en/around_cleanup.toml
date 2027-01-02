@@ -21,6 +21,8 @@
 "around.cleanup.what" = "{kind} {target}"
 "around.cleanup.done" = "{key} ({kind} {target}) is taken off the cleanup list."
 "around.cleanup.stays_done" = "{key} ({kind} {target}) stays, and the list says why."
+"around.cleanup.settled_gone" = "{key} ({kind} {target}) is gone, and the list says so."
+"around.cleanup.settled_nothing" = "{key} ({kind} {target}) is closed: nothing is on the disk at that path now."
 "around.cleanup.stays_there" = "It is an entry of another machine."
 
 "around.cleanup.refuse.sub.refused" = "run `bf cleanup` with this word"
@@ -52,6 +54,11 @@
 "around.cleanup.refuse.key.because" = "the list has no such key, or already has it"
 "around.cleanup.refuse.key.do_this.1" = "Run `bf cleanup list` for the keys in use."
 "around.cleanup.refuse.key.worked_when" = "The command names a key that is on the list (or a new key for `add`)."
+
+"around.cleanup.refuse.settle.refused" = "settle this with `--settle`"
+"around.cleanup.refuse.settle.because" = "`--settle` looks whether a path of this machine is still on the disk, so it takes a worktree, a build, a copy or a clone, without `--remote` and without `--key`"
+"around.cleanup.refuse.settle.do_this.1" = "Run `bf cleanup add worktree PATH --settle --why \"...\"`, or add the thing without `--settle` and close it with `bf cleanup done KEY` or `bf cleanup stays KEY --why \"...\"`."
+"around.cleanup.refuse.settle.worked_when" = "`bf cleanup add` prints for each path that it stays or that it is gone."
 
 "around.cleanup.refuse.one_key.refused" = "give the one key `{key}` to several entries"
 "around.cleanup.refuse.one_key.because" = "each entry has a key of its own"

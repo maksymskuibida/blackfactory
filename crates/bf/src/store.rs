@@ -97,7 +97,6 @@ pub fn bytes_of(file: &Path) -> R<Option<Vec<u8>>> {
 
 /// Adds lines at the end of a file and leaves every byte that it holds.
 pub fn add_lines(file: &Path, lines: &[String]) -> R<()> {
-    use std::io::Write;
     let have = bytes_of(file)?.unwrap_or_default();
     let mut new = String::new();
     if have.last().is_some_and(|b| *b != b'\n') {
@@ -110,7 +109,7 @@ pub fn add_lines(file: &Path, lines: &[String]) -> R<()> {
         .create(true)
         .append(true)
         .open(file)?;
-    to.write_all(new.as_bytes())?;
+    crate::base::crash::write(&mut to, new.as_bytes(), "added")?;
     Ok(())
 }
 
@@ -335,7 +334,23 @@ impl Project {
         chosen: Option<(&str, &str)>,
         need_intent: bool,
     ) -> R<Project> {
-        let config: Config = toml::from_str(&fs::read_to_string(layout::config_file(&root))?)?;
+        let config = toml::from_str(&fs::read_to_string(layout::config_file(&root))?)?;
+        Project::open_with(config, root, top, chosen, need_intent)
+    }
+
+    /// The project that `bf init` is making at `root`, the top of a repository. Its config file is not there yet.
+    pub(crate) fn begun(root: &Path, config: &str) -> R<Project> {
+        let (root, top) = (root.to_path_buf(), root.to_path_buf());
+        Project::open_with(toml::from_str(config)?, root, top, None, false)
+    }
+
+    fn open_with(
+        config: Config,
+        root: PathBuf,
+        top: PathBuf,
+        chosen: Option<(&str, &str)>,
+        need_intent: bool,
+    ) -> R<Project> {
         let policy: Policy = match fs::read_to_string(layout::policy_file(&root)) {
             // An edit of the settings stops no command: the checklist names a file that does not read.
             Ok(s) => toml::from_str(&s).unwrap_or_default(),

@@ -633,8 +633,11 @@ pub fn replay_of_intent(q: &Project) -> crate::refusal::R<crate::state::fold::St
     crate::state::fold::replay(q)
 }
 
-/// The intent's log read whole and checked, for `bf init`, which opens a project before any
+/// The log of a place read whole and checked, for `bf init`, which opens a project before any
 /// context exists.
-pub fn log_whole(p: &Project) -> crate::refusal::R<crate::events::Log> {
-    crate::events::load_log(p)
+pub fn log_whole(
+    p: &Project,
+    place: crate::events::Place,
+) -> crate::refusal::R<crate::events::Log> {
+    crate::events::load_log_at(p, place)
 }

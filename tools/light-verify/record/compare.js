@@ -139,6 +139,18 @@ const same = (what, seen, wanted) => ok(what, JSON.stringify(seen) === JSON.stri
     await c.close(); return got;
   };
   const told = async (what, name, marks, by = []) => { const g = await pair(name); same(what, [g.marks, g.told], [marks, by]); return g; };
+  const fold = ['How it read before'];
+  await told('a table in which cells changed stands plain, with its earlier words in a fold', 'cells', [], fold);
+  await told('so does one in which words within a cell changed', 'cells2', [], fold);
+  await told('a cell that is all new has its earlier words in the fold', 'cells3', [], fold);
+  await told('so has a table with a row more', 'rowcame', [], fold);
+  await told('and one with a row less', 'rowwent', [], fold);
+  await told('a sentence beside a table that stayed is marked', 'beside', ['-day', '+week']);
+  await told('a table with two rows that begin alike, and the first one goes', 'alike', [], fold);
+  await told('a changed sentence is not marked where the gone word could be one of the table', 'after', [], fold);
+  await told('cells that the writer marked by hand need nothing more', 'byhand', ['-taken', '+Anna K.']);
+  await told('and where the writer left one out the fold has it', 'somebyhand', ['-taken', '+Anna K.'], fold);
+  await told('a point that is a row of a table', 'row', [], fold);
   await told('a word that both texts share is not struck again', 'hour', ['-an hour', '+an evening']);
   await told('nor "at"', 'eight', ['-at eight', '+at nine']);
   await told('nor with data-was', 'was', ['-an hour', '+an evening']);
@@ -176,6 +188,26 @@ const same = (what, seen, wanted) => ok(what, JSON.stringify(seen) === JSON.stri
   await told('a promise that changed is told also where another sentence changed', 'bothways', ['-eight', '+nine'], ['The exact words changed too.']);
   await told('a fix is not told there', 'bothfix', ['-eight', '+nine']);
   await told('nor where no promise of the point changed', 'onlysentence', ['-eight', '+nine']);
+  for (const [name, what, wanted] of [
+    ['gone', 'a promise that is gone stands once in its point, as the entry that says so, and no button opens it again', { said: 1, struck: 0, entry: 1, opens: 0 }],
+    ['gonefold', 'also with the entry in a fold, and the button opens what the point rests on still', { said: 1, struck: 0, entry: 1, opens: 1 }],
+    ['goneelse', 'where the entry stands in another point, the exact words strike it out', { said: 1, struck: 1, entry: 0, opens: 1 }]]) {
+    const c = await b.newContext(), p = await c.newPage(); p.on('pageerror', (e) => broken.push(e.message));
+    await c.route('**/*', (z) => (z.request().url() === 'http://x.test/' ? z.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(work, `pairs/${name}-b/preview.html`), 'utf8') }) : z.abort()));
+    await p.goto('http://x.test/'); await p.waitForTimeout(150);
+    const x = p.locator('[data-point="x"]'), opens = await x.locator('.bf-open').count(), line = await x.locator('.bf-told').count(); if (opens) await x.locator('.bf-open').click();
+    const got = await x.evaluate((e) => ({ said: [...e.querySelectorAll('.bf-entry, .bf-words')].reduce((n, y) => n + y.textContent.split('The clock stays on the screen.').length - 1, 0), struck: e.querySelectorAll('.bf-words del').length, entry: (e.textContent.match(/P-3 is gone since you last approved\.\s*Approved text: The clock stays/g) || []).length }));
+    same(what, { ...got, opens }, wanted); same(`and the point says that it changed (${name}, ${line} lines)`, await p.evaluate(() => bfKit.state('x')), 'changed');
+    await x.screenshot({ path: path.join(work, `${name}.png`) }); await c.close();
+  }
+  const hidden = fs.readdirSync(path.join(work, 'pairs')).filter((x) => /^hidden-.*-b$/.test(x)); same('five ways to hide an entry were built', hidden.length, 5);
+  for (const name of hidden) {
+    const c = await b.newContext(), p = await c.newPage(); p.on('pageerror', (e) => broken.push(e.message));
+    await c.route('**/*', (z) => (z.request().url() === 'http://x.test/' ? z.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(work, `pairs/${name}/preview.html`), 'utf8') }) : z.abort()));
+    await p.goto('http://x.test/'); await p.waitForTimeout(150);
+    const open = p.locator('[data-point="x"] .bf-open'), n = await open.count(); if (n) await open.click();
+    same(`an entry that a style hides does not stand in for the words that are gone (${name})`, [n, (await p.locator('[data-point="x"] .bf-words del').allInnerTexts()).map((t) => t.includes('The clock stays on the screen.'))], [1, [true]]); await c.close();
+  }
   for (const name of ['foldrewritten', 'foldnew', 'foldsame']) {
     const c = await b.newContext(), p = await c.newPage();
     await c.route('**/*', (z) => (z.request().url() === 'http://x.test/' ? z.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(work, `pairs/${name}-b/preview.html`), 'utf8') }) : z.abort()));

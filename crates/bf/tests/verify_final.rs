@@ -102,6 +102,10 @@ fn fact<'a>(item: &'a Value, name: &str) -> &'a str {
 
 /// Build the page with the script that ships beside the main-session skill.
 pub fn build_page(data: &Path) -> Result<(), String> {
+    built_html(data).map(drop)
+}
+
+fn built_html(data: &Path) -> Result<String, String> {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page/build.py");
     let out = tempfile::tempdir().unwrap();
     let o = Command::new("python3")
@@ -113,7 +117,10 @@ pub fn build_page(data: &Path) -> Result<(), String> {
         .output()
         .unwrap();
     match o.status.success() {
-        true => Ok(()),
+        true => {
+            let page = fs::read_dir(out.path()).unwrap().next().unwrap().unwrap().path();
+            Ok(fs::read_to_string(page.join("index.html")).unwrap())
+        }
         false => Err(String::from_utf8_lossy(&o.stderr).into_owned()),
     }
 }
@@ -281,6 +288,74 @@ fn a_broken_line_of_the_ledger_is_on_the_page_and_a_ledger_that_is_no_text_stops
     fs::write(&ledger, [0xff, 0xfe, 0x00]).unwrap();
     let (n, note) = built("three");
     assert!(n == 2 && note.contains("the last version"), "{n} {note}");
+}
+
+/// What a session wrote into the ledger in any shape is on the page, and the same lines in a record are refused.
+#[test]
+fn a_ledger_line_that_the_page_cannot_show_as_a_link_or_a_picture_stands_there_as_text() {
+    const ODD: &str = "# Ledger\n\n## Done\n- The list.\n  link: the change\n  link: https://example.com/a | The good one\n  picture: no.png | Not there\n  picture: shot.png | The screen\n  \
+        picture: notes.txt\n  picture:\n  options: a) one | a) two\n  a loose line\n  more: One.\n  more: Two.\n  state: late\n  state: done\n  old: a\n  id: b\n  where: here\n  where: there\n- L-1 | change | It went.\n  was: one\n  \
+        now: two\n  link: http://example.com/b\n- L-1 | task | Again.\n  id: c\n  options: a) one | b) two\n";
+    let fx = Fx::light_intent();
+    let p = fx.project();
+    records(&p, DESIGN);
+    approve(&fx, &p, "plan", "design");
+    verified(&fx, &p, "- N-1 | pass | It loads.\n  steps: Opened it.\n");
+    let ledger = p.layout.intent_git().join("ledger.md");
+    let shot = ledger.with_file_name("shot.png");
+    fs::write(&shot, b"\x89PNG\r\n\x1a\n").unwrap();
+    fs::write(ledger.with_file_name("notes.txt"), "x").unwrap();
+    fs::write(&ledger, ODD).unwrap();
+    let o = gate::open(&mut Cx::new(&p), "done", "final", None).unwrap();
+    for file in [&o.data_json, &o.data_md] {
+        let page = built_html(file).unwrap();
+        for said in [
+            "link: the change", "picture: no.png | Not there", "options: a) one | a) two", "a loose line", "old: a", "id: b",
+            "link: http://example.com/b",
+        ] {
+            assert!(page.contains(said), "{said} of {}", file.display());
+        }
+        assert!(page.contains(r#""href":"https://example.com/a""#) || page.contains(r#""href": "https://example.com/a""#));
+        assert_eq!(page.matches("data:image/png;base64,").count(), 1);
+    }
+    // A picture that went after the gate was opened stops nothing either.
+    fs::remove_file(&shot).unwrap();
+    for file in [&o.data_json, &o.data_md] {
+        assert!(built_html(file).unwrap().contains("shot.png | The screen"));
+    }
+    // One that stands in the line itself and that no page shows is text too, with its caption.
+    let drawn = ["data:image/bogus | One", "data:image/svg+xml,<svg/> | Two", "data:image/png;base64,AAAA | Three", "data:image/png;base64,iVBORw0KGgo= | Four", "fake.png | Five"];
+    fs::write(ledger.with_file_name("fake.png"), "no picture").unwrap();
+    let lines: String = drawn.iter().map(|d| format!("  picture: {d}\n")).collect();
+    fs::write(&ledger, format!("# Ledger\n## Done\n- It.\n{lines}")).unwrap();
+    let o = gate::open(&mut Cx::new(&p), "drawn", "final", None).unwrap();
+    for file in [&o.data_json, &o.data_md] {
+        let page = built_html(file).unwrap();
+        for said in ["picture: data:image/bogus | One", "| Two", "picture: data:image/png;base64,AAAA | Three", "fake.png | Five"] {
+            assert!(page.contains(said), "{said}");
+        }
+        assert!(!page.contains("| Four") && page.matches("data:image/png;base64,iVBORw0KGgo=").count() == 1, "the good one is a picture");
+    }
+    // Every part with every value, twice under each kind.
+    let names = "quote more problem options undo state code picture link fold old id was now why who waits note before after table".split(' ');
+    let values = ["", "\n    deeper", "x", "a|b", "a) one | a) two", "| x", "data:text/plain,x", "http://", "one\rtwo", "\u{1c}", "\u{1f}\n    \u{1d}x", "data:image/bogus", "two\n    - B-1 | t | lines\n\n    of it"];
+    let parts: String = names.flat_map(|n| values.map(|v| format!("  {n}: {v}\n"))).collect();
+    let kinds = ["ta\rsk", "\u{1c}", "task", "change", "fix", "question", "gate", "contradiction", "promise", "decision"];
+    let rows: String = kinds.iter().map(|k| format!("- N-1 | {k} | A `row\rof it.\n{parts}{parts}")).collect();
+    fs::write(&ledger, format!("# Ledger\n## Done\n- \u{1c}\n- \u{1f}\n- L-9 | task | \u{1c}\n\u{1e}\n{rows}")).unwrap();
+    let o = gate::open(&mut Cx::new(&p), "every", "final", None).unwrap();
+    for file in [&o.data_json, &o.data_md] {
+        built_html(file).unwrap();
+    }
+    // The same in a record is refused.
+    for (part, why) in [("link: the change", "does not start with https://"), ("picture: no.png", "is not there")] {
+        records(&p, &format!("{DESIGN}  {part}\n"));
+        let o = gate::open(&mut Cx::new(&p), "strict", "look", None).unwrap();
+        for file in [&o.data_json, &o.data_md] {
+            let said = build_page(file).unwrap_err();
+            assert!(said.contains(why), "{said}");
+        }
+    }
 }
 
 #[test]
@@ -581,4 +656,30 @@ fn the_answer_to_a_record_over_no_promise_claims_no_proof() {
     let said = run(true, &["verify", "record", "--token", token, "--file", file.to_str().unwrap()]).stdout;
     assert!(said.contains("There was no promise, so nothing was verified. The record is current."), "{said}");
     assert!(!said.contains("Every promise passed"), "{said}");
+}
+
+#[test]
+fn a_final_page_asks_for_the_finished_work_and_says_when_nobody_wrote_what_was_built() {
+    let fx = Fx::light_intent();
+    let p = fx.project();
+    records(&p, DESIGN);
+    let question = |path: &std::path::Path| {
+        let data: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        data["gate"].as_str().unwrap().to_string()
+    };
+    let plan = gate::open(&mut Cx::new(&p), "plan", "design", None).unwrap();
+    assert_eq!(question(&plan.data_json), "Do you approve what this page lists as promises?");
+    approve(&fx, &p, "plan", "design");
+    verified(&fx, &p, "- N-1 | pass | It loads.\n  steps: Opened it.\n");
+    let empty = gate::open(&mut Cx::new(&p), "done", "final", None).unwrap();
+    let asks = question(&empty.data_json);
+    assert!(asks.starts_with("Do you accept the finished work? Your yes covers exactly the files"), "{asks}");
+    let text = fs::read_to_string(&empty.data_md).unwrap();
+    assert!(text.contains(&format!("gate-question: {asks}")), "{text}");
+    assert!(text.contains("note: Nobody wrote down what was built"), "{text}");
+    let warns = |o: &gate::OpenedGate| o.about.iter().any(|l| l.contains("ledger.md") && l.contains("what was built"));
+    assert!(warns(&empty), "{:?}", empty.about);
+    fs::write(p.layout.intent_git().join("ledger.md"), "# Ledger\n\n- The list is built.\n").unwrap();
+    let full = gate::open(&mut Cx::new(&p), "done", "final", None).unwrap();
+    assert!(!warns(&full), "{:?}", full.about);
 }

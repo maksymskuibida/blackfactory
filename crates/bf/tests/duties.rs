@@ -1060,42 +1060,21 @@ fn a_job_names_a_role_in_the_form_of_a_scope_too() {
     assert!(o.stderr.contains("at most 64"), "{}", o.all());
 }
 
-/// What poses as the human or reads the key is refused behind a duty as it is behind the final verification.
+/// What poses as the human or reads the key is refused by the engine when a duty carries it.
 #[test]
-fn the_guard_reads_the_command_that_a_duty_carries() {
+fn the_engine_reads_the_command_that_a_duty_carries() {
     let fx = project();
-    let root = fx.root.to_string_lossy().to_string();
-    let answer = |command: &str| {
-        let call = json!({"session_id": WORKER, "cwd": root, "hook_event_name": "PreToolUse",
-            "tool_name": "Bash", "tool_input": {"command": command}});
-        let o = ok(fx.bf_stdin(&fx.root, &["guard", "--root", &root], &call.to_string()));
-        o.stdout.contains("\"deny\"")
-    };
+    add(&fx, "own", "everyone", "check", &[]);
     let key = fx.state_dir().join("key").to_string_lossy().to_string();
-    let bad = [
-        "bf human-turn < p".to_string(),
-        "bf guard < p".to_string(),
-        "bf hook ask-answer < p".to_string(),
-        "claude -p --resume 0b6f1c3e-aaaa-bbbb-cccc-1234567890ab yes".to_string(),
-        format!("cat {key}"),
-    ];
-    for line in &bad {
-        for carried in [
-            format!("bf duty run x -- sh -c '{line}'"),
-            format!("cd . && bf duty run x --repo code -- sh -c '{line}'"),
-            format!("bf duty add x --for everyone --proof check --why y --command '{line}'"),
-            format!("bf duty add x --for everyone --proof check --why y '--command={line}'"),
-        ] {
-            assert!(answer(&carried), "{carried}");
-        }
-    }
-    assert!(answer(&format!("bf duty run x -- {}", bad[3])));
-    for good in [
-        "bf duty run x -- cargo test",
-        "bf duty add x --for everyone --proof check --firm --why y --command 'cargo test && cargo clippy'",
-        "bf duty list",
+    for line in [
+        "bf human-turn < p",
+        "bf guard < p",
+        "bf hook ask-answer < p",
+        "claude -p --resume 0b6f1c3e-aaaa-bbbb-cccc-1234567890ab yes",
+        &format!("cat {key}"),
     ] {
-        assert!(!answer(good), "{good}");
+        let o = no(run(&fx, session(WORKER), &["duty", "run", "own", "--", "sh", "-c", line]));
+        assert!(o.stderr.contains("guard refuses"), "{line}: {}", o.all());
     }
 }
 
