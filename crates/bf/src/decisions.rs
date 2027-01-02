@@ -11,6 +11,7 @@ pub(crate) mod acts;
 pub mod audit;
 pub mod message;
 mod turns;
+pub(crate) use turns::asked_opposite;
 
 pub use crate::words::decide::{caution, judge_words, Decide, Words};
 pub(crate) use crate::words::decide::{first_hit, judges_turn, only_questions, without};
@@ -27,6 +28,7 @@ use crate::state::fold::Turn;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::{raw, t};
+use crate::words::opposite::Does;
 
 /// The text of a key with its `{message}` place filled by the human's words as they are (the
 /// strings' own fill strips control characters, which the human's message may hold).
@@ -221,6 +223,8 @@ pub struct Judging {
     pub reads_refusal: bool,
     /// A no can be the word for it, or the caller looks for one itself.
     pub takes_no: bool,
+    /// What the command does, for a yes to the opposite question (`Thing::does`).
+    pub does: Option<Does>,
     /// The command approves a gate, which a message sent with Done from a question page does not.
     pub is_gate: bool,
     /// The command answers a gate, with a yes or a no, so a press on a button of its page can be the answer.
@@ -237,6 +241,7 @@ impl Default for Judging {
             settles: vec![],
             reads_refusal: false,
             takes_no: false,
+            does: None,
             is_gate: false,
             takes_press: false,
         }
@@ -392,6 +397,7 @@ pub fn decide_turn_in(
     thing.settles = j.settles;
     thing.reads_refusal = j.reads_refusal;
     thing.takes_no = j.takes_no;
+    thing.does = j.does;
     let turn =
         judge(&thing, kind, quote).map_err(|no| say_what_used_it(cx, st, kind, quote, no))?;
     Ok((turn.seq, turn.text))

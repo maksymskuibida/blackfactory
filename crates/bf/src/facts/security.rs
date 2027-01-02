@@ -358,10 +358,10 @@ pub struct Said {
 }
 
 impl Said {
-    /// The fact as one line, for the page that the human reads. It names no command.
-    pub fn line(&self) -> String {
+    /// The fact, and on a line of its own what was set aside, for the page that the human reads. It names no command.
+    pub fn lines(&self) -> String {
         let all = [Some(self.fact.clone()), self.asides.clone()];
-        all.into_iter().flatten().collect::<Vec<_>>().join(" ")
+        all.into_iter().flatten().collect::<Vec<_>>().join("\n")
     }
 
     /// Whether something that a pass found is still open.
@@ -518,13 +518,22 @@ fn who_words(pass: &Pass) -> String {
     }
 }
 
+/// Words that somebody wrote, as the end of a sentence.
+fn with_stop(text: &str) -> String {
+    let text = text.trim();
+    match text.ends_with(['.', '!', '?']) {
+        true => text.to_string(),
+        false => [text, "."].concat(),
+    }
+}
+
 /// The sentence of one pass. `of`: the repositories it is about, `changed`: what became of them since.
 fn sentence(key: &str, pass: &Pass, of: &str, changed: &str) -> String {
     let at = util::rfc3339(pass.ms / 1000);
     let values = [
         ("who", who_words(pass)),
         ("at", at),
-        ("saw", pass.saw.clone()),
+        ("saw", with_stop(&pass.saw)),
         ("id", pass.id.clone()),
         ("of", of.to_string()),
         ("changed", changed.to_string()),
@@ -533,13 +542,20 @@ fn sentence(key: &str, pass: &Pass, of: &str, changed: &str) -> String {
 }
 
 /// The findings that were set aside, as one sentence, or nothing.
-fn asides_said(asides: &[Aside]) -> Option<String> {
+fn asides_said(asides: &[Aside], passes: &[Pass]) -> Option<String> {
     let one = |a: &Aside| {
+        let found = passes.iter().find(|pass| pass.id == a.finding);
+        let saw = found.map_or("", |pass| pass.saw.trim().trim_end_matches('.'));
         let key = match a.is_on_word {
             true => "security.aside.on_word",
             false => "security.aside.by",
         };
-        t(key, &[("id", &a.finding), ("who", &a.by.words())])
+        let of = [
+            ("id", a.finding.as_str()),
+            ("who", &a.by.words()),
+            ("saw", saw),
+        ];
+        t(key, &of).trim().to_string()
     };
     let all: Vec<String> = asides.iter().map(one).collect();
     let (n, all) = (all.len().to_string(), all.join("; "));
@@ -555,7 +571,7 @@ fn asides_said(asides: &[Aside]) -> Option<String> {
 pub fn said(cx: &mut Cx, log: &[Value], now: &Content, places: &[Place]) -> Said {
     let decided = Decided::of(log);
     let mut said = passes_said(cx, log, now, places, &decided);
-    said.asides = asides_said(&decided.asides);
+    said.asides = asides_said(&decided.asides, &passes(cx.project(), log));
     said
 }
 
@@ -604,6 +620,7 @@ impl Words {
             let key = match pass.is_open {
                 true if decided.fixed.contains(&pass.id) => "security.settled.fixed",
                 true => "security.settled",
+                false if !decided.asides.is_empty() => "security.clean.beside",
                 false => "security.clean",
             };
             sentence(key, pass, &self.of(repos), "")

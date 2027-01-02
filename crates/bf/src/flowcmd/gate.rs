@@ -18,7 +18,7 @@ use super::kept_page::{self, APPROVED_PAGE};
 use super::kept_rounds::{self, VERSIONS};
 use super::listing::shown_of;
 use super::on_commit::{jobs_section, may_open, JobsOn};
-use super::openlist::{lists, removed_with_words, CHANGE_PREFIX};
+use super::openlist::{lists, removed_with_words, Lists, CHANGE_PREFIX};
 use super::pagedata::{
     built_name, group_of, render, render_json, set_apart, slug, which_json, Entry, Folded,
     GateData, Section, WHICH,
@@ -161,7 +161,7 @@ pub fn open_with(
     let removed = removed_with_words(&g, &standing);
     let of_page = (&snapshot[..], &removed[..]);
     let closes = yes::Closes::of(cx.project(), &lists, &standing, of_page);
-    let open_note = open_list(&closes, &mut used, &mut lists.open);
+    let open_note = open_list(&closes, &mut used, &names, &mut lists);
     for s in &mut extra {
         set_apart(&mut used, "row", &mut s.entries);
     }
@@ -250,7 +250,17 @@ fn to_say(lines: [Vec<String>; 4], p: &Project, extra: &[Section]) -> Vec<String
 
 /// The open list as the page shows it: each row under an id of its own, and those that a yes does not answer marked as waiting for
 /// the human. Gives the note above it.
-fn open_list(closes: &yes::Closes, used: &mut BTreeSet<String>, open: &mut [Entry]) -> String {
+fn open_list(
+    closes: &yes::Closes,
+    used: &mut BTreeSet<String>,
+    names: &Glossary,
+    lists: &mut Lists,
+) -> String {
+    // A promise that is gone stands on the page by its id too, so an entry of the same id gets another here.
+    let entries = lists.open.iter().chain(&lists.notes);
+    let shared = entries.filter(|e| names.is_shared(&e.id));
+    used.extend(shared.map(|e| slug(&e.id)));
+    let open = &mut lists.open;
     set_apart(used, "list", open);
     let note = closes.note(open);
     closes.mark(open);
@@ -447,7 +457,7 @@ fn with_security(
     };
     let (log, places) = (cx.log_lines()?, places_of(cx.project(), dirs)?);
     let said = security::said(cx, &log, &g.content, &places);
-    let caution = [caution, said.line()].join("\n");
+    let caution = [caution, said.lines()].join("\n");
     let reminder = said.reminder(dirs).into_iter().collect();
     Ok((caution.trim().to_string(), reminder))
 }

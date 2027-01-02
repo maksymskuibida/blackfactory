@@ -55,9 +55,11 @@ fn opens(fx: &Fx) -> (Out, String) {
     let data: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
     let intro = data["intro"].as_str().unwrap();
     let lines: Vec<&str> = intro.lines().filter(|l| l.contains("ecurity fault")).collect();
-    assert_eq!(lines.len(), 1, "{intro}");
-    assert!(!lines[0].contains("bf check"), "{intro}");
-    (o, lines[0].to_string())
+    // What was set aside stands on a line of its own.
+    assert!(lines.len() == 1 || lines.len() == 2 && lines[1].contains("set aside"), "{intro}");
+    let lines = lines.join("\n");
+    assert!(!lines.contains("bf check"), "{intro}");
+    (o, lines)
 }
 
 /// The time in a sentence is the one of its line, so it is taken out for the comparison.
@@ -443,9 +445,9 @@ fn a_finding_that_is_set_aside_stays_on_the_page_and_its_fix_is_not_named_any_mo
     let o = fx.in_harness("", &aside);
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(told(&fx), None, "the pass saw this content, and nothing else is open");
-    let more = format!("1 security fault was set aside for later: {id}, decided by the main session.");
+    let more = format!("1 known security fault stays in the product for now, because it was set aside for later: A token stands in the log ({id}, set aside by the main session).");
     let (o, line) = opens(&fx);
-    assert!(line.contains("was set aside. ") && line.ends_with(&more), "{line}");
+    assert!(line.contains("was set aside.\n") && line.ends_with(&more), "{line}");
     assert!(!o.stdout.contains("Next step: fix it"), "{}", o.stdout);
     // It is kept with the other decisions of the lead.
     let list = fx.must(&["decision", "list"]).stdout;
@@ -459,7 +461,7 @@ fn a_finding_that_is_set_aside_stays_on_the_page_and_its_fix_is_not_named_any_mo
     assert_eq!(told(&fx), None);
     verified(&fx, &fx.project(), PASS);
     let line = opens(&fx).1;
-    assert!(line.starts_with("This content was looked at for security faults, and nothing was left open.") && line.ends_with(&more), "{line}");
+    assert!(line.starts_with("This content was looked at for security faults, and nothing was left open but what was set aside for later.") && line.ends_with(&more), "{line}");
     // Only a pass that records it again does, as a finding of its own.
     assert_ne!(finds(&fx, "A token stands in the log."), id);
     assert!(told(&fx).unwrap().contains("Next step: fix it"));
@@ -499,7 +501,7 @@ fn only_the_main_session_sets_a_finding_aside_and_gives_a_reason() {
     assert_eq!(fx.human("Leave the token for later.").code, 0);
     let o = fx.in_harness("", &[&aside[..], &["--quote", "Leave the token for later."]].concat());
     assert_eq!(o.code, 0, "{}", o.all());
-    assert!(opens(&fx).1.contains("decided by the main session on the human's word."));
+    assert!(opens(&fx).1.contains("set aside on the human's word)."));
     // It is not open any more, so it is not set aside twice.
     fx.refused(&aside);
 }
@@ -676,7 +678,7 @@ fn a_clean_pass_names_the_repositories_that_needed_none() {
     let log = cx.log_lines().unwrap();
     let said = bf::facts::security::said(cx, &log, &now, &places);
     assert_eq!(said.reminder(&[]), None);
-    let line = said.line();
+    let line = said.lines();
     assert!(line.starts_with("This content of api was looked at for security faults, and nothing was left open."), "{line}");
     assert!(line.ends_with("The files of web are the same as at the start of this work."), "{line}");
 }

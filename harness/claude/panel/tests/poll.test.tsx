@@ -38,14 +38,14 @@ test('with nothing known of the session the interval finds what is attached and 
   expect(statusCalls(world)).toBe(1)
   expect(restCalls(world.calls)).toBeGreaterThan(0)
   const ui = await $.ui.mount({ ...BAND_FOR_TESTS, surface: 'terminal', props: bandProps() })
-  expect((await ui.find({ key: 'open-panel' })).text).toContain('first')
+  expect((await ui.find({ key: 'open-panel' }))!.text).toContain('first')
   await ui.unmount()
 })
 
 test('what was read for the session before a /clear is not written into the next one', COMMAND_ONLY, async ($, on) => {
   const { world } = await begin($, on)
   const ui = await $.ui.mount({ ...BAND_FOR_TESTS, surface: 'desktop', props: bandProps() })
-  const row = async () => (await ui.find({ key: 'open-panel' })).text
+  const row = async () => (await ui.find({ key: 'open-panel' }))!.text
   change(world, { intent: 'second' })
   world.during = () => {
     world.session = 'session-2'

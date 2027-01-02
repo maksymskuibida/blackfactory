@@ -212,6 +212,68 @@
 "decisions.turn.only_no.do_this.2" = "When the human wants it done all the same, ask so that a yes means this command, and quote that answer."
 "decisions.turn.only_no.worked_when" = "The command prints the quoted words, and they ask for what it does."
 
+# Whether a whole message gives leave (`words/leave.rs`), each list apart by `|`. A phrase counts only where it is a whole part
+# of a message that says nothing else, so "без проблем" and "не проти" are in no danger. The noes stand beside those of
+# `security.words`.
+"decisions.leave.noes" = "нії|ніі|n|nei|ei|ne|nem|nix|nen|nien|neim|nooope|npe|npoe|nopr|noope|naw|nää|нє|неа|нєа|ніт|🛑|✋|🙅"
+"decisions.leave.whole_noes" = "god no|i disagree|i disagree with this|i disagree with that|i disagree with it|disagree|disagreed|i don't agree|i do not agree|i don't agree with this|i don't agree with that|i object|i'm against it|i am against it|i'm against this|i am against this|no deal|no go|no dice|not that|not this|not it|not that one|not this one|not those|not these|not them|i won't|i will not|thumbs down|ich bin dagegen|dagegen|lieber nicht|bitte nicht|pas question|non plus|no gracias|hard pass|i'll pass|i pass|i'd pass|start over|vetoed|veto|nack|nak|abort|i refuse|i refuse it|refuse|rejected|i reject it|i reject this|i reject|reject|reject it|not ready|not ready yet|not sure|not sure yet|i'm not sure|i am not sure|not convinced|i'm not convinced|not approved|not agreed|not done|not done yet|not finished|not finished yet|i do not want it|i don't want it|i don't want this|request denied|permission denied|denied|declined|i decline|hell nah|nah fam|nah man|nah mate|no man|fuck that|screw that|nuh uh|nty|nogo|aint happening|ain't happening|not happening|i object to it|i'm out|cant approve yet|can't approve yet|not before|sorry no|stpo|nit yet|nto yet|kein bock|bin dagegen|ich lehne ab|abgelehnt|abgelehtn|nicht jetzt|noch nicht|stopp|passt nicht|passt nciht|noch nciht|noch nihct|ich will nicht|will ich nicht|ich weigere mich|nicht einverstanden|nicht genehmigt|nicht freigegeben|nicht bereit|noch nicht fertig|auf keinen|nee du|nicht so|не|неа|нє|нєа|не зараз|не зарз|не треба|не терба|не трбеа|не потрібно|не варто|не згоден|не згодна|не згодні|не згоднен|не погоджуюсь|не погоджуюся|не погоджую|не погожую|не погоджено|не схвалюю|не схвалено|не затверджую|не затверджено|не хочу|не підтримую|не приймаю|не підтверджую|не дозволяю|не можна|не готово|не готовий|не готова|не сьогодні|не роби|не робіть|не починай|не починайте|не починай ще|не впевнений|не впевнена|звісно ні|точно ні|ще ні|ще не|ще нк|ще нні|щені|ще не готово|ще не затверджено|поки ні|поки що ні|покищо ні|пока ні|поки не треба|краще ні|краще не треба|мабуть ні|напевно ні|дякую ні|ні дякую|ні за що|ні в якому разі|в жодному разі|нізащо|ніколи|стоп|стпо|проти|я проти|відхилено|відхиляю|відмовляюсь|відмовляюся|відмова|не согласен|не согласна|против|я против|отклонено|не сейчас|ещё нет|пока нет|absolut inte|afgekeurd|ainda não|aldrig i livet|avslaget|de jeito nenhum|echt niet|fermati|geen akkoord|inte än|je refuse|liever niet|neanche per sogno|nej tack|nem a pau|nem pensar|ni de coña|ni hablar|niet akkoord|nog niet|não aprovo|não obrigado|odrzucam|para nada|pass on this|rechazado|rejeitado|rifiutato|w żadnym wypadku|zeker niet|nee bedankt|no grazie|non ancora|jeszcze nie|nie teraz|nie zgadzam się|todavía no|pas encore|jag vägrar|nicht akzeptiert|against|against it|don't approve|dont approve|do not approve|won't approve|wont approve|i don't approve|i dont approve|i do not approve|cannot approve|cannot approve yet|can't approve this|cant approve this|not approving this|don't agree|dont agree|i don't|i dont|i do not|hard no|big no|big fat no|dear god no|fuck no|no way jose|no not yet|no dont|no don't|not rn|not a chance|no-go|definately not|not so fast|not acceptable|disapprove|i disapprove|disapproved|nie ma mowy|pas d'accord|leider nicht|erstmal nicht|stimme nicht zu|geht so nicht|non approvo|espera aí|dont do it|don't proceed|do not proceed|dont proceed|nah bro|no sir|no ma'am|no chance mate|not today sorry|i say nope|its a no|it's a no|no approval|no approval yet|not approved yet|not yet approved|not agreed yet|nope not yet|nope sorry|не затверджую ще|no not really|not really|no lo apruebo|assolutamente no|absolutnie nie|heute nicht|leider noch nicht|nicht jetz|not quite yet|obviously not|never ever|ain't gonna happen|lol no|lmao no|stop right there|nie dzięki|nein noch nicht|not yte|not yrt|nohc nicht|dont|im not ready|refused|unapproved|no from me|oh god no|not ever|not on board|aún no|no wait|jetzt nicht|leider nein|not aproved"
+# Words that put it off where nothing else is said.
+"decisions.leave.puts_off" = "later|maybe later|tomorrow|another time|some other time|next time|maybe|perhaps|später|vielleicht|plus tard|más tarde|пізніше|hold on|hold it|hold off|pause|pause it|wait|waiiit|wait please|hang on|one sec|stop here|too early|too soon|still reading|still reviewing|let me think|need more time|i need more time|moment noch|bitte warten|warte|warte mal|warte noch|watre|wiat|halt|lieber später|ще рано|рано|ще не час|зачекай|зачекайте|зачкай|почекай|почекайте|зажди|чекай|чекайте|подожди|aspetta|attends|poczekaj|vänta|wacht even"
+"decisions.leave.polite" = "dzięki|thx|ty|pls|tak|tack|takk|dank je|bedankt|vielen dank|bitte|grazie|obrigado|obrigada|kiitos|dziękuję|спасибо"
+# A short yes beside a no takes nothing of it back: "OK, no.", "Yes, but not now."
+"decisions.leave.beside_no" = "yes|yep|yeah|ok|okay|sure|fine|well|good|alright|right|ja|gut|так|добре|ок"
+# Complaints that refuse an approval. For a redo or a rule they can be the reason, so they count against an approval alone.
+"decisions.leave.complaints" = "nicht|change it|-1|awful|terrible|horrible|bad|very bad|too bad|bad idea|bad ida|bad plan|terrible plan|terrible idea|looks bad|it's bad|this is bad|ugly|nonsense|garbage|trash|rubbish|this sucks|it sucks|hate it|i hate it|i hate this|don't like it|i don't like it|i do not like it|incomplete|needs work|needs more work|changes needed|changes requested|too complicated|too expensive|too expensve|too risky|way too risky|too slow|wont work|won't work|start over|abort|schlecht|zu schlecht|schlechte idee|schlechter plan|zu teuer|zu teur|viel zu teuer|zu riskant|zu kompliziert|gefällt mir nicht|mag ich nicht|все не так|все неправильно|не так|не те|це не те|неправильно|це неправильно|погано|погпно|дуже погано|погана ідея|поганий план|дуже дорого|занадто дорого|занадто складно|надто складно|надто дорого|мені не подобається|не подобається|не влаштовує|мене не влаштовує|не підходить|не підхдить|треба переробити|no good|not good enough|not great|not happy|nicht gut|nicht gut genug|passt so nicht|passt mir nicht|so nicht|stimmt nicht|falsch|das ist falsch|alles falsch|wrong|all wrong|wrong plan|that's wrong|thats wrong|it's wrong|this is wrong|looks wrong|unacceptable|needs changes|needs changes first|please revise|revise it|rework it|redo this please|fix it first|dont like it|doesn't work|it isn't|it's not|its not|ist es nicht|not like this|not this way|don't start yet|dont start|don't start|do not start|noch nicht anfangen|mach das nicht|haven't read it|hold your horses|espera|woah wait|no change it|no cancel it|nein bitte ändern|do not build|do not merge|dont ship this|not yet sorry|погано ні"
+# For a gate these throw the page away. A change can be to drop something.
+"decisions.leave.discards" = "drop it|kill it|scrap it|drop this|scrap this"
+# "No, keep it." leaves things as they are: one word of the first list, and behind it only words of the two.
+"decisions.leave.keeps" = "keep|leave|stays|stay"
+"decisions.leave.beside_keeps" = "it|this|that|them|these|those|both|all|the|as|is|are|was|were|they|open|active|alone|archived|intent|space|decision|way|now|for"
+# "Don't redo it." orders the same, with one of these behind the no.
+"decisions.leave.orders" = "redo|rework|change|touch|archive|close|unarchive|restore|reopen|make|create|start|add"
+"decisions.leave.signs" = "👍|✅|👌|🚀|🎉|❤|💯|✔|🙌|👏|🆗"
+
+# A picked yes to a question that asks for the opposite of the command (`words/opposite.rs`). Every word of such a question is
+# the name of the thing, one of `plain`, or one of the two lists of the command. A word of `verbs` stands behind one of `leads`
+# ("Shall I hold the plan?"), and one of `states` right behind the name ("May the plan wait?").
+"decisions.opposite.leads" = "i|we|you|want to|like to|me to"
+"decisions.opposite.kinds" = "gate|intent|entry|decision|rule|duty|page|space"
+"decisions.opposite.yes" = "yes|yep|yup|yeah|y|ok|okay|sure|please|fine|right|correct|agreed|absolutely|definitely|go|ahead|do|it|that|ja|oui|sí|так|да"
+"decisions.opposite.plain" = "out|may|can|could|shall|should|will|would|i|we|you|do|want|like|me|let|to|be|is|it|ok|okay|fine|if|that|the|this|a|an|gate|plan|design|page|intent|space|decision|entry|change|rule|duty|now|for|bit|little|while|longer|moment|still|open|as|with|until|till|tomorrow|next|week|please|archived|leave"
+"decisions.opposite.approve.verbs" = "wait|hold|hold off|postpone|put off|reject|decline|refuse|turn down|cancel|drop|discard|skip|stop|pause"
+"decisions.opposite.approve.states" = "wait|waits|be held|be postponed|come later|stay open|stays open|be rejected|be dropped"
+"decisions.opposite.approve.ask" = "Approve {name}?"
+# An open change may itself drop, rework or bring back a promise, so those words ask for nothing against it.
+"decisions.opposite.change.verbs" = "wait|hold|hold off|postpone|put off|reject|decline|refuse"
+"decisions.opposite.change.states" = "wait|waits|be held|be postponed|come later|stay open|stays open|be rejected"
+"decisions.opposite.change.ask" = "Approve {name}?"
+"decisions.opposite.redo.verbs" = "keep|leave|accept"
+"decisions.opposite.redo.states" = "stay|stays|stand|remain|be kept|wait|fine|ok|okay|good|right"
+"decisions.opposite.redo.ask" = "Redo {name}?"
+"decisions.opposite.keep.verbs" = "redo"
+"decisions.opposite.keep.states" = "be redone"
+"decisions.opposite.keep.ask" = "Keep {name} as it is?"
+"decisions.opposite.build.verbs" = "wait|hold|hold off|postpone|put off|cancel|skip|stop|pause"
+"decisions.opposite.build.states" = "wait|waits|be held|be postponed|come later|stay open|stays open"
+"decisions.opposite.build.ask" = "Build {name} now?"
+"decisions.opposite.archive.verbs" = "keep|leave|go on|continue|resume|reopen|work on"
+"decisions.opposite.archive.states" = "stay|stays|remain|be kept|wait"
+"decisions.opposite.archive.ask" = "Archive {name}?"
+"decisions.opposite.unarchive.verbs" = "keep|leave"
+"decisions.opposite.unarchive.states" = "stay|stays|remain|be kept|wait"
+"decisions.opposite.unarchive.ask" = "Shall I bring back {name}?"
+"decisions.opposite.make.verbs" = "do without|wait|hold|hold off|postpone|put off"
+"decisions.opposite.make.states" = "wait|waits|come later"
+"decisions.opposite.make.ask" = "Make {name}?"
+"decisions.opposite.set.verbs" = "do without|leave|wait|hold|hold off|postpone|put off"
+"decisions.opposite.set.states" = "wait|waits|come later"
+"decisions.opposite.set.ask" = "Set this rule: {name}?"
+"decisions.turn.opposite.refused" = "take this yes for what the command does"
+"decisions.turn.opposite.because" = "the question asks for the opposite, so the yes is to that: \"{answer}\" to the question: {question}"
+"decisions.turn.opposite.do_this.1" = "Do what the yes says, which is not this command."
+"decisions.turn.opposite.do_this.2" = "When the human is to decide this, ask \"{ask}\" and quote the answer."
+"decisions.turn.opposite.worked_when" = "The command prints the quoted words and the question they answer."
+
 "decisions.turn.asked_else.refused" = "take an answer in a question box for something it was not asked about"
 "decisions.turn.asked_else.because" = "neither the answer nor its question names `{name}`; the question was: {question}"
 "decisions.turn.asked_else.do_this.1" = "Ask the human again, with `{name}` in the question, or let them type the answer."

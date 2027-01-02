@@ -139,6 +139,33 @@ pub fn unfit(state_dir: &Path, root: &Path, logs: &[PathBuf]) -> Option<Unfit> {
     wrong(&other).map(Unfit::Beside)
 }
 
+/// The key file, when the logs here hold lines and the key made the seal of none.
+pub fn file_of_no_log(state_dir: &Path, root: &Path) -> Option<PathBuf> {
+    let key = in_file(state_dir).ok()??;
+    sealed_nothing_here(root, &key).then(|| file(state_dir))
+}
+
+/// Whether the key made the seal of no line of any log here. Logs too long to be searched to their start say nothing.
+pub fn sealed_nothing_here(root: &Path, key: &str) -> bool {
+    let of_intent = |(space, intent): (String, String)| {
+        let of = layout::Layout::new(root.to_path_buf()).with_intent(&space, &intent);
+        of.ok().map(|l| l.log_file())
+    };
+    let intents = layout::intents_of(root).into_iter().filter_map(of_intent);
+    let mut left = SEARCHED;
+    for log in std::iter::once(layout::workspace_log(root)).chain(intents) {
+        if sealed_by(&log, key, &mut left) == Some(true) || left == 0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether the key made the seal of a line of this text of a log.
+pub fn sealed_a_line_of(text: &str, key: &str) -> bool {
+    text.lines().any(|l| sealed_line(l.as_bytes(), key))
+}
+
 /// Whether the key made the seal of the newest line of the log that can be read. `None` when there is no such line.
 fn newest_fits(log: &Path, key: &str) -> Option<bool> {
     let text = fs::read(log).ok()?;

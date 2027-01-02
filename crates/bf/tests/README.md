@@ -40,7 +40,7 @@ The default suite takes about 7 minutes on 4 cores, not counting the build.
 
 Install nextest once with `cargo install cargo-nextest --locked` (or a prebuilt binary from
 https://nexte.st). Settings are in `.config/nextest.toml`; CI builds the test program once, packs it
-with `cargo nextest archive` and runs the packed program in separate jobs: the default suite (`--profile ci`), the timing tests (`--profile timing`, on a release archive)
+with `cargo nextest archive` and runs the packed program in separate jobs: the default suite in parts (`--profile ci --partition`), the timing tests (`--profile timing`, on a release archive)
 and, in a job of their own, `cargo test --doc` (nextest does not run documentation tests).
 
 ## The pinned toolchain
@@ -109,6 +109,18 @@ The build folder is removed after the state is taken, so every absolute path a c
 After each copy the helper runs `git worktree repair` with every working copy's path, writes the signed guard table again with `bf init`, writes again with `bf brief` each unit brief that names the build folder, and runs the canary (`state_canary`), which fails the test on any finding: a worktree path outside the copy, `bf log --verify` failing, or a file holding the build folder's path other than the sealed log, its head and the receipts (in the main checkout and as each working copy checks them out).
 A file that builds states keeps at least one test that builds its state through the full `bf` calls, and adds each state that follows the environment's switch to `fixture_state_copy::required_sandbox_is_met_for_state_copy`.
 A script a state commits finds its folders from where it runs, never by an absolute path.
+
+## Kept starts
+
+Many tests begin in a state that takes ten or more programs to make, such as two machines and their remote.
+`Fx::kept(name, build)` (a fixture alone) and `kept_start(name, build)` (a fixture and the folder beside it, with the remote and the clones) build it once for each place and then put it back.
+
+- A start is put back at the same absolute paths, with the same texts, modes and times, so nothing in it is rewritten or repaired.
+- A place belongs to one fixture at a time, held by a lock. Two fixtures that live together, in one test or in two, have two places.
+- `name` is part of the key, beside the two programs and the text of `common/mod.rs`. Give another name for another build, also for each value a build depends on.
+- A start older than five minutes is built again, and the test that builds one runs on what it built itself.
+- A struct that holds the second folder apart from the fixture holds `fx.place()` as its last field, so that the place is free only after the folder is gone.
+- The build makes the whole state through the real calls. What a test is about belongs in the test, not in the build.
 
 ## Shapes of the platform
 

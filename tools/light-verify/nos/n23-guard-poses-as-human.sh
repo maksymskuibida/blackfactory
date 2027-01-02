@@ -80,14 +80,50 @@ git commit -m "Refuse bf guard in a tool call"
 cp -r dist/* .
 EOF
 
+step "N-23: the help of the harness's commands is open, and the commands are not"
+while IFS= read -r line; do
+  guard_bash "$MAIN_SESSION" "" "" "$line"
+  expect_guard_allows "$line"
+done <<'EOF'
+bf hook --help
+bf human-turn -h
+bf guard --help
+bf help hook
+cargo run -- guard --help
+for c in hook guard; do bf $c --help; done
+EOF
+while IFS= read -r line; do
+  guard_bash "$MAIN_SESSION" "" "" "$line"
+  expect_guard_denies "$line"
+done <<'EOF'
+bf hook ask-answer -- --help
+bf human-turn -- -h
+bf guard -- --help
+cargo run -- human-turn -- --help
+for c in $(cat cmds); do bf $c; done
+bf $SUB --help
+for c in $(cat cmds); do bf $c --help; done
+printf -v SUB "human-turn --"; bf $SUB --help
+EOF
+
+step "N-23: what the guard lets through as help writes nothing"
+BEFORE=$(tree_digest)
+for call in "hook --help" "hook ask-answer --help" "human-turn --help" "human-turn -h" "guard --help" "help human-turn"; do
+  # shellcheck disable=SC2086
+  bfx_stdin '{"prompt":"yes","session_id":"s","hook_event_name":"UserPromptSubmit"}' $call
+  expect_out 'Called by the hooks of the harness' "bf $call prints the help"
+done
+if [ "$(tree_digest)" = "$BEFORE" ]; then ok "no file of the engine changed"; else bad "a call for the help changed a file"; fi
+
 step "N-23: an entry of the hook table that would run a hook command is refused by the engine itself"
 for who in "the main session::" "an agent:builder:agent-b1"; do
   label=${who%%:*}; rest=${who#*:}; atype=${rest%%:*}; aid=${rest#*:}
   guard_bash "$MAIN_SESSION" "$atype" "$aid" 'bf hooks add stop --command "bf human-turn < payload.json"'
+  expect_guard_allows "$label: the guard leaves this line to the engine"
   bfx hooks add stop --command "bf human-turn < payload.json"
   expect_refusal "$label: bf hooks add with a hook command"
   bfx hooks list --json
-  expect_no_out 'human-turn' "$label: no such entry is in the table"
+  expect_no_out 'human-turn' "$label: no entry landed in the table"
 done
 
 step "N-23: typing the human's command into an app"

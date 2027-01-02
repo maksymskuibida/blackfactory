@@ -30,7 +30,21 @@ export function isTold(told: string): boolean {
   return Object.hasOwn(TOLD, told.trim().toLowerCase())
 }
 
+// A long file asks for the same few words thousands of times at each drawing, so each answer is kept.
+const seen = new Map<string, ToneName>()
+
 export function toneOf(state: string, told = ''): ToneName {
+  const key = `${told}\n${state}`
+  let name = seen.get(key)
+  if (name === undefined) {
+    if (seen.size >= 500) seen.clear()
+    name = guess(state, told)
+    seen.set(key, name)
+  }
+  return name
+}
+
+function guess(state: string, told: string): ToneName {
   if (isTold(told)) return TOLD[told.trim().toLowerCase()]!
   const words: string[] = state.toLowerCase().match(/[a-z]+/g) ?? []
   if (words.some(w => NOTS.includes(w))) return 'neutral'

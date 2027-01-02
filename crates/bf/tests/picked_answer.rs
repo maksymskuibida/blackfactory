@@ -510,3 +510,85 @@ fn the_answer_that_lets_the_build_wait_counts_with_the_mark_of_the_pick() {
         assert_eq!(!v["build_waits"].as_array().unwrap().is_empty(), waits, "{answer}");
     }
 }
+
+/// A picked yes does not do the opposite of what was asked, and the question that the refusal gives works.
+#[test]
+fn a_yes_to_the_opposite_question_does_nothing() {
+    let fx = fixture();
+    fx.must(&[
+        "decision", "add", "--important", "--what", "One table.", "--why", "Less code.", "--undo", "Split it.",
+        "--redo-cost", "An hour.",
+    ]);
+    fx.must(&["next"]);
+    let mut ids = 0;
+    let mut ask = |question: &str, cmd: &[&str]| {
+        ids += 1;
+        let mut p = payload(&fx, &[(question, json!("Yes"))]);
+        p["tool_use_id"] = json!(format!("o{ids}"));
+        hook(&fx, &p);
+        fx.bf_env(&fx.root, &[cmd, &["--quote", "Yes"]].concat(), "", &[("BF_SESSION", SESSION)])
+    };
+    let hooks = ["hooks", "add", "pre-tool", "--refuse", "x", "--match", "git push*"];
+    let cases: [(&str, &str, &[&str]); 6] = [
+        // First, because it reads the messages of every log, and two of one second have no order between logs.
+        ("May we do without `git push*`?", "Set this rule: git push*?", &hooks),
+        ("May D-1 stay?", "Redo D-1?", &["word", "--redo", "D-1"]),
+        ("May the plan wait?", "Approve plan?", &["word", "--gate", "plan"]),
+        ("Shall I do without an intent shop?", "Make shop?", &["intent", "new", "shop", "--do-not-make-current"]),
+        ("Shall the intent shop stay open?", "Archive shop?", &["intent", "archive", "shop"]),
+        ("May the intent shop stay archived?", "Shall I bring back shop?", &["intent", "unarchive", "shop"]),
+    ];
+    for (opposite, works, cmd) in cases {
+        let o = ask(opposite, cmd);
+        assert!(o.code == 2 && o.stderr.contains(works) && o.stderr.contains(opposite), "{opposite}: {}", o.all());
+        assert_four_parts(&o.stderr);
+        let o = ask(works, cmd);
+        assert_eq!(o.code, 0, "{works}: {}", o.all());
+    }
+}
+
+/// A no in any short form gives leave to nothing, and neither does one that keeps things as they are.
+#[test]
+fn a_short_no_makes_closes_redoes_and_sets_nothing() {
+    let fx = fixture();
+    fx.must(&[
+        "decision", "add", "--important", "--what", "One table.", "--why", "Less code.", "--undo", "Split it.",
+        "--redo-cost", "An hour.",
+    ]);
+    fx.must(&["next"]);
+    let env = [("BF_SESSION", SESSION)];
+    let says = |text: &str, cmd: &[&str]| {
+        fx.human(text);
+        fx.bf_env(&fx.root, &[cmd, &["--quote", text]].concat(), "", &env)
+    };
+    let hooks: &[&str] = &["hooks", "add", "pre-tool", "--refuse", "x", "--match", "git push*"];
+    let commands: [&[&str]; 4] = [
+        &["word", "--redo", "D-1"],
+        &["intent", "new", "shop", "--do-not-make-current"],
+        hooks,
+        &["duty", "add", "tests", "--for", "everyone", "--proof", "check", "--check", "true", "--why", "It helps."],
+    ];
+    let noes = [
+        "No, not that.", "n", "I disagree.", "Nej tak", "No, keep it.", "I refuse", "Rejected.", "ok, no",
+        "Yes, but not now.", "не згоден", "стоп", "lieber nicht",
+    ];
+    for text in noes {
+        for cmd in commands {
+            let o = says(text, cmd);
+            assert!(o.code == 2 && o.stderr.contains("only a no"), "{text} {cmd:?}: {}", o.all());
+        }
+    }
+    let o = says("Make an intent named shop.", commands[1]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    for text in noes.iter().chain(&["Not ready.", "Not sure.", "Bad idea."]) {
+        let o = says(text, &["intent", "archive", "shop"]);
+        assert!(o.code == 2 && o.stderr.contains("only a no"), "{text}: {}", o.all());
+    }
+    // The known limit: such an order has to be said without the yes and in full.
+    assert_eq!(says("Yes, stop it.", &["intent", "archive", "shop"]).code, 2);
+    assert_eq!(says("Yes, never.", hooks).code, 2);
+    let o = says("Never push.", hooks);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = says("genehmigt", &["intent", "archive", "shop"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+}

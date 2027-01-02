@@ -1,4 +1,4 @@
-import type { FactoryPanelGate, FactoryPanelItem, FactoryPanelModel } from '../types'
+import type { FactoryPanelData, FactoryPanelGate, FactoryPanelItem, FactoryPanelModel } from '../types'
 
 // What waits for the person, each thing once: the sentences of the engine's list that no item of the ledger says, those
 // items, and what a session asks in the state of its job while the work runs. The page and the status line both count this.
@@ -27,4 +27,9 @@ export function waitsOf(m: FactoryPanelModel): Waits {
 export function countWaits(m: FactoryPanelModel): number {
   const { told, mine, asked } = waitsOf(m)
   return told.length + mine.length + asked.length
+}
+
+// A ledger that was not read can hold what waits, so then nothing says that nothing does.
+export function isWaitsUnread(data: FactoryPanelData): boolean {
+  return data.unread.includes('ledger')
 }

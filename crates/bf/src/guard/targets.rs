@@ -2,6 +2,7 @@
 
 use super::braces::brace_expand;
 use super::engine_calls::tokens;
+use super::on_disk::{closed_folders, matches_nothing_closed};
 use super::patterns::{literalize, pattern_segments, seg_matches, seg_tokens, Tok};
 use super::places::{
     forbidden_abs, in_state_or_base, in_transcripts, is_protected_abs, lookalike_of_closed,
@@ -66,10 +67,16 @@ pub(super) fn covers_protected(table: &Value, abs: &str) -> Option<String> {
     if under(base, root).is_some_and(lookalike_of_closed) {
         return Some(format!("{root}/.claude"));
     }
+    covered(places_of_the_project(table, root, base))
+}
+
+/// The project itself and its closed places, with those of a linked checkout for a target inside it.
+fn places_of_the_project(table: &Value, root: &str, base: &str) -> Vec<String> {
     let mut places = vec![root.to_string()];
     for e in table["protected"]
-        .as_array()?
-        .iter()
+        .as_array()
+        .into_iter()
+        .flatten()
         .filter_map(|x| x.as_str())
     {
         places.push(format!("{root}/{}", e.trim_end_matches('/')));
@@ -85,8 +92,33 @@ pub(super) fn covers_protected(table: &Value, abs: &str) -> Option<String> {
             );
         }
     }
-    // A place strictly below the target (the root itself counts as a place, for targets above it).
-    covered(places)
+    places
+}
+
+/// Whether a checkout of `abs` that leaves out these paths leaves out every closed place below it. Git tells the case of a
+/// name apart, so it is told apart here. The engine keeps `.bf` out of git, so no checkout writes there.
+pub(super) fn leaves_closed_out(table: &Value, abs: &str, left_out: &[String]) -> bool {
+    let root = table["root"].as_str().unwrap_or("").trim_end_matches('/');
+    let base = abs.trim_end_matches('/');
+    let holds = |above: &str, p: &str| {
+        p.strip_prefix(above)
+            .is_some_and(|r| r.is_empty() || r.starts_with('/'))
+    };
+    if root.is_empty() || left_out.is_empty() {
+        return false;
+    }
+    let mut tops = worktree_copies(table);
+    tops.push(root.to_string());
+    let Some(top) = tops.into_iter().find(|t| holds(t, base)) else {
+        return false;
+    };
+    let mut places = places_of_the_project(table, root, base);
+    places.extend(closed_folders(&top));
+    let private = crate::store::layout::workspace_bf(Path::new(&top));
+    places
+        .iter()
+        .filter(|p| p.len() > base.len() && holds(base, p) && Path::new(p) != private)
+        .all(|p| left_out.iter().any(|l| holds(l, p)))
 }
 
 /// Judge a path a command writes or deletes: where it lands decides, never the words. Gives the
@@ -97,12 +129,15 @@ pub(super) fn covers_protected(table: &Value, abs: &str) -> Option<String> {
 /// as a pattern and refused when it could land in a protected place. Each path that is allowed comes
 /// back with `None` when it is exact, or with the whole pattern when it is one (the path then is the
 /// folder before its first wildcard).
+///
+/// `on_disk` tells that the command only touches files that are there when the shell reads its words, so a pattern is
+/// judged by what it matches now.
 pub(super) fn judge_target(
     table: &Value,
     t: &str,
     dir: &Option<String>,
     part: &str,
-    reach: Reach,
+    (reach, on_disk): (Reach, bool),
     vars: &[HashMap<String, String>],
 ) -> Result<Vec<(String, Option<String>)>, No> {
     let mut out = Vec::new();
@@ -113,7 +148,7 @@ pub(super) fn judge_target(
             continue;
         }
         for alt in brace_expand(&t) {
-            out.extend(judge_alt(table, &alt, dir, part, reach)?);
+            out.extend(judge_alt(table, &alt, dir, part, (reach, on_disk))?);
         }
         seen.push(t);
     }
@@ -125,7 +160,7 @@ fn judge_alt(
     t: &str,
     dir: &Option<String>,
     part: &str,
-    reach: Reach,
+    (reach, on_disk): (Reach, bool),
 ) -> Result<Vec<(String, Option<String>)>, No> {
     let t = &expand_home(t);
     // A folder reached by `cd fac*` is a pattern too: what is written relative to it is a pattern.
@@ -173,6 +208,13 @@ fn judge_alt(
         } else {
             None
         };
+        let hit = hit.filter(|_| {
+            !(on_disk
+                && !has_subst
+                && !first_free
+                && !lands_outside(table, &segs)
+                && matches_nothing_closed(table, &abs_pattern))
+        });
         if let Some(hit) = hit {
             return Err(No::Pattern {
                 target: t.to_string(),
@@ -220,7 +262,19 @@ fn judge_alt(
 /// Could the pattern (the segments of an absolute path) name a path in a protected place? Gives the protected
 /// place.
 fn could_land(table: &Value, segs: &[String]) -> Option<String> {
-    for root in protected_roots(table) {
+    could_land_in(table, segs, protected_roots(table))
+}
+
+/// The same for the closed places outside the project: the state folder and the harness's folders.
+fn lands_outside(table: &Value, segs: &[String]) -> bool {
+    let top = table["root"].as_str().unwrap_or("");
+    let mut places = protected_roots(table);
+    places.retain(|p| under(p, top).is_none());
+    could_land_in(table, segs, places).is_some()
+}
+
+fn could_land_in(table: &Value, segs: &[String], places: Vec<String>) -> Option<String> {
+    for root in places {
         let r = pattern_segments(&root);
         let n = r.len();
         if n == 0 {

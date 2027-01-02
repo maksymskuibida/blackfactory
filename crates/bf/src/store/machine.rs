@@ -275,6 +275,34 @@ pub fn doctor_line(p: &Project) -> String {
     }
 }
 
+/// The doctor's line for a project that a `bf init` of an earlier version left when it was stopped on this machine. What
+/// tells it is the empty folder of the spaces, which that command made first: git brings no empty folder, so a clone of a
+/// whole project, which may know nothing of the log, has none. A log in a commit that is known here speaks against it.
+pub fn half_made_line(p: &Project) -> Option<String> {
+    let may_be = matches!(
+        crate::key::find(&p.state_dir(), &p.root),
+        Found::Missing | Found::Unconfirmed
+    );
+    // A project whose branch for the records is named was whole once.
+    if !may_be || !p.config.state_branch.is_empty() || holds_a_line(&layout::flat_log_file(&p.root))
+    {
+        return None;
+    }
+    let log = layout::workspace_log(&p.root);
+    let spaces = log.ancestors().nth(2)?;
+    if fs::read_dir(spaces).ok()?.next().is_some() {
+        return None;
+    }
+    let [spaces, flat] =
+        [spaces, &layout::flat_log_file(&p.root)].map(|at| p.layout.root_relative(at));
+    let args = ["rev-list", "--all", "-n1", "--", &spaces, &flat];
+    let known = crate::gitx::must(&p.root, &args).ok()?;
+    known
+        .trim()
+        .is_empty()
+        .then(|| t("reader.doctor.half_made", &[]))
+}
+
 /// What `bf init` says on a reader.
 pub fn init_text(p: &Project) -> String {
     if let Some(why) = why_not(p) {

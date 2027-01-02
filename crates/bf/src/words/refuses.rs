@@ -146,12 +146,6 @@ impl Refuses {
     }
 }
 
-/// Whether a message says nothing but one of the noes that are only read where they stand alone: "Nah.", "Denied."
-pub(crate) fn is_whole_no(message: &str) -> bool {
-    let whole = message.trim().trim_end_matches(['.', '!']).to_lowercase();
-    phrases("flowcmd.word.no_whole").contains(&whole.replace('\u{2019}', "'"))
-}
-
 /// The words of a text in small letters.
 fn words_of(text: &str) -> Vec<String> {
     let text = text.to_lowercase().replace('\u{2019}', "'");

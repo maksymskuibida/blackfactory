@@ -11,10 +11,22 @@ use std::path::PathBuf;
 pub struct Net {
     pub fx: Fx,
     _tmp: tempfile::TempDir,
+    /// Dropped last: the place of the kept start.
+    _place: Option<std::sync::Arc<Flock>>,
 }
 
 /// A project with a remote, a failed run as a receipt, and a kept file. `sent` tells whether a sync carried them.
 pub fn net(sent: bool) -> Net {
+    let name = if sent { "sync_once::net, sent" } else { "sync_once::net" };
+    let (fx, tmp) = kept_start(name, &|| {
+        let n = new_net(sent);
+        (n.fx, Some(n._tmp))
+    });
+    Net { _place: fx.place(), fx, _tmp: tmp.unwrap() }
+}
+
+/// The same, built through every call.
+fn new_net(sent: bool) -> Net {
     let fx = Fx::light_intent();
     let tmp = tempfile::tempdir().unwrap();
     git(tmp.path(), &["init", "--bare", "-q", "bare.git"]);
@@ -25,7 +37,7 @@ pub fn net(sent: bool) -> Net {
     git(&bare, &["symbolic-ref", "HEAD", "refs/heads/main"]);
     git(&fx.root, &["remote", "add", "origin", bare.to_str().unwrap()]);
     git(&fx.root, &["push", "-q", "-u", "origin", "main"]);
-    let n = Net { fx, _tmp: tmp };
+    let n = Net { fx, _tmp: tmp, _place: None };
     n.ok(&["sync"]);
     registered(&n.fx.project(), "false", &["false"]);
     n.ok(&["duty", "add", "tests", "--for", "everyone", "--proof", "check", "--why", "They pass", "--check", "false"]);

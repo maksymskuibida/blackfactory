@@ -21,6 +21,8 @@ const VERIFIER: Option<(&str, &str)> = Some(("verifier-1", "verifier"));
 pub struct Net {
     pub fx: Fx,
     pub tmp: tempfile::TempDir,
+    /// Dropped last: the place of the kept start.
+    _place: Option<std::sync::Arc<Flock>>,
 }
 
 /// One copy of the project with a state folder of its own.
@@ -51,12 +53,22 @@ pub fn net() -> Net {
 
 /// The same, pushed with plain git alone when `synced` is false.
 fn net_with(synced: bool) -> Net {
+    let name = if synced { "rebuild::net" } else { "rebuild::net, not synced" };
+    let (fx, tmp) = kept_start(name, &|| {
+        let n = new_net(synced);
+        (n.fx, Some(n.tmp))
+    });
+    Net { _place: fx.place(), fx, tmp: tmp.unwrap() }
+}
+
+/// The same, built through every call.
+fn new_net(synced: bool) -> Net {
     let fx = Fx::light_intent();
     let tmp = tempfile::tempdir().unwrap();
     git(tmp.path(), &["init", "--bare", "-q", "-b", "main", "bare.git"]);
     let bare = tmp.path().join("bare.git");
     with_a_new_history(&fx, &bare);
-    let n = Net { fx, tmp };
+    let n = Net { fx, tmp, _place: None };
     let p = n.fx.project();
     let place = json!({"space": p.space(), "intent": p.intent()});
     // The tie, as the human's word makes it.
@@ -664,7 +676,7 @@ fn a_rebuilt_machine_that_writes_first_loses_nothing_of_the_old_table() {
     hooktable::write_copy(&fx.state_dir(), &hooktable::QuickCopy { table, ended }).unwrap();
     fx.commit_all("the project");
     git(&fx.root, &["push", "-q", "-u", "origin", "main"]);
-    let n = Net { fx, tmp };
+    let n = Net { fx, tmp, _place: None };
     let there = n.cloud("two");
     let listed = there.bf(&["hooks", "list"]).stdout;
     assert!(listed.contains("may be missing here") && listed.contains("bf sync"), "{listed}");

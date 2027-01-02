@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { asWorker, before, full, item, noIntent, note, quiet, research, section, several, smallFix, waitsOnGate } from '../fixtures/factory'
 import type { Scenario } from '../fixtures/factory'
+import { sizeOf } from '../src/render/fit'
 import { PANE, engine, paneProps } from './support'
 
 const WIDTHS = [40, 64, 120] as const
@@ -572,5 +573,58 @@ test('a promise and an entry of the engine with one id do not get the line of ea
   expect(all).not.toContain('It is fast.')
   expect(all).not.toContain('An edit of the policy file.')
   expect(all).toContain('Promise P-3: It is small.')
+  await ui.unmount()
+})
+
+// The app draws nothing of a pane of more than 20,000 nodes, and the test kit refuses such a tree the same way. The app
+// cuts texts after 100,000 characters, which the size of the drawn tree shows.
+test('a very long blocked list still fits what the app draws, and says how much is left', COMMAND_ONLY, async ($, on) => {
+  const s = smallFix()
+  const blocked = (name: string) => Array.from({ length: 1000 }, (_, i) => item(`L-${i}`, `${name} ${i + 1} waits for the mail server that refuses every message.`, [['state', 'blocked'], ['who', 'reminders'], ['since', '11:20'], ['progress', '1 of 3'], ['link', 'https://example.org/pulls/12 the change']]))
+  const asks = blocked('Question').map(i => ({ ...i, waits_for_you: true }))
+  const spread = Array.from({ length: 3000 }, (_, i) => section(`Part ${i}`, [item('', `Alone ${i + 1}.`, [['state', 'blocked']], '')]))
+  await started($, on, s)
+  const ui = await mount($)
+  for (const [sections, asked, first] of [[[section('Blocked', blocked('Step'))], [], 'Step 1 '], [[section('Asked', asks)], asks, 'Question 1 '], [spread, [], 'Alone 1.']] as const) {
+    s.ledger = { ...s.ledger, sections, waiting_for_you: asked }
+    await ui.press({ key: 'refresh' })
+    const { nodes, text } = sizeOf(await ui.drawn())
+    expect(nodes).toBeLessThan(20_000)
+    expect(text).toBeLessThan(100_000)
+    const all = await texts(ui)
+    expect(all).toContain(first)
+    expect(all).toMatch(first === 'Alone 1.' ? /Sections not shown: \d+\. Items in them that are blocked, failed or marked as waiting for you: \d+/ : asked.length ? /and \d+ more/ : /\d+ more, in the ledger file\. Blocked, failed or marked as waiting for you among them: \d+/)
+    expect(all).toContain('Factory panel')
+  }
+  await ui.unmount()
+})
+
+// The app also counts the keys of boxes and the addresses of links, and cuts the foot off where they add up.
+test('a long list with links, or many sections, is drawn to its foot and nothing of it is cut', COMMAND_ONLY, async ($, on) => {
+  const s = smallFix()
+  const linked = Array.from({ length: 1200 }, (_, i) => item(`L-${i}`, `S ${i + 1}.`, [['state', 'blocked'], ['link', 'https://example.org/pulls/12 the change']]))
+  const many = Array.from({ length: 400 }, (_, p) => section(`P${p}`, Array.from({ length: 10 }, (_, i) => item('', `P${p} item ${i}.`, [['state', 'blocked']], ''))))
+  await started($, on, s)
+  const ui = await mount($)
+  for (const sections of [[section('Blocked', linked)], many]) {
+    s.ledger = { ...s.ledger, sections }
+    await ui.press({ key: 'refresh' })
+    const drawn = JSON.stringify(await ui.drawn())
+    expect(drawn).not.toContain('characters, not drawn')
+    expect(drawn).toContain('Factory panel')
+    expect(await texts(ui)).toMatch(/among them: \d+|Sections not shown: \d+/)
+  }
+  await ui.unmount()
+})
+
+test('after a later read of the ledger failed, nothing says that nothing waits', COMMAND_ONLY, async ($, on) => {
+  const { world } = await started($, on, smallFix())
+  const ui = await mount($)
+  expect(await texts(ui)).toContain('Nothing waits for you')
+  world.failWith = 'the engine broke'
+  await ui.press({ key: 'refresh' })
+  const all = await texts(ui)
+  expect(all).toContain('The last read failed')
+  expect(all).not.toContain('Nothing waits')
   await ui.unmount()
 })

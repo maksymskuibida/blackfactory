@@ -8,7 +8,7 @@ use crate::context::caller::origin::{self, spoken, Recorded, Transcripts};
 use crate::context::caller::who::{under_another, Who};
 use crate::context::caller::{self, Told};
 use crate::context::record::append_many_at;
-use crate::decisions::{asking_session, first_hit, judge_words, Decide};
+use crate::decisions::{asked_opposite, asking_session, first_hit, judge_words, Decide};
 use crate::events::{Place, SETTER_ADDED, SETTER_DROPPED};
 use crate::facts::security::Pass;
 use crate::flowcmd::events::{list_shown, LIST_SHOWN};
@@ -19,9 +19,11 @@ use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
 use crate::words::clauses::phrases;
+use crate::words::leave::{is_no, is_no_that_keeps};
 use crate::words::meaning::shares_a_word;
+use crate::words::opposite::{is_opposite, Does};
 use crate::words::thread::FROM_THREAD;
-use crate::words::waits::{self, is_only_no, Finding, Says};
+use crate::words::waits::{self, Finding, Says};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 
@@ -503,17 +505,21 @@ fn decides(p: &Project, line: &Value, quote: &str, act: &Act) -> R<()> {
     };
     let (words, name) = match act {
         Act::Set(ways) => {
+            let names: Vec<String> = ways.iter().map(|w| w.to_string()).collect();
             let about = [asked.as_str(), &message].join("\n");
             let mut ways = ways.iter().filter(|w| !w.is_empty());
             let first = ways.clone().next().copied().unwrap_or("");
             if !asked.is_empty() && !ways.any(|w| about.contains(*w)) {
                 return Err(asked_else(first));
             }
-            if is_only_no(&message) {
+            if is_no(&message) || is_no_that_keeps(&message, &[first]) {
                 return Err(from_key(
                     "around.setters.refuse.only_no",
                     &[("words", &message)],
                 ));
+            }
+            if is_opposite(&asked, &message, Does::Set, &names) {
+                return Err(asked_opposite(&asked, &message, Does::Set, first));
             }
             (rule_words::set(&said), first)
         }

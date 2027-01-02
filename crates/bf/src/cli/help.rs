@@ -31,7 +31,7 @@ pub(crate) fn help_for(args: &Args) -> String {
 
 /// Whether the call asks for help and runs nothing.
 pub(crate) fn asked(args: &Args) -> bool {
-    args.has("help") || args.pos.iter().any(|x| x == "-h")
+    args.asks_for_help()
 }
 
 /// Whether the call asks for the help of a command that has one. Such a call is answered with it, though the bare word

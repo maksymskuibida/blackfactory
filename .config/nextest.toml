@@ -38,6 +38,10 @@ fail-fast = false
 retries = 0
 default-filter = "not (test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off))"
 
+# What each test took, in target/nextest/ci/junit.xml: the parts of the macOS tests are cut by it (tools/ci/parts.py).
+[profile.ci.junit]
+path = "junit.xml"
+
 [profile.extended]
 fail-fast = false
 retries = 0

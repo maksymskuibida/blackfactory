@@ -4,6 +4,7 @@ import type { FactoryPanelModel } from '../../types'
 import { t } from '../strings'
 import { widthOf } from './context'
 import type { Ctx, Kids } from './context'
+import { isFit, ROOMS } from './fit'
 import { heading } from './parts'
 import { cleanupCard } from './cleanup'
 import { ledgerCards } from './ledger'
@@ -47,8 +48,18 @@ function placeholder(ctx: Ctx) {
   )
 }
 
-// What the pane draws: the header, what could not be read, and the page.
+// What the pane draws, with lists as long as the app takes.
 export function pane(ctx: Ctx) {
+  let tree = whole(ctx)
+  for (const most of ROOMS) {
+    if (isFit(tree)) break
+    tree = whole({ ...ctx, most })
+  }
+  return tree
+}
+
+// The header, what could not be read, and the page.
+function whole(ctx: Ctx) {
   const { Box, Text } = ctx.ui
   const d = ctx.data
   const m = d.model

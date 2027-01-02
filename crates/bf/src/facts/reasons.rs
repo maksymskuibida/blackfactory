@@ -3,6 +3,7 @@
 
 use crate::flow::decide::Reason;
 use crate::refusal::{refuse_owned, Fail};
+use crate::state::own_words;
 use crate::strings::t;
 
 /// The key of a reason in the strings and the ids its words name.
@@ -22,7 +23,7 @@ fn key_and_ids(r: &Reason) -> (&'static str, String) {
         Reason::UnknownStart => ("unknown_start", String::new()),
         Reason::WrongContent => ("wrong_content", String::new()),
         Reason::LoosenNeedsHumanWord => ("loosen_needs_human_word", String::new()),
-        Reason::RedoAsked(v) => ("redo_asked", ids(v)),
+        Reason::RedoAsked(v) => ("redo_asked", own_words::entries(v)),
         Reason::AlreadyRecorded => ("already_recorded", String::new()),
         Reason::JoinedAway => ("joined_away", String::new()),
     }

@@ -197,6 +197,22 @@ const REFUSED: &[&str] = &[
     "Bad, not good.",
     "I stop short of approving this, it is not fine.",
     "I stop short of saying yes.",
+    "n",
+    "N.",
+    "I disagree.",
+    "Nej tak",
+    "Nei takk.",
+    "Nooo!",
+    "No, not that.",
+    "Not that.",
+    "No deal.",
+    "I'm against it.",
+    "Hard pass.",
+    "Not ready.",
+    "не треба",
+    "не згоден",
+    "стоп",
+    "lieber nicht",
     "Instead of approving I want a new page, ok?",
     "It is too early to approve.",
     "Good try, but no.",
@@ -286,9 +302,10 @@ const NOT_CAUGHT: &[&str] = &[
     "Good try.",
     "Good grief.",
     "What a nice day.",
-    "I hate it.",
-    "Terrible.",
 ];
+
+/// Complaints that refuse an approval. None of them holds a word of refusal of the policy.
+const COMPLAINTS: &[&str] = &["I hate it.", "Terrible.", "Bad idea.", "zu teuer", "погано"];
 
 /// Approvals that hold the words of the list above in another meaning.
 const APPROVED: &[&str] = &[
@@ -622,6 +639,36 @@ fn what_is_no_plain_refusal_is_not_caught() {
         fx.human(text);
         fx.must(&["word", "--gate", "plan", "--quote", text]);
         opens(&fx);
+    }
+}
+
+#[test]
+fn a_complaint_approves_nothing() {
+    let (gate, list) = (a_gate(), with_a_list());
+    let uses: [(&Fx, &[&str]); 3] =
+        [(&gate, &["--gate", "plan"]), (&list, &["--change", "N-2"]), (&list, &["--loosen-judge"])];
+    for (row, text) in COMPLAINTS.iter().enumerate() {
+        let by = By::row(row);
+        by.human(&gate, text);
+        by.human(&list, text);
+        for (fx, option) in uses {
+            let o = by.word(fx, text, option);
+            assert_eq!(o.code, 2, "{option:?} {text}: {}", o.all());
+        }
+    }
+}
+
+/// Everyday yeses that hold a word of a no, or that no list has.
+#[test]
+fn an_everyday_yes_with_no_known_word_in_it_is_taken() {
+    let fx = a_gate();
+    let all = ["без проблем", "не проти", "gern", "no problem", "yse", "defo", "давай", "Looks like a plan"];
+    for (row, text) in all.iter().enumerate() {
+        let by = By::row(row);
+        by.human(&fx, text);
+        let o = by.word(&fx, text, &["--gate", "plan"]);
+        assert_eq!(o.code, 0, "{text}: {}", o.all());
+        by.opens(&fx);
     }
 }
 

@@ -84,6 +84,11 @@ const LATER: &[(From, &str, bool)] = &[
 
 /// An intent with a record, and the gate opened and not yet shown.
 fn opened() -> Fx {
+    Fx::kept("later_no::opened", new_opened)
+}
+
+/// The same, built through every call.
+fn new_opened() -> Fx {
     let fx = Fx::light_intent();
     let dir = fx.project().records_dir();
     fs::create_dir_all(&dir).unwrap();
@@ -159,6 +164,11 @@ fn before_the_page(way: Way) -> Fx {
     if way != Way::Final {
         return opened();
     }
+    Fx::kept("later_no::before_the_page", new_before_the_page)
+}
+
+/// The final gate opened on a verified design, built through every call.
+fn new_before_the_page() -> Fx {
     let fx = designed();
     let p = fx.project();
     verify(&fx, &p, &[]);

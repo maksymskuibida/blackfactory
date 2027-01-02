@@ -54,6 +54,16 @@ impl Renamed<'_> {
 
     /// Whether a list showed the entry in this session. With `said` only one that the message could know counts.
     pub fn shown(&self, id: &str, session: &str, said: Option<(&Value, bool)>) -> bool {
+        self.shown_by(id, said, &|list| list["session"] == session)
+    }
+
+    /// The same for the lists of which `counts` says yes.
+    pub fn shown_by(
+        &self,
+        id: &str,
+        said: Option<(&Value, bool)>,
+        counts: &dyn Fn(&Value) -> bool,
+    ) -> bool {
         self.lines().any(|(l, there)| {
             let before = said.is_none_or(|(said, in_workspace)| {
                 let known = knew(said, in_workspace, l, there);
@@ -61,10 +71,10 @@ impl Renamed<'_> {
             });
             l["kind"] == LIST_SHOWN
                 && before
-                && l["session"] == session
                 && ["entries", "unsealed", "without_text"]
                     .iter()
                     .any(|key| holds(l, key, id))
+                && counts(l)
         })
     }
 

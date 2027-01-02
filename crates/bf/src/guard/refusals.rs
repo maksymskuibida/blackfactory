@@ -153,6 +153,18 @@ impl No {
                 ],
                 "sweep_core.guard.path_denial.11",
             ),
+            No::TakesFolder { part, .. } if matches!(part.as_str(), "chmod" | "chown") => (
+                "sweep_core.guard.cover_denial.1",
+                "sweep_core.guard.cover_denial.2",
+                &["guard.rights.step.folders", "guard.rights.step.find"],
+                "sweep_core.guard.cover_denial.6",
+            ),
+            No::TakesFolder { part, .. } if part == "git" => (
+                "sweep_core.guard.cover_denial.1",
+                "sweep_core.guard.cover_denial.2",
+                &["guard.git.step.files", "guard.git.step.exclude"],
+                "guard.git.worked",
+            ),
             No::TakesFolder { .. } => (
                 "sweep_core.guard.cover_denial.1",
                 "sweep_core.guard.cover_denial.2",
@@ -310,6 +322,8 @@ impl No {
                 ("t", target.clone()),
                 ("abs", abs.clone()),
                 ("hit", hit.clone()),
+                // What `find` calls the file it found.
+                ("found", "{}".to_string()),
             ],
             No::Pattern { target, part, hit } => vec![
                 ("t", target.clone()),

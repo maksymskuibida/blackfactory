@@ -129,7 +129,14 @@ fn key(rows: &mut Rows, p: &Project) {
         strings::t(key, &[("log", &log)])
     };
     match crate::key::unfit(&p.state_dir(), &p.root, &logs) {
-        Some(Unfit::Used(log)) => rows.add("key", false, said("key.doctor.unfit", &log), false),
+        Some(Unfit::Used(log)) => {
+            let stray = crate::key::file_of_no_log(&p.state_dir(), &p.root);
+            let note = match stray {
+                Some(file) => strings::t("key.doctor.stray", &[("file", &file.to_string_lossy())]),
+                None => said("key.doctor.unfit", &log),
+            };
+            rows.add("key", false, note, false);
+        }
         Some(Unfit::Beside(log)) => {
             rows.add("key", true, said("key.doctor.unfit_beside", &log), false);
         }
@@ -176,6 +183,9 @@ fn machine(rows: &mut Rows, cx: &mut Cx) {
         crate::reader::doctor_line(p),
         false,
     );
+    if let Some(line) = crate::reader::half_made_line(p) {
+        rows.add(&t("reader.doctor.name"), true, line, false);
+    }
     for line in crate::upkeep::rebuild::doctor_lines(p) {
         rows.add(&t("rebuild.doctor.name"), true, line, false);
     }

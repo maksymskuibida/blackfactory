@@ -14,6 +14,7 @@
 use super::events::{list_shown, LIST_SHOWN, POLICY_NOTICED};
 use super::gather::append;
 use super::renamed::Renamed;
+use super::word::unseen;
 use crate::base::args::Args;
 use crate::context::caller::who::{human_typed_in, of_caller, under_another};
 use crate::context::caller::{told, Told};
@@ -196,10 +197,15 @@ fn write(
         let is_open = |id: &String| st.open_list.contains(&Open::Entry(id.clone()));
         renamed.retain(|id| !(policy.contains(id) && is_open(id)));
     }
+    // An entry whose id the records have too is written down also where its text is not printed: a word closes it only then.
+    let shared = match texts {
+        true => unseen::not_listed(cx, st),
+        false => Vec::new(),
+    };
     let is_new =
         !(changes.is_empty() && entries.is_empty() && unsealed.is_empty() && renamed.is_empty());
     // Asked only when it changes something, because it reads every log.
-    let (counted, session) = match is_new {
+    let (counted, session) = match is_new || !shared.is_empty() {
         true => counts(cx),
         false => (Counts::Yes, String::new()),
     };
@@ -215,6 +221,20 @@ fn write(
             let to = match crate::rulefiles::list::joins(&id) {
                 true => &mut unsealed,
                 false if gone.contains(&id) => &mut ids_alone,
+                false => &mut entries,
+            };
+            if !to.contains(&id) {
+                to.push(id);
+            }
+        }
+    }
+    if !shared.is_empty() && counted == Counts::Yes {
+        let policy = of_the_policy(cx)?;
+        for id in unseen::to_write(cx, shared, &session) {
+            let is_alone = gone.contains(&id) || prints == Prints::Words && policy.contains(&id);
+            let to = match crate::rulefiles::list::joins(&id) {
+                true => &mut unsealed,
+                false if is_alone => &mut ids_alone,
                 false => &mut entries,
             };
             if !to.contains(&id) {

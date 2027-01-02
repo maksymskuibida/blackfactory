@@ -51,6 +51,11 @@ fn with_policy(place: &Place) {
 
 /// The steps of the README for a workspace, in their order, on the branch `main`.
 fn workspace() -> Place {
+    Place::kept("sync_first::workspace", new_workspace)
+}
+
+/// The same, built through every call.
+fn new_workspace() -> Place {
     let place = remote();
     let (root, bare) = (place.root.clone(), place.bare.to_str().unwrap().to_string());
     with_policy(&place);
@@ -69,6 +74,11 @@ fn workspace() -> Place {
 
 /// The same for a project folder: a clone of the code.
 fn project_folder() -> Place {
+    Place::kept("sync_first::project_folder", new_project_folder)
+}
+
+/// The same, built through every call.
+fn new_project_folder() -> Place {
     let place = remote();
     let root = place.root.clone();
     git(root.parent().unwrap(), &["clone", "-q", place.bare.to_str().unwrap(), "shop-factory"]);
@@ -82,6 +92,11 @@ fn project_folder() -> Place {
 }
 
 impl Place {
+    fn kept(name: &str, build: fn() -> Place) -> Place {
+        let fx = kept_start(name, &|| (build().fx, None)).0;
+        let base = fx.root.parent().unwrap();
+        Place { bare: base.join("shop.git"), root: base.join("shop-factory"), fx }
+    }
     fn run(&self, args: &[&str], stdin: &str) -> Out {
         self.fx.bf_env(&self.root, args, stdin, &[("BF_SESSION", SESSION), ("BF_TEST_UNTIED", "1")])
     }

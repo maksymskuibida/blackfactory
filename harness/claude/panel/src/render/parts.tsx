@@ -40,6 +40,16 @@ export function dim(ctx: Ctx, text: string) {
   )
 }
 
+// The first of a list, as many as there is room for, and how many are left.
+export function capped<T>(ctx: Ctx, all: T[]): { shown: T[]; left: number } {
+  const shown = ctx.most === undefined ? all : all.slice(0, ctx.most)
+  return { shown, left: all.length - shown.length }
+}
+
+export function leftLine(ctx: Ctx, count: number) {
+  return count === 0 ? null : dim(ctx, t('andMore', { count }))
+}
+
 // A card: spaced content in a rounded frame whose colour says the tone, beside its words.
 export function card(ctx: Ctx, name: ToneName | null, key: string, children: Kids, width?: number) {
   const { Box } = ctx.ui

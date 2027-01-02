@@ -1,7 +1,7 @@
 import type { ToneName } from '../tokens'
 import { ink, tone } from '../theme'
 import { t } from '../strings'
-import { countWaits } from '../waits'
+import { countWaits, isWaitsUnread } from '../waits'
 import { noop } from './context'
 import type { Ctx, Kids } from './context'
 
@@ -30,7 +30,7 @@ export function statusRow(ctx: Ctx) {
     parts.push(<Text key="sign" color={tone(name).dot} bold>{'● '}</Text>)
     parts.push(<Text key="intent" bold>{m.intent}</Text>)
     if (m.progress !== '') parts.push(<Text key="progress">{` ${m.progress}`}</Text>)
-    const line = waits > 0 ? t('bandCount', { count: waits }) : t('nothingWaits')
+    const line = waits > 0 ? t('bandCount', { count: waits }) : t(isWaitsUnread(d) ? 'bandUnread' : 'nothingWaits')
     if (line !== '') parts.push(<Text key="count" color={waits > 0 ? ink.warn : ink.muted}>{` ${line}`}</Text>)
   }
   parts.push(<Text key="gap">{'  '}</Text>)

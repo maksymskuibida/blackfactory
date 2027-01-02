@@ -1421,8 +1421,8 @@ fn the_path_of_a_rule_file_names_its_entry_as_the_id_does() {
     for (words, acts, says) in [
         ("I saw the list, redo D-1 and CLAUDE.md.", &["--seen", "--redo", "D-1"][..], "word of refusal"),
         ("I saw the list, redo D-1, CLAUDE.md.", &["--seen", "--redo", "D-1"], "word of refusal"),
-        ("CLAUDE.md is fine.", &["--seen"], "and not D-1"),
-        ("I saw CLAUDE.md.", &["--seen"], "and not D-1"),
+        ("CLAUDE.md is fine.", &["--seen"], "and not the decision D-1"),
+        ("I saw CLAUDE.md.", &["--seen"], "and not the decision D-1"),
         ("CLAUDE.md is fine.", &["--keep", "D-1"], "RC-"),
     ] {
         let o = r.word(words, acts);

@@ -1,0 +1,6 @@
+# The engines that people have, for versions-meet.py: a version and the commit that it was released from, the newest last.
+# A tag v<version> in this repository counts before the commit that stands here. A release adds its line.
+0.1.7 0dc99919
+0.1.8 cabc7dea
+0.1.9 d8128539
+0.1.10 620f42e8

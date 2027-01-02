@@ -8,6 +8,7 @@
 
 use super::list;
 use crate::refusal::{from_key, Fail, R};
+use crate::state::own_words;
 use crate::store::Project;
 use crate::strings::t;
 use std::collections::BTreeSet;
@@ -493,7 +494,10 @@ pub fn declined(p: &Project, ids: &[String], message: &str) -> R<BTreeSet<String
             }
             _ if about == About::Overtaken => {}
             Some(Reading::Wants) => {
-                return Err(from_key("rules.answer.wanted", &[("id", id)]));
+                return Err(from_key(
+                    "rules.answer.wanted",
+                    &[("id", id), ("entry", &own_words::entry(id))],
+                ));
             }
             None | Some(Reading::Unclear) => return Err(unclear(id, about)),
         }
@@ -558,7 +562,7 @@ fn unclear(id: &str, about: About) -> Fail {
         About::TakesOut => "rules.answer.unclear_gone",
         About::Brings | About::Overtaken => "rules.answer.unclear",
     };
-    from_key(key, &[("id", id)])
+    from_key(key, &[("id", id), ("entry", &own_words::entry(id))])
 }
 
 /// Refuse `--decline` for anything but a proposed change of a rule file.

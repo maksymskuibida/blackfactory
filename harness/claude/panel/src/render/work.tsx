@@ -4,7 +4,7 @@ import { toneOf } from '../tones'
 import { t } from '../strings'
 import type { ToneName } from '../tokens'
 import type { Ctx, Kids } from './context'
-import { ago, card, dim, folded, heading, partLine, progress, restOf, rows, tag, textOf } from './parts'
+import { ago, capped, card, dim, folded, heading, leftLine, partLine, progress, restOf, rows, tag, textOf } from './parts'
 import type { Row } from './parts'
 import { sectionsOf, withoutWaits } from './ledger'
 import { isHeadLive, oldLine } from './old'
@@ -161,9 +161,13 @@ export function sessionsCard(ctx: Ctx, m: FactoryPanelModel) {
   const open = [...all.filter(j => !isSilent(j)), ...strays, ...all.filter(isSilent)]
   const closed = others.filter(j => !j.isOpen)
   if (open.length + closed.length === 0) return null
+  const list = (jobs: FactoryPanelJob[]): Kids => {
+    const { shown, left } = capped(ctx, jobs)
+    return [...rows(ctx, shown.map(j => jobRow(ctx, m, j))), leftLine(ctx, left)]
+  }
   return card(ctx, null, 'sessions', [
     heading(ctx, t('sessions')),
-    ...rows(ctx, open.map(j => jobRow(ctx, m, j))),
-    closed.length === 0 ? null : folded(ctx, 'closed-jobs', t('jobsClosed', { count: closed.length }), [], () => rows(ctx, closed.map(j => jobRow(ctx, m, j)))),
+    ...list(open),
+    closed.length === 0 ? null : folded(ctx, 'closed-jobs', t('jobsClosed', { count: closed.length }), [], () => list(closed)),
   ])
 }

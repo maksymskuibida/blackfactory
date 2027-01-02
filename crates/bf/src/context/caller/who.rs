@@ -9,7 +9,7 @@ use crate::log::kinds::flow::{CLEANUP_ADDED, CLEANUP_REMOVED};
 use crate::log::taking::UNSEALED;
 pub use crate::state::who::Who;
 use crate::statecache::Cx;
-use crate::words::host::text_of_another_session;
+use crate::words::host::{machine_tag, text_of_another_session};
 use crate::words::thread::FROM_THREAD;
 use serde_json::Value;
 
@@ -241,6 +241,53 @@ pub fn human_typed_in(cx: &mut Cx, who: &Who) -> bool {
         logs.first(&who.session) == First::Human,
         &typed,
     )
+}
+
+/// The messages that the human typed, by the logs of the workspace. Another machine has no transcript of them, so a message
+/// counts unless its words or a transcript here say that they come from somebody else.
+pub struct TypedTurns(Vec<Value>);
+
+impl TypedTurns {
+    /// Those of every log. Ask only when the answer changes something, because it reads them all.
+    pub fn of(cx: &mut Cx) -> TypedTurns {
+        let Logs {
+            lines, transcripts, ..
+        } = Logs::of(cx);
+        let is_marked = |l: &Value| transcripts.marked_untyped(Recorded::of_line(l)).is_some();
+        let typed = lines.into_iter().filter(reads_as_typed);
+        TypedTurns(typed.filter(|l| !is_marked(l)).collect())
+    }
+
+    /// Whether the human typed in the session.
+    pub fn any_in(&self, session: &str) -> bool {
+        self.0.iter().any(|l| l["session"] == session)
+    }
+
+    /// Whether the human had typed in the session of this line before it. `own` is the log of the line, where the order of the
+    /// lines says it. Other logs give whole seconds, and the same second counts. A line with no session is of a list that is
+    /// known to stand in front of the human.
+    pub fn before(&self, line: &Value, own: &[Value]) -> bool {
+        if line["session"].is_null() {
+            return true;
+        }
+        let of_session = self.0.iter().filter(|l| l["session"] == line["session"]);
+        let mut all = of_session.map(|l| (l, own.iter().find(|o| o["h"] == l["h"])));
+        all.any(|(l, here)| match here {
+            Some(here) => here["seq"].as_u64() < line["seq"].as_u64(),
+            None => at(l) <= at(line),
+        })
+    }
+}
+
+/// Whether a line of a log holds a message that reads as typed by the human: no notification, no text of another session, no
+/// press and no answer from a page or a box.
+fn reads_as_typed(line: &Value) -> bool {
+    let text = line["text"].as_str().unwrap_or("");
+    is_typed_form(line)
+        && press_of(line).is_none()
+        && line[UNSEALED] != true
+        && machine_tag(text).is_none()
+        && !text_of_another_session(text)
 }
 
 /// The same by the lines of the logs. `typed` says of a message whether the transcript shows it as typed. When the first

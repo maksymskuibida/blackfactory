@@ -183,7 +183,8 @@ pub(in crate::flowcmd) fn note_no(cx: &mut Cx, g: &Gathered, gate: &str) -> R<bo
     };
     let asked = Asked::of(cx, &as_a_no(gate, ""))?;
     let all_ids = ids_ever(&asked.g, &asked.before, &asked.others);
-    let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
+    let files = rules::FileNames::of(cx.project());
+    let names = Names::of(&asked.g, &asked.before, &asked.others, files);
     let yes_to_it = [Act::ApproveGate {
         gate: gate.to_string(),
         except: Vec::new(),

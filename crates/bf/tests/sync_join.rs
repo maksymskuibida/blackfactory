@@ -25,6 +25,8 @@ const DESIGN: &str = "# Design\n\n- N-1 | promise | The page loads in a second.\
 struct Net {
     fx: Fx,
     tmp: tempfile::TempDir,
+    /// Dropped last: the place of the kept start.
+    _place: Option<std::sync::Arc<Flock>>,
 }
 
 /// One machine: its clone, its state folder, the key when it is in the environment, and its session.
@@ -52,6 +54,15 @@ fn copy(from: &Path, to: &Path) {
 
 /// A project whose first machine has synced, with its design records on the remote.
 fn net() -> Net {
+    let (fx, tmp) = kept_start("sync_join::net", &|| {
+        let n = new_net();
+        (n.fx, Some(n.tmp))
+    });
+    Net { _place: fx.place(), fx, tmp: tmp.unwrap() }
+}
+
+/// The same, built through every call.
+fn new_net() -> Net {
     let fx = Fx::light_intent();
     let tmp = tempfile::tempdir().unwrap();
     let p = fx.project();
@@ -70,7 +81,7 @@ fn net() -> Net {
     git(&fx.root, &["remote", "add", "origin", bare.to_str().unwrap()]);
     git(&bare, &["symbolic-ref", "HEAD", "refs/heads/main"]);
     git(&fx.root, &["push", "-q", "-u", "origin", "main"]);
-    let n = Net { fx, tmp };
+    let n = Net { fx, tmp, _place: None };
     n.first().sync();
     n
 }
@@ -3772,6 +3783,76 @@ fn an_id_that_a_sync_gave_anew_is_not_kept_for_the_other_machines_entry() {
     a.sync();
     a.decided("One more table.");
     a.verifies();
+}
+
+/// The engine numbers its edits of the policy as the records number their promises. An edit of the other machine comes with a
+/// sync, which puts its line before the list that the human read here. That list did not show it.
+#[test]
+fn an_edit_of_the_policy_that_a_sync_put_before_a_list_was_not_shown_by_it() {
+    const POLICY: &str = "# Policy\n\nAsk first.\n\n## The way of building\n\n";
+    let n = net();
+    let a = n.first();
+    a.write("design.md", &[DESIGN, "- P-2 | promise | It is fast.\n"].concat());
+    // The gate notes the first text, as `P-1`.
+    let policy = |text: &str| fs::write(a.root.join("factory/policy.md"), [POLICY, text].concat()).unwrap();
+    policy("One.\n");
+    a.gate("plan", "design");
+    a.approve("plan");
+    for m in ["add -A", "commit -q -m records", "push -q origin main"] {
+        git(&a.root, &m.split(' ').collect::<Vec<_>>());
+    }
+    a.sync();
+    let b = n.machine("b");
+    // The edit of the first machine, and a list that the second one printed without knowing of it.
+    policy("Two.\n");
+    a.must(&["next"]);
+    let edit = find(&a.lines(), "policy.noticed", "P-2").clone();
+    a.sync();
+    b.write("design.md", DESIGN);
+    b.decided("Rename a button.");
+    let list = b.shows(&["next"]).all();
+    assert!(list.contains("It is fast") && !list.contains("change of the policy, P-2"), "{list}");
+    b.sync();
+    let lines = b.lines();
+    let at = |l: &Value| l["seq"].as_u64().unwrap();
+    let here = find(&lines, "policy.noticed", "P-2");
+    assert_eq!(here["text"], edit["text"]);
+    assert!(at(here) < at(find(&lines, "list.shown", "P-2")), "the sync put the edit before the list");
+    // The human read of the promise alone, so the words close nothing.
+    b.human("Keep P-2.");
+    let o = b.bf(&["word", "--quote", "Keep P-2.", "--keep", "P-2"]);
+    assert!(o.code == 2 && o.all().contains("the promise P-2"), "{}", o.all());
+    b.shows(&["next"]);
+    b.human("Keep P-2.");
+    b.must(&["word", "--quote", "Keep P-2.", "--keep", "P-2"]);
+    let open = b.must(&["decision", "list", "--json"]).json()["open"].clone();
+    let has = |id: &str| open.as_array().unwrap().iter().any(|e| e["id"] == id);
+    assert!(!has("P-2") && has("chg-P-2"), "{open}");
+}
+
+/// The human read the entry on the first machine and answers on the second one.
+#[test]
+fn an_entry_with_the_id_of_a_promise_that_was_listed_on_one_machine_is_closed_on_the_other() {
+    // By the session in which the human typed, by one in which nobody did, and by none.
+    for (by, listed) in [(Some(FIRST), true), (Some("unattended"), false), (None, false)] {
+        let n = net();
+        let a = n.first();
+        a.write("design.md", &[DESIGN, "- D-1 | promise | It is fast.\n"].concat());
+        for m in ["add -A", "commit -q -m records", "push -q origin main"] {
+            git(&a.root, &m.split(' ').collect::<Vec<_>>());
+        }
+        a.decided("Delete the old data.");
+        if let Some(session) = by {
+            Machine { session, ..n.first() }.shows(&["next"]);
+            assert!(a.lines().iter().any(|l| l["kind"] == "list.shown" && l["session"] == session));
+        }
+        a.sync();
+        let b = n.machine("b");
+        b.human("Keep D-1.");
+        let o = b.bf(&["word", "--quote", "Keep D-1.", "--keep", "D-1"]);
+        assert_eq!(o.code, if listed { 0 } else { 2 }, "{by:?}: {}", o.all());
+        assert_eq!(b.open_ids().is_empty(), listed, "{}", o.all());
+    }
 }
 
 #[test]

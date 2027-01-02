@@ -106,6 +106,7 @@
   "chgStepGone": "The words of this step were not kept. The promise reads again as you approved it.",
   "chgAbove": "Its changed words stand higher up on this page.",
   "chgAlso": "The same change stands at {ids}.",
+  "cautions": "Before you answer",
   "chgSources": "Who and where it comes from",
   "chgSection": "Other edits of promises",
   "chgUnknown": "The log does not hold the text you approved, so nobody can say which words changed.",

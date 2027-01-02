@@ -23,6 +23,7 @@ pub(crate) mod press;
 mod refusals;
 mod removed;
 mod sent;
+pub(super) mod unseen;
 mod whole;
 
 pub(crate) use super::clauses::{says_keep, sentences_of};
@@ -44,7 +45,7 @@ use crate::statecache::Cx;
 use crate::strings::t;
 pub(super) use acts::left_out_of;
 pub use acts::open_change;
-pub(super) use acts::{refuse_entries, refuse_ids};
+pub(super) use acts::refuse_entries;
 use asked::{Asked, Message};
 pub(super) use effect::refuse_without_text;
 use effect::{
@@ -194,7 +195,8 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         Err(no) => return Err(press::said_of_page(cx, w, &asked.lines)?.unwrap_or(no)),
     };
     let all_ids = ids_ever(&asked.g, &asked.before, &asked.others);
-    let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
+    let files = rules::FileNames::of(cx.project());
+    let names = Names::of(&asked.g, &asked.before, &asked.others, files);
     let human = &cx.project().policy.human;
     press::judge(&m, w, &asked.lines, (&all_ids, &names), human)?;
     asked.refuse_not_the_last_word(cx, w, &m)?;
@@ -252,6 +254,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         let closed = declined::closed_as_seen(before, &came_later, &rules_left, &gone, w)?;
         refuse_seen_beyond(&read.text, acts, &asked.g, &closed, &all_ids, &names)?;
     }
+    unseen::refuse(cx, &asked, m.turn)?;
     came_later.retain(|id| !rules_left.contains(id));
     let mut without_text = without_text(acts, &asked.lines, &then);
     let (missing, came_later) = came_later.into_iter().partition(|id| gone.contains(id));

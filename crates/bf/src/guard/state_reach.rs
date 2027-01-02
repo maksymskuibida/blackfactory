@@ -18,14 +18,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Does this word name the state folder or the variables that locate it?
+/// Does this word name the state folder by its path? (`state_home` judges the variable that locates it.)
 pub(super) fn names_state(table: &Value, w: &str) -> bool {
-    if w.contains("$BF_STATE_HOME")
-        || w.contains("${BF_STATE_HOME")
-        || w.starts_with("BF_STATE_HOME=")
-    {
-        return true;
-    }
     let sd = state_dir(table);
     let pid = table["state_id"].as_str().unwrap_or("");
     !sd.is_empty()
@@ -34,6 +28,27 @@ pub(super) fn names_state(table: &Value, w: &str) -> bool {
             || state_base(table)
                 .map(|b| b.len() > 8 && w.contains(b))
                 .unwrap_or(false))
+}
+
+/// Whether a path whose beginning only the shell knows ends like the one of the key: `$(..)/blackfactory/<id>/key`.
+pub(super) fn ends_in_the_key(table: &Value, w: &str) -> bool {
+    if !w.contains(['$', '`']) || w.contains(char::is_whitespace) {
+        return false;
+    }
+    let own = state_base(table).and_then(|b| b.rsplit('/').next());
+    // `.` stays where it is and `..` takes back the part before it, one that only the shell knows too.
+    let mut parts: Vec<&str> = Vec::new();
+    for part in w.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    matches!(parts.as_slice(), [.., folder, _, "key"]
+        if *folder == "blackfactory" || Some(*folder) == own)
 }
 
 /// Whether a path is a folder above the state folder of the engine, or that folder.

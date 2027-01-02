@@ -12,6 +12,9 @@ import { PANE, engine, paneProps } from './support'
 // waits. `frames/run.sh` fills `frames/captures.ts` with reads captured from the built
 // engine; with none, the states come from the fixtures.
 
+// The test runner has it, and the types of a plugin name neither a browser nor Node.
+declare const console: { log: (line: string) => void }
+
 const WIDTHS = [40, 64, 120] as const
 
 type Matcher = { key: string; re: RegExp }

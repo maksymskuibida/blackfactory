@@ -37,6 +37,8 @@
   const cut = s => { const l = String(s).split('\n')[0]; return l.length > 120 ? l.slice(0, 117).replace(/\s+\S*$/, '') + '...' : l; };
   ITEMS.forEach(it => { if (!NAMES.ids[it.id]) NAMES.ids[it.id] = { kind: it.kind, label: it.kind.charAt(0).toUpperCase() + it.kind.slice(1), title: cut(it.text) }; });
   (D.sections || []).forEach(s => (s.groups || []).forEach(g => { if (g.id && g.name && T('group') && !NAMES.ids[g.id]) NAMES.ids[g.id] = { kind: 'group', label: T('group'), title: cut(g.name) }; }));
+  /* a time in a row that the engine wrote is shown by the clock of the reader. The texts of a promise stay as they were approved */
+  const clock = (it, el) => { if (D.press && it._sec.engine && !it.approve && !/^(change|fix)$/.test(it.kind)) bfTimes(el); };
   function tips(el) { if (el) bfTips(el, NAMES, { top: () => $('#bar').getBoundingClientRect().bottom }); }
   const itemsOf = s => (s.groups || []).reduce((a, g) => a.concat(g.items || []), []);
   /* a section that stands folded holds notes: nobody is asked to read them, so they are not counted */
@@ -139,7 +141,9 @@
     $('#dp-title').textContent = D.title || '';
     const intro = $('#dp-intro'); /* the commits or records that a warning is about stand in a fold right under it, and never the warning */
     const under = l => (D.which || []).filter(w => w.under === l).map(w => '<details class="d-more"><summary>' + esc(T(w.of === 'records' ? 'whichRecords' : 'whichCommits')) + '</summary><div class="d-morein"><p>' + rich(w.lines) + '</p></div></details>').join('');
-    intro.innerHTML = String(D.intro || '').split('\n').map(l => '<span class="d-top">' + rich(l) + '</span>' + under(l)).join(''); intro.hidden = !D.intro;
+    /* On the page of a gate the first line says which gate it is, and each one behind it is something to know before the answer. */
+    const top = l => '<span class="d-top">' + rich(l) + '</span>' + under(l), [first, ...more] = String(D.intro || '').split('\n');
+    intro.innerHTML = top(first) + (more.length && D.press ? '<span class="d-lbl">' + esc(T('cautions')) + '</span>' : '') + more.map(top).join(''); intro.hidden = !D.intro; if (D.press) bfTimes(intro);
     const cap = k => k.charAt(0).toUpperCase() + k.slice(1);
     const facts = (D.facts || []).map(f => {
       const label = f.k ? T('fact' + cap(f.k)) : f.label;
@@ -239,7 +243,7 @@
     d.removeAttribute('data-late');
     const f = key === 'more' ? { text: it.more } : it.folds[key];
     $('.d-morein', d).innerHTML = f.of ? linesHtml(f, it.id) : paras(f.text, it.id);
-    tips($('.d-morein', d));
+    clock(it, $('.d-morein', d)); tips($('.d-morein', d));
   }
   /* the changed words of an edited promise, on the engine's own page of a final gate: what is gone struck out, what is new beside it */
   const plainFold = (name, body) => '<details class="d-more"><summary>' + esc(name) + '</summary><div class="d-morein">' + body + '</div></details>';
@@ -600,7 +604,7 @@
   tb.addEventListener('click', () => { const t = themeNow() === 'dark' ? 'light' : 'dark'; applyTheme(t); try { localStorage.setItem(KEY + '-theme', t); } catch (e) {} });
 
   /* ---------------------------------------------------------------- start */
-  head(); changes(); sections(); tips($('#app'));
+  head(); changes(); sections(); document.querySelectorAll('[data-item]').forEach(r => { const it = BY[r.dataset.item]; if (it) clock(it, r); }); tips($('#app'));
   rows = $$('[data-item]'); rows.forEach(wire); if (PRESS) wirePress();
   store.unsent(); view.unsent(); paint(); route();
   store.start(); view.start();

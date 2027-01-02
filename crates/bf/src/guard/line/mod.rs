@@ -16,9 +16,11 @@ use super::budget::{budget_spent, spend};
 use super::engine_folders::with_the_folder_named;
 use super::programs::basename;
 use super::refusals::{No, Reach};
+use super::state_home;
 use super::state_reach::{feeds_names, state_reach_denial};
 use super::temp_names::mktemp_names;
 use super::variables::{assigned_vars, var_readings};
+use crate::shell::words::git_sub;
 use crate::shell::Parsed;
 use folder::{Folders, Here};
 use serde_json::Value;
@@ -36,6 +38,8 @@ struct Line<'a> {
     readings: Vec<HashMap<String, String>>,
     /// A substitution (or a variable it filled) that a command not known to only read is handed.
     feeds_names: bool,
+    /// Whether the line can bring files that are not there now: it runs the engine, git or a program that unpacks.
+    brings_files: bool,
     /// The shells whose code sets its own positional parameters with `set --`.
     sets_positional: HashSet<usize>,
 }
@@ -55,13 +59,21 @@ pub(super) fn judged(table: &Value, cwd: &str, cmd: &str) -> Result<(), No> {
     // argument, in a pattern or in a heredoc for another program is data.
     let calls = crate::shell::bf_calls(cmd);
     let parsed = whole::poses(cmd, &calls)?;
-    whole::names_the_state(table, &parsed, !calls.is_empty())?;
+    whole::names_the_state(table, cmd, &parsed, !calls.is_empty())?;
     whole::chooses_the_session(table, &parsed, !calls.is_empty())?;
     let line = Line::of(table, cmd, &parsed)?;
+    let sets_the_state_home = state_home::sets_for_the_line(&parsed);
     let mut folders = Folders::at(cwd);
     for p in &parsed {
         spent(1 + p.words.len())?;
         let here = folders.enter(p, &line.vars)?;
+        no(state_home::denial(
+            table,
+            p,
+            sets_the_state_home,
+            &here.start,
+            &line.readings,
+        ))?;
         carried::judge(&line, p, &here)?;
         no(state_reach_denial(
             table,
@@ -82,6 +94,34 @@ pub(super) fn judged(table: &Value, cwd: &str, cmd: &str) -> Result<(), No> {
         folders.leave(p);
     }
     Ok(())
+}
+
+/// What a line brings before a pattern of it is read cannot be told from the disk as it is now.
+fn brings_files(cmd: &str, parsed: &[Parsed]) -> bool {
+    const UNPACK: [&str; 7] = ["tar", "bsdtar", "gtar", "unzip", "7z", "7za", "rsync"];
+    const ONLY_READ: [&str; 12] = [
+        "status",
+        "diff",
+        "log",
+        "show",
+        "add",
+        "grep",
+        "ls-files",
+        "commit",
+        "rev-parse",
+        "branch",
+        "fetch",
+        "push",
+    ];
+    !crate::shell::engine_calls(cmd).is_empty()
+        || parsed.iter().any(|p| {
+            crate::shell::program_index(&p.words).is_some_and(|i| {
+                let program = basename(&p.words[i]);
+                let git_brings = program == "git"
+                    && git_sub(&p.words[i..]).is_none_or(|(_, s)| !ONLY_READ.contains(&s));
+                git_brings || program.contains(['$', '`']) || UNPACK.contains(&program)
+            })
+        })
 }
 
 /// Take steps from the budget of the call, or refuse when it is spent.
@@ -137,6 +177,7 @@ impl<'a> Line<'a> {
             vars,
             readings,
             feeds_names,
+            brings_files: brings_files(cmd, parsed),
             sets_positional,
         })
     }

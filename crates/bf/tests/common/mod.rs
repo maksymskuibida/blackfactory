@@ -47,6 +47,9 @@ pub struct Fx {
     /// A copied lifecycle state's own transcript folder, inside the state's shared transcript root
     /// (see `Fx::state_copy`); None for every other fixture, whose transcripts lie beside the project.
     tr: Option<TempDir>,
+    /// The place of a kept start (see `kept_start`), held until the folders above are removed. Last, since the
+    /// fields are dropped in this order.
+    slot: Option<std::sync::Arc<Flock>>,
 }
 
 /// An environment value that `Fx::bf_env` reads as "remove this variable from the call".
@@ -309,9 +312,34 @@ impl Kind {
 }
 
 /// An open lock file held with `flock`; dropping it releases the lock.
-struct Flock(fs::File);
+pub struct Flock(fs::File);
 
 impl Flock {
+    /// The lock held exclusive, or None when another holds it.
+    fn take_free(path: &Path) -> Option<Flock> {
+        use std::os::unix::io::AsRawFd;
+        let mut open = fs::OpenOptions::new();
+        let f = open
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path);
+        let f = f.unwrap_or_else(|e| panic!("open {}: {e}", path.display()));
+        // SAFETY: the descriptor is open for the life of `f`.
+        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Some(Flock(f));
+        }
+        let e = std::io::Error::last_os_error();
+        assert_eq!(
+            e.kind(),
+            std::io::ErrorKind::WouldBlock,
+            "flock {}: {e}",
+            path.display()
+        );
+        None
+    }
+
     fn take(path: &Path, exclusive: bool) -> Flock {
         use std::os::unix::io::AsRawFd;
         let f = fs::OpenOptions::new()
@@ -557,6 +585,7 @@ impl TemplateStore {
             root: base.join(kind.top()),
             state_base: base.join("state"),
             tr: None,
+            slot: None,
         };
         let old = fx.adopt_copy();
         (fx, old)
@@ -672,6 +701,191 @@ fn copy_files(from: &Path, to: &Path) {
         if e.file_type().map(|t| t.is_file()).unwrap_or(false) {
             fs::copy(e.path(), to.join(e.file_name())).unwrap();
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Kept starts: the long way to the state that many tests begin in is gone once for each place, and the
+// next test that takes the place gets every file back at the same path.
+
+/// A kept start older than this is built again, so that no test begins in an old state.
+const START_LIVES: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// A copy of a tree with the times of its files and folders.
+fn copy_with_times(from: &Path, to: &Path) {
+    let same_time = |at: &Path| {
+        let time = fs::metadata(from).unwrap().modified().unwrap();
+        fs::File::open(at).unwrap().set_modified(time).unwrap();
+    };
+    let kind = fs::symlink_metadata(from).unwrap().file_type();
+    if kind.is_symlink() {
+        std::os::unix::fs::symlink(fs::read_link(from).unwrap(), to).unwrap();
+    } else if kind.is_dir() {
+        if !to.exists() {
+            fs::create_dir(to).unwrap();
+        }
+        for e in fs::read_dir(from).unwrap() {
+            let name = e.unwrap().file_name();
+            copy_with_times(&from.join(&name), &to.join(&name));
+        }
+        fs::set_permissions(to, fs::metadata(from).unwrap().permissions()).unwrap();
+        same_time(to);
+    } else {
+        fs::copy(from, to).unwrap();
+        same_time(to);
+    }
+}
+
+/// Refresh the index of every repository down to this depth below `dir`. Its entries do not change.
+fn note_the_files_again(dir: &Path, depth: usize) {
+    for e in fs::read_dir(dir).unwrap() {
+        let e = e.unwrap();
+        if !e.file_type().unwrap().is_dir() || e.file_name() == ".git" {
+            continue;
+        }
+        if e.path().join(".git/index").exists() {
+            // It exits with 1 when a file differs from the index, which a start may well hold.
+            let refresh = ["update-index", "-q", "--refresh"];
+            Command::new("git")
+                .arg("-C")
+                .arg(e.path())
+                .args(refresh)
+                .output()
+                .unwrap();
+        }
+        if depth > 1 {
+            note_the_files_again(&e.path(), depth - 1);
+        }
+    }
+}
+
+/// A new temporary folder at exactly this path. What a killed test left there goes: the caller holds its place.
+fn temp_folder_at(path: &Path) -> TempDir {
+    if path.exists() {
+        fs::remove_dir_all(path).unwrap();
+    }
+    let name = path.file_name().unwrap();
+    let mut b = tempfile::Builder::new();
+    b.prefix(name)
+        .rand_bytes(0)
+        .tempdir_in(path.parent().unwrap())
+        .unwrap()
+}
+
+/// What a start is made of: the fixture, and the folder beside it that holds the remote and the clones, if any.
+pub type Start = (Fx, Option<TempDir>);
+
+/// The state that `build` makes, built through the real calls once for each place and then put back: the same
+/// files with the same times at the same paths, so nothing in it is rewritten. `name` names the build function in
+/// its test file. A place belongs to one fixture at a time, and two fixtures that live together have two places.
+/// Whoever holds the second folder apart from the fixture holds `Fx::place` beside it, to be dropped after it.
+pub fn kept_start(name: &str, build: &dyn Fn() -> Start) -> Start {
+    kept_start_in(&TemplateStore::states(), name, START_LIVES, build)
+}
+
+/// The same in another store and with another age, for the tests of the kept starts.
+pub fn kept_start_in(
+    store: &TemplateStore,
+    name: &str,
+    lives: std::time::Duration,
+    build: &dyn Fn() -> Start,
+) -> Start {
+    fs::create_dir_all(&store.dir).unwrap();
+    let key = store.key_named(&format!("start:{name}"), sandbox_switch());
+    let (slot, kept) = (0..)
+        .find_map(|n| {
+            let kept = store.dir.join(format!("{key}.start-{n}"));
+            Flock::take_free(&kept.with_extension(format!("start-{n}.lock"))).map(|l| (l, kept))
+        })
+        .unwrap();
+    let slot = Some(std::sync::Arc::new(slot));
+    let put_back = || -> Option<Start> {
+        let _l = Flock::take(&store.lock_path(), false);
+        let text = fs::read_to_string(kept.join("paths.json")).ok()?;
+        let age = fs::metadata(kept.join("paths.json"))
+            .ok()?
+            .modified()
+            .ok()?
+            .elapsed();
+        if age.map_or(true, |a| a > lives) {
+            return None;
+        }
+        let paths: Vec<Option<PathBuf>> = serde_json::from_str(&text).unwrap();
+        let folder = |n: usize| {
+            let t = temp_folder_at(paths[n].as_ref()?);
+            copy_with_times(&kept.join(n.to_string()), t.path());
+            Some(t)
+        };
+        let fx = Fx {
+            _tmp: folder(0).unwrap(),
+            scratch: TempDir::new().unwrap(),
+            root: paths[2].clone().unwrap(),
+            state_base: paths[3].clone().unwrap(),
+            tr: None,
+            slot: slot.clone(),
+        };
+        // git compares the files with what its index noted of them, also what no copy can keep: note it again.
+        let beside = folder(1);
+        note_the_files_again(fx._tmp.path(), 2);
+        if let Some(b) = &beside {
+            note_the_files_again(b.path(), 2);
+        }
+        Some((fx, beside))
+    };
+    if let Some(start) = put_back() {
+        return start;
+    }
+    let (mut fx, beside) = build();
+    assert!(
+        fx.tr.is_none() && fx.slot.is_none(),
+        "a kept start is built on a plain fixture"
+    );
+    assert_eq!(
+        fs::read_dir(fx.scratch.path()).unwrap().count(),
+        0,
+        "a kept start keeps no scratch folder"
+    );
+    let partial = store
+        .dir
+        .join(format!("{key}.partial-start-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&partial);
+    fs::create_dir(&partial).unwrap();
+    copy_with_times(fx._tmp.path(), &partial.join("0"));
+    if let Some(b) = &beside {
+        copy_with_times(b.path(), &partial.join("1"));
+    }
+    let paths = [
+        Some(fx._tmp.path()),
+        beside.as_ref().map(|b| b.path()),
+        Some(&fx.root),
+        Some(&fx.state_base),
+    ];
+    fs::write(
+        partial.join("paths.json"),
+        serde_json::to_string(&paths).unwrap(),
+    )
+    .unwrap();
+    {
+        let _x = Flock::take(&store.lock_path(), true);
+        if kept.exists() {
+            fs::remove_dir_all(&kept).unwrap();
+        }
+        fs::rename(&partial, &kept).unwrap();
+    }
+    store.remove_other_binaries();
+    fx.slot = slot;
+    (fx, beside)
+}
+
+impl Fx {
+    /// A kept start that is a fixture alone.
+    pub fn kept(name: &str, build: fn() -> Fx) -> Fx {
+        kept_start(name, &|| (build(), None)).0
+    }
+
+    /// The place of a kept start, to hold beside its second folder.
+    pub fn place(&self) -> Option<std::sync::Arc<Flock>> {
+        self.slot.clone()
     }
 }
 
@@ -872,6 +1086,7 @@ impl Fx {
             root: base.join("proj"),
             state_base: base.join("state"),
             tr: Some(tr),
+            slot: None,
         };
         // The state cache holds what the sealed log says, among it the working folder of the last human
         // turn, so a copy of a state built elsewhere would carry the build folder's path in it. The cache is
@@ -1116,6 +1331,7 @@ impl Fx {
             root,
             state_base,
             tr: None,
+            slot: None,
         };
         let o = if workspace {
             fx.bf(&["init", "--workspace", "--name", "ws"])

@@ -13,7 +13,8 @@ use crate::refusal::{from_key, R};
 use crate::state::fold::State;
 use crate::state::fold::Turn;
 use crate::strings::t;
-use crate::words::waits::is_only_no;
+use crate::words::leave;
+use crate::words::opposite::{is_opposite, Does};
 
 /// The kind of a decision, which sets what its message must hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,6 +168,8 @@ pub struct Thing<'a> {
     pub reads_refusal: bool,
     /// A no can be the word for it, as "No." to "Shall I build now?" holds the build, or the caller looks for one itself.
     pub takes_no: bool,
+    /// What the command does. A picked yes to a question that asks for nothing but the opposite does not decide it.
+    pub does: Option<Does>,
 }
 
 impl<'a> Thing<'a> {
@@ -196,6 +199,7 @@ impl<'a> Thing<'a> {
             settles: vec![],
             reads_refusal: false,
             takes_no: false,
+            does: None,
         }
     }
 }
@@ -230,6 +234,23 @@ pub(crate) fn left_unnamed<'a>(turn: &Turn, settles: &'a [Vec<String>]) -> Optio
     settles.iter().find(|w| !known.holds(&about, w))
 }
 
+/// The refusal of a yes to the opposite question: what was understood, and a question that works.
+pub(crate) fn asked_opposite(
+    question: &str,
+    answer: &str,
+    does: Does,
+    name: &str,
+) -> crate::refusal::Fail {
+    refusal(
+        "opposite",
+        &[
+            ("question", &shown(question)),
+            ("answer", &shown(answer)),
+            ("ask", &does.example(name)),
+        ],
+    )
+}
+
 /// Why an answer in a question box cannot decide, or none when it may. It is about its question and nothing else,
 /// so the two together name what is decided. Where only the question does, the answer has to be a yes.
 fn why_not_picked(thing: &Thing, kind: Kind, turn: &Turn) -> Option<crate::refusal::Fail> {
@@ -241,6 +262,17 @@ fn why_not_picked(thing: &Thing, kind: Kind, turn: &Turn) -> Option<crate::refus
             "asked_else",
             &[("question", &shown(&turn.asked)), ("name", name)],
         ));
+    }
+    let does = thing.does.or(match kind {
+        Kind::Create => Some(Does::Make),
+        Kind::Archive => Some(Does::Archive),
+        Kind::Unarchive => Some(Does::Unarchive),
+        _ => None,
+    });
+    let names = settles.concat();
+    if let Some(does) = does.filter(|does| is_opposite(&turn.asked, &turn.text, *does, &names)) {
+        let name = names.first().map(String::as_str).unwrap_or("");
+        return Some(asked_opposite(&turn.asked, &turn.text, does, name));
     }
     let by_the_question = settles.iter().any(|w| !known.holds(&turn.text, w));
     // A question that offers a redo beside something else is answered by the word, not by a yes to one of the two.
@@ -560,7 +592,15 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
         ));
     }
     // A picked no was refused with its question above.
-    if !thing.takes_no && is_only_no(&turn.text) {
+    let name = intent_of(thing);
+    let names = [name, thing.id.as_str()];
+    let closes = matches!(kind, Kind::Archive | Kind::Unarchive);
+    let refuses = || match closes {
+        true => leave::is_no_to_approval(&turn.text, false),
+        false => leave::is_no(&turn.text),
+    };
+    let is_no = || refuses() || leave::is_order_not_to(&turn.text, &names);
+    if !thing.takes_no && is_no() {
         return Err(refusal("only_no", &[("words", &shown(&turn.text))]));
     }
     // The content shown: a thing that changed since it was listed is listed again.

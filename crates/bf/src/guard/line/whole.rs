@@ -4,12 +4,16 @@
 use super::super::absent;
 use super::super::budget::budget_spent;
 use super::super::engine_calls::{
-    assigns_session_variable, judge_call, makes_a_pass, names_human_turn_call, posing_denial,
-    with_values,
+    asks_for_help_of_a_variable, assigns_session_variable, is_help_call, is_help_command,
+    judge_call, makes_a_pass, names_human_turn_call, posing_denial, with_values,
+    word_of_a_variable,
 };
 use super::super::programs::{basename, text_words};
 use super::super::refusals::No;
-use super::super::state_reach::{names_state, opens_the_state_home, read_names_from_texts};
+use super::super::state_home;
+use super::super::state_reach::{
+    ends_in_the_key, feeds_names, names_state, opens_the_state_home, read_names_from_texts,
+};
 use super::super::variables::{assigned_vars, var_readings};
 use super::{no, spent};
 use crate::shell::{Call, Parsed};
@@ -33,8 +37,12 @@ pub(super) fn poses(cmd: &str, calls: &[Call]) -> Result<Vec<Parsed>, No> {
     read_names_from_texts(&mut parsed);
     let values = var_readings(&assigned_vars(&parsed));
     for c in calls {
+        if is_help_call(c) || asks_for_help_of_a_variable(c, &parsed) {
+            continue;
+        }
         // A subcommand in a variable is judged by each value the line gives it.
         for words in with_values(&c.words, &values) {
+            no(word_of_a_variable(c, &words))?;
             no(judge_call(&Call { words, ..c.clone() }))?;
         }
     }
@@ -53,7 +61,11 @@ fn runs_human_turn(cmd: &str, parsed: &[Parsed]) -> bool {
     }
     // `cargo run -- human-turn` runs the engine's own binary with that subcommand.
     // Cargo's own options and a toolchain may come first (`cargo -q run`, `cargo +stable run`).
-    parsed.iter().any(|p| {
+    let runs: Vec<&Parsed> = parsed
+        .iter()
+        .filter(|p| !is_help_command(&p.words))
+        .collect();
+    runs.iter().any(|p| {
         crate::shell::program_index(&p.words).is_some_and(|i| {
             let w = &p.words[i..];
             basename(&w[0]) == "cargo"
@@ -65,24 +77,26 @@ fn runs_human_turn(cmd: &str, parsed: &[Parsed]) -> bool {
     }) || crate::shell::engine_calls(cmd)
         .iter()
         // A cargo alias the line sets may be `run` (`CARGO_ALIAS_X='run --' cargo x human-turn`).
-        .any(|c| c.cargo && c.words.iter().any(|w| w == "human-turn"))
+        .any(|c| c.cargo && !is_help_call(c) && c.words.iter().any(|w| w == "human-turn"))
 }
 
 /// The state folder, however it is spelled: no command word or redirect target may name it. The body
 /// of a heredoc is not a word.
 pub(super) fn names_the_state(
     table: &Value,
+    cmd: &str,
     parsed: &[Parsed],
     calls_the_engine: bool,
 ) -> Result<(), No> {
+    let feeds = feeds_names(cmd, parsed);
     for p in parsed {
         let message_at = text_words(&p.words);
-        if opens_the_state_home(p, calls_the_engine) {
+        if opens_the_state_home(p, calls_the_engine) || state_home::uses(p, feeds) {
             return Err(No::StateFolder);
         }
         for (k, w) in p.named().enumerate() {
             spent(w.len() / 16 + 1)?;
-            if !message_at.contains(&k) && names_state(table, w) {
+            if !message_at.contains(&k) && (names_state(table, w) || ends_in_the_key(table, w)) {
                 return Err(No::StateFolder);
             }
         }

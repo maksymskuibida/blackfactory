@@ -28,7 +28,9 @@ use crate::flowcmd::token;
 use crate::log::kinds::flow::{GATE_OPENED, LIST_SHOWN};
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::own::space_of_rules;
+use crate::state::own_words;
 use crate::state::rulefiles::in_force::knew;
+use crate::state::rulefiles::is_proposal;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::{raw, t};
@@ -206,7 +208,10 @@ fn refuse_turned_down(
         let names = |text: &str| reading(text, id, about).is_some();
         let agrees = |m: &Said| plain_yes(&m.text, id, about);
         if no_itself || newer_against(said, all, &names, &agrees).is_some() {
-            let mut no = from_key("rulefiles.ask.turned_down", &[("id", id)]);
+            let mut no = from_key(
+                "rulefiles.ask.turned_down",
+                &[("id", id), ("entry", &own_words::entry(id))],
+            );
             let of_file = changes.iter().any(|(_, asked)| asked.is_none());
             if let (Fail::Refused(r), true) = (&mut no, of_file) {
                 r.do_this
@@ -376,7 +381,11 @@ impl Naming {
         };
         Err(from_key(
             "rules.answer.newer",
-            &[("id", id), ("message", &words)],
+            &[
+                ("id", id),
+                ("entry", &own_words::entry(id)),
+                ("message", &words),
+            ],
         ))
     }
 }
@@ -460,13 +469,16 @@ fn refuse_renamed(cx: &mut Cx, workspace: &[Value], said: &Said, items: &[Item])
     let in_workspace = said.message.log == Place::Workspace.show(&p);
     let asked: Vec<&String> = items.iter().filter_map(|i| i.proposal.as_ref()).collect();
     let known = Known::new(all.ids());
-    let mut ids = all.ids().into_iter().filter(|id| id.starts_with("RP-"));
+    let mut ids = all.ids().into_iter().filter(|id| is_proposal(id));
     let unsure = ids.find(|id| {
         let named = known.holds(&said.text, std::slice::from_ref(id));
         (asked.contains(&id) || named) && all.unsure(id, &said.line, in_workspace)
     });
     match unsure {
-        Some(id) => Err(from_key("rulefiles.ask.renamed", &[("id", &id)])),
+        Some(id) => Err(from_key(
+            "rulefiles.ask.renamed",
+            &[("id", &id), ("entry", &own_words::entry(&id))],
+        )),
         None => Ok(()),
     }
 }
@@ -720,7 +732,8 @@ fn ask_judge(
                 Some(_) => "rulefiles.ask.nothing_left",
                 None => "rulefiles.ask.same",
             };
-            let places = [("path", item.path.as_str()), ("id", id.unwrap_or(""))];
+            let entry = own_words::entry(id.unwrap_or(""));
+            let places = [("path", item.path.as_str()), ("entry", &entry)];
             return Err(from_key(key, &places));
         }
         if items[..i].iter().any(|x| x.path == item.path) {

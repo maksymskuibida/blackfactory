@@ -84,8 +84,8 @@
 "verify.brief.checks_head" = "These checks are registered. Whether one proves a promise is for you to judge:"
 "verify.brief.no_checks" = "No check is registered yet. Ask for each one you need, as below."
 "verify.brief.gaps" = "This is not on the machine where the verification was started, and the checkout that the engine makes lacks it: {gaps}. Give no promise a pass that rests on it."
-"verify.final.gaps" = "Part of the product was not on the machine when the checks ran, so they did not see it: {gaps}."
-"verify.final.gaps_at_start" = "Part of the product was not on the machine when the final check began, and no record says that it was looked at: {gaps}."
+"verify.final.gaps" = "Part of the product was not on the machine when the checks ran, so they did not see it: {gaps}. Nobody checked that part."
+"verify.final.gaps_at_start" = "Part of the product was not on the machine when the final check began, and no record says that it was looked at: {gaps}. Take that part as not checked."
 "verify.run.line" = "{id} {name}: exit {exit}"
 
 "verify.caller.no_pass.refused" = "run a command that needs to know who runs it"
@@ -129,13 +129,14 @@
 "verify.brief.repo" = " --repo NAME"
 "verify.brief.how" = """How to bring the result back:
 
-1. Make a clean checkout of each repository in a new folder outside the project: `git worktree add --detach FOLDER COMMIT`, run in the repository. Do not use `git clone`: the engine takes a clone for another project. You use the product there and record from there. When the repository has submodules, run `git submodule update --init --recursive` in it. Remove it at the end with `git worktree remove --force FOLDER`.
+1. Make a clean checkout of each repository in a new folder outside the project: `git worktree add --detach FOLDER COMMIT`, run in the repository. Do not use `git clone`: the engine takes a clone for another project. You use the product there and record from there. When the repository has submodules, run `git submodule update --init --recursive` in it.
 2. Keep the checkout clean. Your notes and the results file belong outside it: one extra file there and the result cannot be recorded.
 3. Run every `bf` command from the project's folder, {project}.
 4. Run each check that can show a result by its name: `bf verify run --token {token} NAME`. The engine makes a checkout of its own for these runs and keeps it for the later ones, writes a sealed receipt and prints its id. You cannot bring a command of your own.
    When a promise needs a check that is not there, ask the main session for it: `bf check ask NAME --token {token}{repo} --why "WHAT IT SHOWS" -- COMMAND`. `bf check list` shows the answer. The human sees what was declined.
 5. Write one results file, one item for each promise: `- ID | pass | One sentence of what you saw.` or `- ID | fail | ...`. Under the item write `receipts: rc-00001, rc-00002`, or `steps:` and what you did where no command can show it.
 6. Record it: `bf verify record --token {token} --file RESULTS {folders}`.
+7. Last, after the record: remove your worktree with `git worktree remove --force FOLDER`, run in the repository, unless the final gate is opened from it.
 A verification you start again later makes this token useless."""
 
 "verify.start.token_line" = "The verifier token of V-{n} (give it to the verifier and nobody else): {token}"

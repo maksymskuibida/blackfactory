@@ -146,6 +146,12 @@ impl Glossary {
         }
     }
 
+    /// Whether an entry of the engine's own has the id of a promise too, one that is gone among them.
+    pub fn is_shared(&self, id: &str) -> bool {
+        let own = self.own.get(id);
+        own.is_some() && self.ids.get(id) != own
+    }
+
     /// Say what a row of the page stands for. One about a rule is told by the rule, whatever the row says around it.
     pub fn add_row(&mut self, e: &Entry) {
         // A row that kept the id of its entry shares it with nothing on the page.

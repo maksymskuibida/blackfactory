@@ -4,7 +4,7 @@ import { toneOf, worry } from '../tones'
 import { t } from '../strings'
 import { noop } from './context'
 import type { Ctx, Kids } from './context'
-import { button, card, dim, folded, goesBelow, heading, isLive, itemRow, partLine, partOf, rows, tag } from './parts'
+import { button, capped, card, dim, folded, goesBelow, heading, isLive, itemRow, partLine, partOf, rows, tag } from './parts'
 import { cutsOf, isUrgent, moreKey, stepsOf } from './cut'
 import type { Cut } from './cut'
 import { oldLine } from './old'
@@ -27,25 +27,37 @@ function isFolded(section: FactoryPanelSection): boolean {
 }
 
 // What stands after the items that are drawn when there are more: a press for the next ones, or where to read them.
-function restLine(ctx: Ctx, count: number, at: string, cut: Cut) {
+function restLine(ctx: Ctx, count: number, bad: number, at: string, cut: Cut) {
   const { Box } = ctx.ui
   if (count === 0) return null
   const where = at.startsWith('ledger:') ? 'moreInLedger' : 'moreInState'
   const next = () => button(ctx, `fold:${moreKey(at, stepsOf(ctx, at) + 1)}`, t('andMore', { count }), noop, { plain: true })
-  return <Box key="more">{cut.hasMore ? next() : dim(ctx, t(where, { count }))}</Box>
+  // Blocked and failed items are left out only where the room is short.
+  const line = () => (bad === 0 ? t(where, { count }) : t('moreBad', { line: t(where, { count }), bad }))
+  return <Box key="more">{cut.hasMore && bad === 0 ? next() : dim(ctx, line())}</Box>
 }
+
+// How many blocked and failed items of one file can still be drawn past their cuts.
+type Trouble = { left: number }
 
 // The groups of a section with their items, as many as its cut allows. The states of one card stand all in the same way,
 // whatever group they are in.
-function groupsOf(ctx: Ctx, m: FactoryPanelModel, section: FactoryPanelSection, at: string, isOld: boolean, cut: Cut): Kids {
+function groupsOf(ctx: Ctx, m: FactoryPanelModel, section: FactoryPanelSection, at: string, isOld: boolean, cut: Cut, trouble: Trouble): Kids {
   const { Box, Text } = ctx.ui
   let place = 0
   let rest = 0
+  let bad = 0
   const isDrawn = (item: FactoryPanelItem) => {
     place += 1
-    const is = place <= cut.limit || isUrgent(item)
-    if (!is) rest += 1
-    return is
+    if (place <= cut.limit) return true
+    const urgent = isUrgent(item)
+    if (urgent && trouble.left > 0) {
+      trouble.left -= 1
+      return true
+    }
+    rest += 1
+    if (urgent) bad += 1
+    return false
   }
   const groups = section.groups.map((g, n) => g.items.flatMap((item, i) => (isDrawn(item) ? [itemRow(ctx, m, item, `${at}:${n}:${i}`, isOld)] : [])))
   const isBelow = goesBelow(ctx, groups.flat())
@@ -59,7 +71,7 @@ function groupsOf(ctx: Ctx, m: FactoryPanelModel, section: FactoryPanelSection, 
       {rows(ctx, groups[n]!, isBelow)}
     </Box>,
   ]))
-  return [how, ...drawn, restLine(ctx, rest, at, cut)]
+  return [how, ...drawn, restLine(ctx, rest, bad, at, cut)]
 }
 
 // The most worrying state in a section, so that a fold hides no trouble.
@@ -73,19 +85,24 @@ function worst(ctx: Ctx, section: FactoryPanelSection, isOld: boolean) {
 }
 
 // A section that asks to be folded: its name, the number of its items and its most worrying state.
-function foldedSection(ctx: Ctx, m: FactoryPanelModel, s: FactoryPanelSection, key: string, at: string, isOld: boolean, cut: Cut) {
+function foldedSection(ctx: Ctx, m: FactoryPanelModel, s: FactoryPanelSection, key: string, at: string, isOld: boolean, cut: Cut, trouble: Trouble) {
   const count = s.groups.reduce((n, g) => n + g.items.length, 0)
-  return folded(ctx, key, s.name, [dim(ctx, String(count)), worst(ctx, s, isOld)], () => groupsOf(ctx, m, s, at, isOld, cut))
+  return folded(ctx, key, s.name, [dim(ctx, String(count)), worst(ctx, s, isOld)], () => groupsOf(ctx, m, s, at, isOld, cut, trouble))
 }
 
 // The sections of one file as they are drawn. `from` is where they stand, `keyOf` the key of a fold.
 export function sectionsOf(ctx: Ctx, m: FactoryPanelModel, sections: FactoryPanelSection[], from: string, keyOf: (s: FactoryPanelSection, i: number) => string, isOld: boolean, nameOf: (name: string) => Kids): Kids[] {
   const atOf = (i: number) => `${from}:${i}`
   const cuts = cutsOf(ctx, sections, atOf, (s, i) => isFolded(s) && ctx.choices.folds[keyOf(s, i)] !== true)
-  return sections.map((s, i) => {
-    if (isFolded(s)) return [foldedSection(ctx, m, s, keyOf(s, i), atOf(i), isOld, cuts[i]!)]
-    return [...nameOf(s.name), ...groupsOf(ctx, m, s, atOf(i), isOld, cuts[i]!)]
+  const trouble: Trouble = { left: ctx.most ?? Infinity }
+  const { shown, left } = capped(ctx, sections)
+  const out = shown.map((s, i) => {
+    if (isFolded(s)) return [foldedSection(ctx, m, s, keyOf(s, i), atOf(i), isOld, cuts[i]!, trouble)]
+    return [...nameOf(s.name), ...groupsOf(ctx, m, s, atOf(i), isOld, cuts[i]!, trouble)]
   })
+  if (left === 0) return out
+  const bad = sections.slice(shown.length).flatMap(s => s.groups.flatMap(g => g.items)).filter(isUrgent).length
+  return [...out, [dim(ctx, t(bad === 0 ? 'moreSections' : 'moreSectionsBad', { count: left, bad }))]]
 }
 
 // The sections of the ledger, each in a card: a list, or folded when it asks for that.

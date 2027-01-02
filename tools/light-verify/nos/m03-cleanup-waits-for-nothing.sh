@@ -38,13 +38,13 @@ expect_no_out 'finished: *true|is finished' "the status does not say finished"
 bf_cleanup_stays "$CKEY" "Kept for the next trial."
 expect_ok "the entry is marked as staying, with a reason"
 bfx status
-expect_out 'approved, 1 worktree still on the disk' "the checkout of the verification, which no list names, holds the word back"
+expect_out 'approved, 1 worktree still on the disk' "the verifier's own worktree, which no list names, holds the word back"
 expect_no_out 'finished' "the status does not say finished while it is there"
 LEFT=$(git -C "$PROJ" worktree list --porcelain | sed -n 's/^worktree //p' | grep '/clean-V-' | head -1)
 git -C "$PROJ" worktree remove --force "$LEFT"
 bfx cleanup add worktree "$LEFT" --settle --why "The verification is over."
-expect_ok "the checkout is removed and listed as gone in one step"
+expect_ok "the verifier's own worktree is removed and listed as gone in one step"
 bfx status
-expect_out 'finished' "once the entry stays with a reason and the checkout is gone, the status says finished"
+expect_out 'finished' "once the entry stays with a reason and the verifier's own worktree is gone, the status says finished"
 
 summary

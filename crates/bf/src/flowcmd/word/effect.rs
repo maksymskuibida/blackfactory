@@ -128,7 +128,7 @@ pub(super) fn refuse_renamed(
     let unsure: Vec<String> = unsure.cloned().collect();
     match unsure.is_empty() {
         true => Ok(()),
-        false => Err(refuse_ids("flowcmd.word.renamed", &unsure)),
+        false => Err(refuse_entries("flowcmd.word.renamed", &unsure)),
     }
 }
 

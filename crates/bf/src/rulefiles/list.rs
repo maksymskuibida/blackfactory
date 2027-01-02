@@ -18,6 +18,7 @@ use crate::flowcmd::gather::Gathered;
 use crate::flowcmd::word::says_keep;
 use crate::refusal::{from_key, R};
 use crate::remote::own::space_of_rules;
+use crate::state::own_words;
 use crate::state::rulefiles::in_force::{closed_text, CLOSED_TEXTS};
 pub use crate::state::rulefiles::is_proposal;
 use crate::state::rulefiles::PROPOSAL;
@@ -413,12 +414,16 @@ pub fn refuse_redo(p: &Project, ids: &[String]) -> R<()> {
                 let places = [("id", r.id.as_str()), ("entry", id), ("file", &r.file)];
                 from_key("rules.intent.redo", &places)
             }
-            None => from_key("rulefiles.redo.other", &[("id", id)]),
+            None => from_key(
+                "rulefiles.redo.other",
+                &[("id", id), ("entry", &own_words::entry(id))],
+            ),
         });
     };
     let keeps = keeps_proposal(watch_of(p, &q).as_ref(), &q, &found.path);
     let places = [
         ("id", id.as_str()),
+        ("entry", &own_words::entry(id)),
         ("answers", &answers(found)),
         ("keeps", &keeps),
     ];

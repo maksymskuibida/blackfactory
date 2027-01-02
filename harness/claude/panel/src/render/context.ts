@@ -19,6 +19,8 @@ export type Ctx = {
   // Milliseconds on the session clock, for the stamp.
   now: number
   data: FactoryPanelData
+  // Set where the whole would not fit: the most rows that any one list draws.
+  most?: number
   choices: FactoryPanelChoices
 }
 

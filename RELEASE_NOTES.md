@@ -4,6 +4,38 @@ The commit that raises the version writes a few plain lines here, under a headin
 The release of that version carries the lines of that section and nothing else.
 Write plain lines: the section ends at any line that looks like a heading or starts with a version.
 
+## 0.1.11
+
+Your answers:
+
+- A short no counts as a no in more forms now, such as "n", "I disagree.", "Not ready." or "OK, no.", and in the common forms of German, Ukrainian and some other languages. It approves, makes, closes, redoes and sets nothing.
+- A complaint such as "Bad idea." or "Too expensive." approves nothing and archives no intent.
+- A no that the engine does not know can still pass as a yes. Claude is asked to read your whole message first, and to ask with Yes and No when a short answer could be a no.
+- An order that begins with a yes and is otherwise a no, such as "Yes, never.", is taken as a no. Say it in full without the yes: "Never push."
+- Fixed: a picked "Yes" to the opposite question, such as "May the plan wait?", approved the plan. It is refused now, with a question that works.
+- Fixed: a picked "Later is not ok." set a security finding aside.
+- When an entry of the list has the same id as one of your promises, your word closes the entry only after a list or a page had shown it. Otherwise the refusal names both in words.
+
+Pages and the panel:
+
+- The page that the engine writes for a gate puts what to know under "Before you answer", and shows its times in your time zone.
+- The page of the final gate says what was found when a security finding is set aside, and who set it aside.
+- Fixed: in an article with changes, words of a table that is gone stood struck out in the text beside it. This needs an earlier article that was built with 0.1.11.
+- Fixed: the panel could draw nothing, or lose its end, with a very long ledger. It draws fewer items then and says how many are left out, with those that are blocked, failed or wait for you.
+- When the ledger cannot be read, the panel and the phone card say so, and no longer that nothing waits.
+
+Fewer wrong refusals of commands:
+
+- The guard lets more ordinary commands through: the help of the engine's own hook commands, an edit by a file pattern that matches no closed file, a checkout that leaves the factory out, and a throwaway state folder for other programs.
+- Where it still refuses a checkout or a change of rights over a folder that holds the log, it names a form that works.
+- It closes more ways to the key that a line can hide in variables. What it cannot read stands in `docs/engine.md` under the known limits.
+
+Setting up and syncing:
+
+- Fixed: `bf init` in a linked worktree, a submodule or a repository inside a workspace could make a wrong key, or leave a project without one. It makes the right key first now, or refuses before it writes anything.
+- `bf doctor` names a project that an earlier `bf init` left half made, on the machine where that happened, but not one in a linked worktree, a submodule or a repository inside a workspace. It also names a key file that fits no log here, and says first to bring the log up to date, because the key may be the newer one. It removes nothing.
+- Fixed: with a wrong key, `bf sync` could ask to have good lines on the remote put back. It now says that the key may be the wrong one, or has you asked first whether you changed the key on another machine, before anything is pulled or put back. For the log of a run of the old flow the older text can still come.
+
 ## 0.1.10
 
 The panel:

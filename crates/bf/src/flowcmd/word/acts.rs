@@ -132,7 +132,7 @@ pub(super) fn acts_of(w: &WordIn, st: &Standing, g: &Gathered, unsealed: &[Strin
     let agreed = approve.iter().chain(&keep_changes);
     let mut both: Vec<String> = agreed.filter(in_two).map(|c| c.id.clone()).collect();
     let answered = |id: &&String| redo.contains(id) || left_out.contains(id);
-    both.extend(keep.iter().filter(answered).cloned());
+    both.extend(keep.iter().filter(answered).map(|id| own_words::entry(id)));
     if !both.is_empty() {
         return Err(refuse_ids("flowcmd.word.both", &both));
     }

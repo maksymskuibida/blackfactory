@@ -7,6 +7,7 @@
 
 use super::clauses::{phrases, split_at};
 use super::decide::{first_hit, without, Words};
+use super::leave::{words_of, Noes};
 use super::meaning::shares_a_word;
 
 /// The finding that the words are about.
@@ -66,6 +67,7 @@ struct Lists {
     waits: Vec<String>,
     calm: Vec<String>,
     never: Vec<String>,
+    denied: Vec<String>,
     fixes: Vec<String>,
     fixed: Vec<String>,
     urgent: Vec<String>,
@@ -82,19 +84,6 @@ struct Lists {
     pronouns: Vec<String>,
     articles: Vec<String>,
     names: Vec<String>,
-}
-
-/// The words of a text in small letters. An id such as `S-1` stays one word.
-fn words_of(text: &str) -> Vec<String> {
-    let text = text.to_lowercase().replace('\u{2019}', "'");
-    // A thumb down or a cross is a word too, and stands in the list of noes.
-    let is_sign = |c| ['\u{1f44e}', '\u{274c}', '\u{1f6ab}', '\u{26d4}'].contains(&c);
-    let words = text.split(|c: char| !c.is_alphanumeric() && !"'-".contains(c) && !is_sign(c));
-    let words = words.map(|w| w.trim_matches(['\'', '-']));
-    words
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect()
 }
 
 /// Where a phrase of the list begins in these words, for each place.
@@ -114,65 +103,13 @@ fn holds(words: &[String], list: &[String]) -> bool {
     !places(words, list).is_empty()
 }
 
-/// The noes, for a clause that is nothing but one.
-struct Noes {
-    /// "No", "never": one or several of them in a row.
-    single: Vec<String>,
-    /// "Don't", "under no circumstances".
-    whole: Vec<String>,
-    leads: Vec<String>,
-    polite: Vec<String>,
-}
-
-impl Noes {
-    fn new() -> Noes {
-        Noes {
-            single: phrases("security.words.noes"),
-            whole: phrases("security.words.whole_noes"),
-            leads: phrases("security.words.leads"),
-            polite: phrases("security.words.polite"),
-        }
-    }
-
-    /// The words of a clause without what leads into it: "Hmm, well no".
-    fn led<'w>(&self, words: &'w [String]) -> &'w [String] {
-        let start = words.iter().position(|w| !self.leads.contains(w));
-        &words[start.unwrap_or(words.len())..]
-    }
-
-    fn is_no(&self, words: &[String]) -> bool {
-        let words = self.led(words);
-        let end = words.iter().rposition(|w| !self.polite.contains(w));
-        let words = &words[..end.map_or(0, |at| at + 1)];
-        let is_single = !words.is_empty() && words.iter().all(|w| self.single.contains(w));
-        is_single || self.whole.contains(&words.join(" "))
-    }
-
-    /// Whether a clause says nothing by itself: "thanks", "hmm".
-    fn is_empty(&self, words: &[String]) -> bool {
-        let words = self.led(words);
-        words.is_empty() || self.polite.contains(&words.join(" "))
-    }
-}
-
-/// Whether a text is nothing but a no: "No.", "No, thanks.", "Not now." Such a message gives leave to nothing, whatever it is
-/// quoted for.
-pub(crate) fn is_only_no(message: &str) -> bool {
-    let noes = Noes::new();
-    let not_now = phrases("security.words.not_now");
-    let clauses = split_at(message, ".!?,;:").into_iter();
-    let clauses = clauses.map(|(_, c)| words_of(c));
-    let clauses: Vec<Vec<String>> = clauses.filter(|c| !noes.is_empty(c)).collect();
-    let is_no = |c: &Vec<String>| noes.is_no(c) || not_now.contains(&noes.led(c).join(" "));
-    !message.contains('?') && !clauses.is_empty() && clauses.iter().all(is_no)
-}
-
 impl Lists {
     fn new() -> Lists {
         Lists {
             waits: phrases("security.words.waits"),
             calm: phrases("security.words.calm"),
             never: phrases("security.words.never"),
+            denied: phrases("security.words.denied"),
             fixes: phrases("security.words.fixes"),
             fixed: phrases("security.words.fixed"),
             urgent: phrases("security.words.urgent"),
@@ -241,6 +178,17 @@ impl Lists {
         Some(!self.is_turned(words, at))
     }
 
+    /// Whether a clause says of waiting that it is not all right: "Later is not ok."
+    fn denies_waiting(&self, words: &[String]) -> bool {
+        let waits = places(words, &self.waits).into_iter();
+        let mut waits = waits.chain(places(words, &self.later));
+        waits.any(|at| {
+            let behind = words[at..].iter();
+            let behind = behind.take_while(|w| !self.breaks.contains(w));
+            !self.is_turned(words, at) && holds(&behind.cloned().collect::<Vec<_>>(), &self.denied)
+        })
+    }
+
     /// What a clause says by itself: it waits, it does not, or nothing of it.
     fn says(&self, words: &[String], is_own: bool) -> Option<bool> {
         if holds(words, &self.never) {
@@ -248,6 +196,9 @@ impl Lists {
         }
         if holds(words, &self.calm) {
             return Some(true);
+        }
+        if self.denies_waiting(words) {
+            return Some(false);
         }
         let first = Some(words.len() - self.noes.led(words).len());
         // "Wait" alone holds the session back and says nothing of the finding, "wait with it" does.
@@ -526,6 +477,14 @@ mod tests {
             "No no no",
             "Stop.",
             "Don't do it.",
+            "n",
+            "I disagree.",
+            "Nej tak",
+            "No, not that.",
+            "Later is not ok.",
+            "Later isn't fine",
+            "Waiting is not ok.",
+            "Leaving it open is not acceptable.",
         ];
         for message in noes {
             let said = of(WAIT, message);
@@ -580,6 +539,9 @@ mod tests {
             "Don't worry, it can wait.",
             "Don't worry it can wait.",
             "Yes, go on without it.",
+            "Later is fine.",
+            "Later is ok, now is not ok.",
+            "It can wait if the fix is not ok yet.",
             "It does not have to be done now.",
         ];
         for message in plain {
@@ -713,49 +675,5 @@ mod tests {
         }
         assert_eq!(of(WAIT, "The release is on Friday, fix it."), Says::Unclear);
         assert_eq!(of(WAIT, "It can wait. No, fix it."), Says::Not);
-    }
-
-    #[test]
-    fn only_a_message_that_is_all_no_is_one() {
-        for no in [
-            "No.",
-            "no",
-            "No, no.",
-            "Nope!",
-            "No, thanks.",
-            "Not now.",
-            "Please don\u{2019}t.",
-            "No way",
-            "Nein, danke.",
-            "Hmm, no.",
-            "Well, no.",
-            "No no no",
-            "Stop.",
-            "Don't do it.",
-            "\u{1f44e}",
-            "\u{41d}\u{456}.",
-            "Nay.",
-            "\u{41d}\u{435} \u{437}\u{430}\u{440}\u{430}\u{437}.",
-            "Negative.",
-            "I'd say no.",
-        ] {
-            assert!(is_only_no(no), "{no}");
-        }
-        for other in [
-            "",
-            "Thanks.",
-            "Well.",
-            "Stop the build.",
-            "No rush.",
-            "Yes.",
-            "No problem.",
-            "No, redo it.",
-            "No, the other one.",
-            "No?",
-            "Archive it.",
-            "Nobody pushes.",
-        ] {
-            assert!(!is_only_no(other), "{other}");
-        }
     }
 }

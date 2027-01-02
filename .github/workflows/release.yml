@@ -5,7 +5,8 @@ name: release
 #
 # It is made in one of two ways. To release, raise the version and merge: after all of `ci` has passed on a push to
 # `main`, `ci` calls this workflow, which makes the release of `v<version>` unless that release or tag exists. A
-# version tag pushed by hand releases too. The tag that publishing sets starts no second run.
+# version tag pushed by hand releases too. The tag that publishing sets starts no second run. Both ways first ask
+# whether exactly these files passed every required check in this repository, and release nothing on a no.
 #
 # The text of the release is the section `## <version>` of RELEASE_NOTES.md at that commit. Without one it is empty.
 on:
@@ -19,8 +20,11 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 
+# After a push to main whose tests were skipped, a job without a condition of its own could be skipped with them, and the
+# release would silently never come. So each job says outright when it runs, and names the jobs that have to be green.
 jobs:
   plan:
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
@@ -65,9 +69,47 @@ jobs:
             echo "make=true" >> "$GITHUB_OUTPUT"
           fi
 
+  tested:
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read
+    uses: ./.github/workflows/tested.yml
+    with:
+      asks: release
+
+  gate:
+    needs: [plan, tested]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success'
+      && needs.tested.result == 'success'
+      && needs.plan.outputs.make == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Stop unless these files passed every required check
+        env:
+          TESTED: ${{ needs.tested.outputs.tested }}
+          KIND: ${{ needs.tested.outputs.kind }}
+          WHY: ${{ needs.tested.outputs.why }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          if [ "$TESTED" = true ]; then exit 0; fi
+          if [ "$KIND" = not-green ]; then
+            printf '::error::%s is not released, because the checks of its files are not green: %s. Merge them into main through a pull request with green checks, and the release makes itself.\n' "$TAG" "$WHY"
+          else
+            printf '::error::%s is not released, because the runs of its checks could not be read, which says nothing about its files: %s. Look whether the job has actions: read, then run all jobs again.\n' "$TAG" "$WHY"
+          fi
+          exit 1
+
   build:
-    needs: plan
-    if: needs.plan.outputs.make == 'true'
+    needs: [plan, tested, gate]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success'
+      && needs.tested.result == 'success'
+      && needs.gate.result == 'success'
+      && needs.plan.outputs.make == 'true' }}
     strategy:
       matrix:
         include:
@@ -82,6 +124,15 @@ jobs:
       TAG: ${{ needs.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+      - name: This is the commit whose checks were looked at
+        env:
+          JUDGED: ${{ needs.tested.outputs.commit }}
+        run: |
+          here="$(git rev-parse HEAD)"
+          if [ "$here" != "$JUDGED" ]; then
+            printf '::error::%s is not released, because this job has the commit %s and the checks were looked at for %s. Run all jobs again.\n' "$TAG" "$here" "$JUDGED"
+            exit 1
+          fi
       - name: Install the Rust toolchain pinned in rust-toolchain.toml
         run: rustup toolchain install
       - name: Build the program
@@ -116,6 +167,10 @@ jobs:
 
   publish:
     needs: [plan, build]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success'
+      && needs.build.result == 'success'
+      && needs.plan.outputs.make == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -19,6 +19,7 @@ use crate::refusal::{from_key, R};
 use crate::rulefiles::{list as rules, plain_answer};
 use crate::standing::own;
 use crate::statecache::Cx;
+use crate::words::opposite::Does;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -181,6 +182,7 @@ impl Asked {
                 reads_refusal: agrees(acts) || is_no,
                 // A no asks for putting the build off and for leaving an entry open. One to an approval is found by
                 // `refuse_refusing`, which says what the act needs.
+                does: does(acts),
                 takes_no: !acts.iter().any(|a| {
                     matches!(
                         a,
@@ -442,5 +444,20 @@ impl Asked {
             payload["unsealed"] = json!(unsealed);
         }
         payload
+    }
+}
+
+/// What a command of one act does, for the question that asks for its opposite. One of several acts has a question about more.
+fn does(acts: &[Act]) -> Option<Does> {
+    let [act] = acts else {
+        return None;
+    };
+    match act {
+        Act::ApproveGate { .. } => Some(Does::Approve),
+        Act::ApproveChanges { .. } => Some(Does::Change),
+        Act::Redo { .. } | Act::RedoChanges { .. } => Some(Does::Redo),
+        Act::Keep { .. } => Some(Does::Keep),
+        Act::Build { .. } => Some(Does::Build),
+        _ => None,
     }
 }

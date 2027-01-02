@@ -17,6 +17,8 @@ pub(crate) struct Net {
     pub(crate) tmp: tempfile::TempDir,
     /// The commit from before the factory.
     pub(crate) before: String,
+    /// Dropped last: the place of the kept start.
+    _place: Option<std::sync::Arc<Flock>>,
 }
 
 /// A clone with a state folder of its own, and the key in its environment or none.
@@ -38,6 +40,17 @@ struct Stands {
 
 /// A remote whose history begins before the factory, with two syncs of a key machine at its end.
 pub(crate) fn net() -> Net {
+    let (fx, tmp) = kept_start("sync_no_branch::net", &|| {
+        let n = new_net();
+        (n.fx, Some(n.tmp))
+    });
+    // The first commit of all is the one from before the factory.
+    let before = git(&fx.root, &["rev-list", "--max-parents=0", "HEAD"]);
+    Net { _place: fx.place(), fx, tmp: tmp.unwrap(), before }
+}
+
+/// The same, built through every call.
+fn new_net() -> Net {
     let fx = Fx::light_intent();
     let tmp = tempfile::tempdir().unwrap();
     git(tmp.path(), &["init", "--bare", "-q", "-b", "main", "bare.git"]);
@@ -51,7 +64,7 @@ pub(crate) fn net() -> Net {
     let before = rev(&fx.root, "HEAD");
     fx.commit_all("the factory");
     git(&fx.root, &["push", "-q", "-u", "origin", "main"]);
-    let n = Net { fx, tmp, before };
+    let n = Net { fx, tmp, before, _place: None };
     n.first_writes("one.md");
     n.first_writes("two.md");
     n

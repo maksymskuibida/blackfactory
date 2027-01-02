@@ -146,6 +146,10 @@ impl Args {
     pub(crate) fn has(&self, k: &str) -> bool {
         self.bools.contains(k)
     }
+    /// Whether the call asks for help: the engine prints it and runs nothing. The guard reads a call by the same rule.
+    pub(crate) fn asks_for_help(&self) -> bool {
+        self.has("help") || self.pos.iter().any(|x| x == "-h")
+    }
     pub(crate) fn need(&self, k: &str, what: &str) -> R<&str> {
         self.flag(k).ok_or_else(|| {
             crate::refusal::from_key("cli.need_flag", &[("flag", k), ("what", what)])

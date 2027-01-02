@@ -1,6 +1,6 @@
 {
   "name": "factory-panel",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "repository": "https://github.com/maksymskuibida/blackfactory",
   "description": "A pane beside the chat that shows where a Black Factory intent stands and what waits on the human. It reads only through the engine's read commands.",
   "types": "./types/index.d.ts",

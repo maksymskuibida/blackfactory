@@ -15,7 +15,21 @@ env:
 # each in its own job, and handed on as artifacts: a test job compiles no engine to test. The last job,
 # `check`, is red when any other job is not green, so one status still says whether the run is good.
 jobs:
+  # A push to main whose files all passed the checks already, in the run of the pull request it merges, skips the tests.
+  # Anything unclear runs everything. A failure here leaves the other jobs out, and then `check` is red.
+  tested:
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read
+    uses: ./.github/workflows/tested.yml
+    with:
+      asks: before-the-tests
+
   lint:
+    needs: tested
+    if: ${{ needs.tested.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +57,8 @@ jobs:
         run: cargo build --locked
 
   build-tests:
+    needs: tested
+    if: ${{ needs.tested.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,6 +83,8 @@ jobs:
           if-no-files-found: error
 
   build-release:
+    needs: tested
+    if: ${{ needs.tested.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -90,9 +108,14 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
-  # The default suite, without the timing tests (the profile leaves them out).
+  # The default suite, without the timing tests (the profile leaves them out). Each partition runs a
+  # quarter of it. Together the four run every test.
   test-rest:
     needs: [build-tests, build-release]
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -131,14 +154,19 @@ jobs:
       - name: Test
         env:
           BF_RELEASE_ARTIFACT: ${{ github.workspace }}/target/release/bf
-        run: cargo nextest run --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci
+        run: >-
+          cargo nextest run --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci
+          --partition count:${{ matrix.partition }}/4
       # One command that takes the logs, and what starting a program costs here: to set Linux and macOS side by side.
       - name: Time one taking command
+        if: ${{ matrix.partition == 1 }}
         run: |
           time (for _ in $(seq 200); do git --version > /dev/null; done)
           cargo nextest run --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci --success-output immediate -E 'test(=rebuild::a_second_try_that_fails_forgets_nothing_of_the_first)'
 
   doc-tests:
+    needs: tested
+    if: ${{ needs.tested.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -158,9 +186,11 @@ jobs:
         run: cargo test --locked --doc
 
   # The sandbox exists on macOS only, so what depends on it is checked here and nowhere else.
-  # As on Linux, the test program and the release binary are built once and handed on. Three test
+  # As on Linux, the test program and the release binary are built once and handed on. Five test
   # jobs then share the tests between them.
   build-tests-macos:
+    needs: tested
+    if: ${{ needs.tested.outputs.tested != 'true' }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -185,6 +215,8 @@ jobs:
           if-no-files-found: error
 
   build-release-macos:
+    needs: tested
+    if: ${{ needs.tested.outputs.tested != 'true' }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -208,14 +240,15 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
-  # Each partition runs a third of the default suite, then a third of the tests of the pass under
-  # the sandbox. Together the three run every test of both passes.
+  # Each partition runs a fifth of the default suite, then a fifth of the tests of the pass under
+  # the sandbox. Together the five run every test of both passes. The parts are cut so that each takes about
+  # as long, by the times in .config/test-times.txt (tools/ci/parts.py).
   test-macos:
     needs: [build-tests-macos, build-release-macos]
     strategy:
       fail-fast: false
       matrix:
-        partition: [1, 2, 3]
+        partition: [1, 2, 3, 4, 5]
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -261,9 +294,13 @@ jobs:
       - name: Test
         env:
           BF_RELEASE_ARTIFACT: ${{ github.workspace }}/target/release/bf
-        run: >-
-          cargo nextest run --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci
-          --partition count:${{ matrix.partition }}/3
+        run: |
+          cargo nextest list --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci --message-format json > "${{ runner.temp }}/listed.json"
+          part="$(python3 tools/ci/parts.py filter "${{ runner.temp }}/listed.json" .config/test-times.txt ${{ matrix.partition }} 5)"
+          cargo nextest run --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci -E "$part"
+      - name: Keep the times of the first pass
+        if: ${{ !cancelled() }}
+        run: mv target/nextest/ci/junit.xml "${{ runner.temp }}/suite-${{ matrix.partition }}.xml"
       # One command that takes the logs, and what starting a program costs here: to set Linux and macOS side by side.
       - name: Time one taking command
         if: ${{ matrix.partition == 1 }}
@@ -277,13 +314,35 @@ jobs:
         env:
           BF_TEST_SANDBOX: all
           BF_TEST_SANDBOX_REQUIRE: "1"
-        run: >-
-          cargo nextest run --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci
-          --partition count:${{ matrix.partition }}/3
-          -E 'test(/^(fixture_sandbox|sandbox_probe|verify_receipts|controls|attacks|hardening|policy_before_init)::/)
-          | test(/^guard_[a-z_]+::/) | test(/^sync_(remote|join)::/) | test(/^sandbox::tests::/)'
+          SANDBOXED: >-
+            test(/^(fixture_sandbox|sandbox_probe|verify_receipts|controls|attacks|hardening|policy_before_init)::/)
+            | test(/^guard_[a-z_]+::/) | test(/^sync_(remote|join)::/) | test(/^sandbox::tests::/)
+        run: |
+          cargo nextest list --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci --message-format json -E "$SANDBOXED" > "${{ runner.temp }}/listed-sandbox.json"
+          part="$(python3 tools/ci/parts.py filter "${{ runner.temp }}/listed-sandbox.json" .config/test-times.txt ${{ matrix.partition }} 5)"
+          cargo nextest run --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci -E "($SANDBOXED) & ($part)"
+      - name: The ten slowest tests of each pass
+        if: ${{ !cancelled() }}
+        run: |
+          mv target/nextest/ci/junit.xml "${{ runner.temp }}/sandbox-${{ matrix.partition }}.xml"
+          for pass in suite sandbox; do
+            echo "$pass"
+            python3 tools/ci/parts.py slowest "${{ runner.temp }}/$pass-${{ matrix.partition }}.xml"
+          done
+      # To cut the parts again: `python3 tools/ci/parts.py times suite-*.xml > .config/test-times.txt`.
+      - name: Keep what each test took
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-times-macos-${{ matrix.partition }}
+          path: ${{ runner.temp }}/*-${{ matrix.partition }}.xml
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
 
   timing:
+    needs: tested
+    if: ${{ needs.tested.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -347,12 +406,17 @@ jobs:
   verify-record:
     needs: build-release
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
-      # The check of old hooks installs the harness of an old commit, so the whole history is needed.
+      # The check of old hooks installs the harness of an old commit, and versions-meet.py builds released engines, so the whole
+      # history is needed.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
       - name: Configure git for the tests
         run: |
           git config --global user.name "ci"
@@ -394,21 +458,26 @@ jobs:
 
   check:
     if: ${{ always() }}
-    needs: [lint, build-tests, build-release, test-rest, build-tests-macos, build-release-macos, test-macos, doc-tests, timing, panel, verify-record]
+    # The required checks, in this one place: tools/ci/tested.py reads them from this line.
+    needs: [tested, lint, build-tests, build-release, test-rest, build-tests-macos, build-release-macos, test-macos, doc-tests, timing, panel, verify-record]
     runs-on: ubuntu-latest
     steps:
+      # A job may be left out only where `tested` said so, on a push to main, and then all of them are but `panel`.
       - name: Every job is green
         env:
           NEEDS: ${{ toJSON(needs) }}
+          IS_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
           python3 - <<'PY'
           import json, os
           needs = json.loads(os.environ["NEEDS"])
+          tested = os.environ["IS_MAIN"] == "true" and needs["tested"]["outputs"].get("tested") == "true"
           bad = []
           for name, job in needs.items():
               result = job["result"]
               print(name, result)
-              if result != "success":
+              runs_always = name in ("tested", "panel")
+              if result != ("skipped" if tested and not runs_always else "success"):
                   bad.append(name)
           if bad:
               raise SystemExit("not green: " + ", ".join(bad))
@@ -423,4 +492,7 @@ jobs:
       && github.ref == 'refs/heads/main' && !github.event.repository.fork }}
     permissions:
       contents: write
+      pull-requests: read
+      issues: read
+      actions: read
     uses: ./.github/workflows/release.yml
