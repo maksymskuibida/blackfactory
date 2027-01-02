@@ -285,6 +285,10 @@ pub(crate) fn append_lines<B: Beside>(
     crash::write(&mut f, sealed.text.as_bytes(), "log")?;
     f.flush()?;
     crash::at("log", "written");
+    // Behind a log that does not verify a copy would hold lines that no later log goes on from.
+    if base.is_sound {
+        super::open_copy::follow(p, place, &base.last_hash, &sealed.text);
+    }
     if lines.waiting + lines.due > 0 || !first.files.is_empty() {
         // The spooled messages are in the log now: their files go. A stop before this leaves files
         // whose `spool` id the log holds, and the next drain only removes them.

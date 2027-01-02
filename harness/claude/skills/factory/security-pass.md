@@ -1,6 +1,6 @@
 # The security pass
 
-Read it when you record a pass or when a pass finds something. The engine only reminds, and it refuses nothing over the pass.
+Read it when you record a pass or when a pass finds something. The engine only reminds of a pass and refuses nothing for want of one. An open finding that came after the page of the final gate was opened holds the human's yes back until it is mended or set aside.
 
 ## When and who
 

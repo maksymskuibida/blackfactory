@@ -100,7 +100,7 @@ pub(super) fn denial(
     wrong.then_some(No::StateFolder)
 }
 
-/// Whether a call of the engine surely works outside the project and its linked checkouts.
+/// Whether a call of the engine works outside the project and its linked checkouts.
 fn runs_outside(
     table: &Value,
     call: &[String],

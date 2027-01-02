@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
 
-const DESIGN: &str = "# Design\n\n- N-1 | promise | The page loads in a second.\n";
-const PASS: &str = "- N-1 | pass | It loads.\n  steps: Opened it.\n";
+pub const DESIGN: &str = "# Design\n\n- N-1 | promise | The page loads in a second.\n";
+pub const PASS: &str = "- N-1 | pass | It loads.\n  steps: Opened it.\n";
 const CLEAN: [&str; 5] = ["check", "security", "clean", "--saw", "The login and the uploads."];
 const COMMAND: &str = "`bf check security clean --saw \"what was looked at\"`";
 const NONE: &str = "Nobody has looked at this content for security faults yet.";
@@ -32,7 +32,7 @@ fn commits(fx: &Fx, name: &str, text: &str) {
 }
 
 /// The one line that `status` and `next` say of the pass, which is the same in both.
-fn told(fx: &Fx) -> Option<String> {
+pub fn told(fx: &Fx) -> Option<String> {
     let of = |command: &str| {
         let data = fx.must(&[command, "--json"]).json();
         let lines = data["checklist"].as_array().unwrap().clone();

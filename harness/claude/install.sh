@@ -19,7 +19,8 @@
 # It writes over a file only when that file is word for word the text of a release, which released.py judges. It leaves a
 # file that somebody changed by hand, shows the difference and says what to ask. The same holds for the factory's entries in
 # settings.json: one that somebody changed or took out stays so. The human's answer goes in with --replace, which keeps a
-# .bak copy, or with --keep. A file that is kept is asked about again only when a release ships another text of it.
+# .bak copy, or with --keep. Before it changes settings.json it keeps a .bak copy, unless git holds that very text.
+# A file that is kept is asked about again only when a release ships another text of it.
 #
 # --update is what a session runs by itself. It changes nothing when a verification or a final gate is open, unless the
 # human's yes goes in with --while-open, or when this folder is not the harness of the engine.
@@ -892,7 +893,7 @@ settings_tmp="$(tmp_file)"
 trap 'rm -f "$settings_tmp" "$role_tmp"' EXIT
 python3 - "$here/settings.fragment.json" "$project/.claude/settings.json" "$project" "$STR" \
   "$here/released-settings.json" "$harness_version" "$settings_answer" "$settings_tmp" <<'PY'
-import json, os, shutil, sys
+import json, os, shutil, subprocess, sys
 
 frag_path, settings_path, project, strings_path, released_path, version, answer, verdict_path = sys.argv[1:9]
 rel = os.path.relpath(settings_path, project)
@@ -1150,8 +1151,28 @@ if not added and not removed:
     name_own_state()
     sys.exit(0)
 
+def commit_with_it():
+    """The commit that holds the file as it stands here, when git tracks it and nothing in it waits for a commit."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    def git(*args):
+        o = subprocess.run(["git", "-C", project, *args], env=env, stdin=subprocess.DEVNULL, capture_output=True)
+        return o.stdout if o.returncode == 0 else None
+    try:
+        commit = git("rev-parse", "--short=12", "--verify", "-q", "HEAD")
+        if commit is None or git("ls-files", "--error-unmatch", "--", rel) is None:
+            return None
+        commit = commit.decode().strip()
+        with open(settings_path, "rb") as f:
+            return commit if git("cat-file", "blob", commit + ":./" + rel) == f.read() else None
+    except OSError:
+        return None
+
 os.makedirs(os.path.dirname(settings_path), exist_ok=True)
-if existed:
+held = commit_with_it() if existed else None
+if held:
+    # A copy would be one more file of the project, and git gives the text back.
+    print(s("install.backup.in_git", path=rel, commit=held))
+elif existed:
     bak = settings_path + ".bak"
     n = 0
     while os.path.lexists(bak):

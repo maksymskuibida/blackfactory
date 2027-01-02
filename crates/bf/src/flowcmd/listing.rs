@@ -14,14 +14,16 @@
 use super::events::{list_shown, LIST_SHOWN, POLICY_NOTICED};
 use super::gather::append;
 use super::renamed::Renamed;
+use super::uncounted::{self, Uncounted};
 use super::word::unseen;
 use crate::base::args::Args;
-use crate::context::caller::who::{human_typed_in, of_caller, under_another};
+use crate::context::caller::who::{human_typed_in, of_caller, under_another, HUMAN_TYPED};
 use crate::context::caller::{told, Told};
 use crate::flow::decide::{Open, OpenChange, Shown, Standing};
 use crate::refusal::R;
 use crate::statecache::Cx;
 use crate::strings::t;
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// An open change as the log names it.
@@ -87,6 +89,19 @@ enum Counts {
     Untold,
 }
 
+impl Counts {
+    /// The name of the reason why the list does not count, which the strings have.
+    fn why(self) -> Option<&'static str> {
+        match self {
+            Counts::Yes => None,
+            Counts::OfAnAgent => Some(uncounted::OF_AN_AGENT),
+            Counts::NobodyTyped => Some("nobody_typed"),
+            Counts::Contested => Some("contested"),
+            Counts::Untold => Some("untold"),
+        }
+    }
+}
+
 /// Whether the list counts, and the session that shows it.
 fn who_prints(args: &Args, cx: &mut Cx) -> (Counts, String) {
     let counts = match told(cx.project(), args) {
@@ -141,6 +156,12 @@ pub fn policy_is_new(cx: &mut Cx, st: &Standing) -> bool {
     let gone = without_text(cx).unwrap_or_default();
     let mut new = st.unshown.iter().filter(|id| !gone.contains(*id));
     new.any(|id| ids.contains(id))
+}
+
+fn append_line(cx: &mut Cx, line: Value) -> R<()> {
+    uncounted::written(cx.project(), &line);
+    append(cx, vec![(LIST_SHOWN.to_string(), line)])?;
+    Ok(())
 }
 
 fn write(
@@ -202,13 +223,25 @@ fn write(
         true => unseen::not_listed(cx, st),
         false => Vec::new(),
     };
+    // So is one that so far only lists showed which the human did not read, and here only with its text.
+    let mut unread = match texts {
+        true => unseen::never_read(cx, st),
+        false => Vec::new(),
+    };
+    if !unread.is_empty() {
+        let policy = of_the_policy(cx)?;
+        let has_text = |id: &String| !(prints == Prints::Words && policy.contains(id));
+        unread.retain(|id| has_text(id) && !gone.contains(id) && !entries.contains(id));
+    }
+    let mut unread_changes = unseen::changes_never_read(cx, st);
     let is_new =
         !(changes.is_empty() && entries.is_empty() && unsealed.is_empty() && renamed.is_empty());
     // Asked only when it changes something, because it reads every log.
-    let (counted, session) = match is_new || !shared.is_empty() {
-        true => counts(cx),
-        false => (Counts::Yes, String::new()),
-    };
+    let (counted, session) =
+        match is_new || !(shared.is_empty() && unread.is_empty() && unread_changes.is_empty()) {
+            true => counts(cx),
+            false => (Counts::Yes, String::new()),
+        };
     // An id that a sync gave to another entry is written down again for each session that shows it.
     if !renamed.is_empty() && !session.is_empty() {
         let own = cx.log_lines()?;
@@ -228,9 +261,10 @@ fn write(
             }
         }
     }
+    let waiting = [&shared[..], &unread].concat();
     if !shared.is_empty() && counted == Counts::Yes {
         let policy = of_the_policy(cx)?;
-        for id in unseen::to_write(cx, shared, &session) {
+        for id in unseen::to_write(cx, shared, &session, false) {
             let is_alone = gone.contains(&id) || prints == Prints::Words && policy.contains(&id);
             let to = match crate::rulefiles::list::joins(&id) {
                 true => &mut unsealed,
@@ -242,8 +276,27 @@ fn write(
             }
         }
     }
-    if counted != Counts::Yes {
-        (changes, entries, unsealed, ids_alone) = Default::default();
+    if !unread.is_empty() && counted == Counts::Yes {
+        for id in unseen::to_write(cx, unread, &session, true) {
+            let to = match crate::rulefiles::list::joins(&id) {
+                true => &mut unsealed,
+                false => &mut entries,
+            };
+            if !to.contains(&id) {
+                to.push(id);
+            }
+        }
+    }
+    if counted == Counts::Yes {
+        unread_changes = unseen::changes_to_write(cx, unread_changes, &session);
+    }
+    changes.append(&mut unread_changes);
+    if let Some(why) = counted.why() {
+        entries.append(&mut unsealed);
+        entries.extend(waiting);
+        let list = Uncounted::new(why, &mut changes, &mut entries);
+        uncounted::keep(cx.project(), list);
+        ids_alone.clear();
     }
     changes.extend(st.shown_gone.iter().cloned());
     let nothing = changes.is_empty() && entries.is_empty() && unsealed.is_empty();
@@ -256,7 +309,8 @@ fn write(
     }
     if !session.is_empty() {
         line["session"] = serde_json::json!(session);
+        line[HUMAN_TYPED] = serde_json::json!(unseen::typed_in(cx, &session));
     }
-    append(cx, vec![(LIST_SHOWN.to_string(), line)])?;
+    append_line(cx, line)?;
     Ok(counted)
 }

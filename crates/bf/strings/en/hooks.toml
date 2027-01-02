@@ -53,3 +53,5 @@
 "hook.pressed.not.other_gate" = "a yes names a gate that this page does not belong to"
 "hook.pressed.not.cut" = "the thread {thread} has more comments than were given, so read it again with this id as `thread` first"
 "hook.pressed.not.written" = "the press could not be written down"
+"doctor.open_copy.name" = "copies of what no commit holds"
+"doctor.open_copy.note" = "The last lines of a log cannot be copied into git's own folder, so a `git reset --hard` or a stash could take them away for good: {why}"

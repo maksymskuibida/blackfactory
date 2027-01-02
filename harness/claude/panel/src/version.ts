@@ -1,5 +1,5 @@
 // The panel's version: the engine's own, as in Cargo.toml and .claude-plugin/plugin.json (a test checks all three).
-export const VERSION = '0.1.11'
+export const VERSION = '0.1.12'
 
 // Whether a version `1.2.3` comes before another. A text that is no version is not older.
 export function isOlder(found: string, than: string): boolean {

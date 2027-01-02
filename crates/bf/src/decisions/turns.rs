@@ -147,6 +147,8 @@ pub struct Thing<'a> {
     /// decides every one of them.
     pub waiting: Vec<String>,
     pub decides_all: bool,
+    /// Whether another intent or space has the name of the thing that is decided.
+    pub name_shared: bool,
     /// Whether the thing decided is a space itself (an archiving or an unarchiving of a space).
     pub about_space: bool,
     /// For an unarchiving of an intent: its name and its space, and whether an archived intent of
@@ -191,6 +193,7 @@ impl<'a> Thing<'a> {
             name_same_wait: false,
             waiting: vec![],
             decides_all: true,
+            name_shared: false,
             about_space: false,
             unarchive_ambiguous: false,
             waiting_spaces: 0,
@@ -584,6 +587,45 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
     super::no_own_turn(st)?;
     let holding = that_hold(st, kind, q)?;
     let turn = newest_that_may(thing, kind, &holding)?;
+    may_decide(thing, kind, turn, q)?;
+    Ok(turn.clone())
+}
+
+/// A sentence that gives leave to this very command when the human says it, for an act that has one. It is judged as their
+/// next message in the session would be, so none is given that is refused again: the name of a thing can hold a no itself.
+fn saying(thing: &Thing, kind: Kind, turn: &Turn) -> Option<String> {
+    if kind != Kind::Archive {
+        return None;
+    }
+    let key = match (thing.about_space, thing.name_shared) {
+        (true, _) => "decisions.turn.say.archive_space",
+        (false, true) => "decisions.turn.say.archive_one",
+        (false, false) => "decisions.turn.say.archive",
+    };
+    let values = [("name", intent_of(thing)), ("space", &thing.space)];
+    let text = t(key, &values);
+    let next = Turn {
+        text: text.clone(),
+        asked: String::new(),
+        picked: false,
+        carried: false,
+        ..turn.clone()
+    };
+    may_decide(thing, kind, &next, &text).ok()?;
+    Some(text)
+}
+
+/// The "no" to a message that is only a no, with a sentence that works where there is one.
+fn only_no(thing: &Thing, kind: Kind, turn: &Turn) -> crate::refusal::Fail {
+    let words = shown(&turn.text);
+    match saying(thing, kind, turn) {
+        Some(say) => refusal("only_no_say", &[("words", &words), ("say", &say)]),
+        None => refusal("only_no", &[("words", &words)]),
+    }
+}
+
+/// Whether the words of a message that is free and in place give leave to the act.
+fn may_decide(thing: &Thing, kind: Kind, turn: &Turn, q: &str) -> R<()> {
     // The words themselves: an approval is not a question, a grant speaks of a test.
     if let Err(why) = super::judge_words(&turn.text, thing.decide, q) {
         return Err(from_key(
@@ -601,7 +643,7 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
     };
     let is_no = || refuses() || leave::is_order_not_to(&turn.text, &names);
     if !thing.takes_no && is_no() {
-        return Err(refusal("only_no", &[("words", &shown(&turn.text))]));
+        return Err(only_no(thing, kind, turn));
     }
     // The content shown: a thing that changed since it was listed is listed again.
     if let (Some(a), Some(b)) = (&thing.listed_hash, &thing.current_hash) {
@@ -651,8 +693,7 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
             }
         }
     }
-    names_nothing_else(thing, kind, turn)?;
-    Ok(turn.clone())
+    names_nothing_else(thing, kind, turn)
 }
 
 /// The words of a tie or a switch: a message of the same session (of a message with no session id, for

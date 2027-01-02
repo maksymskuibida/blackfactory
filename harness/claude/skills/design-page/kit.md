@@ -3,7 +3,7 @@
 Behaviour for a page you write yourself. Every mark is optional, and what you do not use is not there. You choose the elements, the order, the places and the look.
 
 ```
-python3 .claude/skills/factory/page/article.py ARTICLE.html GATE.json --name NAME --out .bf/pages [--report FILE]
+python3 .claude/skills/factory/page/article.py ARTICLE.html GATE.json --name NAME --out .bf/pages [--report FILE] [--added]
 ```
 
 It writes `.bf/pages/NAME/index.html` to publish, `preview.html` for a look on this machine, and `manifest.json`, which says what was checked. Edit your article and build again, never the built page. A refusal says what to mend. While the page is not finished, `--draft` writes only the preview and prints what is still missing.
@@ -149,8 +149,8 @@ The engine keeps in git, beside the data file, the manifest of the article that 
 - Edits that the judge called a fix change no point: one line near `key` or `news` gives their number, with a fold. Every line under the promise counts there too. Where the article of that yes was built by a version up to 0.1.7, each such edit is shown as a change.
 - What you mark by hand stays. The kit reads your point without your `<ins>` and with your `<del>`: where that is what the page of the yes said, your marks tell all of it and nothing is added, and where it is not, only the difference is marked. When less than half fits, the earlier words stand in a fold beside your marks. Your marks take the version of their words. In such a point what came with an approved version is not marked.
 - A mark that stood on the page of the yes already is not shown, and the tool names its point: take it out. An `<ins>` around whole points gives way to the marks in each.
-- In a drawing or an example no word can be marked, so the point says that something in it changed.
-- An id that changes makes one point gone and another new, so keep the ids.
+- In a drawing or an example no word can be marked, so the point says that something in it changed. An id that changes makes one point gone and another new, so keep the ids.
+- **An addition after the yes** that changes no promise: build from the data file of that yes with `--added`. The page has no buttons, and under its first heading and where `gate` stands it says when they approved and with which version this came. It names each point that you reworded or took out where a promise stands. The marks are against the article of the yes, and each link after it whose points say something else is a version. It is refused when a promise differs from the yes, when nothing differs, for a final gate, and when the yes was about no article.
 - The tool prints what it marked. When no article was recorded for the round of the last yes, or its manifest is gone, nothing is marked since that yes, and the page says so in one line in `news`, or below the first heading.
 
 ## What is stored

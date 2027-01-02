@@ -205,6 +205,13 @@ pub fn read_receipt_file(path: &Path) -> Option<Value> {
     is_own.then_some(v)
 }
 
+/// Whether a text is the receipt with this id and this machine's key sealed it.
+pub fn is_sealed(p: &Project, id: &str, text: &str) -> bool {
+    let v = toml::from_str::<Value>(text).ok();
+    let v = v.filter(|v| v["id"] == id);
+    v.is_some_and(|v| receipts_from(p, vec![v])[0].seal_ok)
+}
+
 /// The receipts of receipt files already read, in the order given: each one's seal checked, and whether it
 /// was made for a verification.
 fn receipts_from(p: &Project, files: Vec<Value>) -> Vec<Receipt> {

@@ -3,6 +3,7 @@
 //! also what was read again for the word ([`read_again`]), and in what it differs from the page.
 
 use super::gather::Gathered;
+use super::product;
 use crate::decisions::{caution, Decide};
 use crate::facts::content::{folder_content, places_of, Place};
 use crate::flow::decide::{Act, Content, GateKind, Outdated};
@@ -142,6 +143,13 @@ fn gone(place: &Place) -> bool {
     !place.dir.is_dir() || git_dir_of(&place.dir).is_none()
 }
 
+/// The content of these folders, by the name that the line of a gate gave it where only the harness changed since.
+fn read_as_showed(places: &[Place], line: &Value) -> Option<Content> {
+    let mut content = folder_content(places).ok()?;
+    product::name_as(&mut content, &content_from_json(&line["content"]), places);
+    Some(content)
+}
+
 /// The content of a gate whose checkout is gone, as with the machine it was opened on, or is not clean any more: the
 /// checkout the command runs in stands for each such folder. It counts only as a clean checkout of the files the page
 /// showed.
@@ -156,7 +164,7 @@ fn read_here(p: &Project, places: Vec<Place>, line: &Value) -> Option<Content> {
             false => here.iter().find(|h| h.repo == place.repo)?.clone(),
         });
     }
-    let content = folder_content(&read).ok()?;
+    let content = read_as_showed(&read, line)?;
     (content.clean && content.same_as(&content_from_json(showed))).then_some(content)
 }
 
@@ -179,7 +187,7 @@ pub fn read_again(p: &Project, g: &Gathered, lines: &[Value], gate: &str) -> Opt
         if places.iter().any(gone) {
             return read_here(p, places, line);
         }
-        let there = folder_content(&places).ok()?;
+        let there = read_as_showed(&places, line)?;
         match there.clean {
             true => Some(there),
             false => read_here(p, places, line).or(Some(there)),

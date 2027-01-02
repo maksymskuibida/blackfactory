@@ -18,3 +18,20 @@
 "guard.git.step.files" = "Name the files you mean, for example `git checkout -- src factory/policy.toml`. The records and the policy are free, by name."
 "guard.git.step.exclude" = "For everything but the factory, leave it out from the project's folder: `git checkout -- . ':!factory'`."
 "guard.git.worked" = "The command names paths that hold no such place, or leaves the factory out."
+
+# An exclude that does not leave the state folder out, or that the guard does not understand.
+"guard.exclude.because" = "the command takes a folder whole that holds the state folder with the keys, and the guard does not take `{exclude}` as leaving it out"
+"guard.exclude.step.form" = "Write the exclude as `{form}`: the program's own option, the plain name in its exact letters, no variable, and before the folder."
+"guard.exclude.step.narrow" = "Or name the folders you mean in place of the one above."
+"guard.exclude.worked" = "The command has that exclude, or names no folder that holds the state folder."
+
+# A filter of which the guard can read only a part.
+"guard.filter.refused" = "search with the filter `{filter}`"
+"guard.filter.because" = "only the shell knows the variable in `{filter}`, and the rest of it also fits a file that only the engine may open or write"
+"guard.filter.step" = "Write the value of the variable in its place, or start the search in a folder that holds no such file."
+"guard.filter.worked" = "The filter has no variable, or its plain part fits no file of the engine."
+
+# An exclude beside an option that can change what it means.
+"guard.exclude.option.because" = "the command takes a folder whole that holds the state folder with the keys, and with `{option}` on the line the guard cannot tell what the exclude leaves out"
+"guard.exclude.option.step" = "Drop `{option}` and keep the exclude."
+"guard.exclude.option.worked" = "The command has the exclude and not that option, or names no folder that holds the state folder."

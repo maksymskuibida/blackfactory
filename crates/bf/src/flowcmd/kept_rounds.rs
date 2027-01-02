@@ -3,7 +3,8 @@
 //!
 //! A version is a round of which something was shown. Its text is the manifest of the article that was linked last in it. While the
 //! round is open that text stands in the file of the linked article, which is written over. It gets a file of its own when the next
-//! round opens, so a round has one file, however often its article was built.
+//! round opens, so a round has one file, however often its article was built. Only an article that is linked after the yes of its round
+//! gets its own at once.
 //!
 //! The name of the file holds the start of the hash of its text and never the number of the round, because a sync can change that
 //! number. So no such file is ever written over by another text or deleted, and two machines cannot write two texts under one name.
@@ -73,6 +74,12 @@ pub fn keep<'a>(p: &Project, gate: &str, rounds: impl Iterator<Item = &'a Round>
             util::atomic_write(&path_of(p, gate, hash), text.as_bytes())?;
         }
     }
+    Ok(())
+}
+
+/// Give an article that was linked after the yes of its round a file of its own, because the next link writes over the one it stands in.
+pub fn keep_text(p: &Project, gate: &str, hash: &str, text: &str) -> R<()> {
+    util::atomic_write(&path_of(p, gate, hash), text.as_bytes())?;
     Ok(())
 }
 

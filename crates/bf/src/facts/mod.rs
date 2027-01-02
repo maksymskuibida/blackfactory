@@ -5,6 +5,7 @@ pub mod content;
 pub mod gather;
 pub mod numbered;
 pub mod own_lines;
+pub mod product;
 pub mod reasons;
 pub mod renamed;
 pub mod said;

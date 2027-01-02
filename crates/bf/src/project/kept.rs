@@ -46,6 +46,13 @@ pub fn keep_staged(p: &Project, path: &str, bytes: &[u8], is_there: bool) -> R<(
     keep_bytes(p, path, bytes, no, said)
 }
 
+/// Keep a copy of what no commit held (`log::open_copy`) under a name that nothing writes over: the file at `path` below
+/// the project lacks what it holds. Noted as above.
+pub fn keep_open(p: &Project, path: &str, bytes: &[u8]) -> R<()> {
+    let no = ("events.no_copy", "events.no_copy_taken");
+    keep_bytes(p, path, bytes, no, "events.kept_open")
+}
+
 /// The copy of these bytes, under the last part of `name`. `no` begins the words when none can be made, and those when
 /// every name is taken. `said` are the words that name the copy.
 fn keep_bytes(p: &Project, name: &str, bytes: &[u8], no: (&str, &str), said: &str) -> R<()> {

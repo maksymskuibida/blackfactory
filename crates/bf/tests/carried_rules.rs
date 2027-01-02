@@ -380,7 +380,7 @@ fn a_list_that_was_seen_leaves_a_proposed_rule_that_the_words_do_not_answer() {
         let (r, id) = waiting();
         let o = r.word(words, &["--seen"]);
         assert!(o.code == 0 && o.stdout.contains(&format!("Still open: the proposed rule {id}.")), "{words}: {}", o.all());
-        assert!(!o.stdout.contains("No list and no page"), "{}", o.all());
+        assert!(!o.stdout.contains("No list that the human read"), "{}", o.all());
         assert!(r.row(&id).is_some() && r.row("RF-").is_none(), "{words}");
     }
     // Words on the rule itself settle neither, and the refusal names what takes them, not a record of the rule alone.

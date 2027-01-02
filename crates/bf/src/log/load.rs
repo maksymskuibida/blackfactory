@@ -231,8 +231,12 @@ pub(crate) fn log_from_bytes_with(
                         ("count", &count.to_string()),
                     ],
                 );
-                let copy = super::damage::kept_copy(p, &events, &last_hash);
-                let all: Vec<String> = [Some(short), copy].into_iter().flatten().collect();
+                let back = match chain_ok || events.is_empty() {
+                    true => super::open_copy::way_back(p, place, &events),
+                    false => None,
+                };
+                let copy = super::damage::kept_copy(p, place, &events, &last_hash);
+                let all: Vec<String> = [Some(short), back, copy].into_iter().flatten().collect();
                 head_error = Some(all.join("; "));
             } else if count > 0
                 && events[count as usize - 1]["h"].as_str() != Some(last_hash.as_str())

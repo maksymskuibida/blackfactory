@@ -14,12 +14,11 @@ use std::collections::BTreeSet;
 
 /// The events with the word added as the human's, for the question "what would this do".
 pub(super) fn with_word(
-    g: &Gathered,
+    mut events: Vec<Ev>,
     turn: u64,
     acts: &[Act],
     again: Option<&(String, Again)>,
 ) -> Vec<Ev> {
-    let mut events = g.log.events.clone();
     events.extend(again.map(|(gate, read)| read.event(turn, gate)));
     events.push(Ev::Word {
         turn,

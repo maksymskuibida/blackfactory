@@ -1675,7 +1675,15 @@ impl Fx {
             head.input_hash = None;
             bf::events::write_head(&project, &head).unwrap();
         }
+        fx.forget_copies();
         fx
+    }
+
+    /// The copies of the log that the fixture just replaced go with it: nobody lost those lines.
+    fn forget_copies(&self) {
+        for copy in bf::log::open_copy::all(&self.project()) {
+            fs::remove_file(copy.file).unwrap();
+        }
     }
 
     /// The same fixture with its intent turned into a run of the old flow with some work in it: its log holds
@@ -1715,6 +1723,7 @@ impl Fx {
         head.input_seq = None;
         head.input_hash = None;
         bf::events::write_head(&p, &head).unwrap();
+        self.forget_copies();
         self
     }
 

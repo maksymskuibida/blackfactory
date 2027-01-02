@@ -79,6 +79,12 @@ impl Registry {
         self.intents.get(&(space.to_string(), name.to_string()))
     }
 
+    /// How many intents and spaces have this name.
+    pub fn named(&self, name: &str) -> usize {
+        let intents = self.intents.keys().filter(|(_, intent)| intent == name);
+        intents.count() + usize::from(self.spaces.contains_key(name))
+    }
+
     /// The intents of a space, not archived first by name.
     pub fn of_space(&self, space: &str) -> Vec<(String, IntentInfo)> {
         self.intents

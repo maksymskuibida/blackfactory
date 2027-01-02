@@ -7,13 +7,18 @@
 
 LIST is what `cargo nextest list --message-format json` prints. Every test of it goes to exactly one part. The
 tests of a module stay together, but those of a long module are dealt out one by one. The longest goes first, each to
-the part that has the least so far. A module that TIMES does not name counts as an average one, so a new test file runs
+the part that has the least so far. The tests of the `sync_*` modules are the exception: they start very many programs,
+which costs more on a Mac than their times show beside the others. Each is dealt by itself, and all of them are spread
+over the parts before anything else is. A module that TIMES does not name counts as an average one, so a new test file runs
 without a change here. Every job works out the same parts from the same LIST.
 """
 import json
 import sys
 import xml.etree.ElementTree as tree
 from collections import defaultdict
+
+# The modules whose tests are spread over the parts first, one by one.
+SPREAD = "sync_"
 
 
 def module(test):
@@ -42,12 +47,12 @@ def shared(tests, seconds, of):
     # A module that takes more than a quarter of a part would make the parts uneven.
     long = sum(whole.values()) / of / 4
     for m, names in tests.items():
-        if whole[m] > long:
+        if m.startswith(SPREAD) or whole[m] > long:
             takes.update({("test", name): whole[m] / len(names) for name in names})
         else:
             takes["module", m] = whole[m]
     parts, sums = [[] for _ in range(of)], [0.0] * of
-    for unit in sorted(takes, key=lambda u: (-takes[u], u)):
+    for unit in sorted(takes, key=lambda u: (not u[1].startswith(SPREAD), -takes[u], u)):
         at = sums.index(min(sums))
         parts[at].append(unit)
         sums[at] += takes[unit]

@@ -4,6 +4,33 @@ The commit that raises the version writes a few plain lines here, under a headin
 The release of that version carries the lines of that section and nothing else.
 Write plain lines: the section ends at any line that looks like a heading or starts with a version.
 
+## 0.1.12
+
+Your log and your answers:
+
+- Log lines and receipts that are not committed yet now have a copy that a `git reset --hard`, a forced checkout, a stash or `git clean` leaves alone.
+- Nothing comes back by itself: `bf log --bring-back` puts them back, after `git stash pop` when a stash holds them.
+- "I have seen the list" closes only what you could read, and the answer names what stays open.
+- Your answer to keep an entry counts only for what you were shown or named by its id, and your yes to a change only for what you were shown.
+- A security finding that came after the page of the final gate was opened, and is still open, holds your yes back until it is mended or set aside.
+- When something changes after you approved a design and no promise changes, words about it can be added to the same page and your yes stays.
+
+Updates and commands:
+
+- An update of the harness alone no longer makes a verification or a security pass old, so commit your own changes before the update.
+- The installer makes no `.bak` copy of `settings.json` when your last commit holds that very text.
+- A search, a copy or an archive of a folder that holds the engine's keys runs when a plain exclude leaves the keys out, and a refusal of another exclude names the form that works.
+
+Known and not mended:
+
+- A list that an engine up to 0.1.11 printed still counts for keeping an entry and for your yes to a change, also from a session where you typed nothing.
+- An engine up to 0.1.11 still calls a verification or a security pass old after an update of the harness.
+- An engine up to 0.1.11 does not know that words you said before a bring-back can no longer take a log.
+- An engine up to 0.1.11 on the same project still records your yes to a final gate over a finding that you could not see, and then the gate is approved for every engine.
+- An engine up to 0.1.11 records a page with added words without checking that no promise changed.
+- `bf log --bring-back` brings back log lines and receipts only, not records, the ledger, kept evidence or the outputs of runs.
+- After a reset to a commit older than the last one, nothing comes back until that newer commit is checked out again.
+
 ## 0.1.11
 
 Your answers:

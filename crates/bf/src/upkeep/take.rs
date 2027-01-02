@@ -67,6 +67,52 @@ fn with_waiting(p: &Project, log: &Log) -> Log {
     then
 }
 
+/// The message of the human that takes the log of `place` as it stands and that no taking used yet, as they typed it. It
+/// waits for that log, or it lies in any log of the project and came after its session was told of this one: the messages of
+/// a session go to the log that the session works on. Each log is judged by itself, as a taking judges it, so what the
+/// human says in another one sets no word aside.
+pub(crate) fn word_that_takes(p: &Project, place: Place) -> R<Option<String>> {
+    let mut logs = vec![(p.clone(), Place::Workspace)];
+    for (space, intent) in crate::store::layout::intents_of(&p.root) {
+        logs.push((p.clone().with_intent(&space, &intent)?, Place::Intent));
+    }
+    let here = place.log_path(p);
+    // An intent whose whole folder is gone is in no list.
+    if !logs.iter().any(|(q, place)| place.log_path(q) == here) {
+        logs.push((p.clone(), place));
+    }
+    // Where they cannot be told, as in a clone without the whole history, the sentence alone still counts.
+    let faults = told::faults(p).unwrap_or_default();
+    for (q, of) in logs {
+        // A run of the old flow is history, and no session of this flow writes to it.
+        let is_old = crate::hook::shape::of_log(&of.log_path(&q)) == crate::hook::shape::Shape::Old;
+        if of == Place::Intent && is_old {
+            continue;
+        }
+        let log = settled_log(&q, of, &load_whole(&q, of)?)?;
+        let then = with_waiting(&q, &log);
+        let waits_for_it = of.log_path(&q) == here;
+        let counts = |i: usize, e: &Value| {
+            let waits = waits_for_it && i >= log.events.len();
+            e["kind"] == "human.turn" && (waits || told::came_after_it_was_told(p, place, e))
+        };
+        let all = then.events.iter().enumerate();
+        let words: Vec<&Value> = all.filter(|(i, e)| counts(*i, e)).map(|(_, e)| e).collect();
+        if words.is_empty() {
+            continue;
+        }
+        let st = replay_log(&then);
+        let takes = |e: &&&Value| {
+            let seq = e["seq"].as_u64().unwrap_or(0);
+            told::words_take_a_log(p, &st, seq, &faults).is_ok()
+        };
+        if let Some(word) = words.iter().rev().find(takes) {
+            return Ok(Some(word["text"].as_str().unwrap_or("").trim().to_string()));
+        }
+    }
+    Ok(None)
+}
+
 /// The line of a message, by the number that a replay of this log gives it.
 fn message_of(log: &Log, turn: u64) -> Value {
     let at = turn as usize - 1;
@@ -175,6 +221,7 @@ pub fn accept_head(cx: &Cx, quote: &str) -> R<Value> {
         crate::project::kept::keep_whole(p, &Place::Intent.log_path(p))?;
     }
     let prev = chain_again(p, Place::Intent, &log, &key)?;
+    crate::log::open_copy::forget(p, Place::Intent);
     let old = read_head(p).unwrap_or_default();
     let repos = main_branches_now(p, &old);
     write_note_accepted(p, &old.repos, &repos)?;
@@ -439,6 +486,7 @@ fn seal_log_anew(
         crate::project::kept::keep_whole(p, &place.log_path(p))?;
     }
     let last_hash = chain_again(p, place, log, key)?;
+    crate::log::open_copy::forget(p, place);
     (taken.events, taken.problem) = (log.events.len(), problem);
     Ok((last_hash, taken))
 }

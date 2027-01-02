@@ -8,11 +8,11 @@ use super::events::{
     self, strings_of, GATE_OPENED, PAGE_HASH, PAGE_PUBLISHED, REMOVED, REPORT, SHOWS,
 };
 use super::final_facts::FORM;
-use super::gather::gather_log;
+use super::gather::{gather, gather_log, Want};
 use super::kept_page;
 use super::kept_rounds;
 use super::word::press::{self, PRESS};
-use crate::flow::decide::GateKind;
+use crate::flow::decide::{decide, GateKind, Note};
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
 use crate::strings::t;
@@ -29,6 +29,8 @@ const CONTRACT: &str = "article/1";
 
 /// The field that says which page the article was checked as. A page tool from before 0.1.7 does not know what a final page has to show.
 const CHECKED: &str = "checked";
+/// What stands there for an article that was built with `--added`: it says that what is new in it changes no promise.
+const ADDED: &str = "added/1";
 
 /// Record the link of an article and what was checked of it. The answer has the lines that the session has to hear.
 pub fn set(cx: &mut Cx, page: &str, url: &str, dir: &Path) -> R<(Value, Vec<String>)> {
@@ -63,6 +65,24 @@ pub fn set(cx: &mut Cx, page: &str, url: &str, dir: &Path) -> R<(Value, Vec<Stri
     if manifest["page_hash"] != page_hash.as_str() {
         return Err(from_key("flowcmd.built.edited", &of));
     }
+    let is_added = manifest[CHECKED] == ADDED;
+    let gates = decide(&g.input()).gates;
+    let is_approved = gates.iter().any(|i| i.name == opened.gate && i.approved);
+    let moved = match is_approved {
+        // A record that does not read stops only the page that speaks for the promises.
+        true => {
+            promises_moved(cx, opened).or_else(|e| if is_added { Err(e) } else { Ok(vec![]) })?
+        }
+        false => Vec::new(),
+    };
+    let ids = moved.join(", ");
+    let of_moved = [&of[..], &[("ids", &*ids)]].concat();
+    if is_added && !moved.is_empty() {
+        return Err(from_key("flowcmd.built.moved", &of_moved));
+    }
+    if is_added && !is_approved {
+        return Err(from_key("flowcmd.built.no_yes", &of));
+    }
     let report = manifest[REPORT].as_str().unwrap_or("");
     let mut line = json!({
         "name": page, "url": url, SHOWS: opened.page_data_hash, PAGE_HASH: page_hash, REPORT: report,
@@ -87,11 +107,23 @@ pub fn set(cx: &mut Cx, page: &str, url: &str, dir: &Path) -> R<(Value, Vec<Stri
     let before = of_gate.rev().skip(1);
     kept_rounds::keep(cx.project(), &opened.gate, before)?;
     let hash = kept_page::keep_linked(cx.project(), &opened.gate, &as_built, of_round)?;
+    if is_approved {
+        // Each page after a yes is a version of its own, and the next one names what came with it.
+        kept_rounds::keep_text(cx.project(), &opened.gate, &hash, &as_built)?;
+    }
     line[events::MANIFEST] = json!(hash);
     crate::context::record::append(cx.project(), PAGE_PUBLISHED, line)?;
     let mut said = vec![checked_line(&page_hash)];
-    if !has_buttons {
+    if !has_buttons && !is_added {
         said.push(t("flowcmd.built.no_buttons", &[]));
+    }
+    // The page tool adds nothing to the page of a final gate.
+    if is_approved && !is_added && opened.kind != GateKind::Final {
+        let key = match moved.is_empty() {
+            true => "flowcmd.built.name_added",
+            false => "flowcmd.built.name_open",
+        };
+        said.push(t(key, &of_moved));
     }
     if !not_shown.is_empty() {
         let of = [("ids", not_shown.join(", "))];
@@ -103,6 +135,43 @@ pub fn set(cx: &mut Cx, page: &str, url: &str, dir: &Path) -> R<(Value, Vec<Stri
         "name": page, "url": url, PAGE_HASH: page_hash, "buttons": has_buttons, REPORT: !report.is_empty(),
     });
     Ok((v, said))
+}
+
+/// The promises of now that are others than those of the page data of this opening: edited, gone or new. An edit that the judge called
+/// a fix is none, and neither is a promise whose text has a yes through another gate, because this page may have been opened over some
+/// records alone. The page tool finds the same (`promises_moved` of `article.py`).
+fn promises_moved(cx: &mut Cx, opened: &events::Opened) -> R<Vec<String>> {
+    let g = gather(cx, None, Want { content: false })?;
+    let st = decide(&g.input());
+    let fp_now = |id: &str| g.promises.iter().find(|p| p.id == id).map(|p| &p.fp);
+    let is_open = |id: &String| st.open_changes.iter().any(|c| &c.id == id);
+    let is_fix = |id: &String, from: &String, to: &String| {
+        let (id, from, to) = (id.clone(), from.clone(), to.clone());
+        !is_open(&id) && st.notes.contains(&Note::Fix { id, from, to })
+    };
+    let same = |id: &String, fp: &String| fp_now(id).is_some_and(|n| n == fp || is_fix(id, fp, n));
+    let edited = opened.snapshot.iter().filter(|s| !same(&s.id, &s.fp));
+    // The last opening of each other gate that has its yes, without what the yes left out.
+    let others = st
+        .gates
+        .iter()
+        .filter(|i| i.approved && i.name != opened.gate);
+    let last = |name: &String| g.log.opened.iter().rfind(|o| &o.gate == name);
+    let approved: Vec<_> = others
+        .filter_map(|i| last(&i.name))
+        .flat_map(|o| &o.snapshot)
+        .collect();
+    let has_yes =
+        |id: &String| !is_open(id) && approved.iter().any(|s| &s.id == id && same(id, &s.fp));
+    let on_page = |id: &String| opened.snapshot.iter().any(|s| &s.id == id);
+    let new = g
+        .promises
+        .iter()
+        .filter(|p| !on_page(&p.id) && !has_yes(&p.id));
+    Ok(edited
+        .map(|s| s.id.clone())
+        .chain(new.map(|p| p.id.clone()))
+        .collect())
 }
 
 /// The promises that the gate says are gone: those that the article shows as gone, and the others.

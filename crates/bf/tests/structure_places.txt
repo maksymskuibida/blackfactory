@@ -25,6 +25,15 @@ head remote/sync/moved.rs put_heads
 write log/append.rs append_lines
 write log/seals.rs chain_again
 write log/before_the_key.rs note
+# The copies of what no commit holds, in git's own folder. Only put_log_back writes a log, under its lock.
+write log/open_copy.rs drop_copy
+write log/open_copy.rs drop_receipt
+write log/open_copy.rs follow
+write log/open_copy.rs forget
+write log/open_copy.rs make_anew
+write log/open_copy.rs put_log_back
+write log/open_copy.rs receipt
+write log/open_copy.rs shorten
 write project/head.rs write_head_at
 write project/head.rs write_note_with
 write state/memo.rs remember
@@ -38,6 +47,8 @@ write upkeep/rebuild.rs write_notes
 write log/sidecar.rs open_plain
 write remote/once.rs write
 write upkeep/told.rs write
+# A list of messages in the state folder, which a taking asks.
+write upkeep/told.rs ends_with_a_bring_back
 write remote/notice.rs write
 write remote/sessions.rs settle
 write remote/sync/commit.rs commit

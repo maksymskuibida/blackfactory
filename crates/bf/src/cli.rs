@@ -207,6 +207,15 @@ fn heard(args: &Args, code: i32) {
     if let Ok(p) = project_unchecked(args) {
         crate::upkeep::told::after_a_command(&p, code != 0);
     }
+    if help::asked(args) {
+        return;
+    }
+    if let Ok(p) = Project::discover_workspace(&start_dir(args)) {
+        let may_have_committed = args.pos.first().is_some_and(|word| word == "sync");
+        if let Some(line) = crate::evidence::bring_back::after_a_command(&p, may_have_committed) {
+            eprintln!("{line}");
+        }
+    }
 }
 
 /// Bring the state folder to what the log says before anything reads it: made again when it says nothing of the

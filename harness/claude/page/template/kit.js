@@ -87,7 +87,7 @@
   }
   /* five looks, and after the last they start again. The version 0 has one of its own */
   const look = v => 'bf-v' + (v ? (v - 2) % 5 + 1 : 0), inV = (k, v, more) => T(k + (v ? 'In' : 'Before'), { n: v || V.before, ...more });
-  const day = v => { const d = new Date((DAYS.get(v) || {}).at || ''), lang = ROOT.lang || 'en-GB', o = { day: 'numeric', month: 'long' }; if (isNaN(d)) return ''; /* the year only where the day alone could be another one */ if (Math.abs(Date.now() - d) > 2.6e10) o.year = 'numeric'; try { return d.toLocaleDateString(/^en$/i.test(lang) ? 'en-GB' : lang, o); } catch (e) { return d.toLocaleDateString('en-GB', o); } };
+  const day = v => dayOf((DAYS.get(v) || {}).at), dayOf = at => { const d = new Date(at || ''), lang = ROOT.lang || 'en-GB', o = { day: 'numeric', month: 'long' }; if (isNaN(d)) return ''; /* the year only where the day alone could be another one */ if (Math.abs(Date.now() - d) > 2.6e10) o.year = 'numeric'; try { return d.toLocaleDateString(/^en$/i.test(lang) ? 'en-GB' : lang, o); } catch (e) { return d.toLocaleDateString('en-GB', o); } };
   /* `l`: the versions that an element tells of. It is quiet while all of them are off */
   const tag = (e, l) => { l = [...new Set([l].flat())].filter(v => v !== undefined); if (l.length) e.dataset.v = l.join(' '); if (l.length === 1) { e.classList.remove(...[0, 1, 2, 3, 4, 5].map(n => 'bf-v' + n)); e.classList.add(look(l[0])); } return e; };
   const hush = root => $$('[data-v]', root).forEach(e => { const off = !e.dataset.v.split(' ').some(v => isOn(+v)); if (e.hasAttribute('data-off') !== off) e.toggleAttribute('data-off', off); });
@@ -865,7 +865,7 @@
   const newsLine = (k, kids, more) => own('p', '', el('strong', '', T(k, more) + ': '), ...kids);
   /* what an approved version brought, once the reader switches it on, and what is gone since a version while there is no yes */
   const oldNews = () => LEGEND.filter(v => isOk(v) && isOn(v)).flatMap(v => { const ids = IDS.filter(id => STEPS.some(s => s.v === v && (id in s.points || s.new.includes(id)))), g = goneIn(x => x === v); return [ids.length && newsLine('newsCame', links(ids), { n: v }), g.length && newsLine('newsWent', [g.map(x => x[0]).join(', ')], { n: v })].filter(Boolean); });
-  const goneNews = () => { const l = goneIn(v => !isOk(v)); return l.length ? [newsLine(D.yes ? 'newsYesGone' : 'newsWentAll', names(l))] : []; };
+  const goneNews = () => { const l = goneIn(v => !isOk(v)).filter(([t]) => !D.added || !D.added.gone.includes(t)); return l.length ? [newsLine(D.yes ? 'newsYesGone' : 'newsWentAll', names(l))] : []; };
   /* there was a yes, and nothing to compare this page with */
   const noCompare = ['noArticle', 'noManifest'].includes(D.noCompare) ? T(D.noCompare) : '';
   place('news', s => { s.classList.add('bf-news'); return () => {
@@ -879,6 +879,13 @@
   if (((V ? STEPS.some(s => s.gone.length) : Y.gone.length) || noCompare) && !slots('news').length) {
     const h = document.querySelector('h1'), over = h && h.closest('[data-point], [data-part]'), n = V ? own('div', 'bf-news', noCompare && own('p', '', noCompare), own('div')) : noCompare ? own('p', 'bf-news', noCompare) : own('p', 'bf-news', el('strong', '', T('newsYesGone') + ': '), Y.gone.join(', '));
     if (V) ups.push(() => n.lastChild.replaceChildren(...goneNews(), ...oldNews().filter(x => !x.querySelector('a'))));
+    if (over) over.before(n); else if (h) h.after(n); else document.body.prepend(n);
+  }
+  /* the line of an article that was built with --added, right under the first heading and where the buttons stood */
+  const addedLine = () => own('p', 'bf-news', T(Y.new.length ? 'added' : 'addedChanged', { day: dayOf(D.added.at), n: D.added.n }));
+  if (D.added) {
+    const h = document.querySelector('h1'), over = h && h.closest('[data-point], [data-part]'), c = D.added.changed.filter(id => id in P), g = D.added.gone;
+    const n = own('div', 'bf-news', addedLine(), c.length && newsLine('addedPoints', links(c)), g.length && newsLine('addedGone', [g.join(', ')]));
     if (over) over.before(n); else if (h) h.after(n); else document.body.prepend(n);
   }
   /* Edits that the judge called a fix change nothing of what was approved: one line with their number, and one fold. */
@@ -1019,7 +1026,7 @@
 
   /* ---- Approve and Reject are made by gate.js, which only a page with a checked gate has. A draft has none. */
   place('gate', s => {
-    if (!D.press) { s.append(own('p', '', T('gateDraft'))); return null; }
+    if (!D.press) { s.append(D.added ? addedLine() : own('p', '', T('gateDraft'))); return null; }
     return bfGate({ slot: s, key: 'bf-article-' + D.key + '-gate', press: D.press, own, button, say, show, notes: unsentNotes, sent: notesSent });
   });
 

@@ -77,7 +77,7 @@ pub static FORMS: &[Form] = &[
     form(&["progress"], &[]).unlisted(PANEL).alone(),
     form(&["waiting"], &[]).unlisted(PANEL).alone(),
     form(&["next"], &[]).alone(),
-    form(&["log"], &["tail=", "whole", "verify", "all"]),
+    form(&["log"], &["tail=", "whole", "verify", "all", "bring-back"]),
     form(&["word"], WORD),
     form(&["judge", "mode"], WORD),
     form(&["verdict", "ask"], &["rule=", "proposal=", "quote="]),

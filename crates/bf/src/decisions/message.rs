@@ -312,6 +312,8 @@ fn decide_with(
     thing.unarchive_ambiguous = ambiguous;
     thing.session = Some(ctx.session_id.clone().unwrap_or_default());
     thing.listed_seq = listed_seq;
+    let name = intent.unwrap_or(space);
+    thing.name_shared = cx.registry_now()?.named(name) > 1;
     thing.intents_open = cx
         .registry_now()?
         .intents

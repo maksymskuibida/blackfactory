@@ -2,6 +2,9 @@
 
 pub use crate::store::shape::INTENT_BEGUN as BEGUN;
 pub const GATE_OPENED: &str = "gate.opened";
+/// The field of the opening of a final gate with the ids of the security findings that were open then. An engine from before
+/// it writes none. No number.
+pub const FINDINGS: &str = "findings";
 pub const PAGE_PUBLISHED: &str = "page.published";
 pub const DECISION_ADDED: &str = "decision.added";
 /// The field of a decision that sets a finding of a security pass aside for later: `finding`, its id (`facts::security`),

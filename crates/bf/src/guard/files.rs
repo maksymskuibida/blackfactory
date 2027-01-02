@@ -44,7 +44,10 @@ pub(super) fn search_denial(table: &Value, ti: &Value, cwd: &str) -> Option<No> 
     if !above_state(table, &resolve(at, cwd)) {
         return None;
     }
-    if ti["type"].as_str().is_some_and(|t| !t.starts_with("json")) {
+    if ti["type"]
+        .as_str()
+        .is_some_and(|t| t != "all" && !t.starts_with("json"))
+    {
         return None;
     }
     let wanted: Vec<String> = ti["glob"]

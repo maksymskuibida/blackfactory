@@ -135,6 +135,7 @@ log/lines.rs
 log/load.rs
 log/mod.rs
 log/once.rs
+log/open_copy.rs
 log/place.rs
 log/probe.rs
 log/remembered.rs
@@ -240,6 +241,7 @@ facts/gather.rs
 flowcmd/kept_page.rs
 flowcmd/kept_rounds.rs
 facts/numbered.rs
+facts/product.rs
 facts/reasons.rs
 facts/renamed.rs
 facts/said.rs
@@ -313,6 +315,7 @@ spaces.rs
 
 [verify]  # start, run and record a verification; make a receipt
 evidence.rs
+evidence/bring_back.rs
 evidence/free.rs
 failing.rs
 verify/abandon.rs
@@ -342,6 +345,7 @@ flowcmd/mod.rs
 flowcmd/mode.rs
 flowcmd/on_commit.rs
 flowcmd/since.rs
+flowcmd/uncounted.rs
 flowcmd/verdict.rs
 flowcmd/word.rs
 flowcmd/word/acts.rs
@@ -355,6 +359,7 @@ flowcmd/word/by_line/lines.rs
 flowcmd/word/by_line/ranges.rs
 flowcmd/word/sent.rs
 flowcmd/word/unseen.rs
+flowcmd/word/finding.rs
 flowcmd/word/press.rs
 flowcmd/word/effect.rs
 flowcmd/word/elsewhere.rs

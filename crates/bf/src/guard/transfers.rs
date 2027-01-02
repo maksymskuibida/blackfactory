@@ -237,13 +237,20 @@ pub(super) fn brings_closed(table: &Value, source: &str, into: &str, whole: bool
         .filter_map(|place| under(&place, into).map(str::to_string))
         .filter(|rel| !rel.is_empty())
         .any(|rel| {
-            let first = rel.split('/').next().unwrap_or("");
+            // A disk that folds case puts `Factory` over `factory`, so the name is compared without regard to it.
+            let (first, below) = rel.split_once('/').unwrap_or((&rel, ""));
+            let lands = |name: &str| {
+                name.eq_ignore_ascii_case(first) && folder.join(name).join(below).exists()
+            };
             if pattern {
-                pattern_matches(last, first) && folder.join(&rel).exists()
+                let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+                entries
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .any(|e| pattern_matches(last, &e) && lands(&e))
             } else if whole {
                 Path::new(source).join(&rel).exists()
             } else {
-                last == first && folder.join(&rel).exists()
+                lands(last)
             }
         })
 }

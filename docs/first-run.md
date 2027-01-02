@@ -60,7 +60,7 @@ The exact steps for trying Black Factory on a project of your own for the first 
    ```
    A code repository outside the workspace works too (`bf repo add app ../app`).
 
-   The installer lists what it created. It adds the hooks and the permission rules to `.claude/settings.json`, sets the status line (`bf progress`) when the project has none, leaves a file that you changed by hand and shows the difference, keeps a `.bak` copy of the settings and of a file that you let it replace, and warns when git would take such copies into a commit, touches nothing outside the folder it is given and can be run again safely.
+   The installer lists what it created. It adds the hooks and the permission rules to `.claude/settings.json`, sets the status line (`bf progress`) when the project has none, leaves a file that you changed by hand and shows the difference, keeps a `.bak` copy of the settings, unless git holds the very text, and of a file that you let it replace, and warns when git would take such copies into a commit, touches nothing outside the folder it is given and can be run again safely.
 4. Restart Claude Code if it was already open in that folder, so it reads the new settings.
 
 ## Install the panel

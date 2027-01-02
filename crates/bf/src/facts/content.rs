@@ -10,6 +10,7 @@
 //! Two contents are the same when the files are the same in every repository. The commit is carried
 //! so that a page can show it; it is not compared.
 
+use super::product;
 use crate::gitx;
 use crate::refusal::{err, from_key, R};
 use crate::store::{git_dir_of, Project};
@@ -144,17 +145,18 @@ pub(crate) fn is_engines(path: &str) -> bool {
     })
 }
 
-/// The files that differ between two commits, each with git's letter for what became of it. None when git does not say, as
-/// in a checkout that does not hold the older commit.
+/// The files of the product that differ between two commits, each with git's letter for what became of it. None when git
+/// does not say, as in a checkout that does not hold the older commit.
 pub fn files_between(place: &Place, old: &str, new: &str) -> Option<Vec<(char, String)>> {
-    let mut args = vec!["diff-tree", "-r", "-z", "--no-renames", "--name-status"];
-    args.extend([old, new, "--", "."]);
     let junk = gitx::junk_excludes();
-    args.extend(junk.iter().map(String::as_str));
-    let said = gitx::run(&place.dir, &args, &[]).ok().filter(|o| o.ok)?;
-    let words: Vec<&str> = said.stdout.split('\0').collect();
-    let files = words.as_chunks::<2>().0.iter();
-    let files = files.filter_map(|pair| Some((pair[0].chars().next()?, pair[1].to_string())));
+    let mut of = vec![old, new, "--", "."];
+    of.extend(junk.iter().map(String::as_str));
+    let all = product::changes(&place.dir, &["-r"], &of)?;
+    let all = match place.whole {
+        true => all,
+        false => product::of_the_product(&place.dir, all),
+    };
+    let files = all.into_iter().map(|c| (c.letter, c.path));
     let files = files.filter(|(_, path)| place.whole || !is_engines(path));
     Some(files.collect())
 }

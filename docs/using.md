@@ -246,11 +246,11 @@ Upgrade when no gate is open or waits for another round, and no verification is 
 
 **From 0.1.1 or older: words that were not recorded.** The engine up to 0.1.1 did not record what you typed while Claude was working, so a no or a wait of yours may be missing. After the upgrade a session looks once through its own talk since the last gate for a no or a wait of yours that came while it was working, and asks you if there is one. The engine does not bring such words back. It shows them to the session once, with the first prompt after the upgrade: the newest 20, long ones cut. It finds them only where Claude Code 2.1.181 or newer wrote the transcript, because an older one does not mark what you typed. Ask each session that was open before the upgrade to do this, and say again what still holds.
 
-**What goes stale.** In a project folder `.claude/` is part of the files that a verification saw, unless git ignores it. An install can change it. A run of the same version changes nothing. After an install that changes it, the last verification is no longer current, and a final gate that waits for your yes no longer counts.
+**What goes stale.** In a project folder `.claude/` is part of the files that a verification saw, unless git ignores it. An update of the harness alone makes nothing stale: a text that a release shipped is left out of the comparison (`docs/engine.md`, under `bf verify`). Commit your changes first and the update after it. What makes the last verification no longer current, and a final gate that waits for your yes no longer count, is any other change in `.claude/`: one of your own, a file that you let the installer replace, or a `.bak` copy that git does not ignore.
 
 While a final gate is open or a verification is under way, the installer warns you before it writes and again at the end. It does not wait for an answer. With `--update`, as a session runs it, it changes nothing then and asks for your yes first. To keep the gate, if it still counts, put `.claude/` back as it was committed and remove the files the installer lists as created and its `.bak` copies. Then give your yes and install again. For a verification under way, record it and open the final gate before your yes.
 
-Or go on, and bring it current:
+Or go on, and bring it current when `bf status` says that the verification is not:
 
 1. Commit what the installer wrote. Do not commit its `.bak` copies: add the line `.claude/**/*.bak*` to `.gitignore` first.
 2. Start a new verification with `bf verify start` and let it run in full.

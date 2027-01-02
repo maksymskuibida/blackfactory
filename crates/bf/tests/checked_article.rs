@@ -286,18 +286,22 @@ fn by(agent: &str, agent_type: &str) -> Result<Caller, Lack> {
 
 pub fn open_again(fx: &Fx, records_text: &str) -> (Value, String) {
     records(fx, records_text);
-    let p = fx.project();
+    judged_a_fix(fx, &fx.project());
+    let said = fx.must(&["gate", "open", "plan", "--kind", "design"]).all();
+    let text = fs::read_to_string(data(fx, "gate-plan.json")).unwrap();
+    (serde_json::from_str(&text).unwrap(), said)
+}
+
+/// The judge calls the edit of N-1 a fix, when one waits for a verdict.
+fn judged_a_fix(fx: &Fx, p: &bf::store::Project) {
     // An approved promise that was edited needs the judge first.
     let role = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/agents/judge.md");
     let agents = fx.root.join(".claude/agents");
     fs::create_dir_all(&agents).unwrap();
     fs::copy(role, agents.join("judge.md")).unwrap();
-    if let Ok(asked) = verdict::ask(&mut Cx::new(&p), &by("", "")) {
-        verdict::give(&mut Cx::new(&p), &by("judge-1", "judge"), &asked.token, "- N-1 | fix | Wording.").unwrap();
+    if let Ok(asked) = verdict::ask(&mut Cx::new(p), &by("", "")) {
+        verdict::give(&mut Cx::new(p), &by("judge-1", "judge"), &asked.token, "- N-1 | fix | Wording.").unwrap();
     }
-    let said = fx.must(&["gate", "open", "plan", "--kind", "design"]).all();
-    let text = fs::read_to_string(data(fx, "gate-plan.json")).unwrap();
-    (serde_json::from_str(&text).unwrap(), said)
 }
 
 fn kit(fx: &Fx) -> Value {
@@ -639,4 +643,147 @@ fn a_linked_manifest_as_an_engine_from_before_wrote_it_is_read() {
         takes(&fx, "Yes, build it.");
         assert_eq!(kept(&fx).as_deref(), Some(article.as_str()));
     }
+}
+
+/// An addition after the yes: the page says so and has no button, the yes stays, and what it was about stays what the next round is held against.
+#[test]
+fn an_addition_after_the_yes_is_marked_against_it_and_takes_nothing_back() {
+    let fx = design();
+    let page = format!("{ARTICLE}{BUTTONS}");
+    let (ok, said) = build(&fx, &page, &["--added"]);
+    assert!(!ok && said.contains("No yes to an article of this data file"), "{said}");
+    let approved = recorded(&fx, &page);
+    yes(&fx);
+    let (ok, said) = build(&fx, &page, &["--added"]);
+    assert!(!ok && said.contains("No point of the page differs"), "{said}");
+    // Without the flag it is taken as before, and the answer names the flag.
+    let plain = page.replace("You do not wait", "Nobody waits");
+    built(&fx, &plain, &[]);
+    let said = fx.must(&SET).stdout;
+    assert!(said.contains("with `--added`"), "{said}");
+    // That was version 2, so the next two are 3 and 4, and the same words built again stay what they are.
+    let with = |more: &str| format!("{plain}<p data-point=\"ink\">It saves ink.</p>{more}");
+    for (html, n) in [(with(""), 3), (with(""), 3), (with("<p data-point=\"dark\">It has a dark look.</p>"), 4)] {
+        built(&fx, &html, &["--added"]);
+        let said = fx.must(&SET).stdout;
+        assert!(!said.contains("--added") && !said.contains("no buttons"), "{said}");
+        let k = kit(&fx);
+        assert_eq!((&k["added"]["n"], &k["versions"]["n"], k.get("press")), (&json!(n), &json!(n), None));
+        assert_eq!(k["yes"]["points"], json!({"speed": {"text": "You do not wait."}}));
+    }
+    let k = kit(&fx);
+    let came: Vec<_> = k["versions"]["steps"].as_array().unwrap().iter().map(|s| (s["v"].clone(), s["new"].clone())).collect();
+    assert_eq!(came, [(json!(2), json!([])), (json!(3), json!(["ink"])), (json!(4), json!(["dark"]))]);
+    let log = fs::read_to_string(fx.project().layout.log_file()).unwrap();
+    let turn = log.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).rfind(|l| l["kind"] == "human.turn").unwrap();
+    assert_eq!(k["added"]["at"], turn["at"]);
+    assert!(is_approved(&fx) && !log.contains("added/1"));
+    assert_eq!(kept(&fx).as_deref(), Some(approved.as_str()));
+    let (d, _) = open_again(&fx, DESIGN);
+    assert_eq!(d["approved_page"]["sha256"], json!(bf::util::sha256_hex(approved.as_bytes())));
+    assert_eq!(fx.bf(&["log", "--verify"]).code, 0);
+}
+
+#[test]
+fn an_addition_is_refused_once_a_promise_moved_and_a_fix_moves_none() {
+    let fx = design();
+    recorded(&fx, ARTICLE);
+    yes(&fx);
+    let more = format!("{ARTICLE}<p data-point=\"ink\">It saves ink.</p>");
+    let new = format!("{DESIGN}- N-3 | promise | It saves ink.\n");
+    let gone = DESIGN.replace("- N-2 | promise | It prints on one sheet.\n", "");
+    built(&fx, &more, &["--added"]);
+    for (now, id) in [(DESIGN.replace("a second", "two seconds"), "N-1"), (gone, "N-2"), (new, "N-3")] {
+        records(&fx, &now);
+        let said = fx.refused(&SET).all();
+        assert!(said.contains(&format!("was about: {id}\n")) || said.contains(&format!("was about: {id}.")), "{id}: {said}");
+        assert!(said.contains("bf gate open plan") && is_approved(&fx), "{said}");
+        let (ok, said) = build(&fx, &more, &["--added"]);
+        assert!(!ok && said.contains(&format!("was about: {id}\n")), "{said}");
+    }
+    built(&fx, &more, &[]);
+    let said = fx.must(&SET).stdout;
+    assert!(said.contains("was about: N-3.") && !said.contains("--added"), "{said}");
+    // The judge called the edit a fix.
+    let p = fx.project();
+    records(&fx, &DESIGN.replace("a second", "one second"));
+    let (ok, said) = build(&fx, &more, &["--added"]);
+    assert!(!ok && said.contains("bf verdict ask"), "{said}");
+    judged_a_fix(&fx, &p);
+    built(&fx, &more, &["--added"]);
+    fx.must(&SET);
+    // A strict judge takes every edit for a change, here and there.
+    fx.must(&["judge", "mode", "strict"]);
+    let (ok, said) = build(&fx, &more, &["--added"]);
+    assert!(!ok && said.contains("was about: N-1\n") && fx.refused(&SET).all().contains("was about: N-1"), "{said}");
+}
+
+/// A promise of another record is none of this page only while its very text has a yes through the gate that showed it.
+#[test]
+fn a_promise_that_another_gate_showed_counts_by_its_yes() {
+    let fx = design();
+    recorded(&fx, ARTICLE);
+    yes(&fx);
+    let more = format!("{ARTICLE}<p data-point=\"ink\">It saves ink.</p>");
+    built(&fx, &more, &["--added"]);
+    let side = fx.project().records_dir().join("side.md");
+    let is_taken = |about: &str, takes: bool| {
+        let (ok, said) = build(&fx, &more, &["--added"]);
+        assert!(ok == takes && (ok || said.contains("was about: N-3\n")), "{about}: {said}");
+        let o = fx.bf(&SET);
+        assert!((o.code == 0) == takes && (takes || o.all().contains("was about: N-3")), "{about}: {}", o.all());
+    };
+    fs::write(&side, "# Side\n\n- N-3 | promise | It saves ink.\n").unwrap();
+    is_taken("never shown", false);
+    fx.must(&["gate", "open", "side", "--kind", "design"]);
+    is_taken("opened and not linked", false);
+    fx.must(&["page", "set", "gate-side", URL]);
+    is_taken("linked and not approved", false);
+    assert_eq!(fx.human("Yes, the ink too.").code, 0);
+    fx.must(&["word", "--quote", "Yes, the ink too.", "--gate", "side"]);
+    is_taken("approved", true);
+    fs::write(&side, "# Side\n\n- N-3 | promise | It wastes ink.\n").unwrap();
+    is_taken("edited after that yes", false);
+}
+
+#[test]
+fn links_of_the_same_words_are_one_version_and_a_page_without_news_says_changed() {
+    let fx = design();
+    recorded(&fx, &format!("{ARTICLE}<div data-kit=\"gate\"></div>"));
+    yes(&fx);
+    let found = fx.root.join("found.txt");
+    let flag = found.display().to_string();
+    let more = format!("{ARTICLE}<p data-point=\"ink\">It saves ink.</p><div data-kit=\"report\"></div>");
+    for n in 1..4 {
+        fs::write(&found, format!("Nothing wrong, reading {n}.")).unwrap();
+        built(&fx, &more, &["--added", "--report", &flag]);
+        fx.must(&SET);
+        assert_eq!(kit(&fx)["added"]["n"], 2);
+    }
+    let html = ARTICLE.replace("You do not wait", "You wait").replace("<p data-point=\"paper\" data-promise=\"N-2\">One sheet is enough.</p>", "<p data-point=\"sheet\" data-promise=\"N-2\">One sheet.</p>");
+    built(&fx, &html, &["--added"]);
+    let k = kit(&fx)["added"].clone();
+    assert_eq!((&k["n"], &k["changed"], &k["gone"]), (&json!(3), &json!(["speed"]), &json!(["One sheet is enough."])));
+}
+
+/// The page tool reads the promises of the records itself. It has to find the fingerprints that the engine finds, in every shape that a record can have.
+#[test]
+fn the_page_tool_takes_the_fingerprints_that_the_engine_takes() {
+    const SHAPES: &str = "# T\napprove: Rule, other, Ärger\nchanges:\n- A-0 | promise | no item\n  more\n\n- H-1 | promise | In the head.\n  why: x\n\nwho: me\n\n## S\nnote: a | b\n\
+- N-1 | Promise |  Ünicode   and | a bar. \r\n    quote:  hi\n      - X-1 | promise | copied\n\n      more: of it\n    state: open\n      still: state\n  Plain words: here\n  link: b\n  link: a\n\n\
+  after-a-gap: yes\n### G\n- N-2 | rule | Two.\n  code: a\n      b\n- C-1 | context | None.\n  x: y\n\nProse.\n\n- N-3 | OTHER | Three: a.\n  a-name-that-is-far-too-long: z\n- N-4 | ärger | Another kind.\n- N-5 | ÄRger | One\u{1c}word and\u{a0}two.\n";
+    let fx = Fx::light_intent();
+    records(&fx, SHAPES);
+    let below = fx.project().records_dir().join("more/.hidden");
+    fs::create_dir_all(&below).unwrap();
+    fs::write(below.join("no.md"), "- Z-1 | promise | Hidden.\n").unwrap();
+    fs::write(below.parent().unwrap().join("two.md"), "## S\n- M-1 | promise | Below.\n- M-2 | rule | Not named here.\n").unwrap();
+    fx.must(&["gate", "open", "plan", "--kind", "design"]);
+    let d: Value = serde_json::from_str(&fs::read_to_string(data(&fx, "gate-plan.json")).unwrap()).unwrap();
+    assert_eq!(d["fingerprints"].as_object().unwrap().len(), 6);
+    let tool = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/page");
+    let code = "import json, sys; sys.path.insert(0, sys.argv[1]); import article; print(json.dumps(article.promises_in(sys.argv[2])))";
+    let o = Command::new("python3").args(["-I", "-B", "-c", code]).arg(tool).arg(fx.project().records_dir()).output().unwrap();
+    let found: Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&o.stderr)));
+    assert_eq!(found, d["fingerprints"]);
 }

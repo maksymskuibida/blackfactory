@@ -3,7 +3,10 @@
 use super::archives::tar_parse;
 use super::braces::brace_expand;
 use super::budget::spend;
-use super::find::{fd_starts, left_out, walk_for_match, walk_starts, wanted_names, FD_RUNS};
+use super::find::{
+    changes_excludes, exclude_option, fd_starts, left_out, readable, readable_filters,
+    walk_for_match, walk_starts, wanted_names, FD_RUNS,
+};
 use super::patterns::{pattern_segments, seg_matches};
 use super::places::{in_state_or_base, state_base, under};
 use super::programs::{basename, commit_message_words, is_flag, text_words};
@@ -126,21 +129,51 @@ pub(super) fn absolute_pattern(t: &str, dir: &Option<String>) -> Option<String> 
     ))
 }
 
-/// Whether a walk down from `abs` is told to leave out a folder on the way to the state folder.
-fn leaves_state_out(table: &Value, abs: &str, args: &[String]) -> bool {
-    let Some(way) = state_base(table).and_then(|b| under(b, abs)) else {
+/// Whether a walk down from `abs`, written `s`, is told to leave out a folder on the way to the state folder. The programs
+/// compare the letters of an exclude, so the guard does too, and it takes one plain form for each: the name of the folder. `written` are the words as the line has them: of a variable
+/// the guard does not know whether the shell reads it, or with which value, so one in an exclude leaves nothing out.
+fn leaves_state_out(table: &Value, abs: &str, s: &str, prog: &str, written: &[String]) -> bool {
+    let Some(base) = state_base(table) else {
         return false;
     };
-    left_out(args).iter().any(|v| {
-        let last = v.trim_end_matches(['/', '*']).rsplit('/').next();
-        last.is_some_and(|l| !l.is_empty() && way.split('/').any(|s| seg_matches(l, s)))
+    let Some(way) = under(base, abs) else {
+        return false;
+    };
+    let is_tar = prog.ends_with("tar");
+    left_out(prog, written).iter().any(|v| {
+        let name = match prog {
+            "tar" | "bsdtar" | "gtar" => v.strip_suffix("/*").unwrap_or(v),
+            "rsync" => v.strip_suffix("/*").or(v.strip_suffix('/')).unwrap_or(v),
+            _ => v.strip_suffix('/').unwrap_or(v),
+        };
+        // A shell leaves the `~` in `--exclude=~/x` as it is.
+        if name.starts_with('~') {
+            return false;
+        }
+        if !name.contains('/') {
+            return !name.is_empty() && way.split('/').any(|part| part == name);
+        }
+        // `tar` compares a full path with the full path that it is given, when it packs nothing else.
+        let alone = tar_parse(written).3 == [s.to_string()];
+        is_tar
+            && alone
+            && expand_home(s).trim_end_matches('/') == abs
+            && above_by_letters(&expand_home(name), abs, base)
     })
+}
+
+/// Whether `folder` is the folder `base` or one above it, and lies below `abs`, letter for letter.
+fn above_by_letters(folder: &str, abs: &str, base: &str) -> bool {
+    let holds = |above: &str, p: &str| p.strip_prefix(above).is_some_and(|r| r.starts_with('/'));
+    holds(abs.trim_end_matches('/'), folder) && (folder == base || holds(folder, base))
 }
 
 /// Whether the names a file filter lets through (`--include=*.rs`, `-g '*.rs'`) can be those of a file the
 /// state folder holds. No filter lets every name through.
 pub(super) fn filter_lets_state_through(table: &Value, wanted: &[String]) -> bool {
     let wanted: Vec<&String> = wanted.iter().filter(|w| !w.starts_with('!')).collect();
+    // What only the shell knows stands for any text.
+    let wanted: Vec<String> = wanted.iter().map(|w| readable(w)).collect();
     if wanted.is_empty() {
         return true;
     }
@@ -153,14 +186,17 @@ pub(super) fn filter_lets_state_through(table: &Value, wanted: &[String]) -> boo
             pattern: w.rsplit('/').next().unwrap_or(w).to_string(),
             fold: true,
         };
+        // With the letters as they are and without regard to case: `[!K]ey` lets `key` through only as it is.
         brace_expand(&filter.pattern).iter().any(|p| {
-            let f = crate::shell::FindFilter {
-                path: false,
-                pattern: p.clone(),
-                fold: true,
-            };
-            let mut budget = 5_000usize;
-            walk_for_match(table, Path::new(base), base, &[f], &mut budget).is_some()
+            [false, true].into_iter().any(|fold| {
+                let f = crate::shell::FindFilter {
+                    path: false,
+                    pattern: p.clone(),
+                    fold,
+                };
+                let mut budget = 5_000usize;
+                walk_for_match(table, Path::new(base), base, &[f], &mut budget).is_some()
+            })
         })
     })
 }
@@ -170,6 +206,31 @@ const NAMES_ONLY: &[&str] = &[
     "echo", "printf", "ls", "stat", "basename", "dirname", "realpath", "readlink", "test", "[",
     "true", "du",
 ];
+
+/// Whether `rg` or `ag` is told to read hidden files: `--hidden`, `-.`, or for `rg` a second `-u`, in any bundle of letters.
+fn shows_hidden(prog: &str, args: &[String]) -> bool {
+    // The rest of a bundle after one of these is its value.
+    const TAKE_A_VALUE: &str = "efgmABCdjtTEMr";
+    let mut unrestricted = 0;
+    for a in args {
+        match a.as_str() {
+            "--hidden" => return true,
+            "--unrestricted" => unrestricted += 1,
+            _ if a.starts_with("--") => {}
+            _ => {
+                let letters = a.strip_prefix('-').unwrap_or("").chars();
+                for c in letters.take_while(|c| !TAKE_A_VALUE.contains(*c)) {
+                    match c {
+                        '.' => return true,
+                        'u' => unrestricted += 1,
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    unrestricted >= if prog == "rg" { 2 } else { 1 }
+}
 
 /// The folders a command reads or takes whole, with everything below them: a search that walks, a
 /// recursive copy, an archive, a `find` that opens or removes what it finds. `feeds` tells that another
@@ -246,7 +307,7 @@ fn taken_whole(
         }
         // These leave out names that begin with a dot unless they are told not to.
         "rg" | "ag" | "ack" => {
-            let hidden = long(&["--hidden", "-.", "-uu", "-uuu", "-u"]);
+            let hidden = shows_hidden(prog, args);
             let names_only = long(&["--files", "--type-list"]) && !feeds;
             if names_only || !filter_lets_state_through(table, &wanted_names(args)) {
                 return Vec::new();
@@ -291,7 +352,7 @@ fn taken_whole(
             if !opens {
                 return Vec::new();
             }
-            let filters = crate::shell::find_filters(args);
+            let (filters, _) = readable_filters(args);
             let depth = args
                 .windows(2)
                 .find(|w| w[0] == "-maxdepth")
@@ -456,6 +517,74 @@ pub(super) fn feeds_names(cmd: &str, parsed: &[Parsed]) -> bool {
         })
 }
 
+/// The refusal of a command that takes the state folder along with a folder that it takes whole. `written` are its words
+/// as the line has them, and `args` with a value for each variable.
+fn takes_the_state(
+    table: &Value,
+    prog: &str,
+    (written, args): (&[String], &[String]),
+    dir: &Option<String>,
+    feeds: bool,
+    readings: &[HashMap<String, String>],
+) -> Option<No> {
+    for t in taken_whole(table, prog, args, dir, feeds) {
+        for s in spellings(&t, readings) {
+            if is_pattern(&s) {
+                if absolute_pattern(&s, dir).is_some_and(|a| pattern_meets(table, &a).is_some()) {
+                    return Some(No::StateFolder);
+                }
+                continue;
+            }
+            let Some(abs) = target_abs(&s, dir).filter(|a| above_state(table, a)) else {
+                continue;
+            };
+            if !leaves_state_out(table, &abs, &t, prog, written) {
+                return Some(why_taken(table, prog, &abs, written, args));
+            }
+        }
+    }
+    None
+}
+
+/// The refusal that helps most: of the exclude or of the filter that does not count, when there is one.
+fn why_taken(table: &Value, prog: &str, abs: &str, written: &[String], args: &[String]) -> No {
+    let way = state_base(table).and_then(|b| under(b, abs)).unwrap_or("");
+    let mut names = way.split('/').filter(|p| !p.is_empty());
+    // From the top of the disk the first folder on the way holds far more than the state.
+    let first = match abs {
+        "/" => names.next_back(),
+        _ => names.next(),
+    };
+    let exclude = written.iter().position(|a| a.starts_with("--exclude"));
+    if let (Some(option), Some(k), Some(name)) = (exclude_option(prog), exclude, first) {
+        let value = match written[k].contains('=') {
+            true => None,
+            false => written.get(k + 1),
+        };
+        let words: Vec<&str> = std::iter::once(&written[k])
+            .chain(value)
+            .map(String::as_str)
+            .collect();
+        if let Some(option) = written.iter().find(|a| changes_excludes(prog, a)) {
+            return No::ChangedExclude {
+                option: option.to_string(),
+            };
+        }
+        return No::UnreadExclude {
+            exclude: words.join(" "),
+            form: format!("{option}={name}"),
+        };
+    }
+    let filters = match prog {
+        "find" => readable_filters(args).1.into_iter().collect(),
+        _ => wanted_names(args),
+    };
+    match filters.into_iter().find(|f| f.contains(['$', '`'])) {
+        Some(filter) => No::UnreadFilter { filter },
+        None => No::StateFolder,
+    }
+}
+
 /// A command that reaches the state folder without naming it: by a pattern that can match it, or by
 /// taking a folder above it whole.
 pub(super) fn state_reach_denial(
@@ -494,19 +623,62 @@ pub(super) fn state_reach_denial(
     }
     let i = crate::shell::program_index(&p.words)?;
     let prog = basename(&p.words[i]);
-    let args = &p.words[i + 1..];
-    for t in taken_whole(table, prog, args, dir, feeds) {
-        for s in spellings(&t, readings) {
-            let reaches = if is_pattern(&s) {
-                absolute_pattern(&s, dir).is_some_and(|a| pattern_meets(table, &a).is_some())
-            } else {
-                target_abs(&s, dir)
-                    .is_some_and(|a| above_state(table, &a) && !leaves_state_out(table, &a, args))
-            };
-            if reaches {
-                return Some(No::StateFolder);
-            }
+    let given = &p.words[i + 1..];
+    // A filter or an exclude in a variable is read with each value that the line gives it.
+    let mut seen: Vec<Vec<String>> = Vec::new();
+    for r in readings {
+        if !spend(1 + given.len()) {
+            return Some(No::Budget);
         }
+        let args: Vec<String> = given.iter().map(|w| subst_vars(w, r)).collect();
+        if seen.contains(&args) {
+            continue;
+        }
+        let said = takes_the_state(table, prog, (given, &args), dir, feeds, readings);
+        if said.is_some() {
+            return said;
+        }
+        seen.push(args);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shows_hidden;
+
+    /// Each line was tried with `rg` and a hidden folder.
+    #[test]
+    fn a_second_u_shows_hidden_files_in_any_bundle_and_one_does_not() {
+        let shows = |line: &str| {
+            let args: Vec<String> = line.split(' ').map(str::to_string).collect();
+            shows_hidden("rg", &args)
+        };
+        for line in [
+            "-uu x",
+            "-u -u x",
+            "-nuu x",
+            "-uuC2 x",
+            "-uuA3 x",
+            "-uuj4 x",
+            "-uue x",
+            "-uug * x",
+            "-. x",
+            "--hidden x",
+            "-u --unrestricted x",
+        ] {
+            assert!(shows(line), "{line}");
+        }
+        for line in [
+            "x",
+            "-u x",
+            "-nu x",
+            "-Lu x",
+            "-tlua x",
+            "-u -e uu",
+            "--unrestricted x",
+        ] {
+            assert!(!shows(line), "{line}");
+        }
+    }
 }

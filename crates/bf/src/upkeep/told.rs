@@ -76,7 +76,7 @@ impl Fault {
         ];
         let of = of.each_ref().map(|(k, v)| (*k, v.as_str()));
         let text_of_all = t("events.take.fault", &of);
-        let copy = read_head_at(p, place).and_then(|h| kept_copy(p, events, &h.last_hash));
+        let copy = read_head_at(p, place).and_then(|h| kept_copy(p, place, events, &h.last_hash));
         Ok(Fault {
             copy: copy.filter(|copy| text_of_all.contains(copy)),
             text: text_of_all,
@@ -316,7 +316,8 @@ fn wrong_with(p: &Project, place: Place) -> R<Option<(events::Log, Vec<String>)>
         let mut what = vec![t("events.take.gone", &[("n", &n.to_string())])];
         let log = load_whole(p, place)?;
         let head = read_head_at(p, place);
-        what.extend(head.and_then(|h| kept_copy(p, &log.events, &h.last_hash)));
+        what.extend(crate::log::open_copy::way_back(p, place, &log.events));
+        what.extend(head.and_then(|h| kept_copy(p, place, &log.events, &h.last_hash)));
         return Ok(Some((log, what)));
     }
     if !place.log_path(p).is_file() {
@@ -487,6 +488,42 @@ fn forget(p: &Project) {
     }
 }
 
+/// The messages of the human that were there when the missing lines of a log came back. They were about the log without
+/// those lines, so they take none.
+const BROUGHT_BACK: &str = "log-brought-back.json";
+
+fn before_a_bring_back(p: &Project) -> BTreeSet<String> {
+    let text = fs::read_to_string(p.state_dir().join(BROUGHT_BACK)).unwrap_or_default();
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+/// Whether this message came after its session was told what is wrong with the log of `place`, and no lines came back since.
+pub(crate) fn came_after_it_was_told(p: &Project, place: Place, message: &Value) -> bool {
+    let old = before_a_bring_back(p);
+    if names_of(message).any(|n| old.contains(&n)) {
+        return false;
+    }
+    let from = message["session"].as_str().unwrap_or("");
+    let said = read(p);
+    let before = said.get(&name_of(p, place)).map(|entry| &entry.before);
+    let before = before.and_then(|b| b.get(from).or_else(|| b.get("")));
+    before.is_some_and(|b| !names_of(message).any(|n| b.contains(&n)))
+}
+
+/// The missing lines of the log of `place` are about to come back: what was told of it is over, and no message from before
+/// takes a log any more. `p` is open on the intent of that log.
+pub(crate) fn ends_with_a_bring_back(p: &Project, place: Place) -> R<()> {
+    let mut names = before_a_bring_back(p);
+    names.extend(messages(p));
+    let text = serde_json::to_string(&names)?;
+    util::atomic_write(&p.state_dir().join(BROUGHT_BACK), text.as_bytes())?;
+    let mut said = read(p);
+    match said.remove(&name_of(p, place)) {
+        Some(_) => write(p, &said),
+        None => Ok(()),
+    }
+}
+
 /// The messages of the human that lie in the logs here or wait in the spool.
 fn messages(p: &Project) -> BTreeSet<String> {
     let mut all: BTreeSet<String> = crate::turn_spool::waiting_names(p).into_iter().collect();
@@ -575,6 +612,11 @@ pub fn say_of(p: &Project, others: &[String]) -> R<()> {
 /// Whether this message is of a session that every one of these faults was printed to, and came after it. Then each
 /// fault carries the text that was printed. If not, this "no" prints them all.
 pub fn answers(p: &Project, message: &Value, faults: &mut [Fault]) -> R<()> {
+    let old = before_a_bring_back(p);
+    if names_of(message).any(|n| old.contains(&n)) {
+        let text = message["text"].as_str().unwrap_or("").trim();
+        return Err(from_key("events.take.brought_back", &[("message", text)]));
+    }
     let (said, me) = (read(p), listener());
     let mut texts = Vec::new();
     for fault in faults.iter() {

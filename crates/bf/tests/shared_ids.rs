@@ -19,7 +19,7 @@ fn record(fx: &Fx, text: &str) {
 }
 
 /// An intent whose promises are approved on a page that showed no entry.
-fn approved() -> Rules {
+pub fn approved() -> Rules {
     let r = rules();
     r.starts();
     record(&r.fx, OLD);
@@ -30,7 +30,7 @@ fn approved() -> Rules {
 }
 
 /// The records lose the promise of this id, so that its removal waits for the human.
-fn removes(r: &Rules, id: &str) {
+pub fn removes(r: &Rules, id: &str) {
     let left = OLD.split_inclusive('\n').filter(|l| !l.starts_with(&format!("- {id} ")));
     record(&r.fx, &left.collect::<String>());
 }
@@ -47,7 +47,7 @@ fn files(r: &Rules, id: &str) {
 }
 
 /// The main session prints what is open, with its text, and shows it to the human.
-fn shows(r: &Rules) {
+pub fn shows(r: &Rules) {
     r.fx.shows(&["next"]);
 }
 
@@ -127,7 +127,7 @@ fn the_page_of_a_gate_shows_an_entry_once_it_has_a_link() {
 }
 
 /// A message reaches another session of the same intent, as its hook hands it over.
-fn arrives(r: &Rules, session: &str, text: &str) {
+pub fn arrives(r: &Rules, session: &str, text: &str) {
     let payload = json!({"session_id": session, "cwd": r.fx.root.to_string_lossy(), "permission_mode": "default",
         "hook_event_name": "UserPromptSubmit", "prompt": text});
     let o = r.fx.bf_stdin(&r.fx.root, &["human-turn"], &payload.to_string());
@@ -135,7 +135,7 @@ fn arrives(r: &Rules, session: &str, text: &str) {
 }
 
 /// Another session prints what is open, as the main session does in [`shows`].
-fn prints(r: &Rules, session: &str) {
+pub fn prints(r: &Rules, session: &str) {
     let root = r.fx.root.to_string_lossy().to_string();
     let args = ["next", "--space", "default", "--intent", "first"];
     let call = json!({"session_id": session, "cwd": root, "hook_event_name": "PreToolUse", "tool_name": "Bash",

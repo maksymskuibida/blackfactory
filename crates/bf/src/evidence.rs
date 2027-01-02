@@ -5,6 +5,7 @@
 //! matters, including the content hash the command ran on. A receipt written by
 //! hand has no valid seal and is ignored everywhere.
 
+pub mod bring_back;
 pub mod free;
 
 use crate::base::crash;
@@ -58,7 +59,10 @@ pub fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
         let sl = seal(&key, &v);
         v["seal"] = json!(sl);
         match put_receipt(p, &id, &v)? {
-            true => return Ok(v),
+            true => {
+                crate::log::open_copy::receipt(p, &id);
+                return Ok(v);
+            }
             false => continue,
         }
     }
@@ -68,13 +72,18 @@ pub fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
 /// killed on the way leaves no part of a receipt under a name that counts.
 pub(crate) fn put_receipt(p: &Project, id: &str, v: &Value) -> R<bool> {
     let text = toml::to_string_pretty(&crate::store::strip_nulls(v.clone()))?;
+    put_text(p, id, text.as_bytes())
+}
+
+/// The same for the text of a receipt as it was written once.
+pub(crate) fn put_text(p: &Project, id: &str, text: &[u8]) -> R<bool> {
     let dir = p.receipts_dir();
     let to = dir.join(format!("{id}.toml"));
     // Git is told to ignore such a name.
     let part = dir.join(format!(".output-{}.txt", util::random_hex(8)?));
     let put = || -> std::io::Result<()> {
         let mut f = fs::File::create_new(&part)?;
-        crash::write(&mut f, text.as_bytes(), "receipt")?;
+        crash::write(&mut f, text, "receipt")?;
         crash::at("receipt", "ready");
         util::place_new(&part, &to, &p.state_dir().join("receipts.lock"))
     };

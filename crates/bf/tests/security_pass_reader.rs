@@ -186,13 +186,14 @@ fn a_pass_or_a_finding_set_aside_after_the_opening_takes_nothing_from_the_gate()
     fx.must(&["page", "set", "gate-done", "https://example.com/pages/done"]);
     fx.must(&["check", "security", "aside", &id, "--why", "It can wait."]);
     fx.must(&CLEAN);
-    fx.must(&OPEN);
     fx.human("Yes, it is done.");
     let answer = fx.must(&["gate", "approve", "done", "--quote", "it is done", "--json"]).json();
     assert!(answer.get("outdated").is_none(), "{answer}");
     assert_eq!(fx.must(&["status", "--json"]).json()["finished"], true);
-    // The finding is still open, and an approval ends all talk of it.
+    // An approval ends all talk of a pass, and a finding that comes after it takes nothing back.
+    fx.must(&OPEN);
     assert_eq!(told(&fx), None);
+    assert_eq!(fx.must(&["status", "--json"]).json()["finished"], true);
 }
 
 #[test]

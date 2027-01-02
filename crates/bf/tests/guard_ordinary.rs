@@ -394,3 +394,168 @@ fn a_path_that_ends_in_the_key_is_closed_whatever_its_beginning() {
         ],
     );
 }
+
+/// A walk down from above the state folder runs when the command leaves it out in the plain form. Each line here was tried with the
+/// program itself: what stands in the second list leaves nothing out.
+#[test]
+fn an_exclude_opens_only_when_the_program_leaves_the_state_folder_out() {
+    let fx = project();
+    let base = fx.state_base.display().to_string();
+    let (above, last) = base.rsplit_once('/').unwrap();
+    let (higher, _) = above.rsplit_once('/').unwrap();
+    let big = last.to_uppercase();
+    assert_ne!(big, last);
+    for cmd in [
+        format!("grep -rn --exclude-dir={last} x {above}"),
+        format!("grep -rn --exclude-dir {last} x {above}"),
+        format!("grep -rn --exclude-dir={last}/ x {above}"),
+        format!("tar czf /tmp/a.tgz --exclude={last} {above}"),
+        format!("tar czf /tmp/a.tgz --exclude='{last}/*' {above}"),
+        format!("tar czf /tmp/a.tgz --exclude={above} {higher}"),
+        format!("tar czf /tmp/a.tgz --one-file-system --warning=no-file-changed --sort=name --owner=0 --exclude={last} {above}"),
+        format!("rsync -a --exclude {last} {above}/ /tmp/z"),
+        format!("rsync -a --exclude={last}/ {above}/ /tmp/z"),
+        format!("diff -r --exclude={last} {above} /tmp/z"),
+        format!("grep -rn --include='*.rs' x {above}"),
+        format!("rg --hidden -g '*.rs' x {above}"),
+        format!("find {above} -name '*.rs' -exec cat {{}} +"),
+        format!("N='*.rs'; find {above} -name $N -exec cat {{}} +"),
+        format!("find {above} -name \"$X.md\" -exec cat {{}} +"),
+        format!("find {above} -name \"lib${{X}}.so*\" -exec cat {{}} +"),
+        format!("grep -rn --include=\"$X.rs\" x {above}"),
+        format!("grep -rn --include=\"*.$EXT\" x {above}"),
+        format!("grep -rn --include=$X x {above}"),
+        format!("find {above} -name \"*.$EXT\" -exec cat {{}} +"),
+        format!("fd -H -E a --exclude={last} . {above} -x cat"),
+        // What the guard cannot tell runs.
+        format!("find {above} -name \"$X\" -exec cat {{}} +"),
+    ] {
+        assert_eq!(no(&fx, &cmd), None, "should run: {cmd}");
+    }
+    for cmd in [
+        // Other letters.
+        format!("grep -rn --exclude-dir={big} x {above}"),
+        format!("tar czf /tmp/a.tgz --exclude={big} {above}"),
+        format!("rsync -a --exclude {big} {above}/ /tmp/z"),
+        format!("diff -r --exclude={big} {above} /tmp/z"),
+        format!("tar czf /tmp/a.tgz --exclude={above}/{big} {above}"),
+        format!("tar czf /tmp/a.tgz --exclude={} {higher}", above.to_uppercase()),
+        format!("tar czf /tmp/a.tgz {higher} --exclude={above}"),
+        format!("grep -rn --exclude-dir={above} x {higher}"),
+        // A class that does not hold the letter, and a name that only the shell knows.
+        format!("grep -rn --exclude-dir='[!{}]{}' x {above}", &last[..1], &last[1..]),
+        format!("grep -rn --exclude-dir=$X x {above}"),
+        format!("grep -rn --exclude-dir='{}*' x {above}", &last[..2]),
+        format!("grep -rn --exclude-dir='{}[l\\]*' x {above}", &last[..1]),
+        format!("X={last}; grep -rn --exclude-dir=$X x {above}"),
+        format!("X={last} grep -rn --exclude-dir=$X x {above}"),
+        format!("(X={last}); grep -rn --exclude-dir=$X x {above}"),
+        // An option that changes what an exclude means, or takes it as its value.
+        format!("tar czf /tmp/a.tgz --no-wildcards --exclude='{}*' {above}", &last[..2]),
+        format!("tar czf /tmp/a.tgz --anchored --exclude={last} {above}"),
+        format!("rsync -a --exclude {last} --exclude '!' {above}/ /tmp/z"),
+        format!("rsync -a --exclude='+ {last}' --exclude {last} {above}/ /tmp/z"),
+        format!("rsync -a --exclude-from f --exclude {last} {above}/ /tmp/z"),
+        "tar czf /tmp/a.tgz --exclude=~/.local /".to_string(),
+        format!("grep -rn --label --exclude-dir={last} x {above}"),
+        format!("tar czf /tmp/a.tgz -V --exclude={last} {above}"),
+        format!("fd -H . {above} -x grep --exclude={last} y"),
+        format!("tar czf /tmp/a.tgz --exclude={above} {higher} -C / {}", higher.trim_start_matches('/')),
+        // Another option, another place, or a folder inside another.
+        format!("grep -rn --exclude={last} x {above}"),
+        format!("grep -rn --exclude-dir='{last}/*' x {above}"),
+        format!("grep -rn --exclude-dir=b/{last} x {above}"),
+        format!("grep -rn -e x -- --exclude-dir={last} {above}"),
+        format!("grep -rn -e --exclude-dir={last} {above}"),
+        format!("tar czf /tmp/a.tgz {above} --exclude={last}"),
+        format!("tar czf /tmp/a.tgz --exclude={last}/ {above}"),
+        format!("tar czf /tmp/a.tgz --exclude=b/{last} {above}"),
+        format!("tar czf /tmp/a.tgz --exclude-vcs {last} {above}"),
+        format!("rsync -a --include {last} --exclude {last} {above}/ /tmp/z"),
+        // A filter that lets a file of the folder through.
+        format!("grep -rn --include='[!K]ey' x {above}"),
+        format!("grep -rn --include=\"$X.json\" x {above}"),
+        format!("grep -rn --include=\"ke$X\" x {above}"),
+        format!("rg --hidden -g '*.rs' --iglob key x {above}"),
+        format!("find {above} -name \"$X.json\" -exec cat {{}} +"),
+        format!("find {above} -print0 -name '*.rs' | xargs -0 cat"),
+        format!("N=key; find {above} -name $N -exec cat {{}} +"),
+        format!("find {above} -type f -exec cat {{}} + -name '*.rs'"),
+        format!("find {above} -name '*.rs' , -type f -exec cat {{}} +"),
+    ] {
+        assert!(no(&fx, &cmd).is_some(), "should be refused: {cmd}");
+    }
+}
+
+/// What opens is compared by its letters, and what closes without regard to case.
+#[test]
+fn an_open_folder_has_its_own_letters_and_a_closed_one_any() {
+    let fx = project();
+    let other = tempfile::tempdir().unwrap();
+    for name in ["factory", "Factory"] {
+        put(&other.path().join(name), &format!("{name}/log/events.jsonl"));
+    }
+    let out = other.path().display();
+    let up = "../".repeat(40);
+    let log = fx.root.join("factory/log/events.jsonl");
+    check(
+        &fx,
+        &[
+            "echo x > .bf/drafts/a.md",
+            "ls 2>/dev/null",
+            "echo x > /dev/stderr",
+            "echo x > /dev/fd/3",
+            "echo x > /dev/fd/$N",
+        ],
+        &[
+            "echo x > .bf/DRAFTS/a.md",
+            "echo x > .bf/Work/a.md",
+            &format!("echo x > /dev/{up}{}", log.strip_prefix("/").unwrap().display()),
+            &format!("cp -r {out}/factory/factory ."),
+            &format!("cp -r {out}/Factory/Factory ."),
+            &format!("cp -r {out}/Factory/* ."),
+            "find . -delete -name '*.orig'",
+            "X=events.jsonl; find . -name \"$X\" -delete",
+            "find . -name \"$X.jsonl\" -delete",
+            "echo x > /dev/fd/../cwd/factory/log/events.jsonl",
+            "exec 3< .; echo x > /dev/fd/3/factory/log/events.jsonl",
+        ],
+    );
+}
+
+/// A refusal of an exclude or of a filter names it, and the form that it tells to type is let through.
+#[test]
+fn a_refused_exclude_names_the_form_that_works() {
+    let fx = project();
+    let base = fx.state_base.display().to_string();
+    let (above, last) = base.rsplit_once('/').unwrap();
+    for (wrong, form) in [
+        (format!("tar czf /tmp/a.tgz -C {above} --exclude=./{last} ."), format!("--exclude={last}")),
+        (format!("tar czf /tmp/a.tgz --exclude='*/{last}' {above}"), format!("--exclude={last}")),
+        (format!("rsync -a --exclude='/{last}' {above}/ /tmp/z"), format!("--exclude={last}")),
+        (format!("rsync -a --exclude='{last}/***' {above}/ /tmp/z"), format!("--exclude={last}")),
+        (format!("grep -rn --exclude={last} x {above}"), format!("--exclude-dir={last}")),
+    ] {
+        let why = no(&fx, &wrong).unwrap_or_else(|| panic!("should be refused: {wrong}"));
+        assert!(why.contains(&format!("`{form}`")), "{why}");
+    }
+    check(
+        &fx,
+        &[
+            &format!("tar czf /tmp/a.tgz -C {above} --exclude={last} ."),
+            &format!("rsync -a --exclude={last} {above}/ /tmp/z"),
+        ],
+        &[],
+    );
+    for (line, option) in [
+        (format!("tar czf /tmp/a.tgz --anchored --exclude={last} {above}"), "--anchored"),
+        (format!("rsync -a --exclude-from=f --exclude={last} {above}/ /tmp/z"), "--exclude-from=f"),
+    ] {
+        let why = no(&fx, &line).unwrap();
+        assert!(why.contains(&format!("Drop `{option}`")), "{why}");
+    }
+    let why = no(&fx, "grep -rn --exclude=x y /").unwrap();
+    assert!(why.contains(&format!("`--exclude-dir={last}`")), "{why}");
+    let why = no(&fx, &format!("find {above} -name \"$X.json\" -exec cat {{}} +")).unwrap();
+    assert!(why.contains("$X.json") && why.contains("Write the value"), "{why}");
+}

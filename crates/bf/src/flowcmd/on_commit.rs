@@ -13,7 +13,7 @@ use crate::refusal::{refuse_owned, Fail, R};
 use crate::store::Project;
 use crate::strings::t;
 use crate::util::shell_word;
-use crate::verify::content::{places_of, tree_files_hash, Place};
+use crate::verify::content::{disk_hash, places_of, tree_files_hash, Place};
 use serde_json::Value;
 use std::path::Path;
 
@@ -283,8 +283,10 @@ fn open_folders<'a>(reasons: &[Reason], g: &Gathered, places: &'a [Place]) -> Ve
     let is_open = |place: &&Place| {
         let now = g.content.repos.iter().find(|r| r.repo == place.repo);
         now.is_some_and(|r| {
+            // The content may name the files of the verification, so the folder itself is read.
             let files = tree_files_hash(&place.dir, &r.commit, place.whole);
-            files.is_ok_and(|files| files != r.files_hash)
+            let on_disk = disk_hash(&place.dir, place.whole);
+            files.is_ok_and(|files| on_disk.is_ok_and(|on_disk| files != on_disk))
         })
     };
     places.iter().filter(is_open).collect()
