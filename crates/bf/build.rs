@@ -509,6 +509,15 @@ fn harness_data(manifest: &Path, out_dir: &Path) {
     }
     out.push_str("];\n");
     writeln!(out, "pub static FRAGMENT: &str = {fragment:?};").unwrap();
+    let released_settings = read_text(&root.join("released-settings.json"));
+    if serde_json::from_str::<Vec<serde_json::Value>>(&released_settings).is_err() {
+        harness_fail("released-settings.json is no list in JSON".into());
+    }
+    writeln!(
+        out,
+        "pub static RELEASED_SETTINGS: &str = {released_settings:?};"
+    )
+    .unwrap();
     std::fs::write(out_dir.join("harness_data.rs"), out).unwrap();
 }
 

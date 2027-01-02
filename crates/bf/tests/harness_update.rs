@@ -13,9 +13,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const RULES: &str = ".claude/rules/factory.md";
-const OLD_RULES: &str = include_str!("fixtures/rules_factory_0.1.3.md");
-const OLD_ROLE: &str = include_str!("fixtures/agents_implementer_0.1.1.md");
+pub const RULES: &str = ".claude/rules/factory.md";
+pub const OLD_RULES: &str = include_str!("fixtures/rules_factory_0.1.3.md");
+pub const OLD_ROLE: &str = include_str!("fixtures/agents_implementer_0.1.1.md");
 /// The two files that only the move of old runs used, as 0.1.5 shipped them.
 const OF_THE_MOVE: [(&str, &str); 2] = [
     (".claude/agents/migrator.md", include_str!("fixtures/agents_migrator_0.1.5.md")),
@@ -37,13 +37,13 @@ fn repo(rel: &str) -> PathBuf {
         .join(rel)
 }
 
-fn shipped(rel: &str) -> String {
+pub fn shipped(rel: &str) -> String {
     fs::read_to_string(repo("harness/claude").join(rel)).unwrap()
 }
 
 /// The installer of `harness` with these options, its exit code and both streams.
 /// The installer as a session of Claude Code runs it.
-fn installs(fx: &Fx, harness: &Path, options: &[&str]) -> (i32, String) {
+pub fn installs(fx: &Fx, harness: &Path, options: &[&str]) -> (i32, String) {
     installs_for(fx, harness, options, true)
 }
 
@@ -65,14 +65,14 @@ fn installs_for(fx: &Fx, harness: &Path, options: &[&str], is_session: bool) -> 
     (o.status.code().unwrap(), said)
 }
 
-fn update(fx: &Fx, options: &[&str]) -> String {
+pub fn update(fx: &Fx, options: &[&str]) -> String {
     let all = [&["--update"], options].concat();
     let (code, said) = installs(fx, &repo("harness/claude"), &all);
     assert_eq!(code, 0, "{said}");
     said
 }
 
-fn installed() -> Fx {
+pub fn installed() -> Fx {
     let fx = Fx::light_intent();
     let (code, said) = installs(&fx, &repo("harness/claude"), &[]);
     assert_eq!(code, 0, "{said}");

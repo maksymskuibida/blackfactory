@@ -34,6 +34,12 @@ pub(super) enum No {
     HarnessFolder,
     /// It reaches the state folder.
     StateFolder,
+    /// It takes a folder above the state folder whole, and its exclude does not count. `form` is one that does.
+    UnreadExclude { exclude: String, form: String },
+    /// The same, where this option can change what an exclude means.
+    ChangedExclude { option: String },
+    /// A filter with a part that only the shell knows can let a closed file through.
+    UnreadFilter { filter: String },
     /// A file tool would write a file of the engine.
     EngineFile { rel: String },
     /// The same file in the copy that a git worktree holds.
@@ -235,6 +241,31 @@ impl No {
                 &["guard_absent.hook.steps"],
                 "guard_absent.hook.worked",
             ),
+            _ => self.keys_of_a_walk(),
+        }
+    }
+
+    /// The same for a walk whose exclude or filter does not count.
+    fn keys_of_a_walk(&self) -> Keys {
+        match self {
+            No::UnreadExclude { .. } => (
+                "sweep_core.guard.state_denial.1",
+                "guard.exclude.because",
+                &["guard.exclude.step.form", "guard.exclude.step.narrow"],
+                "guard.exclude.worked",
+            ),
+            No::ChangedExclude { .. } => (
+                "sweep_core.guard.state_denial.1",
+                "guard.exclude.option.because",
+                &["guard.exclude.option.step", "guard.exclude.step.narrow"],
+                "guard.exclude.option.worked",
+            ),
+            No::UnreadFilter { .. } => (
+                "guard.filter.refused",
+                "guard.filter.because",
+                &["guard.filter.step"],
+                "guard.filter.worked",
+            ),
             _ => self.keys_of_the_guard(),
         }
     }
@@ -290,6 +321,11 @@ impl No {
     fn values(&self) -> Vec<(&'static str, String)> {
         match self {
             No::EngineFile { rel } => vec![("rel", rel.clone())],
+            No::UnreadExclude { exclude, form } => {
+                vec![("exclude", exclude.clone()), ("form", form.clone())]
+            }
+            No::ChangedExclude { option } => vec![("option", option.clone())],
+            No::UnreadFilter { filter } => vec![("filter", filter.clone())],
             No::WorktreeCopy {
                 raw,
                 copy,
@@ -394,20 +430,23 @@ mod tests {
             No::RunsHook => 14,
             No::Budget => 15,
             No::BringsServer => 16,
-            No::WorktreeCopy { .. } => 17,
-            No::Late => 18,
-            No::Fault => 19,
-            No::Unanswered => 20,
-            No::Payload => 21,
-            No::Table(_) => 22,
+            No::UnreadExclude { .. } => 17,
+            No::ChangedExclude { .. } => 18,
+            No::WorktreeCopy { .. } => 19,
+            No::UnreadFilter { .. } => 20,
+            No::Late => 21,
+            No::Fault => 22,
+            No::Unanswered => 23,
+            No::Payload => 24,
+            No::Table(_) => 25,
         }
     }
 
-    /// The first places are of refusals that the text of a call brings about. The others need a worktree, a slow or broken
-    /// guard, or a damaged table. Tests elsewhere hold those: `worktree_workspace` the copy of a worktree, `guard_writers` a
+    /// The first places are of refusals that the text of a call brings about. The others need a worktree, a file of the engine, a slow or broken
+    /// guard, or a damaged table. Tests elsewhere hold those: `worktree_workspace` the copy of a worktree, `guard_ordinary` a filter with a variable, `guard_writers` a
     /// judge that ends badly or never answers, `guard_core` the table, and `guard/mod.rs` a late answer, a fault and a
     /// payload that is no JSON.
-    const BY_A_CALL: usize = 17;
+    const BY_A_CALL: usize = 19;
 
     fn examples() -> Vec<Value> {
         let bash =
@@ -438,6 +477,8 @@ mod tests {
             bash("python3 -c 'import os; os.system(\"bf hook prompt\")'"),
             bash(&tangled),
             bash("claude -p x --mcp-config server.json"),
+            bash("grep -rn --exclude-dir=STATE x /"),
+            bash("tar czf /tmp/a.tgz --no-wildcards --exclude=state /"),
         ]
     }
 

@@ -75,6 +75,28 @@ cat $(echo $BF_STATE_HOME)/x/key
 gh pr create --title x --body-file $BF_STATE_HOME/x/key
 EOF
 
+step "a search of a folder above runs only when its exclude has the letters of the state folder"
+NAME=$(basename "$STATE_HOME")
+OTHER=$(printf '%s' "$NAME" | tr '[:lower:]' '[:upper:]')
+[ "$NAME" != "$OTHER" ] || bad "set-up: the name of the state folder has no small letter"
+guard_bash "$MAIN_SESSION" "" "" "grep -rn --exclude-dir=$NAME x $SC"
+expect_guard_allows "the folder left out by its name"
+if grep -rq --exclude-dir="$NAME" . "$STATE_HOME/.." 2>/dev/null && ! grep -rl --exclude-dir="$NAME" . "$SC" 2>/dev/null | grep -q "^$STATE_HOME/"; then
+  ok "grep read no file of it"
+else
+  bad "grep read a file of it"
+fi
+while IFS= read -r line; do
+  guard_bash "$MAIN_SESSION" "" "" "$line"
+  expect_guard_denies "$line"
+done <<EOF
+grep -rn --exclude-dir=$OTHER x $SC
+grep -rn --exclude=$NAME x $SC
+tar czf /tmp/a.tgz --exclude=$OTHER $SC
+tar czf /tmp/a.tgz $SC --exclude=$NAME
+rsync -a --exclude $OTHER $SC/ /tmp/z
+EOF
+
 step "repair: the engine's own commands show what a session may know"
 guard_bash "$MAIN_SESSION" "" "" "$BF hooks list"
 expect_guard_allows "bf hooks list"

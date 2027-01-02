@@ -42,6 +42,13 @@
 "flowcmd.word.renamed.worked_when" = "`bf word` records a message that came after the list."
 
 # An entry that this session was not shown, and whose id the records have too.
+"flowcmd.word.late_finding.refused" = "record the human's yes to the final gate {name}"
+"flowcmd.word.late_finding.because" = "a security finding came after the page of this gate was opened, it is still open, and the human could not see it there: {all}. Nothing is recorded"
+"flowcmd.word.late_finding.one" = "{id}, \"{saw}\""
+"flowcmd.word.late_finding.do_this.1" = "Tell the human what was found. There are two ways on, for each finding: mend it, or set it aside."
+"flowcmd.word.late_finding.do_this.2" = "To mend it: fix it and commit, and the main session records a new look with `bf check security clean --saw \"what was looked at\"`. Then verify the new content, open the gate again and ask for a new yes. When no file had to change, the main session runs `bf check security fixed {id} --why \"..\"` instead."
+"flowcmd.word.late_finding.do_this.3" = "To set it aside: the main session runs `bf check security aside {id} --why \"..\"`. It holds nothing back then: when the human knows of it, run the command with their yes again. If they wrote something since then that puts anything off, such as \"It can wait.\", ask for a new yes. A gate that is opened again names it on its page."
+"flowcmd.word.late_finding.worked_when" = "`bf word` records the yes, and `bf gate list` shows the gate as approved."
 "flowcmd.word.unseen.refused" = "close {entry} with these words"
 "flowcmd.word.unseen.because" = "the records have this id too, and no list that the human read and no page had shown {entry} before the human wrote that message. So they may mean the other one. {id} is {entry}: \"{what}\" And it is {item}: \"{text}\""
 "flowcmd.word.unseen.do_this.1" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own, and show the human what it says of {entry}."
@@ -377,10 +384,10 @@
 "flowcmd.word.only_some.worked_when" = "`bf word` records what the message is about."
 
 "flowcmd.word.not_shown.refused" = "approve the changes {ids}"
-"flowcmd.word.not_shown.because" = "no list and no page showed these changes as they are now, so the human's words cannot be about them"
+"flowcmd.word.not_shown.because" = "no list that the human read and no page showed these changes as they are now, so the human's words cannot be about them.{why}"
 "flowcmd.word.not_shown.do_this.1" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own: it lists the open changes and records that they were shown. When its last lines say that the list does not count as shown, do what they say first. A list that an agent, a worker that the human typed nothing to or a plain terminal printed does not count."
-"flowcmd.word.not_shown.do_this.2" = "Show them what changed: for one or two small edits the changed words alone in the chat, for more the design gate opened again under the same name, with its own article. Then ask and record the answer with `bf word`."
-"flowcmd.word.not_shown.worked_when" = "`bf word` records the approval of the changes."
+"flowcmd.word.not_shown.do_this.2" = "Show them what changed: for one or two small edits the changed words alone in the chat, for more the design gate opened again under the same name, with its own article. Then ask, and record the message that they write then. A message from before that list stays refused."
+"flowcmd.word.not_shown.worked_when" = "`bf word` records the approval from a message written after the changes were shown."
 
 "flowcmd.word.act_late.refused" = "take {options} from this message"
 "flowcmd.word.act_late.because" = "the setting was made again after the human wrote that message, and the newer one stands"
@@ -388,14 +395,21 @@
 "flowcmd.word.act_late.do_this.2" = "When the human wants another setting than the one that stands, take it from a new message of theirs."
 "flowcmd.word.act_late.worked_when" = "`bf word` records the rest of the message."
 
+# Why the last list that held it did not count, behind the reason of a refusal.
+"flowcmd.word.uncounted.untold" = "The last list that held this did not count, because the engine could not tell who ran the command. It can when the command stands in the line as it is, not in a script or behind a variable."
+"flowcmd.word.uncounted.contested" = "The last list that held this did not count, because somebody else ran the same command at that moment."
+"flowcmd.word.uncounted.nobody_typed" = "The last list that held this did not count, because its session stands under another one and the engine knew of no message that the human typed there after its first one."
+"flowcmd.word.uncounted.untyped" = "The last list that held this did not count, because the human had typed nothing in its session before it."
+"flowcmd.word.uncounted.agent" = "The last list that held this did not count, because an agent printed it and the human reads none of an agent's."
+
 "flowcmd.word.change_later.refused" = "approve the changes {ids} with these words"
-"flowcmd.word.change_later.because" = "the change got its text of now after the human wrote that message, or they said no to a page with it since, so the words are about something older"
+"flowcmd.word.change_later.because" = "the change was shown, as it is now, only after the human wrote that message, or they said no to a page with it since, so the words are about something older"
 "flowcmd.word.change_later.do_this.1" = "Leave these ids out to record the rest of the message."
-"flowcmd.word.change_later.do_this.2" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the changed words, or for more than one or two small edits the article of the design gate opened again, and ask again."
+"flowcmd.word.change_later.do_this.2" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the changed words, or for more than one or two small edits the article of the design gate opened again, and ask again. It takes a new message, because this one stays older than the list."
 "flowcmd.word.change_later.worked_when" = "`bf word` records the approval from a message written after the change was shown."
 
 "flowcmd.word.entry_later.refused" = "keep {ids} with these words"
-"flowcmd.word.entry_later.because" = "no list and no page had shown them, as they are now, before the human wrote that message, and the words do not name them"
+"flowcmd.word.entry_later.because" = "no list that the human read and no page had shown them, as they are now, before the human wrote that message, and the words do not name each of them by its id"
 "flowcmd.word.entry_later.do_this.1" = "Leave these ids out to record the rest of the message."
 "flowcmd.word.entry_later.do_this.2" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the list and ask again."
 "flowcmd.word.entry_later.worked_when" = "`bf word` records the answer from a message written after the entry was shown."
@@ -408,9 +422,9 @@
 "flowcmd.word.without_text.worked_when" = "`bf word` prints `Kept` and the id."
 
 "flowcmd.word.list_later.refused" = "record that the list was seen with these words"
-"flowcmd.word.list_later.because" = "no list and no page had shown {ids}, as it is now, before the human wrote that message"
+"flowcmd.word.list_later.because" = "no list that the human read and no page had shown {ids}, as it is now, before the human wrote that message.{why}"
 "flowcmd.word.list_later.do_this.1" = "Leave out `--seen` to record the rest of the message."
-"flowcmd.word.list_later.do_this.2" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the list and ask again."
+"flowcmd.word.list_later.do_this.2" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own. When its last lines say that the list does not count as shown, do what they say first. Then show the human the list and ask again. It takes a new message, because this one stays older than the list."
 "flowcmd.word.list_later.worked_when" = "`bf word --seen` records the answer from a message written after the list was shown."
 
 "flowcmd.word.removed_unsaid.refused" = "approve the gate `{name}` without a word on {ids}"
@@ -559,7 +573,7 @@
 "flowcmd.word.done.redo_stands" = "{ids} stays on the list: the human asked to redo it before, and that stands until `bf decision redone` records it."
 "flowcmd.word.done.newer_shown" = "Not approved with the gate: {ids}. The human was shown another text of it after the page. Show the text again and ask."
 "flowcmd.word.done.without_text" = "Still open: {entry}. Its text could not be shown, so this word does not close it. Show the human the policy as it stands now with `bf policy --all`. `Keep {id}` in a message of theirs closes it."
-"flowcmd.word.done.came_later" = "Still open: {ids}. No list and no page had shown it, as it is now, before the human's message. Show it to the human."
+"flowcmd.word.done.came_later" = "Still open: {ids}. No list that the human read and no page had shown it, as it is now, before the human's message. Show it to the human."
 "flowcmd.word.done.loosen" = "The human allowed a less strict judge once."
 "flowcmd.word.done.absent" = "The human is away."
 "flowcmd.word.done.back" = "The human is back."

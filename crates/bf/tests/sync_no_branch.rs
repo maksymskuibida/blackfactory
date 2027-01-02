@@ -54,8 +54,10 @@ fn new_net() -> Net {
     let fx = Fx::light_intent();
     let tmp = tempfile::tempdir().unwrap();
     git(tmp.path(), &["init", "--bare", "-q", "-b", "main", "bare.git"]);
+    no_auto_maintenance(&tmp.path().join("bare.git"));
     fs::remove_dir_all(fx.root.join(".git")).unwrap();
     git(&fx.root, &["init", "-q", "-b", "main"]);
+    no_auto_maintenance(&fx.root);
     let bare = tmp.path().join("bare.git");
     git(&fx.root, &["remote", "add", "origin", bare.to_str().unwrap()]);
     put(&fx.root, "app.txt", "app\n");
@@ -98,7 +100,8 @@ impl Net {
     }
     pub(crate) fn clone(&self, name: &str, key: bool, args: &[&str]) -> Clone<'_> {
         let from = format!("file://{}", self.bare().display());
-        git(self.tmp.path(), &[&["clone", "-q"], args, &[&from, name]].concat());
+        let clone = ["clone", "-q", "-c", "maintenance.auto=false"];
+        git(self.tmp.path(), &[&clone[..], args, &[&from, name]].concat());
         let project = self.fx.project();
         Clone {
             net: self,
@@ -640,7 +643,7 @@ fn check_what_is_tracked(part: Part) {
         }
         if remote == "upstream" {
             let fork = n.tmp.path().join("fork.git");
-            git(n.tmp.path(), &["clone", "-q", "--bare", "bare.git", "fork.git"]);
+            clone_bare(n.tmp.path(), "fork.git");
             c.git(&["remote", "add", "origin", fork.to_str().unwrap()]);
             c.git(&["fetch", "-q", "origin"]);
         }
@@ -688,6 +691,12 @@ fn a_commit_of_the_state_branch_goes_only_with_what_a_sync_carries() {
     }
 }
 
+/// A second remote beside the first, with the same branches.
+fn clone_bare(dir: &Path, name: &str) {
+    let clone = ["clone", "-q", "--bare", "-c", "maintenance.auto=false"];
+    git(dir, &[&clone[..], &["bare.git", name]].concat());
+}
+
 /// The remote's branches in `bare`, all of them: none holds this file.
 fn is_nowhere(bare: &Path, file: &str) -> bool {
     let refs = git(bare, &["for-each-ref", "--format=%(refname)", "refs/heads"]);
@@ -731,7 +740,7 @@ fn with_two_remotes_the_no_asks_which_one() {
                 let n = net();
                 let c = n.clone("c", key, &["--origin", "upstream"]);
                 let fork = n.tmp.path().join("fork.git");
-                git(n.tmp.path(), &["clone", "-q", "--bare", "bare.git", "fork.git"]);
+                clone_bare(n.tmp.path(), "fork.git");
                 c.git(&["remote", "add", "origin", fork.to_str().unwrap()]);
                 c.git(&["fetch", "-q", "origin"]);
                 match on {

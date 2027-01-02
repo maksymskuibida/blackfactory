@@ -10,12 +10,12 @@ use super::super::targets::{covers_protected, judge_target, leaves_closed_out, t
 use super::super::transfers::{
     brings_closed, goes_into_folder, landing_entries, transfer_parts, Transfer,
 };
-use super::super::variables::{bind_positional, neutral_positional};
+use super::super::variables::{bind_positional, neutral_positional, subst_vars};
 use super::super::writers::{
     changes_rights_below, chmod_only_removes, git_index_only, writer_args,
 };
 use super::folder::Here;
-use super::{input, no, Command, Line, Write};
+use super::{input, no, spent, Command, Line, Write};
 use crate::base::paths::normalize;
 use crate::shell::words::git_sub;
 use crate::shell::Parsed;
@@ -23,12 +23,25 @@ use crate::strings;
 use std::path::Path;
 
 pub(super) fn of_redirects(p: &Parsed) -> Vec<Write> {
-    let targets = p.redirects.iter().filter(|t| !t.starts_with("/dev/"));
+    // A `..` leads out of the devices: `/dev/fd/../cwd` is the folder of the command.
+    let is_device = |t: &str| {
+        t.starts_with("/dev/")
+            && !t.split('/').any(|part| part == "..")
+            && below_a_number(t).is_none()
+    };
+    let targets = p.redirects.iter().filter(|t| !is_device(t));
     let one = |t: &String| {
         let part = strings::t("sweep_core.guard.check_bash.11", &[("t", t)]);
-        (t.clone(), part, Reach::Write)
+        let path = below_a_number(t).unwrap_or(t);
+        (path.to_string(), part, Reach::Write)
     };
     targets.map(one).collect()
+}
+
+/// The path below an open folder, `/dev/fd/3/src/a`, which is read from the folder of the command.
+fn below_a_number(t: &str) -> Option<&str> {
+    let (number, path) = t.strip_prefix("/dev/fd/")?.split_once('/')?;
+    (number.chars().all(|c| c.is_ascii_digit()) && !path.is_empty()).then_some(path)
 }
 
 /// What the arguments name, once nothing closed goes along as a whole.
@@ -41,7 +54,11 @@ pub(super) fn of_arguments(line: &Line, c: &Command) -> Result<Vec<Write>, No> {
     // A `find` with a name filter that deletes, or hands its matches to a program that
     // writes: what counts is whether a protected file can be one of the matches.
     if c.prog == "find" {
-        no(find_filter_denial(line.table, c.args, &c.here.start))?;
+        for r in &line.readings {
+            spent(1 + c.args.len())?;
+            let args: Vec<String> = c.args.iter().map(|w| subst_vars(w, r)).collect();
+            no(find_filter_denial(line.table, &args, &c.here.start))?;
+        }
     }
     Ok(targets(line, c, &args))
 }

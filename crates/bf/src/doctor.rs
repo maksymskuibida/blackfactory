@@ -111,6 +111,9 @@ pub fn doctor(cx: &mut Cx) -> R<Value> {
     } else if p.layout.has_intent() {
         log(&mut rows, cx)?;
     }
+    if !is_old_run && rows.holds_key {
+        open_copies(&mut rows, p);
+    }
     hooks(&mut rows, p);
     let checks = rows.checks;
     let ok = checks.iter().all(|c| c["ok"] == true);
@@ -224,6 +227,14 @@ fn claude_sandbox_is_on(p: &Project) -> bool {
     .filter_map(|text| serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok())
     .find_map(|settings| settings["sandbox"]["enabled"].as_bool())
         == Some(true)
+}
+
+/// The copies of what no commit holds. The row stands there only when one cannot be written.
+fn open_copies(rows: &mut Rows, p: &Project) {
+    if let Err(why) = crate::log::open_copy::check(p) {
+        let note = strings::t("doctor.open_copy.note", &[("why", &why.to_string())]);
+        rows.add(&t("doctor.open_copy.name"), false, note, true);
+    }
 }
 
 /// The sandbox, the code repositories and what git is kept from.

@@ -100,6 +100,7 @@ const DATA_IDS: &[(&str, &str)] = &[
     ("tools/light-verify/record/released-engines.txt", "cabc7dea"),
     ("tools/light-verify/record/released-engines.txt", "d8128539"),
     ("tools/light-verify/record/released-engines.txt", "620f42e8"),
+    ("tools/light-verify/record/released-engines.txt", "579f8521"),
     ("tools/measures/git-spawn-spike.toml", "1f7d8f6"),
     ("tools/measures/suite-baseline.toml", "26ebeda79"),
     ("tools/measures/suite-baseline.toml", "36509eca8cadebae5342e31ebbf570185cbb2a29"),

@@ -17,6 +17,7 @@ mod by_gate;
 mod by_line;
 mod effect;
 mod elsewhere;
+mod finding;
 pub(super) mod later;
 mod names;
 pub(crate) mod press;
@@ -34,7 +35,9 @@ use super::said::Said;
 use super::yes::{closed_beside, closed_lines};
 use super::{declined, said};
 pub(crate) use crate::decisions::acts::act_text;
+use crate::events::Item;
 use crate::flow::decide::{Act, NoWhy, Open, Outdated};
+use crate::lock::guards;
 use crate::refusal::{from_key, R};
 use crate::rulefiles::list::{self as rules, joins};
 use crate::rulefiles::quick;
@@ -174,6 +177,18 @@ fn leave_question(w: &mut WordIn) -> bool {
     }
 }
 
+/// Refuse a yes to a gate of an intent to which an old run was not moved to the end.
+fn refuse_half_moved(cx: &mut Cx, acts: &[Act]) -> R<()> {
+    let approves = |a: &Act| match a {
+        Act::ApproveGate { gate, .. } => Some(gate.clone()),
+        _ => None,
+    };
+    match acts.iter().find_map(approves) {
+        Some(gate) => super::gate::refuse_half_moved(cx, &gate),
+        None => Ok(()),
+    }
+}
+
 /// Record one message of the human.
 pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let mut filed = as_filed(w);
@@ -183,13 +198,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let w = &filed;
     whole::refuse_no_to_gate(cx, w)?;
     let mut asked = Asked::of(cx, w)?;
-    let approves = |a: &Act| match a {
-        Act::ApproveGate { gate, .. } => Some(gate.clone()),
-        _ => None,
-    };
-    if let Some(gate) = asked.acts.iter().find_map(approves) {
-        super::gate::refuse_half_moved(cx, &gate)?;
-    }
+    refuse_half_moved(cx, &asked.acts)?;
     let mut m = match asked.message(cx, w) {
         Ok(m) => m,
         Err(no) => return Err(press::said_of_page(cx, w, &asked.lines)?.unwrap_or(no)),
@@ -226,20 +235,19 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
         asked.acts.extend(noes);
     }
 
-    // The question is Claude's, so an id in it alone is not named by the human. An entry that was never shown is kept by
-    // its id alone, not by the file that it is about.
-    for a in &mut asked.acts {
-        if let Act::Keep { entries, named } = a {
-            let named_here = entries.iter().filter(|id| names.by_id(&m.text, id));
-            *named = named_here.cloned().collect();
-        }
-    }
+    asked.mark_named(&names, &m.text);
     let (acts, before) = (&asked.acts, &asked.before);
     let workspace = cx.workspace_lines()?;
     let mut unsealed = unsealed_covered(acts, before, &asked.lines, &workspace, m.turn);
     let by_done = m.by_done;
+    let unread = match w.seen {
+        true => unseen::by_the_list(cx, &asked, &unsealed, m.turn),
+        false => Default::default(),
+    };
+    unsealed.retain(|id| !unread.contains(id));
+    let recorded = unseen::recorded(&asked, m.turn, &unread);
     let rules_left = declined::left_open(cx, w, &mut unsealed, m.said_there(&asked.lines))?;
-    let then = asked.standing(m.turn);
+    let then = asked.standing_of(&recorded, m.turn);
     let gone = gone_texts(&asked.g);
     refuse_later(acts, &then, &unsealed, &gone)?;
     build::refuse_older(acts, &then)?;
@@ -251,10 +259,18 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let mut came_later: Vec<String> = Vec::new();
     if w.seen {
         came_later = declined::still_open(acts, before, &then, &unsealed);
-        let closed = declined::closed_as_seen(before, &came_later, &rules_left, &gone, w)?;
+        let closed = declined::closed_as_seen(
+            (cx.project(), &asked.lines),
+            before,
+            &came_later,
+            &rules_left,
+            &gone,
+            w,
+        )?;
         refuse_seen_beyond(&read.text, acts, &asked.g, &closed, &all_ids, &names)?;
     }
     unseen::refuse(cx, &asked, m.turn)?;
+    unseen::refuse_unread(cx, &asked, m.turn)?;
     came_later.retain(|id| !rules_left.contains(id));
     let mut without_text = without_text(acts, &asked.lines, &then);
     let (missing, came_later) = came_later.into_iter().partition(|id| gone.contains(id));
@@ -280,7 +296,7 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     let is_left = |o: &Open| matches!(o, Open::Entry(id) if joins(id) && !unsealed.contains(id));
     let left = !then.open_list.is_empty() || before.open_list.iter().any(is_left);
     let reminder = then.back == Some(m.turn) && left;
-    let mut payload = asked.payload(&m, &said, outdated.as_ref(), &unsealed);
+    let mut payload = asked.payload(&m, &said, &recorded, outdated.as_ref(), &unsealed);
     if by_done {
         payload["sent_with_done"] = json!(true);
     }
@@ -291,7 +307,12 @@ pub fn record(cx: &mut Cx, w: &WordIn) -> R<WordDone> {
     if asked_too {
         payload["judged"] = json!(w.quote);
     }
-    write(cx, w, &asked, &m, payload, &unsealed, reminder)?;
+    let mut items = vec![Item::new(WORD_RECORDED, payload)];
+    if reminder {
+        items.push(Item::new(REMINDER_GIVEN, reminder_given(m.turn)));
+    }
+    let finishes = finding::approved_final(w, &then);
+    write(cx, (w, finishes), &asked, &m, items, &unsealed)?;
     if let (Some((gate, _)), Some(text)) = (&w.gate, kept) {
         not_kept = !kept_page::keep_approved(cx.project(), gate, &text);
     }
@@ -341,21 +362,23 @@ fn page_of_yes(
     (kept, is_lost)
 }
 
-/// Append the word, with the reminder that it makes due, and settle what it says of the rule files.
+/// Append the word, with the reminder that it makes due, and settle what it says of the rule files. `finishes`: the final gate
+/// that it approves. The findings are read under the lock of the append, so none that another session records slips between.
 fn write(
     cx: &mut Cx,
-    w: &WordIn,
+    (w, finishes): (&WordIn, Option<&str>),
     asked: &Asked,
     m: &Message,
-    payload: Value,
+    items: Vec<Item>,
     unsealed: &[String],
-    reminder: bool,
 ) -> R<()> {
-    let mut items = vec![(WORD_RECORDED.to_string(), payload)];
-    if reminder {
-        items.push((REMINDER_GIVEN.to_string(), reminder_given(m.turn)));
-    }
-    let stored = append(cx, items)?;
+    let stored = {
+        let mut log = guards::intent_log(cx, &t("lock.step.write_run_log", &[]))?;
+        if let Some(gate) = finishes {
+            finding::refuse_late(&mut log, gate)?;
+        }
+        log.append(items)?
+    };
     let seq = stored.first().and_then(|e| e["seq"].as_u64()).unwrap_or(0);
     if !cx.state()?.human_words.contains(&seq) {
         return Err(from_key("flowcmd.word.not_taken", &[]));

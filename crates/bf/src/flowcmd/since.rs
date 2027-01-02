@@ -1,6 +1,7 @@
 //! What changed since an earlier page of a final gate, for the page of the next one: the files of each repository between
 //! the commits that the two pages stand on, and the promises. It tells what git and the log say and decides nothing.
 
+use crate::facts::product;
 use crate::flow::decide::{decide, Content, Ev, GateKind};
 use crate::flowcmd::events::{content_from_json, Opened, GATE_OPENED};
 use crate::flowcmd::gather::{parse_refusal, Gathered};
@@ -141,10 +142,11 @@ fn repos(old: &Content, now: &Content, places: &[Place]) -> Vec<Entry> {
             out.push(plain(&r.repo, "verify.since.repo_new"));
             continue;
         };
-        if before.files_hash == r.files_hash {
+        let place = places.iter().find(|p| p.repo == r.repo);
+        let is_same = place.is_some_and(|p| product::is_same(p, before, &r.files_hash));
+        if is_same || before.files_hash == r.files_hash {
             continue;
         }
-        let place = places.iter().find(|p| p.repo == r.repo);
         let files = place.and_then(|p| files_between(p, &before.commit, &r.commit));
         // The two hashes differ, so a list without a file is none either.
         out.push(match files.filter(|f| !f.is_empty()) {

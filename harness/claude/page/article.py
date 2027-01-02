@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Puts the kit into an article, a page that a session writes itself in free HTML to show a design, and checks it against the data of its gate.
 
-usage: python3 article.py ARTICLE.html [GATE.json] --name NAME [--out DIR] [--glossary FILE] [--report FILE] [--draft]
+usage: python3 article.py ARTICLE.html [GATE.json] --name NAME [--out DIR] [--glossary FILE] [--report FILE] [--added] [--draft]
 
   ARTICLE  the page as it was written, a whole document or only what stands in its body, with a <title>
   GATE     the data file that `bf gate open` names. The exact words of promises, questions and entries come from it.
@@ -11,6 +11,8 @@ usage: python3 article.py ARTICLE.html [GATE.json] --name NAME [--out DIR] [--gl
   FILE     what `bf glossary --json` printed: the tooltips of ids that the data file of the gate does not hold
 
   --report FILE  what a reader who wrote neither the page nor the records found, as plain text. It stands on the page at data-kit="report"
+  --added  the article of an approved design or look, with something new that changes no promise. GATE is the data file that the yes was about. The page has no
+           buttons and says under its first heading when it was approved and in which version this came. Its marks are against the article of that yes
   --draft  only a local look at a page that is not finished: it writes preview.html alone and prints what is still missing
 
 Writes DIR/NAME/index.html, the file to publish, and DIR/NAME/preview.html, the same page for a local look. The article stays as it is.
@@ -69,6 +71,7 @@ import argparse
 import difflib
 import hashlib
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -109,6 +112,8 @@ QUOTED, NEAR = 3, 0.7
 APPROVED, TITLE = 'approved_page', 70
 # The part that names the versions which the reader was shown before this one.
 VERSIONS = 'versions_before'
+# What an article that was built with --added has in the field `checked` of its manifest. The engine knows it too.
+ADDED = 'added/1'
 # What stands in a point and is none of its words when two versions are compared, but for what is struck out. template/kit.js leaves out the same.
 NO_WORDS = {'textarea', 'input', 'select', 'del'}
 # What holds the words of a table: what stands in one of these belongs to no text beside it.
@@ -678,6 +683,111 @@ def versions_in(d, src):
     return rows
 
 
+# What Rust takes for white space. Python would take four more signs for it.
+BLANKS = '\t\n\x0b\x0c\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000'
+
+
+def promises_in(folder):
+    """The fingerprint of each promise of the records as they are now, as the engine takes it (fingerprint.rs). What does not read there, `bf` refuses itself."""
+    prints, flat = {}, lambda t: ' '.join(re.split(f'[{BLANKS}]+', t.strip(BLANKS)))
+    low = lambda t: re.sub('[A-Z]+', lambda m: m[0].lower(), t)
+    field = lambda t: f'{len(t.encode("utf-8"))}:{t}\n'
+    files = (Path(d, f) for d, _, names in os.walk(folder, followlinks=True) if not re.search(r'[/\\]\.', d[len(str(folder)):]) for f in names if f.endswith('.md') and not f.startswith('.'))
+    for file in files:
+        kinds, items, item, part, deep, head, changes = {'promise'}, [], None, False, 0, True, False
+        for line in file.read_bytes().decode('utf-8').split('\n'):
+            text, indent = line.strip(BLANKS), len(line) - len(line.lstrip(' '))
+            if not text:
+                changes = False
+            elif indent and item:
+                m = re.fullmatch(r'([a-z][a-z0-9-]{0,19}):(.*)', text, re.S)
+                if part and indent > deep:
+                    item[1][-1][1] += '\n' + text
+                else:
+                    item[1].append([m[1], m[2]] if m else ['', text])
+                    part, deep = True, indent
+            elif not indent and re.match('##?#? ', line):
+                head, item = head and not line.startswith('## '), None
+                changes = changes and head
+            elif not indent and line.startswith('- '):
+                cells = [c.strip(BLANKS) for c in line[2:].split('|', 2)]
+                if len(cells) == 3 and not (head and changes):
+                    item, part = (cells, []), False
+                    items.append(item)
+            elif not indent:
+                m = re.match(r'([A-Za-z][A-Za-z0-9.-]*):(.*)', line) if head else None
+                changes = low(m[1]) == 'changes' if m else changes
+                kinds |= {low(k.strip(BLANKS)) for k in m[2].split(',')} if m and low(m[1]) == 'approve' else set()
+                item = None
+        for (i, kind, text), parts in items:
+            if low(kind) in kinds:
+                said = sorted((n, flat(t)) for n, t in parts if n != 'state')
+                prints[i] = sha(('bf-promise-1\n' + ''.join(map(field, [flat(i), flat(kind), flat(text), *(x for p in said for x in p)]))).encode('utf-8'))
+    return prints
+
+
+def promises_moved(now, then, gate, log):
+    """The promises of now that are others than those of the data file of the yes, as the engine finds them (built.rs). An edit that the judge called a fix is none while the
+    judge is not strict, and neither is a promise whose text has a yes through another gate."""
+    judged = {(l.get('id'), l.get('from'), l.get('to')): l.get('verdict') for l in log if l.get('kind') == 'verdict.given'}
+    modes = [m for l in log if (m := l.get('mode') if l.get('kind') == 'mode.set' else l.get('judge_mode')) in ('normal', 'strict')]
+    strict = modes[-1:] == ['strict']
+    same = lambda i, fp: i in now and (now[i] == fp or not strict and judged.get((i, fp, now[i])) == 'fix')
+    opened, held = {}, set()
+    for l in log:
+        if l.get('kind') == 'gate.opened' and l.get('gate') != gate:
+            opened[l['gate']] = (l['snapshot'], None)
+        for a in l.get('acts', []) if l.get('kind') == 'word.recorded' else []:
+            if a.get('act') == 'approve_gate' and a.get('gate') in opened:
+                opened[a['gate']] = (opened[a['gate']][0], a.get('except') or [])
+    for snapshot, left in opened.values():
+        held |= {s['id'] for s in snapshot if left is not None and s['id'] not in left and same(s['id'], s['fp'])}
+    return [i for i, fp in then.items() if not same(i, fp)] + [i for i in sorted(now) if i not in then and i not in held]
+
+
+def added_to(src, data, facts):
+    """For --added: what stood on the article that the yes to this very data file was about, and when the human gave it. The versions in `data` get that article and each
+    one that was linked after it. The log beside the data file names them and the time. It is only read, and it learns no number of a version."""
+    why, page, log = 'The page says when it was approved, and marks what is new since.', sha(src.read_bytes()), []
+    if facts:
+        refuse('--added was given for the page of a final gate.', why, 'Add to the article of the design, or open the final gate again.')
+    try:
+        file = f'approved-{src.name}'
+        approved = sha((src.parent / file).read_bytes())
+        for line in (src.parent.parent / 'log' / 'events.jsonl').read_text(encoding='utf-8').splitlines():
+            if re.search(r'"(?:human\.turn|word\.recorded|page\.published|gate\.opened|verdict\.given|mode\.set|judge_mode)"', line):
+                log.append(json.loads(line))
+        now = promises_in(src.parent.parent / 'records')
+    except (OSError, ValueError, RecursionError):
+        file = approved = ''
+    was, m = manifest_in(src, file, approved)
+    yes = next((l for l in reversed(log) if l.get('kind') == 'word.recorded' and l.get('manifest') == approved), None)
+    if not was or not yes or m.get('page_data_hash') != page:
+        refuse('No yes to an article of this data file is kept beside it.', why, 'Before the yes, build without --added. After it, give the data file that `bf gate show NAME` names, and run `bf sync` first when '
+               'they answered on another machine. When their yes was about no article, build without --added and mark by hand what is new.')
+    moved = promises_moved(now, data['prints'], src.stem.removeprefix('gate-'), log)
+    if moved:
+        refuse(f'These promises differ from what the yes was about: {", ".join(moved)}', 'The page would say that it changes no promise.', 'When an edit only mends the wording, let the judge say so: `bf verdict ask`. Else open '
+               'the gate again with `bf gate open` and build without --added, or put the promises back as they were approved.')
+    links = [l for l in log if l.get('kind') == 'page.published' and l.get('shows') == page and l.get('manifest')]
+    at = next((l['at'] for l in reversed(links) if l['manifest'] == approved and l['seq'] < yes['turn']), yes['at'])
+    said = next((l['at'] for l in log if l.get('seq') == yes['turn']), yes['at'])
+    row = lambda h, at, held, yes=None: {'v': (data['before'][-1]['v'] if data['before'] else 0) + 1, 'at': at, 'yes': yes, 'none': None, 'sha256': h, 'held': held, 'lost': False}
+    data['before'].append(row(approved, at, was, 'this'))
+    # a link of the same words, as with another report, is the same version
+    for l in (l for l in links if l['seq'] > yes['turn']):
+        held, last = was if l['manifest'] == approved else manifest_in(src, f'shown-{src.stem}-{l["manifest"][:16]}.json', l['manifest'])[0], data['before'][-1]
+        if l['manifest'] != last['sha256'] and not (held and last['held'] and says(held['points']) == says(last['held']['points'])):
+            data['before'].append(row(l['manifest'], l['at'], held))
+    data['yes_sha'] = approved
+    return was, said
+
+
+def says(points):
+    """What the points of an article say, by their ids."""
+    return {i: p['h'] for i, p in points.items()}
+
+
 def day_of_build():
     """When this version is built, to the quarter of an hour: the day is the same in every time zone, and a build that is repeated at once gives the same page."""
     now = datetime.now(timezone.utc)
@@ -1098,13 +1208,14 @@ def kit_of(data):
 
 
 def build(argv):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage='python3 article.py ARTICLE.html [GATE.json] --name NAME [--out DIR] [--glossary FILE] [--report FILE] [--draft]')
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage='python3 article.py ARTICLE.html [GATE.json] --name NAME [--out DIR] [--glossary FILE] [--report FILE] [--added] [--draft]')
     ap.add_argument('article')
     ap.add_argument('gate', nargs='?')
     ap.add_argument('--name', required=True)
     ap.add_argument('--out', default='out')
     ap.add_argument('--glossary')
     ap.add_argument('--report')
+    ap.add_argument('--added', action='store_true')
     ap.add_argument('--draft', action='store_true')
     got = ap.parse_args(argv)
     src = Path(got.article).resolve()
@@ -1124,6 +1235,10 @@ def build(argv):
     key = name_of({}, {'name': got.name}, title)
 
     data, press, held, was, lost, why, facts = gate_data(got.gate) if got.gate else ({'sections': [], 'removed': {}}, None, None, None, '', '', None)
+    if got.added:
+        if not got.gate:
+            refuse('--added was given without a data file.', 'Nobody could tell what was approved.', 'Give the data file that `bf gate show NAME` names.')
+        (was, yes_at), lost, why = added_to(Path(got.gate).resolve(), data, facts), '', ''
     items = {it['id']: it for s in data['sections'] for g in s['groups'] for it in g['items']}
     words = words_in(tree)
     for t in frames(tree):
@@ -1154,6 +1269,9 @@ def build(argv):
                        'The reader would press for the exact words and find none.', 'Correct the id, or give the data file that `bf gate open` names.', n.line)
 
     rows = data.get('before') or []
+    # the same words linked and built again are the same version
+    if got.added and not rows[-1]['yes'] and rows[-1]['held'] and says(rows[-1]['held']['points']) == says(points):
+        rows.pop()
     number = rows[-1]['v'] + 1 if rows else 1
     for n in tree.top.all():
         kind = n.get('data-kit')
@@ -1170,7 +1288,7 @@ def build(argv):
             refuse('The article shows everything of the data file, and no data file was given.', 'The fold would open empty.', 'Give the data file that `bf gate open` names, or take data-kit="everything" out.', n.line)
 
     stands = stands_of(data)
-    buttons = gate_buttons(tree, press, page)
+    buttons = gate_buttons(tree, press, page) and not got.added
     # the work of a final gate is done, so an open question of its records changes nothing in it, and it is only named below
     waits = asks_nothing(data, {} if facts else stands, tree, got.draft) if buttons else []
     answered = answers_of(tree, items, ids, press)
@@ -1214,6 +1332,12 @@ def build(argv):
     since = since_yes(points, items, was, data.get('prints', {})) if was else None
     if since is not None:
         kit['yes'] = since
+    if got.added:
+        if not (since['new'] or since['points'] or since['gone']):
+            refuse('No point of the page differs from the article that they approved.', 'The page would say that something was added.', 'Put what is new into a point, or leave the page as it is.')
+        beside = lambda p: bool(set(p['ids']) & set(data['prints']))
+        kit['added'] = {'at': yes_at, 'n': number, 'changed': [i for i in since['points'] if beside(points[i]) or beside(was['points'][i])],
+                        'gone': [p['title'] or i for i, p in was['points'].items() if i not in points and beside(p)]}
     if rows:
         kit['versions'], base = by_version(points, items, data.get('prints', {}), rows, was, data.get('yes_sha'), since['fixes'] if since else [])
         if base:
@@ -1247,7 +1371,7 @@ def build(argv):
             held = {'contract': CONTRACT, 'name': key, 'title': title, 'gate': press['gate'] if press else '', 'page_data_hash': sha(Path(got.gate).read_bytes()), 'page': 'index.html', 'page_hash': sha(page.encode('utf-8')), 'answered': answered,
                     'entries': {i: {'h': items[i]['h'], 'text': items[i]['text'], **({'fp': data['prints'][i]} if i in data.get('prints', {}) else {})} for i in sorted({i for p in points.values() for i in p['ids']} & set(items))},
                     'points': [{'id': i, 'h': p['h'], 'title': p['title'], 'text': p['text'], **({'cells': p['cells']} if p['cells'] else {}), 'drawn': p['drawn'], 'marks': p['marks'], 'ids': p['ids'], 'promises': p['shown']['data-promise'], 'questions': p['shown']['data-question'], 'items': p['shown']['data-item']} for i, p in points.items()]}
-            held.update({k: v for k, v in (('decided', [h for h, _ in decided]), ('removed', sorted(told_gone(tree, data['removed']))), ('press', page_id), ('checked', final.FORM if facts else ''), ('report', sha(report.encode('utf-8')) if report else '')) if v})
+            held.update({k: v for k, v in (('decided', [h for h, _ in decided]), ('removed', sorted(told_gone(tree, data['removed']))), ('press', page_id), ('checked', final.FORM if facts else ADDED if got.added else ''), ('report', sha(report.encode('utf-8')) if report else '')) if v})
             manifest.write_text(json.dumps(held, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
         is_document = any(n.tag in ('html', 'body') for n in tree.top.all())
         (out / 'preview.html').write_text(page if is_document else f'{SKELETON}{page}</body></html>', encoding='utf-8')
@@ -1324,6 +1448,10 @@ def build(argv):
         print(f'draft: {out / "preview.html"}. It is not checked and not to be published')
         return 0
     print(f'page: {out / "index.html"}')
+    if got.added:
+        print(f'built with --added: approved at {yes_at}, and version {number} came after that yes. It has no buttons and asks for nothing')
+        if kit['added']['changed'] or kit['added']['gone']:
+            print(f'note: the page names these, because a promise stands or stood there. Look that none of them says something else than the promise: {listed([points[i]["title"] for i in kit["added"]["changed"]] + kit["added"]["gone"])}')
     if got.gate:
         print(f'checked against the data file: {manifest}')
         print(f'once it is published: bf page set gate-NAME URL --built {out}')

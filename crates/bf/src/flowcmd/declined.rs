@@ -2,6 +2,7 @@
 
 use super::clauses::clauses_of;
 use super::said::caution_of;
+use super::uncounted;
 use super::word::{left_out_of, refuse_entries, refuse_without_text, WordIn};
 use crate::events::Place;
 use crate::flow::decide::{Act, Open, Standing};
@@ -142,6 +143,7 @@ pub(super) fn still_open(
 /// gate, a looser judge or the absent flag the rules that it leaves open count as closed too: words on one of them alone are
 /// none about the whole.
 pub(super) fn closed_as_seen<'a>(
+    (p, lines): (&Project, &[Value]),
     before: &'a Standing,
     came_later: &[String],
     rules_left: &Left,
@@ -168,7 +170,7 @@ pub(super) fn closed_as_seen<'a>(
         ([], []) if came_later.iter().all(|id| gone.contains(id)) => {
             refuse_without_text(&came_later)
         }
-        ([], []) => refuse_entries("flowcmd.word.list_later", &came_later),
+        ([], []) => uncounted::refuse_entries(p, lines, &came_later),
         ([], named) => refuse_named(named),
         (open, _) => refuse_entries("rules.answer.seen", open),
     })

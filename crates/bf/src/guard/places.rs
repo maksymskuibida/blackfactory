@@ -204,7 +204,8 @@ pub(super) fn transcript_write_ok(table: &Value, abs: &str) -> bool {
     if !Path::new(&project).is_dir() {
         return false;
     }
-    if rel[1].eq_ignore_ascii_case("memory") {
+    // What opens is compared by its letters: where a disk folds case the path has the folder's own name by now.
+    if rel[1] == "memory" {
         return true;
     }
     rel.len() > 2
@@ -392,9 +393,14 @@ pub(super) const ENGINE_FOLDERS: [&str; 3] = ["log", "receipts", "evidence"];
 pub(super) fn closed_rel(rel: &str) -> bool {
     let low = rel.to_lowercase();
     let parts: Vec<&str> = low.split('/').filter(|p| !p.is_empty()).collect();
+    let written: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
+    // The open folders are compared by their letters, and the closed ones without regard to case.
+    match written.as_slice() {
+        [".bf", "work" | "drafts" | "pages" | "briefs", ..]
+        | [".bf", "intents", _, _, "drafts" | "pages" | "briefs", ..] => return false,
+        _ => {}
+    }
     match parts.as_slice() {
-        [".bf", "work" | "drafts" | "pages" | "briefs", ..] => false,
-        [".bf", "intents", _, _, "drafts" | "pages" | "briefs", ..] => false,
         [".bf", ..] => true,
         ["factory", f, ..] if ENGINE_FOLDERS.contains(f) => true,
         ["factory", "spaces", "log", ..] => true,

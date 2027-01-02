@@ -3,7 +3,7 @@
 //! Every other session is taken for a lead, also one the engine cannot place. This can be wrong, and nothing is
 //! built around it.
 
-use super::origin::{is_typed_form, press_of, Recorded, Transcripts};
+use super::origin::{is_typed_form, press_of, Recorded, Transcripts, Untyped};
 use super::Caller;
 use crate::log::kinds::flow::{CLEANUP_ADDED, CLEANUP_REMOVED};
 use crate::log::taking::UNSEALED;
@@ -243,39 +243,75 @@ pub fn human_typed_in(cx: &mut Cx, who: &Who) -> bool {
     )
 }
 
-/// The messages that the human typed, by the logs of the workspace. Another machine has no transcript of them, so a message
-/// counts unless its words or a transcript here say that they come from somebody else.
-pub struct TypedTurns(Vec<Value>);
+/// The field of a list that says whether the human had typed in its session before it.
+pub const HUMAN_TYPED: &str = "human_typed";
+
+/// The messages that read as typed by the human, by the logs of the workspace.
+pub struct TypedTurns {
+    /// Those whose words read as typed. The transcript of a session is asked only when the session is asked about.
+    lines: Vec<Value>,
+    transcripts: Transcripts,
+}
 
 impl TypedTurns {
     /// Those of every log. Ask only when the answer changes something, because it reads them all.
     pub fn of(cx: &mut Cx) -> TypedTurns {
-        let Logs {
-            lines, transcripts, ..
-        } = Logs::of(cx);
-        let is_marked = |l: &Value| transcripts.marked_untyped(Recorded::of_line(l)).is_some();
-        let typed = lines.into_iter().filter(reads_as_typed);
-        TypedTurns(typed.filter(|l| !is_marked(l)).collect())
+        let logs = Logs::of(cx);
+        TypedTurns::among(logs.lines, logs.transcripts)
     }
 
-    /// Whether the human typed in the session.
+    /// Those of the intent's own log.
+    pub fn here(cx: &mut Cx) -> TypedTurns {
+        let lines = cx.log_lines().unwrap_or_default();
+        TypedTurns::among(lines, Transcripts::of(cx.project()))
+    }
+
+    fn among(mut lines: Vec<Value>, transcripts: Transcripts) -> TypedTurns {
+        lines.retain(reads_as_typed);
+        TypedTurns { lines, transcripts }
+    }
+
+    fn in_session<'a>(&'a self, session: &'a Value) -> impl Iterator<Item = &'a Value> {
+        let of_session = move |l: &&Value| l["session"] == *session;
+        self.lines.iter().filter(of_session)
+    }
+
+    /// Whether the human typed this message, as far as this machine can tell. `elsewhere`: a session without a transcript here
+    /// can be one of another machine, or of a time whose transcripts are gone.
+    fn is_typed(&self, line: &Value, elsewhere: bool) -> bool {
+        match self.transcripts.why_untyped(Recorded::of_line(line)) {
+            None => true,
+            Some(Untyped::NoFile) => elsewhere,
+            Some(_) => false,
+        }
+    }
+
+    /// Whether the human typed in the session, which runs on this machine: a message counts as one that decides does.
     pub fn any_in(&self, session: &str) -> bool {
-        self.0.iter().any(|l| l["session"] == session)
+        let session = Value::from(session);
+        let typed = self.in_session(&session).any(|l| self.is_typed(l, false));
+        typed
     }
 
     /// Whether the human had typed in the session of this line before it. `own` is the log of the line, where the order of the
     /// lines says it. Other logs give whole seconds, and the same second counts. A line with no session is of a list that is
     /// known to stand in front of the human.
+    ///
+    /// A list says itself whether they had ([`HUMAN_TYPED`]), because only the machine that prints it has the transcript. One of
+    /// an engine up to 0.1.11 does not, and then the messages in the logs say it.
     pub fn before(&self, line: &Value, own: &[Value]) -> bool {
         if line["session"].is_null() {
             return true;
         }
-        let of_session = self.0.iter().filter(|l| l["session"] == line["session"]);
-        let mut all = of_session.map(|l| (l, own.iter().find(|o| o["h"] == l["h"])));
-        all.any(|(l, here)| match here {
+        if let Some(typed) = line[HUMAN_TYPED].as_bool() {
+            return typed;
+        }
+        let is_before = |l: &Value| match own.iter().find(|o| o["h"] == l["h"]) {
             Some(here) => here["seq"].as_u64() < line["seq"].as_u64(),
             None => at(l) <= at(line),
-        })
+        };
+        let mut typed = self.in_session(&line["session"]);
+        typed.any(|l| is_before(l) && self.is_typed(l, true))
     }
 }
 

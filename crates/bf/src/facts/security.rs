@@ -1,5 +1,6 @@
 //! The security passes of an intent: who looked, on which content, with what result, and whether a clean one stands on the
-//! content now. It is a reminder: nothing asks here whether an act may go on.
+//! content now. It is a reminder, and no act asks for a pass. One act asks for a finding: the human's yes to a final
+//! gate does, for one that is open and came after the page was opened ([`came_after`]).
 //!
 //! A pass is a line of the kind `check.remote` under the name [`NAME`] that holds a `content`. A machine without the key
 //! leaves it in the file of its session (`own_lines`). For each repository the newest pass that covers it decides, by the
@@ -7,11 +8,11 @@
 //! no sealed finding, or until a decision marks it as fixed or sets it aside for later. What was set aside is told until it is marked as fixed.
 
 use super::content::{files_between, tree_files_hash, Place};
-use super::own_lines;
+use super::{own_lines, product};
 use crate::flow::decide::{in_ranges, Content, RepoContent};
 use crate::gitx;
 use crate::log::kinds::flow::{
-    DECISION_ADDED, SECURITY_ASIDE, SECURITY_FIXED, VERIFY_RECORDED, VERIFY_STARTED,
+    DECISION_ADDED, FINDINGS, SECURITY_ASIDE, SECURITY_FIXED, VERIFY_RECORDED, VERIFY_STARTED,
 };
 use crate::log::kinds::lead::REMOTE_CHECK;
 use crate::state::flow::{content_from_json, content_json, put_before};
@@ -117,6 +118,21 @@ impl Pass {
     /// The number of its line in the log of the intent. None when it lies in the file of a machine without the key.
     pub fn line_in_log(&self) -> Option<u64> {
         self.is_sealed.then_some(self.seq)
+    }
+
+    /// Whether it stood in the records when this final gate was opened, so that its page could show it. A line of an engine
+    /// that kept no findings tells by its place, or by the clock for a pass of a machine without the key.
+    fn stood_at(&self, opening: &Value) -> bool {
+        if opening[FINDINGS].is_array() {
+            return crate::state::flow::strings_of(opening, FINDINGS).contains(&self.id);
+        }
+        match self.is_sealed {
+            true => {
+                let at = opening["seq"].as_u64().unwrap_or(0);
+                self.seq < at && !in_ranges(&put_before(opening), self.seq)
+            }
+            false => util::rfc3339(self.second()).as_str() <= opening["at"].as_str().unwrap_or(""),
+        }
     }
 }
 
@@ -281,6 +297,12 @@ pub fn findings(p: &Project, log: &[Value]) -> Vec<Pass> {
     passes.iter().filter(is_open).cloned().collect()
 }
 
+/// The findings that are open and came after the opening of a final gate, so nobody could see them on its page.
+pub fn came_after(p: &Project, log: &[Value], opening: &Value) -> Vec<Pass> {
+    let open = findings(p, log).into_iter();
+    open.filter(|pass| !pass.stood_at(opening)).collect()
+}
+
 /// How the passes stand to one repository as it is now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Stand<'a> {
@@ -418,11 +440,17 @@ fn as_begun(cx: &mut Cx, repos: &[&RepoContent]) -> Vec<String> {
     };
     let is_same = |r: &&&RepoContent| {
         let commit = begun["main"][&r.repo].as_str().map(str::trim);
-        let files = commit.and_then(|commit| {
+        let is_same = commit.and_then(|commit| {
             let dir = &p.repo(&r.repo).ok()?.path;
-            tree_files_hash(dir, commit, p.workspace).ok()
+            let files = tree_files_hash(dir, commit, p.workspace).ok()?;
+            Some(product::is_same_files(
+                dir,
+                p.workspace,
+                &files,
+                &r.files_hash,
+            ))
         });
-        files.as_ref() == Some(&r.files_hash)
+        is_same.unwrap_or(false)
     };
     let same = repos.iter().filter(is_same);
     same.map(|r| r.repo.clone()).collect()
@@ -430,8 +458,17 @@ fn as_begun(cx: &mut Cx, repos: &[&RepoContent]) -> Vec<String> {
 
 /// Whether a verification or a pass of this intent was about other files of a repository than those of now. Then the work may
 /// lie in another checkout, and that the files here are those of the start says nothing of it.
-fn is_known_elsewhere(passes: &[Pass], log: &[Value], now: &RepoContent) -> bool {
-    let is_other = |r: &RepoContent| r.repo == now.repo && r.files_hash != now.files_hash;
+fn is_known_elsewhere(
+    passes: &[Pass],
+    log: &[Value],
+    now: &RepoContent,
+    place: Option<&Place>,
+) -> bool {
+    let is_same = |r: &RepoContent| {
+        r.files_hash == now.files_hash
+            || place.is_some_and(|place| product::is_same(place, r, &now.files_hash))
+    };
+    let is_other = |r: &RepoContent| r.repo == now.repo && !is_same(r);
     let of_verify = |e: &&Value| e["kind"] == VERIFY_STARTED || e["kind"] == VERIFY_RECORDED;
     let verified = log.iter().filter(of_verify);
     let mut verified = verified.flat_map(|e| content_from_json(&e["content"]).repos);
@@ -477,7 +514,8 @@ fn changed(place: Option<&Place>, was: &Part, now: &RepoContent, of: &str) -> Ch
     let read = place.and_then(|p| {
         let files = files_between(p, &was.of.commit, &now.commit)?;
         let of_commit = tree_files_hash(&p.dir, &now.commit, p.whole).ok()?;
-        Some((p, files.len(), of_commit != now.files_hash))
+        let is_same = product::is_same_files(&p.dir, p.whole, &of_commit, &now.files_hash);
+        Some((p, files.len(), !is_same))
     });
     let Some((place, files, has_more)) = read else {
         return apart("security.changed.unknown");
@@ -640,6 +678,7 @@ fn stands_of<'a>(
     cx: &mut Cx,
     log: &[Value],
     now: &'a Content,
+    places: &[Place],
     passes: &'a [Pass],
     decided: &Decided,
 ) -> (Vec<(&'a RepoContent, Stand<'a>)>, Vec<String>) {
@@ -650,11 +689,25 @@ fn stands_of<'a>(
     let begun = as_begun(cx, &not_clean);
     for (r, stand) in &mut stands {
         let is_begun = *stand == Stand::Never && begun.contains(&r.repo);
-        if is_begun && !is_known_elsewhere(passes, log, r) {
+        let place = places.iter().find(|place| place.repo == r.repo);
+        if is_begun && !is_known_elsewhere(passes, log, r, place) {
             *stand = Stand::AsBegun;
         }
     }
     (stands, begun)
+}
+
+/// Give what the passes saw the hash of now, where the two are the same product: an update of the harness makes no pass older.
+fn name_as_now(passes: &mut [Pass], now: &Content, places: &[Place]) {
+    for part in passes.iter_mut().flat_map(|pass| &mut pass.parts) {
+        let now = now.repos.iter().find(|r| r.repo == part.of.repo);
+        let place = places.iter().find(|place| place.repo == part.of.repo);
+        if let (Some(now), Some(place)) = (now, place) {
+            if product::is_same(place, &part.of, &now.files_hash) {
+                part.of.files_hash = now.files_hash.clone();
+            }
+        }
+    }
 }
 
 fn passes_said(
@@ -664,14 +717,15 @@ fn passes_said(
     places: &[Place],
     decided: &Decided,
 ) -> Said {
-    let passes = passes(cx.project(), log);
+    let mut passes = passes(cx.project(), log);
+    name_as_now(&mut passes, now, places);
     let w = Words {
         is_many: cx.project().repos.len() > 1,
     };
     if now.repos.is_empty() && !passes.is_empty() {
         return plain(Is::Lacking, vec![t("security.unread", &[])]);
     }
-    let (stands, begun) = stands_of(cx, log, now, &passes, decided);
+    let (stands, begun) = stands_of(cx, log, now, places, &passes, decided);
     let (mut clean, mut older, mut open) = (Rests::new(), Rests::new(), Rests::new());
     let (mut never, mut untouched) = (Vec::new(), Vec::new());
     for (r, stand) in &stands {
@@ -781,5 +835,22 @@ mod tests {
         clean["put_before"] = json!([{"from": 4, "to": 5}]);
         assert_eq!(open_of(&[found.clone(), clean.clone()]), 1);
         assert_eq!(open_of(&[found, clean, line(7, PASSED, "z")]), 0);
+    }
+
+    #[test]
+    fn what_stood_at_an_opening_is_what_it_names_or_what_lies_before_it_in_an_old_log() {
+        let found = line(5, FAILED, "x");
+        let (sealed, own) = (pass_of(&found, true), pass_of(&found, false));
+        let mut opening = json!({"seq": 6, "at": "2026-01-01T00:00:00Z"});
+        assert!(sealed.stood_at(&opening) && own.stood_at(&opening));
+        opening["put_before"] = json!([{"from": 4, "to": 5}]);
+        assert!(!sealed.stood_at(&opening));
+        assert!(!sealed.stood_at(&json!({"seq": 4})));
+        assert!(!own.stood_at(&json!({"seq": 6, "at": "1969-12-31T00:00:00Z"})));
+        opening[FINDINGS] = json!([sealed.id]);
+        assert!(sealed.stood_at(&opening) && own.stood_at(&opening));
+        // A pass of another machine can be older than the opening and come after it.
+        let none = json!({"seq": 6, "at": "2026-01-01T00:00:00Z", FINDINGS: []});
+        assert!(!sealed.stood_at(&none) && !own.stood_at(&none));
     }
 }

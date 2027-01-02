@@ -9,7 +9,7 @@ use super::refusals::agrees;
 use super::{whole, WordIn};
 use crate::decisions::names::holds_name;
 use crate::decisions::{decide_turn_in, same_light_gate_waiting, Judging, Kind};
-use crate::flow::decide::{decide, Act, NoWhy, Outdated, Standing};
+use crate::flow::decide::{decide, Act, Ev, NoWhy, Outdated, Standing};
 use crate::flowcmd::declined::{Declined, Turn};
 use crate::flowcmd::events::{decide_of, gate_kind_name, positions, word_recorded, Positions};
 use crate::flowcmd::gather::{gather_any, Gathered, Want};
@@ -123,7 +123,7 @@ impl Asked {
         rules::refuse_redo(cx.project(), &w.redo)?;
         let mut others = own::decision_ids(cx.project());
         others.extend(rules::ids(cx.project()));
-        let acts = acts_of(w, &before, &g, &others)?;
+        let acts = acts_of(cx.project(), w, &before, &g, &others)?;
         let lines = cx.log_lines()?;
         let again = w.gate.as_ref().and_then(|(name, _)| {
             let read = said::read_again(cx.project(), &g, &lines, name)?;
@@ -157,7 +157,19 @@ impl Asked {
 
     /// What the acts do: the function answers with the word added as the human's.
     pub(super) fn standing(&self, turn: u64) -> Standing {
-        let events = with_word(&self.g, turn, &self.acts, self.again.as_ref());
+        self.standing_of(&self.acts, turn)
+    }
+
+    /// The same for these acts.
+    pub(super) fn standing_of(&self, acts: &[Act], turn: u64) -> Standing {
+        let events = self.g.log.events.clone();
+        let events = with_word(events, turn, acts, self.again.as_ref());
+        standing_with(&self.g, &events)
+    }
+
+    /// The same for a log of other events.
+    pub(super) fn standing_on(&self, events: Vec<Ev>, turn: u64) -> Standing {
+        let events = with_word(events, turn, &self.acts, self.again.as_ref());
         standing_with(&self.g, &events)
     }
 
@@ -357,6 +369,18 @@ impl Asked {
         Ok(read)
     }
 
+    /// Mark the entries that the message names. The question is Claude's, so an id in it alone is not named by the human. Nor
+    /// is one that only a range holds, because other words of the message can take it out: "Keep D-1 to D-4 except D-2." An entry
+    /// that was never shown is kept by its id alone, not by the file that it is about.
+    pub(super) fn mark_named(&mut self, names: &Names, text: &str) {
+        for a in &mut self.acts {
+            if let Act::Keep { entries, named } = a {
+                let named_here = entries.iter().filter(|id| names.by_id(text, id));
+                *named = named_here.cloned().collect();
+            }
+        }
+    }
+
     /// Refuse a message that speaks against what the command takes from it.
     pub(super) fn judge(
         &self,
@@ -426,10 +450,11 @@ impl Asked {
         &self,
         m: &Message,
         said: &Said,
+        acts: &[Act],
         outdated: Option<&Outdated>,
         unsealed: &[String],
     ) -> Value {
-        let mut payload = word_recorded(m.turn, &said.quote, self.after, &self.acts);
+        let mut payload = word_recorded(m.turn, &said.quote, self.after, acts);
         keep_texts(&mut payload, &self.g);
         if let Some((_, read)) = &self.again {
             payload["final"] = read.json();

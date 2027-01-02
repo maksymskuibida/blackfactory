@@ -222,7 +222,7 @@ fn changes_json(changes: &[Shown]) -> Value {
         .collect::<Vec<_>>())
 }
 
-pub(super) fn changes_of(v: &Value) -> Vec<Shown> {
+pub(crate) fn changes_of(v: &Value) -> Vec<Shown> {
     let fp = |c: &Value, key: &str| c.get(key).and_then(|x| x.as_str()).map(String::from);
     v.get("changes")
         .and_then(|c| c.as_array())

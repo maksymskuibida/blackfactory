@@ -203,7 +203,7 @@ fn a_list_that_only_an_agent_read_was_not_shown_to_the_human() {
     let said = no(&fx, &["word", "--quote", "I saw the list", "--seen"]);
     assert!(said.contains("had shown") && said.contains("in the main session"), "{said}");
     let said = no(&fx, &["word", "--quote", "a minute is fine", "--change", "N-1"]);
-    assert!(said.contains("no list and no page showed"), "{said}");
+    assert!(said.contains("no list that the human read and no page showed"), "{said}");
     let st = standing(&fx);
     assert_eq!((st.open_changes.len(), st.open_list.contains(&Open::Entry("D-2".into()))), (1, true));
     // The main session's own list shows both.
@@ -371,7 +371,7 @@ fn a_general_word_keeps_no_entry_that_was_never_shown() {
     decision(&fx, "D-2");
     say(&fx, "That is fine.");
     let said = no(&fx, &["word", "--quote", "That is fine", "--keep", "D-1"]);
-    assert!(said.contains("no list and no page had shown"), "{said}");
+    assert!(said.contains("no list that the human read and no page had shown"), "{said}");
     say(&fx, "Keep D-1, please.");
     ok(&fx, &["word", "--quote", "Keep D-1, please", "--keep", "D-1"]);
     assert_eq!(standing(&fx).open_list, [Open::Entry("D-2".into())]);

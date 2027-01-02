@@ -8,6 +8,7 @@ pub mod kinds;
 pub mod lines;
 pub mod load;
 pub mod once;
+pub mod open_copy;
 pub(crate) mod parts;
 pub mod place;
 #[cfg(feature = "test_seam")]

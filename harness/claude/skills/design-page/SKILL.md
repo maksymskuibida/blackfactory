@@ -146,9 +146,10 @@ A design changes after it was read and after it was approved. This is where trus
 
 After a review, an answer, a finding or a guess made while they were away, it goes back to its own article. One design has one article and one link. Never write a page of changes, with old beside new.
 
-- Settle each edited promise with the judge, open the design gate again under the same name, and edit the same article with the ids of its points kept. Build from the new data file, publish to the same link and record it with `--built`.
+- **No promise changes:** run `bf sync`, add it to the same article, build that from the data file of their yes with `--added`, publish it to the same link and record it with `--built`, and the yes stays. An edit that only mends wording goes to the judge first (`bf verdict ask`), and a fix changes none, unless the judge is strict: then every edit is a change. Never keep an addition that they should know for the final page alone.
+- **A promise changes:** everything below applies. Settle each edited promise with the judge, open the design gate again under the same name, and edit the same article with the ids of its points kept. Build from the new data file, publish to the same link and record it with `--built`.
 - Near the top, your own words say that version N changes what they approved and needs a new yes, and what that yes covers, with each new and each removed promise. Word it so that it stays true after the yes.
-- The article stays whole: every part is there and true as of now. Mark the change in your sentences, which are in plain words. Many edits of records are often one changed sentence, or none.
+- The article stays whole: every part is there and true as of now. Mark the change in your sentences, which are in plain words.
 - When a promise under a point changed and your sentence did not, change the sentence, so that the reader sees the change there. Of a sentence that is wholly new, the new one stands open and the old one in a fold.
 - Near the top, under a heading of its own, stands one short list: a sentence for each decision, whose decision it was, with a link to the place. A choice of yours is marked as yours, and `data-version="3"` on each names the version in which it came. Write no number of decisions yourself: `data-kit="decisions"` counts those that are shown. Put `key` above it and not `news`, so that there is one list.
 - The exact words of a changed promise are one press away at its point. No list of them stands in the open.

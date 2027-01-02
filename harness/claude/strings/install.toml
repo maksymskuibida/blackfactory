@@ -38,6 +38,7 @@
 "install.row.not_installed.remove" = "the old copy could not be kept or removed"
 "install.row.not_installed.agent" = "no agent file found in the harness folder"
 "install.backup" = "  backup     {path}"
+"install.backup.in_git" = "  in git     {path}  (no copy was made, the text before this install is in git: git show {commit}:./{path})"
 
 "install.settings.created" = "  created    {path}"
 "install.settings.updated" = "  updated    {path}"

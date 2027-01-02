@@ -1,7 +1,8 @@
 //! `find` and `fd`: where they start, what they let through and what they write.
 
+use super::archives::tar_parse;
 use super::code_text::shell_text_writes;
-use super::places::{is_intent_folder_rel, under};
+use super::places::{closed_rel, is_intent_folder_rel, under};
 use super::programs::{attached, basename, ends_with_a_pattern, is_flag, SHELLS};
 use super::refusals::{No, Reach};
 use super::targets::target_abs;
@@ -36,7 +37,10 @@ pub(super) fn walk_for_match(
     let text = path.to_string_lossy().to_string();
     let root = table["root"].as_str().unwrap_or("");
     if let Some(rel) = under(&text, root) {
-        if rel == ".bf/work" || rel.starts_with(".bf/work/") || is_intent_folder_rel(table, rel) {
+        if rel == ".bf/work"
+            || rel.starts_with(".bf/work/")
+            || (is_intent_folder_rel(table, rel) && !closed_rel(rel))
+        {
             return None;
         }
     }
@@ -78,7 +82,7 @@ pub(super) fn find_filter_denial(
     args: &[String],
     dir: &Option<String>,
 ) -> Option<No> {
-    let filters = crate::shell::find_filters(args);
+    let (filters, unread) = readable_filters(args);
     if filters.is_empty() {
         return None;
     }
@@ -118,6 +122,9 @@ pub(super) fn find_filter_denial(
             if let Some(hit) =
                 walk_for_match(table, Path::new(&walk), &shown, &filters, &mut budget)
             {
+                if let Some(filter) = unread {
+                    return Some(No::UnreadFilter { filter });
+                }
                 let f = &filters[0];
                 return Some(No::ClosedPath {
                     abs: hit,
@@ -308,19 +315,173 @@ pub(super) fn fd_starts(args: &[String]) -> Vec<String> {
 /// The options by which `fd` runs a command on what it finds.
 pub(super) const FD_RUNS: [&str; 4] = ["-x", "--exec", "-X", "--exec-batch"];
 
-/// Values of the options that leave something out (`--exclude=.local`, `--exclude-dir .local`).
-pub(super) fn left_out(args: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut it = args.iter().peekable();
-    while let Some(a) = it.next() {
-        if a.starts_with("--exclude") {
-            match a.split_once('=') {
-                Some((_, v)) => out.push(v.to_string()),
-                None => out.extend(it.peek().map(|v| v.to_string())),
-            }
+/// The option by which a program leaves a folder out of a walk.
+pub(super) fn exclude_option(prog: &str) -> Option<&'static str> {
+    match prog {
+        "grep" | "egrep" | "fgrep" => Some("--exclude-dir"),
+        "tar" | "bsdtar" | "gtar" | "rsync" | "diff" | "fd" | "fdfind" => Some("--exclude"),
+        _ => None,
+    }
+}
+
+/// The names of folders that a command leaves out, as the line writes them. None where another option can change what an
+/// exclude means.
+pub(super) fn left_out(prog: &str, args: &[String]) -> Vec<String> {
+    let Some(option) = exclude_option(prog) else {
+        return Vec::new();
+    };
+    if args.iter().any(|a| changes_excludes(prog, a)) {
+        return Vec::new();
+    }
+    const TAKE_A_WORD: [&str; 7] = [
+        "-e", "-f", "--regexp", "--file", "--label", "-V", "--suffix",
+    ];
+    // What `fd` runs has options of its own.
+    let runs = args.iter().position(|a| FD_RUNS.contains(&a.as_str()));
+    let args = match runs {
+        Some(k) if prog.starts_with("fd") => &args[..k],
+        _ => args,
+    };
+    // An exclude of `tar` does nothing for a folder that stands before it.
+    let packed = match prog.ends_with("tar") {
+        true => tar_parse(args).3,
+        false => Vec::new(),
+    };
+    let mut out: Vec<String> = Vec::new();
+    let mut k = 0;
+    while k < args.len() {
+        let a = args[k].as_str();
+        if a == "--" || packed.iter().any(|m| m == a) {
+            break;
         }
+        // The word after these is a pattern or a file, whatever it looks like.
+        if TAKE_A_WORD.contains(&a) || ends_with_a_pattern(a) {
+            k += 2;
+            continue;
+        }
+        if a == option {
+            out.extend(args.get(k + 1).cloned());
+            k += 2;
+            continue;
+        }
+        let value = a.strip_prefix(option).and_then(|v| v.strip_prefix('='));
+        out.extend(value.map(str::to_string));
+        k += 1;
+    }
+    // A `!` of `rsync` forgets the rules before it.
+    if out.iter().any(|v| v.starts_with(['!', '+', '-'])) {
+        return Vec::new();
     }
     out
+}
+
+/// Whether an option can change what an exclude of the program means, or take a folder in again.
+pub(super) fn changes_excludes(prog: &str, a: &str) -> bool {
+    const OF_TAR: [&str; 35] = [
+        "--one-file-system",
+        "--ignore-failed-read",
+        "--warning",
+        "--numeric-owner",
+        "--acls",
+        "--xattrs",
+        "--preserve-permissions",
+        "--sparse",
+        "--checkpoint",
+        "--checkpoint-action",
+        "--listed-incremental",
+        "--format",
+        "--owner",
+        "--group",
+        "--mode",
+        "--mtime",
+        "--sort",
+        "--selinux",
+        "--exclude",
+        "--exclude-vcs",
+        "--exclude-caches",
+        "--file",
+        "--directory",
+        "--create",
+        "--append",
+        "--update",
+        "--gzip",
+        "--bzip2",
+        "--xz",
+        "--zstd",
+        "--verbose",
+        "--auto-compress",
+        "--use-compress-program",
+        "--totals",
+        "--",
+    ];
+    match prog {
+        // `--no-wildcards` and `--anchored` do, also shortened, so only these are known to leave it alone.
+        "tar" | "bsdtar" | "gtar" => {
+            a.starts_with("--") && !OF_TAR.contains(&a.split('=').next().unwrap_or(a))
+        }
+        // The first rule that fits a name counts.
+        "rsync" => {
+            a.starts_with("--inc")
+                || a.starts_with("--exclude-from")
+                || a.starts_with("--fil")
+                || (a.starts_with('-') && !a.starts_with("--") && a.contains(['f', 'F']))
+        }
+        _ => false,
+    }
+}
+
+/// A filter as far as the guard can read it: what only the shell knows stands for any text. One with no letter and no
+/// digit of its own, as `*.$EXT`, is left as it is: nothing is known of the names it fits, and the command runs.
+pub(super) fn readable(pattern: &str) -> String {
+    let c: Vec<char> = pattern.chars().collect();
+    let (mut out, mut known, mut i) = (String::new(), false, 0);
+    while i < c.len() {
+        let end = |close: char| {
+            c[i..]
+                .iter()
+                .position(|x| *x == close)
+                .map_or(c.len(), |p| i + p + 1)
+        };
+        i = match (c[i], c.get(i + 1)) {
+            ('$', Some('(')) => end(')'),
+            ('$', Some('{')) => end('}'),
+            ('$', Some(n)) if n.is_ascii_alphanumeric() || *n == '_' => {
+                let name = c[i + 1..]
+                    .iter()
+                    .take_while(|x| x.is_ascii_alphanumeric() || **x == '_');
+                i + 1 + name.count()
+            }
+            ('$', Some('@' | '*' | '?' | '#' | '!')) => i + 2,
+            ('`', _) => c[i + 1..]
+                .iter()
+                .position(|x| *x == '`')
+                .map_or(c.len(), |p| i + p + 2),
+            (plain, _) => {
+                known |= plain.is_alphanumeric();
+                out.push(plain);
+                i += 1;
+                continue;
+            }
+        };
+        out.push('*');
+    }
+    match known {
+        true => out,
+        false => pattern.to_string(),
+    }
+}
+
+/// The filters of a `find` as far as they can be read, and the first that holds a part only the shell knows.
+pub(super) fn readable_filters(args: &[String]) -> (Vec<crate::shell::FindFilter>, Option<String>) {
+    let mut filters = crate::shell::find_filters(args);
+    let mut unread = None;
+    for f in &mut filters {
+        let read = readable(&f.pattern);
+        if read != f.pattern {
+            unread.get_or_insert(std::mem::replace(&mut f.pattern, read));
+        }
+    }
+    (filters, unread)
 }
 
 /// The values of the options that name the files a search reads.
@@ -331,9 +492,10 @@ pub(super) fn wanted_names(args: &[String]) -> Vec<String> {
         if let Some(v) = a
             .strip_prefix("--include=")
             .or_else(|| a.strip_prefix("--glob="))
+            .or_else(|| a.strip_prefix("--iglob="))
         {
             out.push(v.to_string());
-        } else if matches!(a.as_str(), "--include" | "-g" | "--glob") {
+        } else if matches!(a.as_str(), "--include" | "-g" | "--glob" | "--iglob") {
             out.extend(it.peek().map(|v| v.to_string()));
         }
     }

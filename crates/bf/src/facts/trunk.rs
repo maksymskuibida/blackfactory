@@ -2,6 +2,7 @@
 //! one can be verified and approved, and only the trunk says that there is newer code.
 
 use super::content::{disk_hash, tree_files_hash, Place};
+use super::product;
 use crate::flow::decide::{Content, RepoContent};
 use crate::gitx;
 use crate::state::way;
@@ -133,6 +134,16 @@ impl Verified<'_> {
         tree_files_hash(self.dir, commit, self.whole).ok()
     }
 
+    /// Whether these files are the verified product.
+    fn is_of(&self, files: &str) -> bool {
+        let place = Place {
+            repo: self.of.repo.clone(),
+            dir: self.dir.to_path_buf(),
+            whole: self.whole,
+        };
+        product::is_same(&place, self.of, files)
+    }
+
     /// What the verified commit is to a trunk that stands at `tip`.
     fn is_to(&self, tip: &str) -> Is {
         if tip == self.of.commit {
@@ -144,7 +155,7 @@ impl Verified<'_> {
         }
         // The same files are the trunk's own, also where the history is cut between the two.
         match self.files(tip) {
-            Some(files) if files == self.of.files_hash => Is::Trunk,
+            Some(files) if self.is_of(&files) => Is::Trunk,
             Some(_) if is_before == Some(true) => Is::Old,
             _ => Is::Unknown,
         }
@@ -156,7 +167,8 @@ impl Verified<'_> {
         if is_in_local == Some(true) {
             return Some(false);
         }
-        if self.files(fetched)? == self.files(local)? {
+        let (theirs, ours) = (self.files(fetched)?, self.files(local)?);
+        if product::is_same_files(self.dir, self.whole, &ours, &theirs) {
             return Some(false);
         }
         // Only now does it matter that git could not say it.
@@ -165,7 +177,7 @@ impl Verified<'_> {
 
     /// Whether the verified commit holds a trunk, or has its files. None when git cannot say.
     fn has(&self, trunk: &str) -> Option<bool> {
-        match self.files(trunk)? == self.of.files_hash {
+        match self.is_of(&self.files(trunk)?) {
             true => Some(true),
             false => holds(self.dir, &self.of.commit, trunk),
         }

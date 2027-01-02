@@ -1,6 +1,7 @@
 //! The "no" to a log that does not verify, and what may still be written to one.
 
 use super::load::Log;
+use super::open_copy;
 use crate::project::factory::{repository, KEPT};
 use crate::refusal::R;
 use crate::store::head::{read_head_at, Place};
@@ -30,14 +31,22 @@ pub(crate) fn is_short(p: &Project, place: Place, log: &Log) -> bool {
 }
 
 /// The copy in git's own folder that holds the last line of a log that is shorter than its head says, in words. A printed
-/// step made it before it brought an older version back. No git process runs for it.
-pub(crate) fn kept_copy(p: &Project, events: &[Value], last_hash: &str) -> Option<String> {
+/// step made it before it brought an older version back, or it is the one that grows with the log, where its lines do not
+/// go on from the log as it lies. Where they do, `open_copy::way_back` says so. No git process runs for it.
+pub(crate) fn kept_copy(
+    p: &Project,
+    place: Place,
+    events: &[Value],
+    last_hash: &str,
+) -> Option<String> {
     let (top, git, _) = repository(&p.root)?;
+    let open = open_copy::of_log(p, place);
+    let fits = open.is_some() && !open_copy::fitting(p, place, events).is_empty();
     let here: BTreeSet<&str> = events.iter().filter_map(|e| e["h"].as_str()).collect();
     let copies = fs::read_dir(git).ok()?.flatten().map(|e| e.path());
     let is_copy = |f: &PathBuf| {
         let name = f.file_name().map(|n| n.to_string_lossy());
-        name.is_some_and(|n| n.starts_with(KEPT))
+        name.is_some_and(|n| n.starts_with(KEPT)) || (!fits && Some(f) == open.as_ref())
     };
     // How many lines of the copy are not here. One that holds nothing more brings nothing back.
     let more = |f: PathBuf| {
@@ -52,9 +61,13 @@ pub(crate) fn kept_copy(p: &Project, events: &[Value], last_hash: &str) -> Optio
         };
         let seals: BTreeSet<String> = text.lines().filter_map(seal).collect();
         let n = seals.iter().filter(|h| !here.contains(h.as_str())).count();
-        (n > 0 && seals.contains(last_hash)).then_some((n, f))
+        // Of two that hold the same, the one that a step made is named: nothing writes to it again.
+        let is_of_a_step = Some(&f) != open.as_ref();
+        // The one that grows may end before the last line, when another engine wrote behind it. It is named all the same.
+        let is_to_the_end = seals.contains(last_hash);
+        (n > 0 && (is_to_the_end || !is_of_a_step)).then_some((is_to_the_end, n, is_of_a_step, f))
     };
-    let (n, file) = copies.filter(is_copy).filter_map(more).max()?;
+    let (_, n, _, file) = copies.filter(is_copy).filter_map(more).max()?;
     // These words can go into the log, so they name no folder of this machine.
     let copy = match file.strip_prefix(&top) {
         Ok(below) => (
@@ -67,10 +80,11 @@ pub(crate) fn kept_copy(p: &Project, events: &[Value], last_hash: &str) -> Optio
         ),
     };
     let copy = strings::t(copy.0, &[("path", &copy.1)]);
-    Some(strings::t(
-        "events.kept_copy",
-        &[("copy", &copy), ("n", &n.to_string())],
-    ))
+    let key = match Some(&file) == open.as_ref() {
+        true => "events.open_copy.unfit",
+        false => "events.kept_copy",
+    };
+    Some(strings::t(key, &[("copy", &copy), ("n", &n.to_string())]))
 }
 
 /// The "no" to a log that does not verify, or nothing when it does.

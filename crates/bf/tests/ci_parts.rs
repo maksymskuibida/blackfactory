@@ -65,3 +65,28 @@ fn the_parts_hold_every_test_once_and_take_about_as_long() {
         "     4.0 s  slow::a\n     2.0 s  slow::b\n"
     );
 }
+
+#[test]
+fn the_sync_tests_are_dealt_one_by_one_and_spread_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let at = |n: &str| tmp.path().join(n).to_str().unwrap().to_string();
+    let matches = json!({"filter-match": {"status": "matches"}});
+    let sync: Vec<String> = (0..10).map(|n| format!("sync_{}::t{n}", if n < 7 { "one" } else { "two" })).collect();
+    let mut cases: serde_json::Map<_, _> = sync.iter().map(|t| (t.clone(), matches.clone())).collect();
+    cases.insert("big::a".to_string(), matches.clone());
+    fs::write(at("list"), json!({"rust-suites": {"bf::all": {"testcases": cases}}}).to_string()).unwrap();
+    // One test of `big` takes longer than all the others, so by the times alone its part would get no other.
+    fs::write(at("times"), "big 100\nsync_one 1\nsync_two 1\n").unwrap();
+    let mut seen = Vec::new();
+    for part in 1..=5 {
+        let filter = parts(&["filter", &at("list"), &at("times"), &part.to_string(), "5"]);
+        let here: Vec<&String> = sync
+            .iter()
+            .filter(|t| filter.split(" | ").any(|f| f.trim().trim_start_matches("test(/^(").trim_end_matches(")$/)").split('|').any(|n| n == *t)))
+            .collect();
+        assert_eq!(here.len(), 2, "{filter}");
+        seen.extend(here);
+    }
+    seen.sort();
+    assert_eq!(seen, sync.iter().collect::<Vec<_>>());
+}

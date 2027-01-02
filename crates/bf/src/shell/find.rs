@@ -33,11 +33,12 @@ pub struct FindFilter {
 }
 
 /// The filters that bind every match of a `find`. None when the expression has an alternative or a
-/// group (`-o`, `(`), where a filter may not bind the action; a negated filter does not count.
+/// group (`-o`, `,`, `(`), where a filter may not bind the action; a negated filter does not count,
+/// and neither does one after the first action, which `find` runs before it looks at the filter.
 pub fn find_filters(args: &[String]) -> Vec<FindFilter> {
     if args
         .iter()
-        .any(|a| matches!(a.as_str(), "-o" | "-or" | "(" | "\\("))
+        .any(|a| matches!(a.as_str(), "-o" | "-or" | "," | "(" | "\\("))
     {
         return Vec::new();
     }
@@ -62,12 +63,8 @@ pub fn find_filters(args: &[String]) -> Vec<FindFilter> {
                 }
                 i += 2;
             }
-            "-exec" | "-execdir" | "-ok" | "-okdir" => {
-                while i < args.len() && args[i] != ";" && args[i] != "+" {
-                    i += 1;
-                }
-                i += 1;
-            }
+            "-exec" | "-execdir" | "-ok" | "-okdir" | "-delete" | "-print" | "-print0"
+            | "-printf" | "-fprint" | "-fprint0" | "-fprintf" | "-ls" | "-fls" => break,
             _ => i += 1,
         }
         negated = false;

@@ -6,8 +6,8 @@
 //! This module reads files and calls git for the content. It decides nothing.
 
 use crate::events::Item;
-use crate::facts::content;
-use crate::flow::decide::{Content, Ev, Input, JudgeMode, Standing};
+use crate::facts::{content, product};
+use crate::flow::decide::{decide, Content, Ev, Input, JudgeMode, Standing};
 use crate::flow::fingerprint::Promise;
 use crate::flow::page::{self, Fault, Page, ParseError};
 use crate::refusal::{from_key, refuse_owned, Fail, R};
@@ -238,6 +238,19 @@ pub fn content_now(p: &Project, dirs: &[String]) -> R<Content> {
     content::folder_content(&content::places_of(p, dirs)?)
 }
 
+/// The content of now. Where only the harness differs from what the newest verification saw, it is named as the verified one.
+fn content_for(p: &Project, g: &Gathered, dirs: &[String]) -> R<Content> {
+    let mut now = content_now(p, dirs)?;
+    let is_recorded = |e: &Ev| matches!(e, Ev::VerifyRecorded { .. });
+    if g.log.events.iter().any(is_recorded) {
+        let standing = decide(&g.input());
+        if let Some((_, was)) = g.verified(&standing).filter(|(_, was)| !was.same_as(&now)) {
+            product::name_as(&mut now, was, &content::places_of(p, dirs)?);
+        }
+    }
+    Ok(now)
+}
+
 /// Gather the facts. `files` names the record files to read (all the records of the intent when `None`).
 pub fn gather(cx: &mut Cx, files: Option<&[PathBuf]>, want: Want) -> R<Gathered> {
     gather_at(cx, files, want, &[])
@@ -258,23 +271,22 @@ pub fn gather_at(
     let log = decode_with(&lines, &human, &moves);
     let records = read_records(p, files)?;
     let (pages, promises) = parse_records(&records)?;
-    let content = if want.content {
-        content_now(p, dirs)?
-    } else {
-        Content {
-            repos: Vec::new(),
-            clean: false,
-        }
-    };
     let mode = log.start_mode.unwrap_or(JudgeMode::Normal);
-    Ok(Gathered {
+    let mut g = Gathered {
         log,
         pages,
         records,
         promises,
-        content,
+        content: Content {
+            repos: Vec::new(),
+            clean: false,
+        },
         mode,
-    })
+    };
+    if want.content {
+        g.content = content_for(p, &g, dirs)?;
+    }
+    Ok(g)
 }
 
 /// The facts for a question that may be asked before any record is written: the records are read when

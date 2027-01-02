@@ -539,6 +539,26 @@ fn a_moved_final_gate_is_opened_again() {
 }
 
 #[test]
+fn a_finding_that_a_sync_brings_after_the_opening_holds_the_final_yes_back() {
+    let n = net();
+    let (a, b) = verified(&n);
+    a.gate("done", "final");
+    a.sync();
+    b.sync();
+    b.must(&["check", "security", "open", "--saw", "A token stands in the log."]);
+    b.sync();
+    a.sync();
+    a.human("Yes, I approve the done.");
+    let o = a.bf(&["gate", "approve", "done", "--quote", "I approve the done"]);
+    assert!(o.code != 0 && o.all().contains("A token stands in the log."), "{}", o.all());
+    assert!(!a.standing().final_approved);
+    let id = o.all()[o.all().find("S-").unwrap()..][..8].to_string();
+    a.must(&["check", "security", "aside", &id, "--why", "It can wait."]);
+    a.must(&["gate", "approve", "done", "--quote", "I approve the done"]);
+    assert!(a.standing().final_approved);
+}
+
+#[test]
 fn a_moved_final_approval_does_not_finish() {
     let n = net();
     let (a, _) = verified(&n);
@@ -2813,6 +2833,9 @@ fn lines_that_nobody_here_knew_stay(fetched: bool) {
     if fetched {
         git(&a.root, &["fetch", "-q", "origin"]);
     }
+    // The copy of what no commit holds begins with the last line that one does, and the taking keeps it.
+    let goes = format!("{}\n", a.text().lines().last().unwrap());
+    assert!(goes.contains("a word that goes"));
     taken_without_its_last_line(&a);
     let tip = n.tip();
     let said = a.no();
@@ -2825,7 +2848,14 @@ fn lines_that_nobody_here_knew_stay(fetched: bool) {
     // As the "no" says: the remote's log, and the human takes that one. The lines that only this machine had are kept.
     let before = a.text();
     run_last(&a, &said, "{ test -e ");
-    assert_eq!(crate::sync_remote::kept_copies(&a.root), [before]);
+    let named = |text: String| (format!("bf-kept-{}-events.jsonl", &bf::util::sha256_hex(text.as_bytes())[..8]), text);
+    let mut both = [named(goes), named(before)];
+    both.sort();
+    let names = fs::read_dir(a.root.join(".git")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<String> = names.filter(|name| name.starts_with("bf-kept-")).collect();
+    names.sort();
+    assert_eq!(names, [both[0].0.as_str(), &both[1].0]);
+    assert_eq!(crate::sync_remote::kept_copies(&a.root), [both[0].1.as_str(), &both[1].1]);
     take_the_log(&a);
     a.sync();
     a.verifies();
@@ -3828,6 +3858,44 @@ fn an_edit_of_the_policy_that_a_sync_put_before_a_list_was_not_shown_by_it() {
     let open = b.must(&["decision", "list", "--json"]).json()["open"].clone();
     let has = |id: &str| open.as_array().unwrap().iter().any(|e| e["id"] == id);
     assert!(!has("P-2") && has("chg-P-2"), "{open}");
+}
+
+/// Words on the whole list count on the second machine for what the human read on the first one, and for nothing else.
+#[test]
+fn a_list_as_seen_closes_on_one_machine_what_was_read_on_the_other() {
+    for (by, listed) in [(FIRST, true), ("unattended", false), ("scripted", false)] {
+        let n = net();
+        let a = n.first();
+        a.decided("Delete the old data.");
+        if by == "scripted" {
+            // The brief of a script reads as typed, and only the first machine has the transcript that does not say so.
+            let payload = json!({"session_id": by, "cwd": a.root.to_string_lossy(), "permission_mode": "default",
+                "hook_event_name": "UserPromptSubmit", "prompt": "Build the table."});
+            let o = n.fx.bf_env_unrecorded(&a.root, &["human-turn"], &payload.to_string(), &[]);
+            assert_eq!(o.code, 0, "{}", o.all());
+            let row = json!({"type": "user", "version": "9.9.9", "promptSource": "system",
+                "message": {"role": "user", "content": "Build the table."}});
+            let dir = n.fx.transcript_root().join("briefs");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("scripted.jsonl"), format!("{row}\n")).unwrap();
+        }
+        Machine { session: by, ..n.first() }.shows(&["next"]);
+        assert!(a.lines().iter().any(|l| l["kind"] == "list.shown" && l["session"] == by));
+        a.sync();
+        let b = n.machine("b");
+        b.human("I have seen the list.");
+        let o = b.bf(&["word", "--quote", "I have seen the list.", "--seen"]);
+        assert_eq!(o.code, if listed { 0 } else { 2 }, "{by}: {}", o.all());
+        assert_eq!(b.open_ids().is_empty(), listed, "{}", o.all());
+        b.shows(&["next"]);
+        if !listed {
+            b.human("Now I have seen the list.");
+            b.must(&["word", "--quote", "Now I have seen the list.", "--seen"]);
+            b.sync();
+            a.sync();
+            assert!(a.open_ids().is_empty() && b.open_ids().is_empty());
+        }
+    }
 }
 
 /// The human read the entry on the first machine and answers on the second one.

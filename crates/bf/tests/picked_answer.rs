@@ -585,10 +585,80 @@ fn a_short_no_makes_closes_redoes_and_sets_nothing() {
         assert!(o.code == 2 && o.stderr.contains("only a no"), "{text}: {}", o.all());
     }
     // The known limit: such an order has to be said without the yes and in full.
-    assert_eq!(says("Yes, stop it.", &["intent", "archive", "shop"]).code, 2);
+    for no in ["Yes, stop it.", "yes, stop it"] {
+        let o = says(no, &["intent", "archive", "shop"]);
+        assert!(o.code == 2 && o.stderr.contains("such as \"Archive shop.\""), "{}", o.all());
+        assert_four_parts(&o.stderr);
+    }
     assert_eq!(says("Yes, never.", hooks).code, 2);
     let o = says("Never push.", hooks);
     assert_eq!(o.code, 0, "{}", o.all());
     let o = says("genehmigt", &["intent", "archive", "shop"]);
     assert_eq!(o.code, 0, "{}", o.all());
+}
+
+/// Where another thing has the name too, the sentence says which one is meant.
+#[test]
+fn the_sentence_for_archiving_names_the_kind_and_the_space_where_the_name_is_shared() {
+    let fx = fixture();
+    let env = [("BF_SESSION", SESSION)];
+    let says = |text: &str, cmd: &[&str]| {
+        fx.human(text);
+        fx.bf_env(&fx.root, &[cmd, &["--quote", text]].concat(), "", &env)
+    };
+    let made = |o: Out| assert_eq!(o.code, 0, "{}", o.all());
+    for space in ["blog", "shop"] {
+        made(says(&format!("Make a space named {space}."), &["space", "new", space]));
+    }
+    for (space, name) in [("default", "site"), ("blog", "site"), ("default", "shop")] {
+        let text = format!("Make an intent named {name} in the space {space}.");
+        made(says(&text, &["intent", "new", name, "--space", space, "--do-not-make-current"]));
+    }
+    for (cmd, say) in [
+        (&["intent", "archive", "site", "--space", "blog"][..], "Archive the intent site in the space blog."),
+        (&["intent", "archive", "site", "--space", "default"], "Archive the intent site in the space default."),
+        (&["space", "archive", "shop"], "Archive the space shop."),
+        (&["intent", "archive", "shop", "--space", "default"], "Archive the intent shop in the space default."),
+    ] {
+        let o = says("yes, stop it", cmd);
+        assert!(o.code == 2 && o.stderr.contains(&format!("such as \"{say}\"")), "{say}: {}", o.all());
+        made(says(say, cmd));
+    }
+}
+
+/// The refusal of an order behind a yes gives a sentence, and the same command takes that sentence when the human says it.
+#[test]
+fn the_sentence_for_archiving_works_when_it_is_said_back() {
+    let fx = fixture();
+    let env = [("BF_SESSION", SESSION)];
+    let says = |text: &str, cmd: &[&str]| {
+        fx.human(text);
+        fx.bf_env(&fx.root, &[cmd, &["--quote", text]].concat(), "", &env)
+    };
+    let made = |o: Out| assert_eq!(o.code, 0, "{}", o.all());
+    made(says("Make a space named blog.", &["space", "new", "blog"]));
+    // The last two names hold words that the engine reads as a no or as another thing.
+    let names = ["shop", "web-shop", "list-2", "stop-words", "stop"];
+    for name in names {
+        made(says(&format!("Make an intent named {name}."), &["intent", "new", name, "--do-not-make-current"]));
+    }
+    let mut given = 0;
+    let all = names.map(|name| ("intent", name));
+    for (kind, name) in all.iter().chain(&[("space", "blog")]) {
+        let cmd = [*kind, "archive", *name];
+        let o = says("yes, stop it", &cmd);
+        assert_eq!(o.code, 2, "{name}: {}", o.all());
+        assert_four_parts(&o.stderr);
+        // Where no such sentence works, none is given.
+        let Some((_, rest)) = o.stderr.split_once("such as \"") else {
+            assert!(name.starts_with("stop") && o.stderr.contains("ask so that a yes means this command"), "{}", o.all());
+            continue;
+        };
+        let say = rest.split_once('"').unwrap().0;
+        assert!(say.contains(name), "{say}");
+        let o = says(say, &cmd);
+        assert_eq!(o.code, 0, "{say}: {}", o.all());
+        given += 1;
+    }
+    assert!(given >= 4, "{given}");
 }

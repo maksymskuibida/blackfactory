@@ -1376,7 +1376,7 @@ fn a_number_named_before_the_proposal_was_there_keeps_nothing() {
     let args = ["word", "--quote", words, "--keep", "RP-1"];
     let o = r.fx.bf_env(&r.fx.root, &args, "", &env);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.all().contains("no list and no page had shown"), "{}", o.all());
+    assert!(o.all().contains("no list that the human read and no page had shown"), "{}", o.all());
     assert!(r.row("RP-1").is_some());
 }
 

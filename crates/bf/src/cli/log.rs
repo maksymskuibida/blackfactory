@@ -5,11 +5,15 @@ use crate::events;
 use crate::hook::{shape, MakeCx};
 use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
+use crate::store::Project;
 use crate::strings;
 use crate::verify::kept;
 use serde_json::{json, Value};
 
 pub(crate) fn cmd_log(args: &Args, make_cx: &MakeCx) -> R<()> {
+    if args.has("bring-back") {
+        return bring_back(args);
+    }
     super::refuse_no_intent(args, make_cx)?;
     let p = project_unchecked(args)?;
     let mut cx = make_cx(&p);
@@ -76,6 +80,26 @@ pub(crate) fn cmd_log(args: &Args, make_cx: &MakeCx) -> R<()> {
             println!("{}", crate::reader::mark(&p, &line));
         }
     }
+    Ok(())
+}
+
+/// `bf log --bring-back`: the lines and the receipts that no commit held and that something took away come back from their
+/// copies, in every log of the project.
+fn bring_back(args: &Args) -> R<()> {
+    let p = Project::discover_workspace(&super::start_dir(args))?;
+    if crate::reader::is_reader(&p) {
+        return Err(crate::reader::no_write(&p));
+    }
+    let done = crate::evidence::bring_back::run(&p)?;
+    let logs = done.logs.iter();
+    let logs: Vec<Value> = logs
+        .map(|l| json!({"log": l.log, "lines": l.lines}))
+        .collect();
+    out(
+        args,
+        &json!({"logs": logs, "receipts": done.receipts}),
+        || done.lines().join("\n"),
+    );
     Ok(())
 }
 

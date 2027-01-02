@@ -308,7 +308,9 @@ bf log [--tail N]
 bf log --whole N
   One line of the log in full.
 bf log --verify [--all]
-  Check the log."""
+  Check the log.
+bf log --bring-back
+  Put back lines and receipts that no commit held, after git took them away."""
 
 "help.of.head" = """
 bf head accept --quote "WORDS"

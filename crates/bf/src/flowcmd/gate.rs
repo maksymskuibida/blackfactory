@@ -30,6 +30,7 @@ use super::yes;
 use crate::facts::security;
 use crate::flow::decide::{decide, Act, Ev, GateKind, NoWhy, Outdated, Standing};
 use crate::flow::page::Page;
+use crate::log::kinds::flow::FINDINGS;
 use crate::refusal::{from_key, R};
 use crate::standing::glossary::{self, Glossary};
 use crate::statecache::Cx;
@@ -155,7 +156,7 @@ pub fn open_with(
         .join("\n")
         .trim()
         .to_string();
-    let (caution, reminder) = with_security(cx, &g, is_final.then_some(dirs), caution)?;
+    let (caution, reminder, findings) = with_security(cx, &g, is_final.then_some(dirs), caution)?;
     let top: Vec<String> = caution.lines().map(str::to_string).collect();
     extra.splice(0..0, jobs_section(&about.jobs));
     let removed = removed_with_words(&g, &standing);
@@ -224,7 +225,7 @@ pub fn open_with(
         ],
     );
     if is_final {
-        add_content(cx, &mut payload, &g, dirs)?;
+        add_content(cx, &mut payload, (&g, findings), dirs)?;
     }
     append(cx, lines_of(payload, &standing))?;
     let lines = [about.trunk, about.jobs, reminder, no_page];
@@ -279,8 +280,14 @@ fn lines_of(payload: Value, standing: &Standing) -> Vec<(String, Value)> {
 }
 
 /// What the human approves with a final gate, so that a later merge can be compared with it, and where it stands, to be read again
-/// when the human's word comes.
-fn add_content(cx: &Cx, payload: &mut Value, g: &Gathered, dirs: &[String]) -> R<()> {
+/// when the human's word comes. `findings`: the ids of the security findings that its page could show.
+fn add_content(
+    cx: &Cx,
+    payload: &mut Value,
+    (g, findings): (&Gathered, Value),
+    dirs: &[String],
+) -> R<()> {
+    payload[FINDINGS] = findings;
     payload["content"] = content_json(&g.content);
     payload["checkouts"] = said::checkouts_json(&places_of(cx.project(), dirs)?);
     Ok(())
@@ -444,22 +451,25 @@ fn final_sections(
     Ok((caution, folded, parts))
 }
 
-/// The caution with the line on the security pass, and what to remind the session of. It stops nothing. `dirs`: the folders
-/// named for a final gate; any other gate says nothing of it.
+/// The caution with the line on the security pass, what to remind the session of and the ids of the findings that are open. It
+/// stops nothing. `dirs`: the folders named for a final gate; any other gate says nothing of it.
 fn with_security(
     cx: &mut Cx,
     g: &Gathered,
     dirs: Option<&[String]>,
     caution: String,
-) -> R<(String, Vec<String>)> {
+) -> R<(String, Vec<String>, Value)> {
     let Some(dirs) = dirs else {
-        return Ok((caution, Vec::new()));
+        return Ok((caution, Vec::new(), Value::Null));
     };
     let (log, places) = (cx.log_lines()?, places_of(cx.project(), dirs)?);
+    // Read before the line is made: one that comes meanwhile then counts as not shown.
+    let open = security::findings(cx.project(), &log);
+    let open = open.iter().map(|pass| pass.id.as_str()).collect();
     let said = security::said(cx, &log, &g.content, &places);
     let caution = [caution, said.lines()].join("\n");
     let reminder = said.reminder(dirs).into_iter().collect();
-    Ok((caution.trim().to_string(), reminder))
+    Ok((caution.trim().to_string(), reminder, open))
 }
 
 /// The section on the checks, and the seals of the lines it shows. `dirs`: the folders named for a final gate.

@@ -5,10 +5,12 @@ use super::removed::removed_on_page;
 use super::WordIn;
 use crate::flow::decide::{Act, ChangeKind, OpenChange, Standing};
 use crate::flowcmd::gather::Gathered;
+use crate::flowcmd::uncounted;
 use crate::refusal::{from_key, R};
 use crate::rulefiles::list::joins;
 use crate::standing::openlist::CHANGE_PREFIX;
 use crate::state::own_words;
+use crate::store::Project;
 use crate::strings::t;
 use std::collections::BTreeSet;
 
@@ -103,7 +105,13 @@ fn gate_acts(
 }
 
 /// The acts of the message, in the order the function reads them.
-pub(super) fn acts_of(w: &WordIn, st: &Standing, g: &Gathered, unsealed: &[String]) -> R<Vec<Act>> {
+pub(super) fn acts_of(
+    p: &Project,
+    w: &WordIn,
+    st: &Standing,
+    g: &Gathered,
+    unsealed: &[String],
+) -> R<Vec<Act>> {
     let mut acts = Vec::new();
     let entries = entries_ever(g, unsealed);
     let mut unknown = Vec::new();
@@ -151,13 +159,9 @@ pub(super) fn acts_of(w: &WordIn, st: &Standing, g: &Gathered, unsealed: &[Strin
         });
     }
     if !approve.is_empty() {
-        let never: Vec<String> = approve
-            .iter()
-            .filter(|c| !c.listed)
-            .map(|c| c.id.clone())
-            .collect();
+        let never: Vec<&OpenChange> = approve.iter().filter(|c| !c.listed).copied().collect();
         if !never.is_empty() {
-            return Err(refuse_ids("flowcmd.word.not_shown", &never));
+            return Err(uncounted::refuse_changes(p, &[], &never));
         }
         acts.push(Act::ApproveChanges {
             items: approve.into_iter().map(item_of).collect(),
