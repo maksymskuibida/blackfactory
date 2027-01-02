@@ -17,13 +17,20 @@ fn no(fx: &Fx, cmd: &str) -> Option<String> {
         .then(|| said["permissionDecisionReason"].as_str().unwrap().to_string())
 }
 
+/// Judges every command before it fails, so that one run names all the misses.
 fn check(fx: &Fx, run: &[&str], refused: &[&str]) {
+    let mut misses = Vec::new();
     for cmd in run {
-        assert_eq!(no(fx, cmd), None, "should run: {cmd}");
+        if let Some(why) = no(fx, cmd) {
+            misses.push(format!("should run: {cmd}\n{why}"));
+        }
     }
     for cmd in refused {
-        assert!(no(fx, cmd).is_some(), "should be refused: {cmd}");
+        if no(fx, cmd).is_none() {
+            misses.push(format!("should be refused: {cmd}"));
+        }
     }
+    assert!(misses.is_empty(), "{} missed:\n{}", misses.len(), misses.join("\n"));
 }
 
 fn put(root: &Path, rel: &str) {
@@ -508,8 +515,6 @@ fn an_open_folder_has_its_own_letters_and_a_closed_one_any() {
             "echo x > /dev/fd/$N",
         ],
         &[
-            "echo x > .bf/DRAFTS/a.md",
-            "echo x > .bf/Work/a.md",
             &format!("echo x > /dev/{up}{}", log.strip_prefix("/").unwrap().display()),
             &format!("cp -r {out}/factory/factory ."),
             &format!("cp -r {out}/Factory/Factory ."),
@@ -517,10 +522,36 @@ fn an_open_folder_has_its_own_letters_and_a_closed_one_any() {
             "find . -delete -name '*.orig'",
             "X=events.jsonl; find . -name \"$X\" -delete",
             "find . -name \"$X.jsonl\" -delete",
-            "echo x > /dev/fd/../cwd/factory/log/events.jsonl",
             "exec 3< .; echo x > /dev/fd/3/factory/log/events.jsonl",
         ],
     );
+    // Only where `/dev/fd` is a link into `/proc` does this lead to the folder of the command.
+    if Path::new("/dev/fd/../cwd").is_dir() {
+        check(&fx, &[], &["echo x > /dev/fd/../cwd/factory/log/events.jsonl"]);
+    }
+}
+
+/// On a disk that folds case `.bf/DRAFTS` is the open folder itself, and on another disk it is a closed name. The disk decides, not
+/// the system. A link of that name gives the first answer on every disk.
+#[test]
+fn an_open_folder_in_other_letters_is_open_only_where_it_is_that_folder() {
+    let fx = project();
+    let names = [("drafts", "DRAFTS"), ("work", "Work")];
+    let at = |name: &str| fx.root.join(".bf").join(name);
+    for (own, other) in names {
+        fs::create_dir_all(at(own)).unwrap();
+        let cmd = format!("echo x > .bf/{other}/a.md");
+        if !is_same_folder(&at(own), &at(other)) {
+            check(&fx, &[], &[&cmd]);
+            std::os::unix::fs::symlink(own, at(other)).unwrap();
+        }
+        assert!(is_same_folder(&at(own), &at(other)));
+        check(&fx, &[&cmd], &[]);
+    }
+}
+
+fn is_same_folder(one: &Path, other: &Path) -> bool {
+    fs::canonicalize(other).is_ok_and(|other| other == fs::canonicalize(one).unwrap())
 }
 
 /// A refusal of an exclude or of a filter names it, and the form that it tells to type is let through.
