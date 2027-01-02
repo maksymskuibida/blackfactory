@@ -16,6 +16,7 @@ use super::super::writers::{
 };
 use super::folder::Here;
 use super::{input, no, Command, Line, Write};
+use crate::base::paths::normalize;
 use crate::shell::words::git_sub;
 use crate::shell::Parsed;
 use crate::strings;
@@ -46,7 +47,8 @@ pub(super) fn of_arguments(line: &Line, c: &Command) -> Result<Vec<Write>, No> {
 }
 
 /// The arguments of `git checkout` and `git restore` without the folders whose closed places the call leaves out by name:
-/// `git checkout -- . ':!factory'`. Only an exclusion written in plain words counts.
+/// `git checkout -- . ':!factory'`. Only an exclusion written in plain words counts, by the letters it is written in: git
+/// compares those and asks no disk, so `:!Factory`, or a link to the folder, leaves nothing out on any system.
 fn without_what_git_leaves_out(line: &Line, c: &Command, args: Vec<String>) -> Vec<String> {
     let plain = |p: &str| {
         let first = p.chars().next();
@@ -70,7 +72,7 @@ fn without_what_git_leaves_out(line: &Line, c: &Command, args: Vec<String>) -> V
                 .or_else(|| a.strip_prefix(":(exclude)"))
         })
         .filter(|p| plain(p))
-        .filter_map(|p| target_abs(p, &c.here.start))
+        .filter_map(|p| Some(normalize(&format!("{}/{p}", c.here.start.as_ref()?))))
         .collect();
     if left_out.is_empty() {
         return args;

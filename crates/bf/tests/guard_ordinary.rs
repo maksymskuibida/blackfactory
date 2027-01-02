@@ -285,6 +285,42 @@ fn a_checkout_that_leaves_the_factory_out_is_open() {
     assert!(why.contains("git checkout -- . ':!factory'"), "{why}");
 }
 
+/// A disk that folds case finds `factory` under the name `Factory`. A link of that name shows the same on every system: the
+/// name leads to the closed folder. What closes follows it, and what opens does not, because git compares the letters.
+#[test]
+fn another_name_of_the_factory_closes_what_it_reaches_and_opens_nothing() {
+    let fx = project();
+    for name in ["Factory", "lnk"] {
+        if !fx.root.join(name).exists() {
+            std::os::unix::fs::symlink("factory", fx.root.join(name)).unwrap();
+        }
+    }
+    let base = fx.state_base.display().to_string();
+    let (above, last) = base.rsplit_once('/').unwrap();
+    let state = format!("BF_STATE_HOME={above}/{} cargo test", last.to_uppercase());
+    check(
+        &fx,
+        &[
+            "git checkout -- . ':!factory'",
+            "git checkout -- . ':!./factory'",
+            "cd src && git checkout -- .. ':!../factory'",
+        ],
+        &[
+            "git checkout -- . ':!Factory'",
+            "git checkout -- . ':!FACTORY'",
+            "git checkout -- . ':!lnk'",
+            "git restore . ':^Factory'",
+            "git restore . ':(exclude)Factory'",
+            "cd src && git checkout -- .. ':!../Factory'",
+            "git checkout -- Factory",
+            "sed -i s/a/b/ Factory/**/*.jsonl",
+            "sed -i s/a/b/ FACTORY/**/log/*",
+            "rm -rf FACT*",
+            &state,
+        ],
+    );
+}
+
 /// What a refusal tells to type instead is let through.
 #[test]
 fn a_recursive_change_of_rights_stays_refused_and_names_the_form_that_works() {
