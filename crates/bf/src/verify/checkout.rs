@@ -165,7 +165,7 @@ pub fn open(p: &Project, n: u64, want: &RepoContent) -> R<Checkout> {
         if holds().is_none() {
             let _ = fs::remove_dir_all(&dir);
             let gaps = make(p, &home, &dir, &want.repo, &want.commit)?;
-            fs::write(&note, gaps.join("\n"))?;
+            crate::util::atomic_write_of("gaps", &note, gaps.join("\n").as_bytes())?;
         }
     }
     Err(from_key(

@@ -19,7 +19,7 @@ use crate::verify::summary::{
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// The verification section of the final gate: who verified on what, then one row for each promise. A
@@ -196,6 +196,45 @@ pub fn answers(
     Ok(out)
 }
 
+fn plain(v: &Value) -> String {
+    crate::util::without_controls(v.as_str().unwrap_or(""))
+}
+
+/// The parts of a ledger row in a form that the page takes: each name once, but for those that a page shows several of.
+fn ledger_parts(parts: &[Value], from: &Path, to: &Path) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for part in parts {
+        let (name, text) = (part[0].as_str().unwrap_or(""), plain(&part[1]));
+        let text = text.as_str();
+        if text.is_empty() {
+            continue;
+        }
+        let (name, text) = match name {
+            "" => ("more", text.to_string()),
+            // The engine's own words for a kept text and for the id of a row.
+            "old" | "id" => ("more", format!("{name}: {text}")),
+            // One that is not there stays as it was written, and the page shows it as text.
+            "picture"
+                if from
+                    .join(text.split('|').next().unwrap_or("").trim())
+                    .is_file() =>
+            {
+                (name, placed(text, from, to))
+            }
+            _ => (name, text.to_string()),
+        };
+        let many = ["link", "picture", "code"].contains(&name);
+        match out.iter_mut().find(|(n, _)| n == name && !many) {
+            Some((_, before)) => {
+                before.push('\n');
+                before.push_str(&text);
+            }
+            None => out.push((name.to_string(), text)),
+        }
+    }
+    out
+}
+
 /// What was built, from Claude's own ledger as `bf ledger` reads it. A ledger that is no text stops
 /// nothing: the section says so and shows the last version that read.
 fn built_section(p: &Project) -> Section {
@@ -203,7 +242,6 @@ fn built_section(p: &Project) -> Section {
     // The page is built from the data folder, and a picture is named from the folder of the ledger.
     let (from, to) = (p.layout.intent_git(), super::gather::data_dir(p));
     let list = |v: &Value, key: &str| v[key].as_array().cloned().unwrap_or_default();
-    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
     let entries = ledger
         .view
         .iter()
@@ -212,23 +250,19 @@ fn built_section(p: &Project) -> Section {
         .flat_map(|g| list(&g, "items"))
         .map(|i| Entry {
             // A plain sentence and a line that is no item have neither an id nor a kind.
-            id: match text(&i["id"]).as_str() {
+            id: match plain(&i["id"]).as_str() {
                 "" => row_id("ledger", &format!("line-{}", i["line"])),
                 id => row_id("ledger", id),
             },
-            kind: match text(&i["kind"]).as_str() {
+            kind: match plain(&i["kind"]).as_str() {
                 "" => t("around.ledger.plain", &[]),
                 kind => kind.to_string(),
             },
-            sentence: text(&i["sentence"]).trim().to_string(),
-            parts: list(&i, "parts")
-                .iter()
-                .map(|part| match text(&part[0]).as_str() {
-                    "" => ("more".to_string(), text(&part[1])),
-                    "picture" => ("picture".to_string(), placed(&text(&part[1]), &from, &to)),
-                    name => (name.to_string(), text(&part[1])),
-                })
-                .collect(),
+            // A line with nothing in it that can be read stands as a bare `-` does.
+            sentence: Some(plain(&i["sentence"]))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "-".into()),
+            parts: ledger_parts(&list(&i, "parts"), &from, &to),
         })
         .collect();
     let mut out = section(
@@ -236,15 +270,26 @@ fn built_section(p: &Project) -> Section {
         "verify.final.built_none",
         entries,
     );
+    out.as_written = true;
     if let Some(fault) = ledger.fault {
         out.note = fault;
     }
     out
 }
 
+/// What to add to the ledger when a final page has nothing to say of what was built.
+pub(super) fn built_warning(p: &Project, sections: &[Section]) -> Option<String> {
+    let title = t("verify.final.built_title", &[]);
+    let built = sections.iter().find(|s| s.name == title)?;
+    let path = crate::remote::shown_dir(&p.layout.intent_git().join(crate::standing::ledger::FILE));
+    let warning = || t("verify.final.built_warn", &[("path", &path)]);
+    built.entries.is_empty().then(warning)
+}
+
 fn section(title: &str, none: &str, entries: Vec<Entry>) -> Section {
     Section {
         answered: false,
+        as_written: false,
         name: t(title, &[]),
         note: if entries.is_empty() {
             t(none, &[])

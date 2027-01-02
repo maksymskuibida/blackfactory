@@ -21,12 +21,13 @@ A page that answers these five in that spirit is finished. The first screen says
 
 ## What the reader has to find
 
-- **What exists now,** as the people who use it meet it: the way through it from start to end, with links to open it and real pictures of it. A list of merged work, steps or jobs is not that.
-- **What waits for their word:** only what is new since their last yes. Each with what it is, how to change it and what that costs. What they answered already is not asked again.
-- **What was proven, and how:** what they tried themselves, who checked the promises and who built them, the results with the limit beside each number. The full list of promises, each with what was seen, stands in a fold.
-- **What is different from the design they approved.** One sentence for each decision, with whose word it rests on, and a link to the design article, which marks what changed last. Do not tell them a second time at length. One decision often edits many records: nine edits about the opening hours of a desk are one change. Say how many edits there are and how many decisions stand behind them. Where the design has no article, each sentence also says what was approved.
+- **What exists now,** as the people who use it meet it: the way through it from start to end, with links to open it and real pictures of it. Say where the thing is and how they get it, such as an address or a download. A command that gets it goes in a fold. A list of merged work, steps or jobs is not that.
+- **What waits for their word:** only what is new since their last yes. Each with what it is, how to change it and what that costs. What they answered already is not asked again, and is told once.
+- **What was proven, and how:** what they tried themselves, who checked the promises and who built them, the results with the limit beside each number. The full list of promises, each with what was seen, stands in a fold. The page says how each promise was tried, or that it was not. Where what was seen does not tell it, say it in your own words beside the fold, once for all promises tried the same way.
+- **What is different from the design they approved.** One sentence for each decision, with whose word it rests on, and a link to the design article, which marks what changed last. Do not tell them a second time at length. Hold a decision that was overturned on the way compared with their last yes, not the last version, and never word it looser than what they approved. One decision often edits many records: nine edits about the opening hours of a desk are one change. Say how many edits there are and how many decisions stand behind them. Where the design has no article, each sentence also says what was approved.
 - **What was decided without them,** with the other option.
 - **What can still go wrong,** each with what holds it back. Where nothing does, say so.
+- **Each security finding that was set aside,** in plain words beside `cautions`: what could happen and who set it aside, not its code alone. The engine's lines can say there that nothing was left open, so your sentence says what was set aside all the same.
 - **What was not checked,** at the place it belongs to and once together: what was only imitated, measured somewhere else, or judged by the one who built it.
 - **What is left for them,** with a day or an occasion.
 - **What a yes does and what it does not:** what it covers, which open entries it closes, and whether it publishes, builds or deletes anything.
@@ -57,6 +58,6 @@ Leave out a part that has nothing to say. A small change needs a few lines, not 
 
 ## Before you hand it over
 
-- Somebody who built nothing of it and wrote nothing on it reads the page against the records, and looks for a claim that says too much, a risk that is missing and a sentence that needs the records to be understood. Mend what they find before the reader sees the page.
+- Somebody who built nothing of it and wrote nothing on it reads the page against the records, and looks for a claim that says too much, a risk that is missing and a sentence that needs the records to be understood. Mend what they find before the reader sees the page. After a second reading, mend, name and stop as `design-page` says.
 - The reading time is counted and stands at the top.
 - When something is changed after a Reject, only the points that it changed come back.

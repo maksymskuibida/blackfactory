@@ -1,6 +1,6 @@
 //! What the acts would do, asked of the deciding function with the word added, and what they leave open.
 
-use super::acts::{left_out_of, refuse_ids};
+use super::acts::{left_out_of, refuse_entries, refuse_ids};
 use crate::flow::decide::{decide, Act, Ev, Open, Standing};
 use crate::flowcmd::gather::Gathered;
 use crate::flowcmd::renamed::Renamed;
@@ -206,7 +206,7 @@ pub(super) fn without_text(
 
 /// The "no" to words that close edits of the policy whose text nobody could show and that do not name them.
 pub(in crate::flowcmd) fn refuse_without_text(ids: &[String]) -> crate::refusal::Fail {
-    refuse_ids("flowcmd.word.without_text", ids)
+    refuse_entries("flowcmd.word.without_text", ids)
 }
 
 /// Refuse a word that names something the human had not been shown when they spoke. Nothing is recorded then, so
@@ -246,7 +246,7 @@ pub(super) fn refuse_later(
         return Err(refuse_without_text(&entries));
     }
     if !entries.is_empty() {
-        return Err(refuse_ids("flowcmd.word.entry_later", &entries));
+        return Err(refuse_entries("flowcmd.word.entry_later", &entries));
     }
     Ok(())
 }

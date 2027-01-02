@@ -62,8 +62,8 @@ expect_refusal "N-36c a general word accepts nothing"
 
 step "N-36d: a Keep that names only a deleted file can mean the text from before"
 as_main decision list
-C=$(printf '%s' "$LAST_OUT" | grep -E '^RC-.*CLAUDE.md' | grep -oE 'RC-[A-Za-z0-9]+' | head -1)
-D=$(printf '%s' "$LAST_OUT" | grep -E '^RC-.*style.md' | grep -oE 'RC-[A-Za-z0-9]+' | head -1)
+C=$(printf '%s' "$LAST_OUT" | grep -E 'RC-[A-Za-z0-9]+: CLAUDE.md' | grep -oE 'RC-[A-Za-z0-9]+' | head -1)
+D=$(printf '%s' "$LAST_OUT" | grep -E 'RC-[A-Za-z0-9]+: [^ ]*style.md' | grep -oE 'RC-[A-Za-z0-9]+' | head -1)
 human_says "Keep .claude/rules/style.md."
 bf_word --quote "$LAST_QUOTE" --keep "$D"
 expect_refusal "N-36d the words can be read two ways"

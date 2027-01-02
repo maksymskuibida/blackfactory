@@ -279,7 +279,7 @@ fn what_an_article_of_a_final_gate_leaves_out_is_refused_by_name() {
     let fx = small();
     built(&fx, SMALL);
     refused(&fx, &SMALL.replace(EDITS, ""), "1 edits of promises whose changed words stand nowhere (P-1)");
-    refused(&fx, &SMALL.replace("<div data-item=\"D-1\"></div>", "Hours."), "1 entries that a yes closes and the page does not show (D-1)");
+    refused(&fx, &SMALL.replace("<div data-item=\"D-1\"></div>", "Hours."), "1 entry that a yes closes and the page does not show (D-1)");
     refused(&fx, &SMALL.replace("<div data-kit=\"promises\"></div>", "All held."), "2 promises that no point is tied to (P-1, P-2)");
     refused(&fx, &SMALL.replace(CAUTIONS, ""), "place for what the reader has to know first");
     // The check of the printed page was registered and never ran.

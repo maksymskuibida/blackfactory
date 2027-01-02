@@ -7,6 +7,7 @@ use crate::events::Place;
 use crate::flow::decide::{decide, Content, Input, JudgeMode};
 use crate::flowcmd::events::decode_with;
 use crate::log::place::log_at;
+use crate::project::linked;
 use crate::refusal::{from_key, Fail, R};
 use crate::remote::join::{lines, Pair, Stop};
 use crate::remote::own::Kind;
@@ -141,6 +142,7 @@ impl Run<'_, '_> {
         if let Some(branch) = taken {
             self.note_taken(&mut logs, branch, tip)?;
         }
+        let both = self.linked_on_both(base, head, tip)?;
         let copy = self.copy_place()?;
         let at = copy.to_string_lossy().to_string();
         let done = self
@@ -156,9 +158,11 @@ impl Run<'_, '_> {
                         None => self.solved_for(tip)?,
                     };
                     let asked = solved;
-                    let mut solved = self.rebase_in(&copy, base, head, tip, &logs, &asked)?;
-                    let aim = self.put_logs(&copy, head, tip, &logs, &solved)?;
-                    self.guard_merges(&copy, [base, head, tip], &aim, &logs, &solved)?;
+                    let sides = [base, head, tip];
+                    let mut solved = self.rebase_in(&copy, sides, &logs, &asked, &both)?;
+                    let aim = self.put_logs(&copy, head, tip, &logs, &solved, &both)?;
+                    solved.extend(both.keys().cloned());
+                    self.guard_merges(&copy, sides, &aim, &logs, &solved)?;
                     // The others end the same on both sides, and nobody has to hear of them.
                     solved.retain(|path| asked.contains(path));
                     Ok((aim, solved))
@@ -168,6 +172,27 @@ impl Run<'_, '_> {
             });
         self.drop_copy(&copy);
         done.map(|(aim, solved)| Onto { aim, logs, solved })
+    }
+
+    /// The files of linked articles that both sides changed, each with one text that holds the manifests of both.
+    fn linked_on_both(&self, base: &str, head: &str, tip: &str) -> R<BTreeMap<String, String>> {
+        let mut out = BTreeMap::new();
+        let mut paths = self.between(base, head)?;
+        paths.retain(|path| linked::is_one(path) && self.own.kind(path).is_some());
+        if paths.is_empty() {
+            return Ok(out);
+        }
+        let theirs = self.between(base, tip)?;
+        for path in paths.into_iter().filter(|path| theirs.contains(path)) {
+            let of = |commit: &str| self.f.blob_whole(&format!("{commit}:{path}"));
+            let (Some(there), Some(here)) = (of(tip)?, of(head)?) else {
+                continue;
+            };
+            if let Some(text) = linked::both(&there, &here).filter(|_| there != here) {
+                out.insert(path, text);
+            }
+        }
+        Ok(out)
     }
 
     /// Whether both sides end with one text of the file.
@@ -274,16 +299,15 @@ impl Run<'_, '_> {
     /// Rebase what the working copy stands on onto `tip`. A conflict in a log that the join wrote anew is settled
     /// with the remote's text, because the joined one goes in at the end. One in a file of `solved`
     /// is settled with the text of `head`, and the answer names it. So is one that ends with the same text on both sides, as the
-    /// configuration does when both name the state branch. Any other one stops the sync, with the files of
-    /// every commit that conflicts.
+    /// configuration does when both name the state branch. One in a file of `both` is settled with the text there. Any other
+    /// one stops the sync, with the files of every commit that conflicts.
     fn rebase_in(
         &self,
         copy: &Path,
-        base: &str,
-        head: &str,
-        tip: &str,
+        [base, head, tip]: [&str; 3],
         logs: &Rewritten,
         solved: &BTreeSet<String>,
+        both: &BTreeMap<String, String>,
     ) -> R<BTreeSet<String>> {
         // What a waiting branch brought is in the remote's commits already, under other numbers. What was committed
         // here up to that commit is not put on top a second time.
@@ -329,7 +353,7 @@ impl Run<'_, '_> {
         }
         let mut open = Vec::new();
         for path in others.difference(solved) {
-            if !self.is_same(head, tip, path)? {
+            if !both.contains_key(path) && !self.is_same(head, tip, path)? {
                 open.push(path.clone());
             }
         }
@@ -405,7 +429,7 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    /// End the commits of the working copy with one that holds the joined logs, and give that commit. The commits
+    /// End the commits of the working copy with one that holds the joined logs and the texts of `both`, and give that commit. The commits
     /// before it hold those logs as the remote has them: every version of a log in the history of the state branch is
     /// the beginning of the next one.
     fn put_logs(
@@ -415,6 +439,7 @@ impl Run<'_, '_> {
         tip: &str,
         logs: &Rewritten,
         solved: &BTreeSet<String>,
+        both: &BTreeMap<String, String>,
     ) -> R<String> {
         if !logs.is_empty() {
             let range = format!("{tip}..HEAD");
@@ -447,6 +472,10 @@ impl Run<'_, '_> {
             }
         }
         self.take_files(copy, head, solved.iter())?;
+        for (path, text) in both {
+            fs::write(copy.join(path), text)?;
+            must_in(copy, &["--literal-pathspecs", "add", "-f", "--", path])?;
+        }
         if !git_in(copy, &["diff", "--cached", "--quiet", "HEAD"])?.ok {
             let message = t("sync.commit.message", &[]);
             must_in(copy, &["commit", "--quiet", "--no-verify", "-m", &message])?;

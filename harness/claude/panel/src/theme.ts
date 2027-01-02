@@ -11,6 +11,7 @@ export const ink = {
   warn: 'warning',
   bad: 'error',
   good: 'success',
+  track: 'promptBorder',
 } as const
 
 export type Tone = { bg: string; fg: string; dot: string }

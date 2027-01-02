@@ -42,7 +42,12 @@ fn shipped(rel: &str) -> String {
 }
 
 /// The installer of `harness` with these options, its exit code and both streams.
+/// The installer as a session of Claude Code runs it.
 fn installs(fx: &Fx, harness: &Path, options: &[&str]) -> (i32, String) {
+    installs_for(fx, harness, options, true)
+}
+
+fn installs_for(fx: &Fx, harness: &Path, options: &[&str], is_session: bool) -> (i32, String) {
     let tools = tempfile::tempdir().unwrap();
     let o = hermetic(Command::new("bash"))
         .args(["-c", "exec bash \"$0\" \"$@\" 2>&1"])
@@ -52,6 +57,7 @@ fn installs(fx: &Fx, harness: &Path, options: &[&str]) -> (i32, String) {
         .arg(release_like(tools.path()))
         .arg(&fx.root)
         .env("BF_STATE_HOME", &fx.state_base)
+        .env("CLAUDECODE", if is_session { "1" } else { "" })
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -607,6 +613,11 @@ fn an_update_takes_out_what_only_the_move_of_old_runs_used() {
             put_file(&fx.root, rel, &text.replacen("\nmodel: opus\n", &format!("\nmodel: {model}\n"), 1));
         }
         fs::write(&file, settings_of("0.1.5").to_string()).unwrap();
+        // The list of that install: what it lacks of today's settings nobody took out.
+        let list = fx.root.join(".claude/.bf-harness");
+        let mut v: Value = serde_json::from_str(&fs::read_to_string(&list).unwrap()).unwrap();
+        v["version"] = json!("0.1.5");
+        fs::write(&list, v.to_string()).unwrap();
         let rules = of_the_move(&read());
         assert!(rules > 0);
         let v = check(&fx);
@@ -779,7 +790,8 @@ fn an_update_takes_the_old_panel_out_when_nobody_changed_it() {
     assert_eq!(removed.map(|e| e["path"].as_str().unwrap()).collect::<Vec<_>>(), paths);
 }
 
-/// A panel that somebody changed or added to stays whole, with one line, and nobody is told again that the harness is behind.
+/// A panel that somebody changed or added to stays whole. The row, the closing list and the check name it each time, because it
+/// wins over the plugin, and no session is told at its start that the harness is behind.
 #[test]
 fn an_old_panel_with_a_change_stays_whole_until_the_human_says_replace() {
     let fx = installed();
@@ -787,12 +799,21 @@ fn an_old_panel_with_a_change_stays_whole_until_the_human_says_replace() {
     let (changed, mine) = (OLD_PANEL[1].0, "{\"modules\": []}\n");
     let stays = |said: &str, name: &str| {
         let line: Vec<&str> = said.lines().filter(|l| l.contains("skills/factory-panel")).collect();
-        assert_eq!(line.len(), 1, "{said}");
+        assert_eq!(line.len(), 2, "{said}");
         assert!(line[0].contains(name) && line[0].contains("the whole folder stays"), "{said}");
-        assert!(!said.contains("ask once"), "{said}");
+        assert!(line[1].starts_with("Left too:") && line[1].contains(name), "{said}");
+        assert!(line[1].contains("wins over the installed plugin"), "{said}");
         assert!(folder.join(".claude-plugin/plugin.json").is_file(), "{said}");
         let v = check(&fx);
-        assert_eq!((&v["current"], &v["changed_by_hand"]), (&json!(true), &json!([])), "{v}");
+        assert_eq!((&v["current"], &v["changed_by_hand"]), (&json!(false), &json!([])), "{v}");
+        assert_eq!(v["old_panel"], json!([format!("skills/factory-panel/{name}")]), "{v}");
+        let text = fx.must(&["harness", "check"]).stdout;
+        assert!(text.contains("wins over the installed plugin") && text.contains(name), "{text}");
+        assert!(!text.contains("--update"), "an update settles nothing here: {text}");
+        let start = json!({"session_id": "s", "hook_event_name": "SessionStart", "source": "startup",
+            "cwd": fx.root.to_string_lossy()});
+        let start = fx.bf_stdin(&fx.root, &["hook", "start"], &start.to_string());
+        assert!(!start.stdout.contains("is out of date"), "{}", start.all());
     };
     put_file(&folder, "notes.txt", "mine\n");
     stays(&update(&fx, &[]), "notes.txt");
@@ -830,4 +851,101 @@ fn an_answer_to_replace_a_linked_file_of_the_old_panel_is_refused_before_anythin
     let said = update(&fx, &[]);
     assert!(said.contains("the whole folder stays"), "{said}");
     assert!(linked.is_symlink() && folder.join(".claude-plugin/plugin.json").is_file());
+}
+
+fn pipe(at: &Path) {
+    fs::create_dir_all(at.parent().unwrap()).unwrap();
+    assert!(Command::new("mkfifo").arg(at).status().unwrap().success());
+}
+
+/// The installer under a limit: a test of something that must not wait has to end when it does.
+fn installs_in_time(fx: &Fx, options: &[&str]) -> (i32, String) {
+    let (done, comes) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        s.spawn(|| done.send(installs(fx, &repo("harness/claude"), options)).unwrap());
+        let found = comes.recv_timeout(std::time::Duration::from_secs(60));
+        if found.is_err() {
+            eprintln!("the installer waits for a named pipe");
+            std::process::exit(1);
+        }
+        found.unwrap()
+    })
+}
+
+/// Nobody writes into the pipes of this test, so whatever opens one waits for good.
+#[test]
+fn a_named_pipe_in_the_old_panel_holds_nothing_up_and_the_folder_stays() {
+    let fx = installed();
+    let folder = old_panel(&fx);
+    for (rel, is_shipped) in [("mine", false), ("hooks/hooks.json", true)] {
+        let at = folder.join(rel);
+        let _ = fs::remove_file(&at);
+        pipe(&at);
+        let (code, said) = installs_in_time(&fx, &["--update"]);
+        assert!(code == 0 && said.contains(rel) && said.contains("the whole folder stays"), "{said}");
+        let name = format!("skills/factory-panel/{rel}");
+        let (code, said) = installs_in_time(&fx, &["--replace", &name]);
+        assert_eq!(code, 2, "{said}");
+        assert!(!is_shipped || said.contains("no ordinary file"), "{said}");
+        assert!(at.exists() && folder.join(".claude-plugin/plugin.json").is_file(), "{said}");
+        fs::remove_file(&at).unwrap();
+    }
+    // One under the name of a copy is looked into by nobody either, also when a changed file beside it is replaced.
+    pipe(&folder.join("hooks/hooks.json.bak"));
+    put_file(&fx.root.join(".claude"), OLD_PANEL[1].0, "{}\n");
+    let (code, said) = installs_in_time(&fx, &["--replace", OLD_PANEL[1].0]);
+    assert!(code == 0 && folder.join("hooks/hooks.json.bak.1").is_file(), "{said}");
+    // The same at the path of a file that the installer writes.
+    let rules = fx.root.join(RULES);
+    fs::remove_file(&rules).unwrap();
+    pipe(&rules);
+    fs::remove_file(fx.root.join(".claude/.bf-harness")).unwrap();
+    let (code, said) = installs_in_time(&fx, &[]);
+    assert!(code == 1 && said.contains("no ordinary file stands there"), "{said}");
+}
+
+#[test]
+fn an_empty_folder_that_a_person_made_in_the_old_panel_stays() {
+    let fx = installed();
+    let folder = old_panel(&fx);
+    let mine = [folder.join("mine/deep"), folder.join("hooks/mine")];
+    for dir in &mine {
+        fs::create_dir_all(dir).unwrap();
+    }
+    for _ in 0..2 {
+        let said = update(&fx, &[]);
+        assert!(mine.iter().all(|dir| dir.is_dir()), "{said}");
+        assert!(!folder.join(".claude-plugin").exists() && !folder.join("hooks/hooks.json").exists(), "{said}");
+    }
+    // Also when nothing else is there any more.
+    fs::remove_dir_all(&folder).unwrap();
+    fs::create_dir(&folder).unwrap();
+    update(&fx, &[]);
+    assert!(folder.is_dir());
+}
+
+/// A person who runs the installer reads nothing that is meant for a session, and is told what to do about what was left.
+#[test]
+fn a_person_is_spoken_to_as_a_person_and_a_session_as_a_session() {
+    let fx = installed();
+    fs::write(fx.root.join(RULES), "mine\n").unwrap();
+    old_panel(&fx);
+    put_file(&fx.root.join(".claude"), OLD_PANEL[1].0, "{}\n");
+    let of = |is_session| {
+        let (code, said) = installs_for(&fx, &repo("harness/claude"), &[], is_session);
+        assert_eq!(code, 0, "{said}");
+        said
+    };
+    let (person, session) = (of(false), of(true));
+    for words in ["For a session that ran", "the human", "Say so"] {
+        // The text of a file that is shown in a difference stands behind four spaces.
+        let mut own = person.lines().filter(|l| !l.starts_with("    "));
+        assert!(!own.any(|l| l.contains(words)), "{words}: {person}");
+    }
+    for words in ["--replace <file>", "--keep <file>", "Delete the folder", "Next: "] {
+        assert!(person.contains(words), "{words}: {person}");
+    }
+    for words in ["For a session that ran", "Show the human the difference", "ask the human", "Show the human the files"] {
+        assert!(session.contains(words), "{words}: {session}");
+    }
 }

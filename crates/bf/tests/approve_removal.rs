@@ -384,3 +384,92 @@ fn a_removal_is_shown_under_the_id_that_the_page_gives_its_entry() {
     let o = press(&fx, &own_button(&fx, "approve"));
     covered(&fx, &o, "an entry with another id");
 }
+
+/// The gate as its page shows it, and the answer that the human picked under this question.
+fn picks(fx: &Fx, question: &str, answer: &str) {
+    let payload = json!({"session_id": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab", "cwd": fx.root.to_string_lossy(),
+        "hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_use_id": format!("box-{}", question.replace(' ', "-")),
+        "tool_input": {"questions": [{"question": question}]},
+        "tool_response": {"questions": [{"question": question}], "answers": {question: answer}}});
+    let o = fx.bf_stdin(&fx.root, &["hook", "ask-answer"], &payload.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+#[test]
+fn a_picked_yes_covers_no_removal_that_its_question_wants_to_undo() {
+    let fx = without_second();
+    own_page(&fx);
+    for (question, answer) in [
+        ("Approve the gate plan, and keep the printing?", "Yes"),
+        ("Approve the gate plan and keep the printing?", "Yes (Recommended)"),
+        ("Do you approve the plan? And should N-2 stay?", "Approve"),
+        ("Approve the gate plan, the printed sheet stays?", "Yes"),
+    ] {
+        picks(&fx, question, answer);
+        let o = word(&fx, answer, &[]);
+        refused(&fx, &o, &["these promises are kept, and they are gone: N-2", "put N-2 back", "--change N-2"]);
+    }
+    // The question of the refusal works, with its command.
+    let question = "Do you approve the gate plan, and can N-2 go?";
+    picks(&fx, question, "Yes");
+    let o = word(&fx, "Yes", &["--change", "N-2"]);
+    covered(&fx, &o, question);
+}
+
+#[test]
+fn a_picked_yes_to_a_plain_question_still_covers_the_removal() {
+    for question in [
+        "Do you approve the gate plan?",
+        "Approve the gate plan, and let the printing go?",
+        "The printing is gone and the rest stays, approve the plan?",
+        "You wanted to keep the printing, and it went. Approve the plan?",
+        "Approve the plan, with the printing gone and the speed kept?",
+        "Approve the plan without keeping the printing?",
+        "Approve the plan? The printing is gone to keep the page light.",
+        "Approve the plan, and keep the colours as they are?",
+        // In doubt it covers the removal.
+        "Approve the plan, and the sheet of colours stays?",
+        "For the gate plan: should I keep what the page shows as gone?",
+    ] {
+        let fx = without_second();
+        own_page(&fx);
+        picks(&fx, question, "Yes");
+        let o = word(&fx, "Yes", &[]);
+        covered(&fx, &o, question);
+        // The human hears what went, and how it comes back.
+        assert!(o.all().contains("- N-2: It prints on one sheet.") && o.all().contains("wants one back"), "{}", o.all());
+    }
+}
+
+/// A keeping that is the side not picked, that is said no to, or that only tells something, is no plain one.
+#[test]
+fn a_picked_yes_covers_the_removal_where_its_question_keeps_the_promise_in_doubt() {
+    const PRINTS: &str = "It prints on one sheet.";
+    const PLACE: &str = "The page keeps your place.";
+    const ORDERS: &str = "It keeps orders on one page.";
+    for (gone, question, answer) in [
+        (PRINTS, "Do you approve the plan, or do you want to keep the printing?", "Approve"),
+        (PRINTS, "Do you approve the plan, or should the printing stay?", "Approve"),
+        (PRINTS, "Approve the plan, or first restore the printing?", "Approve"),
+        (PRINTS, "Do you approve the plan, or keep the printing?", "Yes, approve"),
+        (PRINTS, "Approve the plan, now that we keep one sheet fewer?", "Yes"),
+        (PLACE, "Approve the plan, and stop keeping your place?", "Yes"),
+        (PLACE, "Approve the plan, and never keep your place?", "Yes"),
+        (PLACE, "Is it right that the page keeps your place is gone? Approve the plan?", "Yes"),
+        (ORDERS, "Approve the plan, which keeps orders on one page?", "Yes"),
+    ] {
+        let fx = Fx::light_intent();
+        let second = format!("- N-2 | promise | {gone}\n");
+        records(&fx, &[FIRST, &second, THIRD]);
+        open(&fx);
+        own_page(&fx);
+        assert_eq!(yes(&fx, "Yes, I approve the plan.", &[]).code, 0);
+        records(&fx, &[FIRST, THIRD]);
+        open(&fx);
+        own_page(&fx);
+        picks(&fx, question, answer);
+        let o = word(&fx, answer, &[]);
+        covered(&fx, &o, question);
+        assert!(o.all().contains(&format!("- N-2: {gone}")), "{}", o.all());
+    }
+}

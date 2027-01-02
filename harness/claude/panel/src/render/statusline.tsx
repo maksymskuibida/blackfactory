@@ -1,6 +1,7 @@
 import type { ToneName } from '../tokens'
 import { ink, tone } from '../theme'
 import { t } from '../strings'
+import { countWaits } from '../waits'
 import { noop } from './context'
 import type { Ctx, Kids } from './context'
 
@@ -20,7 +21,7 @@ export function statusRow(ctx: Ctx) {
     )
   }
   if (m === null) return null
-  const waits = m.waiting.length
+  const waits = countWaits(m)
   const name: ToneName = waits > 0 ? 'warn' : m.finished ? 'ok' : 'info'
   const parts: Kids = []
   if (m.intent === '') {

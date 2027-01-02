@@ -1235,7 +1235,7 @@ fn two_hook_entries_with_one_id_both_stay() {
     let n = net();
     let (a, b) = (n.first(), n.machine("b"));
     let add = |m: &Machine, text: &str| {
-        m.must(&["hooks", "add", "--on", "stop", "--reminder", text, "--why", "a test"]);
+        m.must(&["hooks", "add", "stop", "--reminder", text]);
     };
     add(&a, "look at the list");
     a.sync();
@@ -1910,6 +1910,69 @@ fn both_machines_name_the_same_versions_after_a_sync() {
     }
 }
 
+/// Two machines link different articles in one round. The file holds both texts after the sync, which asks nobody, and the round has
+/// the text of the article that was linked last in the joined log.
+fn linked_in_one_round(way: &str) {
+    let n = net();
+    let a = n.first();
+    a.gate("plan", "design");
+    a.write("one.md", "# Base\n");
+    a.sync();
+    let b = n.machine("b");
+    let first = article(&a, "You do not wait.");
+    let second = article(&b, "Nobody waits.");
+    assert_ne!(first, second);
+    if way == "with a record" {
+        a.write("one.md", "# One there\n");
+        b.write("one.md", "# One here\n");
+    }
+    match way {
+        "waiting" => {
+            b.must(&["sync", "--waiting"]);
+            a.must(&["sync"]);
+            b.must(&["sync"]);
+        }
+        "with a record" => {
+            a.sync();
+            let said = b.no();
+            assert!(said.contains("one.md") && !said.contains("linked-gate"), "{said}");
+            b.write("one.md", "# One, both\n");
+            let said = b.must(&["sync", "--solved", &n.tip(), "--json"]).json();
+            assert_eq!(said["solved"].as_array().unwrap().len(), 1, "{said}");
+        }
+        _ => {
+            a.sync();
+            b.sync();
+            a.sync();
+        }
+    }
+    for m in [&a, &b] {
+        m.must(&["sync"]);
+        let held = m.project().layout.intent_git().join("data/linked-gate-plan.json");
+        let held: Value = serde_json::from_str(&fs::read_to_string(held).unwrap()).unwrap();
+        let held = held["manifests"].as_array().unwrap();
+        assert!(held.len() == 2 && [&first, &second].iter().all(|x| held.contains(&json!(x))), "{way}: {held:?}");
+    }
+    a.must(&["gate", "open", "plan", "--kind", "design"]);
+    assert_eq!(versions(&a), [Some(second)], "{way}");
+    a.verifies();
+}
+
+#[test]
+fn the_articles_that_two_machines_linked_in_one_round_are_both_kept() {
+    linked_in_one_round("alone");
+}
+
+#[test]
+fn both_articles_of_a_round_are_kept_beside_a_record_that_has_to_be_solved() {
+    linked_in_one_round("with a record");
+}
+
+#[test]
+fn both_articles_of_a_round_are_kept_when_one_comes_from_a_waiting_branch() {
+    linked_in_one_round("waiting");
+}
+
 /// The machine that records the second article has the message already, so it keeps the first one for it.
 #[test]
 fn an_article_that_a_message_from_elsewhere_waits_on_is_kept() {
@@ -2191,9 +2254,9 @@ fn the_end_of_a_turn_tells_claude_of_a_rule_file_that_came() {
 fn the_table_of_this_machine_has_what_a_join_brought() {
     let n = net();
     let (a, b) = (n.first(), n.machine("b"));
-    a.must(&["hooks", "add", "--on", "stop", "--reminder", "look at the list", "--why", "a test"]);
+    a.must(&["hooks", "add", "stop", "--reminder", "look at the list"]);
     a.sync();
-    b.must(&["hooks", "add", "--on", "stop", "--reminder", "look at the page", "--why", "a test"]);
+    b.must(&["hooks", "add", "stop", "--reminder", "look at the page"]);
     b.sync();
     // The hook first: a command that lists the table would bring a stale copy up to date by itself.
     let said = b.stop().to_string();
@@ -3117,7 +3180,7 @@ fn an_entry_that_ended_here_keeps_its_mark_under_its_new_id() {
     let n = net();
     let (a, b) = (n.first(), n.machine("b"));
     let add = |m: &Machine, text: &str| {
-        m.must(&["hooks", "add", "--on", "stop", "--reminder", text, "--why", "a test"]);
+        m.must(&["hooks", "add", "stop", "--reminder", text]);
     };
     add(&a, "look at the list");
     a.sync();

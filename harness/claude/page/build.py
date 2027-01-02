@@ -177,7 +177,7 @@ TEMPLATE = HERE / 'template'
 
 ATTRS = ('quote', 'more', 'problem', 'options', 'undo', 'state', 'code', 'picture', 'link')
 ONCE = ('quote', 'more', 'problem', 'options', 'undo', 'state')
-HEAD = ('version', 'date', 'author', 'source', 'intro', 'gate-question', 'approve', 'reasons', 'crumbs', 'name')
+HEAD = ('version', 'date', 'author', 'source', 'intro', 'gate-question', 'approve', 'reasons', 'crumbs', 'name', 'as-written')
 # A mark is stored in a document named after the item, so an id may only hold what a document name may hold.
 ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.~:@+-]{0,79}$')
 PICK = re.compile(r'\s*\[(?:my )?pick\]\s*', re.I)
@@ -197,6 +197,8 @@ DRAWN = re.compile(r'^((?:[\u2502|][ \xa0]{3}|[ \xa0]{4})*)(?:[\u251c\u2514]\u25
 COUNT = re.compile(r'[0-9]+ director(?:y|ies)(?:, [0-9]+ files?)?')
 IMAGE_DATA = re.compile(r'data:image/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+')
 IMAGES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml'}
+# How the files of each kind begin, so that a file that no browser shows is found here and not by the reader.
+BEGINS = {'image/png': rb'\x89PNG\r\n\x1a\n', 'image/jpeg': rb'\xff\xd8\xff', 'image/gif': rb'GIF8[79]a', 'image/webp': rb'RIFF.{4}WEBP', 'image/svg+xml': rb'(?s).{0,4096}?<svg[\s>]'}
 SKELETON = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>'
             ':root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}'
             'img{max-width:100%}[hidden]{display:none!important}</style></head><body>')
@@ -610,7 +612,11 @@ def shape(d, base, words=None):
         out['texts'] = texts
 
     seen, slugs, sections = {}, {}, []
+    loose = head.get('as-written')         # the text form names the section of the ledger, the JSON form marks it
     for s in d.get('sections', []):
+        as_written = s.get('as_written') is True
+        if loose and s.get('name') == loose:
+            as_written, loose = True, None
         groups = list(s.get('groups', []))
         if s.get('items'):
             groups.insert(0, {'id': '', 'name': '', 'note': '', 'items': s['items']})
@@ -625,7 +631,7 @@ def shape(d, base, words=None):
         for g in groups:
             grp = {'id': str(g.get('id', '')).strip(), 'name': str(g.get('name', '')).strip(), 'note': str(g.get('note', '')).strip(), 'items': []}
             for it in g.get('items', []):
-                grp['items'].append(item_of(it, base, out['approve'], seen, slugs, labels, words, texts))
+                grp['items'].append(item_of(soft(it, base) if as_written else it, base, out['approve'], seen, slugs, labels, words, texts))
             if grp['items'] or grp['name']:
                 sec['groups'].append(grp)
         sections.append(sec)
@@ -639,6 +645,39 @@ def shape(d, base, words=None):
                 refuse(f'The group "{g["id"]} {g["name"]}" has the id of an item.', 'A reference to that id could mean either.', 'Give the group or the item another id.')
     out['sections'] = sections
     return out
+
+
+def is_picture(src):
+    """Whether the page shows this address as a picture: in base64, and with the start that the files of its kind have."""
+    if not IMAGE_DATA.fullmatch(src):
+        return False
+    kind, _, held = src[len('data:'):].partition(';base64,')
+    try:
+        return bool(re.match(BEGINS[kind], base64.b64decode(held), re.S))
+    except ValueError:
+        return False
+
+
+def soft(it, base):
+    """A row of the ledger, which is a note of a session and no record. A link, a picture or options that the page cannot show stand there as text, and stop nothing."""
+    it, told = dict(it), []
+    for k in ('options', 'picture', 'link'):
+        good, held = [], it.pop(k, [])
+        for x in [held] if isinstance(held, str) else held:
+            try:
+                read = item_of({'id': 'x', 'kind': 'x', 'text': 'x', k: x if k == 'options' else [x]}, base, (), {}, {}, {}, {}, {})
+                if all(is_picture(p['src']) for p in read.get('pictures', [])):
+                    good.append(x)
+                    continue
+            except (Refusal, OSError):
+                pass
+            # the letters of a picture that stands in the line itself say nothing to a reader
+            told.append(f'{k}: ' + re.sub(r'^(data:[^|]{80})[^|]+', r'\1... ', x))
+        if good:
+            it[k] = good[0] if k == 'options' else good
+    if told:
+        it['more'] = '\n'.join([x for x in (it.get('more'),) if x] + told)
+    return it
 
 
 def item_of(it, base, approve, seen, slugs, labels, words, texts):
@@ -1129,7 +1168,7 @@ def build_questions(d, opt, base, afresh=False):
     used = {k: v for k, v in ids.items() if k in said}
     if used:
         data['glossary'] = {'contract': CONTRACT, 'ids': used}
-    page = page_of(data, 'questions.html', ('system.css', 'page.css', 'tips.css', 'blocks.css', 'questions.css'), ('tips.js', 'blocks.js', 'send.js', 'answers.js', 'questions.js'))
+    page = page_of(data, 'questions.html', ('system.css', 'page.css', 'tips.css', 'blocks.css', 'questions.css'), ('tips.js', 'blocks.js', 'send.js', 'store.js', 'answers.js', 'questions.js'))
 
     out = Path(opt.get('out') or 'out').resolve() / data['key']
     hist = numbers_kept(data, out / 'history.json', afresh)

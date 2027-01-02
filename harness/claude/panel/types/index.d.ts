@@ -5,8 +5,9 @@
 // A gate as `bf status --json` names it.
 // `notCounted`: the word of the human came and the final gate does not count, so it waits for Claude.
 // `turnedDown`: the human's last message on it was no yes, so it is not approved and waits for Claude.
+// `page`: the address of its page, empty while none is linked.
 // `answeredLater`: never approved, and they approved a later gate with all it asked, so it waits for nothing.
-export type FactoryPanelGate = { name: string; pageLinked: boolean; approved: boolean; notCounted: boolean; turnedDown: boolean; answeredLater: boolean }
+export type FactoryPanelGate = { name: string; pageLinked: boolean; approved: boolean; notCounted: boolean; turnedDown: boolean; answeredLater: boolean; page: string }
 
 // What `bf status --json` says: every text is the engine's. `space` and `intent` are empty when the
 // session chose no intent.
@@ -14,8 +15,11 @@ export type FactoryPanelStanding = {
   space: string
   intent: string
   events: number
-  // The progress line exactly as the engine prints it.
+  // The progress line exactly as the engine prints it, and the same in plain words (empty from an older engine).
   progress: string
+  plain: string
+  // Changes when the ledger, a job, a hand-back or a state file does; empty from an engine that does not say it.
+  texts: string
   // What waits on the human, one sentence each.
   waiting: string[]
   // What is left to do, one sentence each.
@@ -28,14 +32,48 @@ export type FactoryPanelStanding = {
   notes: { id: string; sentence: string }[]
 }
 
-// One item of the ledger file; `parts` are its details as name and text.
-export type FactoryPanelItem = { id: string; kind: string; sentence: string; parts: [string, string][] }
+// One item of a ledger or a state file; `parts` are its details as name and text. `asWritten`: a line that is no item and
+// stands as it was written.
+export type FactoryPanelItem = { id: string; kind: string; sentence: string; parts: [string, string][]; waitsForYou: boolean; asWritten: boolean }
 
-export type FactoryPanelLedger = {
+export type FactoryPanelSection = { name: string; draw: string; groups: { name: string; items: FactoryPanelItem[] }[] }
+
+// A ledger or the state file of a job.
+export type FactoryPanelNote = {
   title: string
+  // The head lines in file order, keys in lower case.
+  head: [string, string][]
   waits: FactoryPanelItem[]
-  sections: { name: string; groups: { name: string; items: FactoryPanelItem[] }[] }[]
+  sections: FactoryPanelSection[]
+  // When the text was written, in milliseconds since the epoch; 0 when nobody knows.
+  written: number
+  // Its session ended a later turn with work in it.
+  workedAfter: boolean
+  // Why the file could not be read as text; else empty.
+  fault: string
 }
+
+export type FactoryPanelLedger = FactoryPanelNote
+
+// A job for another session, with what came back and what its session says it does now.
+export type FactoryPanelJob = {
+  name: string
+  title: string
+  isOpen: boolean
+  who: string
+  branch: string
+  waits: string
+  // When a session of this machine read it last; 0 for never.
+  read: number
+  handback: { state: string; at: number; waits: string } | null
+  state: FactoryPanelNote | null
+}
+
+// The last run of a check.
+export type FactoryPanelCheck = { name: string; passed: boolean; at: number }
+
+// What the session of this panel works on: a job, or the whole when the human tied it to the intent itself.
+export type FactoryPanelHere = { job: string; isOwn: boolean }
 
 export type FactoryPanelSize = { bytes: number; partial: boolean }
 
@@ -67,6 +105,13 @@ export type FactoryPanelNames = Record<string, { label: string; title: string }[
 export type FactoryPanelModel = FactoryPanelStanding & {
   // Null while there is no ledger file.
   ledger: FactoryPanelLedger | null
+  jobs: FactoryPanelJob[]
+  // State files that no job has.
+  strays: { name: string; state: FactoryPanelNote }[]
+  checks: FactoryPanelCheck[]
+  here: FactoryPanelHere
+  // The open intents, for a session that works on none.
+  openIntents: { space: string; intent: string; state: string }[]
   cleanup: FactoryPanelCleanup
   names: FactoryPanelNames
 }
@@ -74,11 +119,8 @@ export type FactoryPanelModel = FactoryPanelStanding & {
 // The parts of the model that come from a read of their own and that no other read holds.
 export type FactoryPanelPart = 'ledger' | 'cleanup'
 
-export type FactoryPanelTab = 'overview' | 'ledger' | 'cleanup'
-
 // The person's choices in the panel, kept for the session and nowhere else.
 export type FactoryPanelChoices = {
-  tab: FactoryPanelTab
   folds: Record<string, boolean>
 }
 
@@ -100,7 +142,7 @@ export type FactoryPanelData = {
   olderEngine: string
   // Milliseconds on the session clock; 0 before the first read.
   readAt: number
-  // The sizes measured when the Cleanup tab was opened, by entry key.
+  // The sizes measured when the cleanup list was opened, by entry key.
   sizes: Record<string, FactoryPanelSize>
 }
 
@@ -116,6 +158,8 @@ export type FactoryPanelSession = {
   wasOpened: boolean
   // The pane is placed now: the status line yields to it.
   isShown: boolean
+  // The tool call that the card on a phone stands under, by its id. Empty for none.
+  card: string
 }
 
 export type FactoryPanelStringKey = string

@@ -106,6 +106,12 @@ pub fn main_with(raw: Vec<String>) -> i32 {
         }
         return 2;
     }
+    // Nothing that the caller wrote is dropped without a word.
+    if let Some(no) = crate::base::forms::wrong(&args) {
+        leave_no_pass(&args);
+        args.ctx = resolve_ctx(&args).ok().or_else(|| fallback_ctx(&args));
+        return fail_code(&args, json_mode, help::no_such(&no));
+    }
     // The harness ends a hook at its limit (5 s for the prompt hook): every lock the hook takes, from its
     // first step on, waits within one shared part of that limit.
     let cap = match args.pos.first().map(|x| x.as_str()) {
@@ -147,6 +153,14 @@ pub fn main_with(raw: Vec<String>) -> i32 {
     #[cfg(feature = "test_seam")]
     seam_stats();
     code
+}
+
+/// A call that is refused before it runs takes the pass that the guard filed for it, which would name its caller to the
+/// next command.
+fn leave_no_pass(args: &Args) {
+    if let Ok(p) = Project::discover_workspace(&start_dir(args)) {
+        let _ = crate::context::caller::take(&p, args);
+    }
 }
 
 /// A test build writes the count of log loads and of real reads to the file `BF_TEST_LOAD_STATS` names.
@@ -261,6 +275,13 @@ fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
         } else {
             return Err(crate::session::refusal_for(r));
         }
+    }
+    // A read of the panel finds its session where no other command looks.
+    if resolved.id.is_none()
+        && resolved.refusal.is_none()
+        && crate::around::reading::is_panels(args)
+    {
+        resolved.id = crate::session::id::for_the_panel(&crate::session::id::Vars::from_env());
     }
     let c = crate::session::resolve_for(
         root.as_deref(),
@@ -791,7 +812,7 @@ fn open_with_states(args: &Args, make_cx: &MakeCx) -> Vec<(String, String, Strin
 fn states_of(cx: &mut Cx, open: Vec<(String, String)>) -> Vec<(String, String, String)> {
     open.into_iter()
         .map(|(s, i)| {
-            let st = crate::intents::derive(cx, &s, &i)
+            let st = crate::standing::left_behind::told(cx, &s, &i)
                 .map(|d| intent::state_text(d.state))
                 .unwrap_or_default();
             (s, i, st)
@@ -847,6 +868,14 @@ fn no_intent_answer(args: &Args, make_cx: &MakeCx) -> R<()> {
         "state": if open.is_empty() { "empty" } else if no_id { "none-chosen-no-id" } else { "none-chosen" },
     });
     let cmd_status = args.pos.first().map(|x| x.as_str()) == Some("status");
+    if cmd_status {
+        // The panel reads nothing but this in a session that works on no intent.
+        let open = views_cmd::open_waits(&mut cx)?;
+        v["progress"] = json!(crate::around::progress::of_open(&open).unwrap_or_default());
+        v["progress_plain"] = v["progress"].clone();
+        let waiting = open.iter().filter_map(crate::around::progress::waits_in);
+        v["waiting"] = waiting.collect();
+    }
     // What others took off is told to a lead that works on no intent too.
     let who = views_cmd::who_runs(args);
     let off = crate::around::limits::taken_off(&mut cx, &who);
@@ -1123,10 +1152,7 @@ fn dispatch(args: &Args, part: Part) -> R<()> {
         return Ok(());
     }
     let Some(handler) = table::handler(args) else {
-        return Err(crate::refusal::from_key(
-            "cli.unknown_command",
-            &[("command", cmd)],
-        ));
+        return Err(no_such_word(cmd));
     };
     match handler {
         table::Handler::Args(f) => f(args),
@@ -1138,14 +1164,22 @@ fn dispatch(args: &Args, part: Part) -> R<()> {
             let p = Project::discover_workspace(&start_dir(args))?;
             f(args, &mut cold(&p))
         }
-        table::Handler::Line(f) => match status::line_context(args, &cold) {
-            Ok(mut cx) => f(args, &mut cx),
-            Err(_) => Ok(()),
-        },
+        table::Handler::Line(f) => {
+            let args = &status::line_args(args);
+            match checked(args, &cold) {
+                Ok(mut cx) => f(args, &mut cx),
+                Err(_) => Ok(()),
+            }
+        }
     }
 }
 
-/// The answer of a command group this version names and does not build: one refusal, one key.
-pub(crate) fn not_built(command: &str) -> Fail {
-    crate::refusal::from_key("cli.not_built", &[("command", command)])
+/// The answer of a command to a word that it lacks or does not know.
+pub(crate) fn no_such_word(given: &str) -> Fail {
+    let word = given.split(' ').next().unwrap_or("");
+    help::no_such(&crate::base::forms::Wrong::Word {
+        given: given.to_string(),
+        nearest: None,
+        of_the_word: crate::base::forms::of_the_word(word),
+    })
 }

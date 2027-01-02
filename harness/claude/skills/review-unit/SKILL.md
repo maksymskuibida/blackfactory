@@ -28,6 +28,7 @@ Engine code:
 - The records of the unit against its code: each name, field, limit and command the records use is the one the code uses, and each difference is a finding or a stated reason in the report.
 - A new rule is tried against its own bypass: the other forms of what it forbids, in the same pass.
 - A new check scans neither its own pattern nor the file that holds it.
+- For each step that waits on something slow or outside, ask what is held while it waits, how many such steps can run at once, and what stops working when every place is taken, because tests that make one call at a time stay green. Where data is saved after the step, ask what happens when it changed meanwhile or a second caller ran the same step.
 
 Code that reads or writes the human's own text:
 - Ask for a table of every command that can write that text times every damaged shape of it, such as empty, cut off halfway, doubled, holding conflict marks or edited by hand, and read the change against each cell.

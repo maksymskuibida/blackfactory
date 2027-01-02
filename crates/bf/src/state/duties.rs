@@ -217,6 +217,8 @@ pub fn by_time(runs: &mut [Ran]) {
 pub struct Book {
     pub duties: Vec<Duty>,
     pub attached: Vec<Attached>,
+    /// How many notes of this machine on what was attached cannot be read.
+    pub torn: usize,
     /// The runs in the order of their times, the newest last. The clocks of two machines may disagree.
     pub ran: Vec<Ran>,
     /// The sealed line of the last hand-back of each job.

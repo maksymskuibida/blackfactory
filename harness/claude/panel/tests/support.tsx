@@ -1,6 +1,6 @@
 import { mock } from 'claude-code/testing'
 
-import { NOT_A_FACTORY_ANSWER, UNKNOWN_COMMAND_ANSWER, answer } from '../fixtures/factory'
+import { NOT_A_FACTORY_ANSWER, NOW, UNKNOWN_COMMAND_ANSWER, answer } from '../fixtures/factory'
 import type { Scenario } from '../fixtures/factory'
 import { VERSION } from '../src/version'
 
@@ -43,7 +43,9 @@ export function bandProps(over: { hasSurvey?: boolean; isCollapsed?: boolean; co
 
 export type World = {
   scenario: Scenario | 'not-factory' | 'no-engine'
+  // What was run, without the word that every read of the panel carries, and as it was run.
   calls: string[]
+  argvs: string[]
   panes: { id: string; isPlaced: boolean }[]
   opened: number
   placed: boolean
@@ -52,16 +54,21 @@ export type World = {
   // The commands this engine does not know, and the version it says it has.
   unknown: string[]
   version: string
+  // The id of the session, which `/clear` and `/resume` change.
+  session: string
+  // Runs once, while the engine answers the next command.
+  during: (() => void) | null
 }
 
 // Stands for the engine beneath the plugin. `on` is the test's own registration of hooks.
-export function engine(on: any, scenario: World['scenario'], start = 1_000_000, surface = 'desktop') {
-  const world: World = { scenario, calls: [], panes: [], opened: 0, placed: true, failWith: null, unknown: [], version: VERSION }
+export function engine(on: any, scenario: World['scenario'], start = NOW, surface: string | string[] = 'desktop') {
+  const world: World = { scenario, calls: [], argvs: [], panes: [], opened: 0, placed: true, failWith: null, unknown: [], version: VERSION, session: 'session-1', during: null }
   const clock = mock.clock(on, { now: start })
   on('command.register', () => ({ value: { command: 'factory-panel' } }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('session.attach', (_: unknown, e: { clientId: string }) => ({ clientId: e.clientId }))
-  on('session.surfaces', () => ({ value: [surface] }))
+  on('session.id', () => ({ value: world.session }))
+  on('session.surfaces', () => ({ value: Array.isArray(surface) ? surface : [surface] }))
   on('turn.complete', (_: unknown, e: unknown) => e)
   on('ui.open', (_: unknown, e: { id: string }) => {
     world.opened += 1
@@ -73,12 +80,16 @@ export function engine(on: any, scenario: World['scenario'], start = 1_000_000, 
     world.panes = world.panes.filter(p => p.id !== e.id)
   })
   on('process.run', (_: unknown, e: { argv: readonly string[] }) => {
-    world.calls.push(e.argv.slice(1).join(' '))
+    const args = e.argv.slice(1).filter(a => a !== '--panel').join(' ')
+    world.calls.push(args)
+    const during = world.during
+    world.during = null
+    during?.()
+    world.argvs.push(e.argv.slice(1).join(' '))
     if (world.failWith !== null) {
       return { value: { exitCode: 1, stdout: '', stderr: world.failWith, isStdoutTruncated: false, isStderrTruncated: false } }
     }
     const seen = { isStdoutTruncated: false, isStderrTruncated: false }
-    const args = e.argv.slice(1).join(' ')
     if (world.unknown.includes(args)) return { value: { ...UNKNOWN_COMMAND_ANSWER, ...seen } }
     if (args === '--version --json') return { value: { exitCode: 0, stdout: JSON.stringify({ version: world.version }), stderr: '', ...seen } }
     if (world.scenario === 'no-engine') throw new Error('spawn bf ENOENT')

@@ -197,13 +197,17 @@ fn list(args: &Args, cx: &mut Cx) -> R<()> {
     let value = json!({
         "duties": rows.iter().map(|(v, _)| v).collect::<Vec<_>>(),
         "checked": crate::reader::holds_key(&p),
+        "torn_notes": book.torn,
     });
-    out(args, &value, || match rows.is_empty() {
-        true => t("duties.none", &[]),
-        false => {
-            let texts: Vec<&str> = rows.iter().map(|(_, text)| text.as_str()).collect();
-            texts.join("\n")
+    out(args, &value, || {
+        let mut texts: Vec<String> = rows.iter().map(|(_, text)| text.clone()).collect();
+        if texts.is_empty() {
+            texts.push(t("duties.none", &[]));
         }
+        if book.torn > 0 {
+            texts.push(t("duties.list.torn", &[("n", &book.torn.to_string())]));
+        }
+        texts.join("\n")
     });
     Ok(())
 }

@@ -58,15 +58,20 @@
   /* A follow-up is hidden while its option is not picked. Unanswered only: the question at hand stays, also once it is answered, until the reader goes on to another one: its note
      can still be written. What leaves above the reader does not move the page under them. */
   const only = $('qp-only'); let here = null, next = null;
+  /* It is on until the reader turns it off, and what they chose is kept for this page, one document as on a design page. Nothing leaves the page until that is known. */
+  const ALL = 'shown', view = bfStore({ key: 'bf-questions-' + D.key + '-view', name: 'view', known: id => id === ALL, clean: v => ({ ...(v && typeof v.all === 'boolean' && { all: v.all }), ...(v && typeof v.all_at === 'string' && { all_at: v.all_at }) }),
+    kinds: { all: ['all', 'all_at'] }, paint: () => chosen(), status: () => chosen() });
+  const hides = () => { const s = view.state(); return only.checked && (typeof (view.M[ALL] || {}).all === 'boolean' || s.synced || s.late || s.mode === 'local'); };
+  function chosen() { const on = (view.M[ALL] || {}).all !== true; if (on !== only.checked) { only.checked = on; here = next = null; } filter(); }
   function filter(still) {
     const at = still && still.el.getBoundingClientRect().top;
-    Q.forEach(q => { q.el.hidden = !A.shown(q) || only.checked && q !== here && q !== next && answer(q).done; });
+    Q.forEach(q => { q.el.hidden = !A.shown(q) || hides() && q !== here && q !== next && answer(q).done; });
     G.forEach(g => { g.el.hidden = g.items.every(q => q.el.hidden); });
-    $('qp-all').hidden = !(only.checked && Q.every(q => !A.shown(q) || answer(q).done));
+    $('qp-all').hidden = !(hides() && Q.every(q => !A.shown(q) || answer(q).done));
     if (still) { const by = still.el.getBoundingClientRect().top - at; if (by) scrollBy({ top: by, behavior: 'instant' }); }
   }
-  const go = q => { if (q !== here) { here = q; if (only.checked) filter(q); } };
-  only.addEventListener('change', () => { here = next = null; filter(); });
+  const go = q => { if (q !== here) { here = q; if (hides()) filter(q); } };
+  only.addEventListener('change', () => { here = next = null; view.change(ALL, { all: !only.checked, all_at: new Date().toISOString() }); filter(); });
   /* A press is finished before anything leaves the page, or it would land on what moved under it. */
   let down = false;
   const settle = () => { if (!down && next) { const q = next; next = null; go(q); } };
@@ -104,7 +109,7 @@
     g.el = el('section', 'card qp-g', el('header', '', el('h2', '', s.name), g.count, s.note && el('p', '', ...rich(s.note))), ...s.items.map(q => { Q.push(q); return draw(q); }));
     G.push(g); $('qp-main').append(g.el);
   });
-  A.start();
+  only.checked = true; view.unsent(); A.start(); view.start();
 
   size(); addEventListener('resize', size);
   /* the questions of the page are ids of it too: "question 2" in a text says what question 2 asks */

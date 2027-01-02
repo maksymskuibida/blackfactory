@@ -17,6 +17,7 @@ test('the reader refuses any argument list that is not in reads.ts', async () =>
     ['next'],
     ['next', '--json'],
     ['status'],
+    ['status', '--json'],
     ['status', '--json', '--extra'],
     ['record', 'list', '--json'],
     ['view', 'index', '--json'],
@@ -45,24 +46,24 @@ test('the reader refuses any argument list that is not in reads.ts', async () =>
     expect(r.ok).toBe(true)
   }
   expect(seen.map(a => a.join(' '))).toEqual([
-    'bf status --json',
-    'bf progress --json',
-    'bf waiting --json',
-    'bf ledger --json',
-    'bf cleanup list --no-size --json',
+    'bf status --json --panel',
+    'bf progress --json --panel',
+    'bf waiting --json --panel',
+    'bf ledger --json --panel',
+    'bf cleanup list --no-size --json --panel',
     'bf --version --json',
-    'bf cleanup list --json',
+    'bf cleanup list --json --panel',
   ])
 })
 
 test('the reader says which failure it is', async () => {
-  const none = await createReader(async () => NOT_A_FACTORY_ANSWER, 'bf').read(['status', '--json'])
+  const none = await createReader(async () => NOT_A_FACTORY_ANSWER, 'bf').read(READS.status)
   expect(none.ok).toBe(false)
   if (!none.ok) expect(none.reason).toBe('not-factory')
 
   const missing = await createReader(async () => {
     throw new Error('spawn bf ENOENT')
-  }, 'bf').read(['status', '--json'])
+  }, 'bf').read(READS.status)
   if (!missing.ok) {
     expect(missing.reason).toBe('no-engine')
     expect(missing.message).toBe('spawn bf ENOENT')
@@ -71,22 +72,16 @@ test('the reader says which failure it is', async () => {
   const refusal = await createReader(
     async () => ({ exitCode: 2, stdout: JSON.stringify({ refused: 'read the log', because: 'the chain is broken' }), stderr: '' }),
     'bf',
-  ).read(['status', '--json'])
+  ).read(READS.status)
   if (!refusal.ok) {
     expect(refusal.reason).toBe('failed')
     expect(refusal.message).toBe('the chain is broken')
   } else expect(refusal.ok).toBe(false)
 
-  const odd = await createReader(async () => ({ exitCode: 0, stdout: 'not json', stderr: '' }), 'bf').read([
-    'status',
-    '--json',
-  ])
+  const odd = await createReader(async () => ({ exitCode: 0, stdout: 'not json', stderr: '' }), 'bf').read(READS.status)
   expect(odd.ok).toBe(false)
 
-  const badName = await createReader(async () => ({ exitCode: 0, stdout: '{}', stderr: '' }), 'bf; rm').read([
-    'status',
-    '--json',
-  ])
+  const badName = await createReader(async () => ({ exitCode: 0, stdout: '{}', stderr: '' }), 'bf; rm').read(READS.status)
   expect(badName.ok).toBe(false)
 })
 
@@ -108,6 +103,7 @@ function harness(scenario = full()) {
     },
     now: async () => clock,
     bf: () => 'bf',
+    sessionId: async () => 'one',
     data: {
       get: async () => data,
       update: async fn => {
@@ -138,7 +134,7 @@ function harness(scenario = full()) {
   }
 }
 
-const ALL = ['status --json', 'progress --json', 'waiting --json', 'ledger --json', 'cleanup list --no-size --json']
+const ALL = ['status --json --panel', 'progress --json --panel', 'waiting --json --panel', 'ledger --json --panel', 'cleanup list --no-size --json --panel']
 
 test('a poll whose read of the ledger fails shows the error and keeps the last good view', async () => {
   const h = harness()
@@ -187,7 +183,7 @@ test('each command an older engine lacks empties its own part alone', async () =
     // A quiet poll keeps the line, and runs the status alone.
     h.calls.length = 0
     expect(await h.refresh.poll()).toBe('unchanged')
-    expect(h.calls).toEqual(['status --json'])
+    expect(h.calls).toEqual(['status --json --panel'])
     expect(h.data.olderEngine).toBe('0.0.9')
     // The sizes of a list that this engine lacks are not asked for.
     if (command === 'cleanup') {
@@ -231,7 +227,7 @@ test('a poll reads the rest only when the event count or what waits changed', as
   h.tick(5000)
   h.scenario.status = { ...h.scenario.status, checklist: ['One thing is left.'] }
   expect(await h.refresh.poll()).toBe('unchanged')
-  expect(h.calls).toEqual(['status --json'])
+  expect(h.calls).toEqual(['status --json --panel'])
   expect(h.data.readAt).toBe(6000)
   // The status is fresh: its lines follow even with the count the same.
   expect(h.data.model?.checklist).toEqual(['One thing is left.'])
@@ -250,11 +246,11 @@ test('a poll reads the rest only when the event count or what waits changed', as
 test('with no intent chosen only the status is read, until one is chosen', async () => {
   const h = harness(noIntent())
   expect(await h.refresh.full()).toBe('read')
-  expect(h.calls).toEqual(['status --json'])
+  expect(h.calls).toEqual(['status --json --panel'])
   expect(h.data.failed).toBe(false)
   expect(h.data.model?.intent).toBe('')
   await h.refresh.sizes()
-  expect(h.calls).toEqual(['status --json'])
+  expect(h.calls).toEqual(['status --json --panel'])
   h.scenario.status = full().status
   h.scenario.ledger = full().ledger
   h.scenario.cleanup = full().cleanup
@@ -283,6 +279,7 @@ test('a folder that is no factory and a missing engine are told apart', async ()
     run,
     now: async () => 5,
     bf: () => 'bf',
+    sessionId: async () => 'one',
     data: {
       get: async () => data,
       update: async (fn: (d: FactoryPanelData) => FactoryPanelData) => {
@@ -315,6 +312,7 @@ test('a read that rejects after a good read keeps the last good view', async () 
     },
     now: async () => 9,
     bf: () => 'bf',
+    sessionId: async () => 'one',
     data: {
       get: async () => data,
       update: async (fn: (d: FactoryPanelData) => FactoryPanelData) => {
@@ -339,6 +337,7 @@ test('a read that rejects after a good read keeps the last good view', async () 
     },
     now: async () => 9,
     bf: () => 'bf',
+    sessionId: async () => 'one',
     data: {
       get: async () => data,
       update: async (fn: (d: FactoryPanelData) => FactoryPanelData) => {
@@ -354,7 +353,7 @@ test('a read that rejects after a good read keeps the last good view', async () 
 test('a read that times out is a failed read, not a missing engine', async () => {
   const out = await createReader(async () => {
     throw new Error('command timed out')
-  }, 'bf').read(['status', '--json'])
+  }, 'bf').read(READS.status)
   expect(out.ok).toBe(false)
   if (!out.ok) expect(out.reason).toBe('failed')
 })

@@ -28,7 +28,8 @@ Read it when you record a pass or when a pass finds something. The engine only r
 - Never set a critical finding aside.
 - When one finding is fixed, also one that was set aside, mark it with `bf check security fixed S-3fa29c --why "<what fixed it>"`, which takes the place of no new pass on the new content.
 - Only you, the main session, set one aside or mark one as fixed: an agent, a session under another or a machine without the key reports it to you instead. One exception: a session under another sets one aside on words that the human typed there, with `--quote`.
-- With `--quote`, quote the words that answer this finding: the engine does not check what they are about, or that they are newer than the finding.
+- With `--quote`, quote the words that answer this finding. Record the finding first, then ask with its id: the engine refuses words that are older, or that neither name the finding nor answer a question about it.
+- Ask "May S-3fa29c wait?", so that a yes lets it wait. A bare no such as "No." does not, and a bare yes to "Shall I fix it now?" is the order to fix it.
 - The page of the final gate keeps naming a finding that was set aside for later until you mark it as fixed, and `bf decision list` keeps both decisions.
 - A `clean` pass closes every open finding of the repositories that it covers, so record one only when each of them is fixed or set aside.
 

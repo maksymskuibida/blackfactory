@@ -10,6 +10,7 @@ use super::numbered;
 use crate::flow::decide::decide;
 use crate::log::kinds::flow::{SECURITY_ASIDE, SECURITY_FIXED};
 use crate::refusal::{from_key, R};
+use crate::state::own_words;
 use crate::statecache::Cx;
 use crate::strings::t;
 
@@ -99,7 +100,10 @@ pub fn redone(cx: &mut Cx, entry: &str) -> R<()> {
 
 /// The words `bf decision redone` prints.
 pub fn redone_text(id: &str) -> String {
-    t("flowcmd.decision.redone", &[("id", id)])
+    t(
+        "flowcmd.decision.redone",
+        &[("id", &own_words::at_start(id))],
+    )
 }
 
 /// The words `bf decision add` prints.

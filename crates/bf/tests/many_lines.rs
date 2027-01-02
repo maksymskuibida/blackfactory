@@ -164,7 +164,7 @@ fn a_last_line_hands_over_what_no_line_answers_only_when_it_says_so() {
     let said: serde_json::Value = serde_json::from_str(&o.stdout).unwrap();
     assert_eq!(said["handed"], serde_json::json!(["D-6", "D-7", "D-8"]));
     let o = word(&listed(&FIVE), message, &["--keep", ALL]);
-    assert!(o.stdout.contains("left the decision to you: D-6, D-7, D-8."), "{}", o.all());
+    assert!(o.stdout.contains("left the decision to you: the decisions D-6, D-7, D-8."), "{}", o.all());
 }
 
 /// What stays open after `--seen` alone.
@@ -319,7 +319,7 @@ fn the_answer_says_in_one_line_what_was_left_and_why() {
     let lines: Vec<&str> = o.stdout.lines().filter(|l| l.contains("D-7 (")).collect();
     assert_eq!(lines.len(), 1, "{}", o.all());
     assert!(lines[0].contains("\"not\"") && lines[0].contains("D-8 (") && lines[0].contains("\"redo\""));
-    assert!(o.stdout.contains("Kept D-4, D-5, D-6."), "{}", o.all());
+    assert!(o.stdout.contains("Kept the decisions D-4, D-5, D-6."), "{}", o.all());
 }
 
 const DESIGN: &str = "# Design\n\n- N-1 | promise | The page loads in a second.\n";

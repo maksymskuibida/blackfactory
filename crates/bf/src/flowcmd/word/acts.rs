@@ -8,6 +8,7 @@ use crate::flowcmd::gather::Gathered;
 use crate::refusal::{from_key, R};
 use crate::rulefiles::list::joins;
 use crate::standing::openlist::CHANGE_PREFIX;
+use crate::state::own_words;
 use crate::strings::t;
 use std::collections::BTreeSet;
 
@@ -21,6 +22,11 @@ pub fn open_change<'a>(st: &'a Standing, id: &str) -> Option<&'a OpenChange> {
 
 pub(in crate::flowcmd) fn refuse_ids(key: &str, ids: &[String]) -> crate::refusal::Fail {
     from_key(key, &[("ids", &ids.join(", "))])
+}
+
+/// The same for entries of the list, each in words: a promise can have the same id.
+pub(in crate::flowcmd) fn refuse_entries(key: &str, ids: &[String]) -> crate::refusal::Fail {
+    from_key(key, &[("ids", &own_words::entries(ids))])
 }
 
 /// The ids of `--keep` or `--redo`, sorted into the entries of the list and the open changes. An id that is an

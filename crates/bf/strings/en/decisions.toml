@@ -206,6 +206,12 @@
 "decisions.turn.asked_no.do_this.1" = "Do what the answer says, and ask again when the human may agree now."
 "decisions.turn.asked_no.worked_when" = "The command prints the quoted words and the question they answer."
 
+"decisions.turn.only_no.refused" = "act on a message that is only a no: {words}"
+"decisions.turn.only_no.because" = "a no gives leave to nothing, whatever it answers"
+"decisions.turn.only_no.do_this.1" = "Leave things as they are when the no was to doing this."
+"decisions.turn.only_no.do_this.2" = "When the human wants it done all the same, ask so that a yes means this command, and quote that answer."
+"decisions.turn.only_no.worked_when" = "The command prints the quoted words, and they ask for what it does."
+
 "decisions.turn.asked_else.refused" = "take an answer in a question box for something it was not asked about"
 "decisions.turn.asked_else.because" = "neither the answer nor its question names `{name}`; the question was: {question}"
 "decisions.turn.asked_else.do_this.1" = "Ask the human again, with `{name}` in the question, or let them type the answer."

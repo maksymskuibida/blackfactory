@@ -219,6 +219,8 @@ pub struct Judging {
     pub settles: Vec<Vec<String>>,
     /// The caller judges the words of refusal in the message itself, by what its command leaves out.
     pub reads_refusal: bool,
+    /// A no can be the word for it, or the caller looks for one itself.
+    pub takes_no: bool,
     /// The command approves a gate, which a message sent with Done from a question page does not.
     pub is_gate: bool,
     /// The command answers a gate, with a yes or a no, so a press on a button of its page can be the answer.
@@ -234,6 +236,7 @@ impl Default for Judging {
             others: vec![],
             settles: vec![],
             reads_refusal: false,
+            takes_no: false,
             is_gate: false,
             takes_press: false,
         }
@@ -388,6 +391,7 @@ pub fn decide_turn_in(
     thing.others = j.others;
     thing.settles = j.settles;
     thing.reads_refusal = j.reads_refusal;
+    thing.takes_no = j.takes_no;
     let turn =
         judge(&thing, kind, quote).map_err(|no| say_what_used_it(cx, st, kind, quote, no))?;
     Ok((turn.seq, turn.text))

@@ -245,18 +245,57 @@ fn only_the_main_session_is_tied_without_the_name() {
         assert_eq!(o.code, 2, "{}", o.all());
         assert!(o.stderr.contains(&old), "{}", o.stderr);
     }
-    // A session that another one started.
-    let brief = json!({"session_id": "worker", "cwd": w.fx.root.to_string_lossy(), "hook_event_name": "UserPromptSubmit",
-        "prompt": "<cross-session-message from-session=\"lead\">\nBuild it.\n</cross-session-message>"});
-    w.fx.bf_env(&w.fx.root, &["human-turn"], &brief.to_string(), &[("BF_TEST_UNTIED", "1")]);
-    w.says("worker", words);
+    // A session that another one started, whose brief has the very words.
+    started(&w, words);
     let (o, _) = w.harness("worker", "", &args);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains(&old), "{}", o.stderr);
     assert_eq!((w.intent_of(MAIN), w.intent_of("worker")), (None, None));
     // The same words tie the main session.
     let (o, _) = w.uses("shop", words);
     assert_eq!(o.code, 0, "{}", o.all());
+}
+
+/// A session that another one started with this brief.
+fn started(w: &World, brief: &str) {
+    w.says("worker", &format!("<cross-session-message from-session=\"lead\">\n{brief}\n</cross-session-message>"));
+}
+
+/// Words typed in a session that another one started tie it as they would an ordinary one, and no agent of it.
+#[test]
+fn words_typed_in_a_started_session_tie_it_without_the_name() {
+    let w = World::of(&[BLOG, SHOP]);
+    w.gate_waits("shop", "plan", "design");
+    started(&w, "Build it.");
+    later();
+    let uses = |agent: &str, words: &str| w.harness("worker", agent, &["intent", "use", "shop", "--quote", words]);
+    // What speaks against the choice does so here too, and the refusal gives the choices.
+    let doubt = "The article about roses has a typo.";
+    w.says("worker", doubt);
+    let (o, _) = uses("", doubt);
+    assert!(o.code == 2 && o.stderr.contains("blog: ") && o.stderr.contains("shop: "), "{}", o.all());
+    let words = "The buyers like the tickets.";
+    w.says("worker", words);
+    assert_eq!(uses("a1", words).0.code, 2);
+    let (o, shown) = uses("", words);
+    assert!(o.code == 0 && shown.contains("now works on shop"), "{}, {shown}", o.all());
+    for words in ["Go on with shop. Yes, I approve the plan.", "The buyers like the tickets. Yes, I approve the plan."] {
+        a_yes_ties_a_started_session_and_counts(words);
+    }
+}
+
+/// The message that ties the session says yes too, and it counts, whether it names the intent or only the gate.
+fn a_yes_ties_a_started_session_and_counts(words: &str) {
+    let w = World::of(&[BLOG, SHOP]);
+    w.gate_waits("shop", "plan", "design");
+    started(&w, "Build it.");
+    later();
+    let uses = |agent: &str, words: &str| w.harness("worker", agent, &["intent", "use", "shop", "--quote", words]);
+    w.says("worker", words);
+    let (o, _) = uses("", words);
+    assert_eq!(o.code, 0, "{words}: {}", o.all());
+    assert_eq!(w.intent_of("worker").as_deref(), Some("shop"));
+    w.ok("worker", &["word", "--quote", "Yes, I approve the plan.", "--gate", "plan"]);
+    assert!(w.is_approved("shop", "plan"));
 }
 
 #[test]

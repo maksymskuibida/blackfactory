@@ -86,9 +86,14 @@ pub fn no_to(p: &crate::store::Project, argv: &[String], dir: &std::path::Path) 
         .iter()
         .map(|w| crate::evidence::shell_quote(w))
         .collect();
+    no_to_line(p, &line.join(" "), dir)
+}
+
+/// The same for a whole line of the shell, as an entry of the hook table holds it.
+pub fn no_to_line(p: &crate::store::Project, line: &str, dir: &std::path::Path) -> Option<String> {
     let call = serde_json::json!({
         "tool_name": "Bash",
-        "tool_input": {"command": line.join(" ")},
+        "tool_input": {"command": line},
         "cwd": dir.to_string_lossy(),
     });
     let table = table::of_project(p);

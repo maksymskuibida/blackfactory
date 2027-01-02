@@ -50,6 +50,31 @@ fn the_fragment_allows_the_routine_factory_commands() {
     assert!(!allow.iter().any(|r| r.contains("bf check add") || r.contains("bf check *")));
 }
 
+/// The forms of `bf intent`, `bf repo`, `bf judge` and `bf audit` that only read run without a question. A rule that ends with
+/// a star takes every option, so none of its form may write, and the engine refuses each that the form does not take.
+#[test]
+fn the_reading_forms_are_allowed_and_take_no_option_that_writes() {
+    use bf::base::forms::FORMS;
+    let allow = fragment_allow();
+    let has = |rule: &str| allow.iter().any(|r| r == rule);
+    for (call, reads) in [
+        ("intent list", &["all", "all-spaces"][..]),
+        ("repo list", &[]),
+        ("audit", &[]),
+    ] {
+        assert!(has(&format!("Bash(bf {call} *)")), "{call}");
+        let form = FORMS.iter().find(|f| f.call() == call).unwrap();
+        assert_eq!((form.options, form.unlisted), (reads, &[][..]), "{call}");
+    }
+    // With a mode, or with a quote, it sets one.
+    assert!(has("Bash(bf judge mode)") && has("Bash(bf judge mode --json)"));
+    for rule in &allow {
+        for word in ["bf judge mode *", "bf judge *", "bf intent *", "bf intent use", "bf intent new", "bf repo *", "bf repo add", "bf repo sync"] {
+            assert!(!rule.contains(word), "{rule}");
+        }
+    }
+}
+
 #[test]
 fn no_allow_rule_is_broad_or_takes_a_human_decision() {
     let allow = fragment_allow();

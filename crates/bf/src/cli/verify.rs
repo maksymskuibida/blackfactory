@@ -1,6 +1,6 @@
 //! `bf verify run|start|record|abandon|show`: the verification of the one flow.
 
-use super::{not_built, out, Args};
+use super::{no_such_word, out, Args};
 use crate::evidence::free::{self, FreeRun};
 use crate::flow::decide::RepoContent;
 use crate::refusal::{from_key, Fail, R};
@@ -17,8 +17,8 @@ pub(crate) fn cmd_verify(args: &Args, cx: &mut Cx) -> R<()> {
         Some("record") => cmd_record(args, cx),
         Some("abandon") => cmd_abandon(args, cx),
         Some("show") => cmd_show(args, cx),
-        Some(other) => Err(not_built(&["verify", other].join(" "))),
-        None => Err(not_built("verify")),
+        Some(other) => Err(no_such_word(&["verify", other].join(" "))),
+        None => Err(no_such_word("verify")),
     }
 }
 

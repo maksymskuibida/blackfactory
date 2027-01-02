@@ -7,7 +7,7 @@ use super::{behind_a_copy, leave, shown_dir, Factory, Upstream};
 use crate::events::{read_head_at, Place};
 use crate::hook::shape;
 use crate::log::kinds::lead::LET_GO;
-use crate::log::once::{is_let_go, name_of, state_of, GONE};
+use crate::log::once::{is_let_go, name_of, shown_intent, state_of, GONE};
 use crate::refusal::{refuse_owned, R};
 use crate::store::Project;
 use crate::strings::t;
@@ -30,6 +30,8 @@ pub struct Changed {
     pub was: String,
     /// What it is now, as `state_of` gives it.
     pub state: String,
+    /// For a receipt that a killed process left unfinished: when the file became what it is, in seconds.
+    cut_off: Option<u64>,
 }
 
 /// What this machine told of such files, in the state folder. Words from before then are not about it: the human could
@@ -98,8 +100,17 @@ pub(super) fn lengths(p: &Project) -> BTreeMap<String, u64> {
 }
 
 impl Changed {
+    /// Whether a killed process left it unfinished, so that it never said anything.
+    pub fn is_unfinished(&self) -> bool {
+        self.cut_off.is_some()
+    }
+
     /// Whether the message of the human at line `turn` of `log` came after this machine told of the file as it is now.
     pub fn was_told_before(&self, p: &Project, log: &str, turn: u64) -> bool {
+        if let Some(since) = self.cut_off {
+            // The words name the file, and nothing else ever lay there.
+            return said_at(p, log, turn).is_some_and(|at| at >= since);
+        }
         let told = Told::read(p);
         let telling = told.0.get(&self.path).filter(|t| t.is_of(self));
         telling.is_some_and(|t| turn > t.logs.get(log).copied().unwrap_or(0))
@@ -109,8 +120,9 @@ impl Changed {
 /// The files of this machine that are written once and were changed or removed since, but for those that the human let
 /// go as they are now. For `bf sync --let-go`.
 pub fn changed(p: &Project) -> R<Vec<Changed>> {
+    let mut out = unfinished(p);
     let Some(f) = Factory::open(p)? else {
-        return Ok(Vec::new());
+        return Ok(out);
     };
     let branch = f.state_branch().or(f.current_branch()?);
     let up = match branch {
@@ -119,7 +131,67 @@ pub fn changed(p: &Project) -> R<Vec<Changed>> {
     };
     let own = Own::read(&f)?;
     let changes = uncommitted(&f, &own)?;
-    since(&f, &own, up.as_ref(), &changes)
+    out.extend(since(&f, &own, up.as_ref(), &changes)?);
+    Ok(out)
+}
+
+/// The receipts that a killed process left unfinished and that the human did not let go yet.
+fn unfinished(p: &Project) -> Vec<Changed> {
+    let mut out = Vec::new();
+    for (space, intent) in crate::store::layout::intents_of(&p.root) {
+        let Ok(of) = p.clone().with_intent(&space, &intent) else {
+            continue;
+        };
+        if shape::of_log(&of.log_path()).is_closed() {
+            continue;
+        }
+        // Without a log that verifies nobody knows what it names.
+        let lines = counted(&of);
+        if lines.is_empty() {
+            continue;
+        }
+        let files = std::fs::read_dir(of.receipts_dir()).into_iter().flatten();
+        for file in files.flatten().map(|e| e.path()) {
+            let rel = of.layout.root_relative(&file);
+            let Some(name) = name_of(&rel) else {
+                continue;
+            };
+            let state = state_of(&file);
+            if !crate::verify::kept::is_unfinished(&of, &lines, &file)
+                || is_let_go(&lines, &rel, &state, None)
+            {
+                continue;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(&file) else {
+                continue;
+            };
+            let since = meta.modified().ok();
+            let since = since.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+            out.push(Changed {
+                name: format!("{}/{name}", shown_intent(&of)),
+                was: t("sync.once.was.unfinished", &[]),
+                cut_off: Some(since.map_or(u64::MAX, |d| d.as_secs())),
+                lost: String::new(),
+                path: String::new(),
+                commit: String::new(),
+                of: of.clone(),
+                rel,
+                state,
+            });
+        }
+    }
+    out
+}
+
+/// When the line `turn` of a log was written, in seconds. `log` is its name as `lengths` has it.
+fn said_at(p: &Project, log: &str, turn: u64) -> Option<u64> {
+    let (p, place) = match log.split_once('/') {
+        Some((space, intent)) => (p.clone().with_intent(space, intent).ok()?, Place::Intent),
+        None => (p.clone(), Place::Workspace),
+    };
+    let all = crate::events::load_whole(&p, place).ok()?.events;
+    let line = all.iter().find(|l| l["seq"] == turn)?;
+    crate::util::secs_of(line["at"].as_str()?)
 }
 
 /// The "no" of a sync for such a file.
@@ -451,6 +523,7 @@ fn since(
             path,
             commit,
             state,
+            cut_off: None,
         });
     }
     Ok(out)
@@ -461,14 +534,6 @@ fn since(
 fn numbered(line: &Value) -> (u64, String) {
     let at = line["at"].as_str().unwrap_or("").to_string();
     (line["seq"].as_u64().unwrap_or(0), at)
-}
-
-/// The intent as a name begins with it: its space stands before it, but for the default one.
-fn shown_intent(p: &Project) -> String {
-    match p.space() == crate::store::layout::DEFAULT_SPACE {
-        true => p.intent().to_string(),
-        false => format!("{}/{}", p.space(), p.intent()),
-    }
 }
 
 /// The lines of the intent's log that count. A machine without the key cannot tell which do, and a log that does not

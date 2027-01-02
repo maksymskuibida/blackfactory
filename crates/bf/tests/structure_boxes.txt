@@ -9,6 +9,8 @@ adapter.rs
 base/args.rs
 base/commands.rs
 base/context.rs
+base/crash.rs
+base/forms.rs
 base/home.rs
 base/limits.rs
 base/mod.rs
@@ -61,6 +63,7 @@ words/mod.rs
 words/names.rs
 words/refuses.rs
 words/thread.rs
+words/waits.rs
 
 [shell]  # the reader of shell lines; no table, no file
 shell.rs
@@ -94,6 +97,7 @@ programs.rs
 project/factory.rs
 project/head.rs
 project/kept.rs
+project/linked.rs
 project/mod.rs
 project/own_files.rs
 project/runs.rs
@@ -167,6 +171,7 @@ state/hooks.rs
 state/memo.rs
 state/mod.rs
 state/numbers.rs
+state/own_words.rs
 state/receipts.rs
 state/registry.rs
 state/rounds.rs
@@ -269,6 +274,7 @@ standing/cleanup_kept.rs
 standing/glossary.rs
 standing/ledger.rs
 standing/ledger_view.rs
+standing/left_behind.rs
 standing/old_runs.rs
 standing/old_places.rs
 standing/mod.rs

@@ -123,7 +123,10 @@ fn a_verifier_token_exempts_only_the_two_commands_of_its_verification() {
     ] {
         let o = untied(&fx, args);
         assert_eq!(o.code, 2, "{args:?}: {}", o.all());
-        assert!(o.stderr.contains(&no_intent_text()), "{args:?}: {}", o.all());
+        // Only the judge's answer takes a token too, and it is another kind.
+        let is_taken = args[..2] == ["verdict", "give"];
+        let no = if is_taken { no_intent_text() } else { "has no option `--token`".to_string() };
+        assert!(o.stderr.contains(&no), "{args:?}: {}", o.all());
     }
     assert_eq!(count(&p), before, "nothing was written");
     assert_eq!(tokens::n_of(&p, t), Some(1), "the token still counts");

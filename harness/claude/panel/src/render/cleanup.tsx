@@ -1,10 +1,11 @@
 import type { FactoryPanelCleanupEntry, FactoryPanelModel, FactoryPanelSize } from '../../types'
 import { ink, space } from '../theme'
 import { told } from '../names'
+import { CLEANUP_FOLD } from '../panel'
 import { t } from '../strings'
 import type { ToneName } from '../tokens'
 import type { Ctx, Kids } from './context'
-import { card, dim, heading, tag } from './parts'
+import { card, dim, folded, heading, tag } from './parts'
 
 export function sizeText(size: FactoryPanelSize): string {
   const b = size.bytes
@@ -49,19 +50,21 @@ function row(ctx: Ctx, m: FactoryPanelModel, e: FactoryPanelCleanupEntry) {
   )
 }
 
-// The Cleanup tab: every entry of the list, then the worktrees no entry names.
-export function cleanupTab(ctx: Ctx, m: FactoryPanelModel) {
+// The cleanup list, closed until the person opens it: every entry, then the worktrees no entry names.
+export function cleanupCard(ctx: Ctx, m: FactoryPanelModel) {
   const { Box, Text } = ctx.ui
+  if (ctx.data.unread.includes('cleanup')) return card(ctx, null, 'cleanup', [dim(ctx, t('partUnread'))])
   const { entries, nobodys } = m.cleanup
-  const rows: Kids = [heading(ctx, t('cleanupList'))]
-  if (entries.length === 0) rows.push(dim(ctx, t('cleanupEmpty')))
-  for (const e of entries) rows.push(row(ctx, m, e))
-  return (
-    <Box key="cleanup" flexDirection="column" gap={space(3)}>
-      {card(ctx, null, 'entries', rows)}
-      {nobodys.length > 0
-        ? card(ctx, 'warn', 'nobodys', [heading(ctx, t('cleanupNobodys')), ...nobodys.map((path, i) => <Text key={`nobody-${i}`}>{path}</Text>)])
-        : null}
-    </Box>
-  )
+  if (entries.length + nobodys.length === 0) return null
+  const count = entries.filter(e => e.state !== 'done' && e.state !== 'stays').length + nobodys.length
+  const inside = (): Kids => [
+    ...entries.map(e => row(ctx, m, e)),
+    nobodys.length === 0 ? null : (
+      <Box key="nobodys" flexDirection="column" gap={space(1)}>
+        {heading(ctx, t('cleanupNobodys'))}
+        {nobodys.map((path, i) => <Text key={`nobody-${i}`}>{path}</Text>)}
+      </Box>
+    ),
+  ]
+  return card(ctx, null, 'cleanup', [folded(ctx, CLEANUP_FOLD, t('cleanupCount', { count }), [], inside)])
 }

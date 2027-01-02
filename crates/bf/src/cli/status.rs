@@ -1,17 +1,9 @@
 //! `bf status` and `bf progress`.
 
-use super::{checked, Args};
-use crate::hook::MakeCx;
-use crate::refusal::R;
-use crate::statecache::Cx;
+use super::Args;
 
-/// The context the status line speaks of: the session is the one the harness names in its input, so its
-/// own file names the intent, also in a workspace with several intents and none chosen.
-pub(crate) fn line_context(args: &Args, make_cx: &MakeCx) -> R<Cx> {
-    checked(&line_args(args), make_cx)
-}
-
-/// The arguments of the status line's command, with the intent of the session the harness names.
+/// The arguments of the status line's command. The session is the one the harness names in its input, so its own file names
+/// the intent, also in a workspace with several intents and none chosen.
 pub(crate) fn line_args(args: &Args) -> Args {
     let root = crate::store::layout::project_root(&super::start_dir(args));
     let mut args = args.clone();

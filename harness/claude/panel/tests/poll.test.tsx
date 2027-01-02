@@ -26,6 +26,37 @@ test('nothing is polled while the pane is not placed and the status line is not 
   expect(statusCalls(world)).toBe(1)
 })
 
+// `/clear` empties the values of the session and no event of the start follows, as here, where nothing was attached at first.
+test('with nothing known of the session the interval finds what is attached and reads', COMMAND_ONLY, async ($, on) => {
+  const surfaces: string[] = []
+  const { world, clock } = engine(on, full(), undefined, surfaces)
+  await $.session.start({ cwd: '/', surface: null, isInteractive: true })
+  await clock.advance(20_000)
+  expect(world.calls).toEqual([])
+  surfaces.push('terminal')
+  await clock.advance(5_000)
+  expect(statusCalls(world)).toBe(1)
+  expect(restCalls(world.calls)).toBeGreaterThan(0)
+  const ui = await $.ui.mount({ ...BAND_FOR_TESTS, surface: 'terminal', props: bandProps() })
+  expect((await ui.find({ key: 'open-panel' })).text).toContain('first')
+  await ui.unmount()
+})
+
+test('what was read for the session before a /clear is not written into the next one', COMMAND_ONLY, async ($, on) => {
+  const { world } = await begin($, on)
+  const ui = await $.ui.mount({ ...BAND_FOR_TESTS, surface: 'desktop', props: bandProps() })
+  const row = async () => (await ui.find({ key: 'open-panel' })).text
+  change(world, { intent: 'second' })
+  world.during = () => {
+    world.session = 'session-2'
+  }
+  await $.turn.complete({ text: 'done' } as never)
+  expect(await row()).toContain('first')
+  await $.turn.complete({ text: 'done' } as never)
+  expect(await row()).toContain('second')
+  await ui.unmount()
+})
+
 test('with the status line on screen the engine runs one status read per interval', COMMAND_ONLY, async ($, on) => {
   const { world, clock } = await begin($, on)
   const ui = await $.ui.mount({ ...BAND_FOR_TESTS, surface: 'desktop', props: bandProps() })
@@ -52,17 +83,27 @@ test('the rest is read once when the event count changed', COMMAND_ONLY, async (
   await ui.unmount()
 })
 
+test('the rest is read once when a ledger, a job or a state was written', COMMAND_ONLY, async ($, on) => {
+  const { world, clock } = await begin($, on)
+  const ui = await $.ui.mount({ ...BAND_FOR_TESTS, surface: 'desktop', props: bandProps() })
+  const rest = restCalls(world.calls)
+  change(world, { texts: 'another' })
+  await clock.advance(10_000)
+  expect(restCalls(world.calls)).toBe(rest + 4)
+  expect(world.argvs.every(a => a.endsWith(' --panel'))).toBe(true)
+  await ui.unmount()
+})
+
 test('a poll of the pane follows the status, and never measures sizes', COMMAND_ONLY, async ($, on) => {
   const { world, clock } = await begin($, on)
   await $.command.run({ command: 'factory-panel', args: '' } as never)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(64) })
-  await ui.press({ key: 'tab:cleanup' })
+  await ui.press({ key: 'fold:cleanup' })
   const sized = () => world.calls.filter(c => c === 'cleanup list --json').length
   expect(sized()).toBe(1)
   change(world, { events: 999 })
   await clock.advance(30_000)
   expect(sized()).toBe(1)
-  await ui.press({ key: 'tab:overview' })
   change(world, { waiting: ['A new thing waits.'] })
   await clock.advance(5_000)
   expect(await ui.find({ type: 'Text', text: 'A new thing waits.' })).toBeDefined()

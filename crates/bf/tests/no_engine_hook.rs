@@ -1,5 +1,5 @@
 //! A machine where `bf` is missing or does not start: the hook script that the harness ships says so, to Claude each time and to the human once in
-//! a session, and blocks nothing. With a `bf` that starts it says nothing.
+//! a session, and blocks nothing. With a `bf` that starts it says nothing, but for one that cannot send a file of `states/`.
 //!
 //! The installed settings are what is run, with the shell that the harness uses, so that a wrong entry shows here too.
 
@@ -26,7 +26,7 @@ impl Machine {
         for d in [PROJECT, "tmp", "tools", "home"] {
             fs::create_dir_all(m.at(d)).unwrap();
         }
-        for tool in ["sh", "sed", "head", "mkdir", "cat", "tr"] {
+        for tool in ["sh", "sed", "head", "mkdir", "cat", "tr", "git"] {
             let real = ["/bin", "/usr/bin"]
                 .iter()
                 .map(|d| Path::new(d).join(tool))
@@ -285,7 +285,7 @@ fn the_texts_name_the_commands_of_the_docs() {
         assert!(docs.contains(command), "docs/using.md lacks `{command}`");
     }
     let human = texts["no_engine.human"].as_str().unwrap();
-    assert!(human.contains("section 2") && docs.contains("## 2. Build the engine"));
+    assert!(human.contains("section 2") && docs.contains("## 2. Install the engine"));
     assert!(human.contains("section 9") && docs.contains("### A cloud machine with the key"));
 }
 
@@ -336,4 +336,50 @@ fn what_is_said_depends_on_whether_the_engine_starts() {
             );
         }
     }
+}
+
+/// A file of `states/` that waits for a sync, and a `bf` that names `listed` as what a sync would take.
+#[test]
+fn an_engine_that_cannot_send_a_state_is_named_once_in_a_session() {
+    let m = Machine::new();
+    m.install();
+    let intent = m.at(PROJECT).join("factory/spaces/shop/intents/door");
+    let state = "factory/spaces/shop/intents/door/states/map";
+    let engine = |answer: &str| {
+        let text = format!("#!/bin/sh\n[ \"$1\" = --version ] && echo 'bf 1' && exit\necho '{answer}'\n");
+        fs::write(m.at("tools/bf"), text).unwrap();
+        fs::set_permissions(m.at("tools/bf"), fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let silent = |event: &str, session: &str| {
+        let o = m.run(&m.entry(event), &json!({"session_id": session}).to_string());
+        assert!(o.status.success() && o.stdout.is_empty() && o.stderr.is_empty(), "{o:?}");
+    };
+    let old = r#"{"uncommitted": ["factory/spaces/shop/intents/door/ledger.md"]}"#;
+    engine(old);
+    silent("SessionStart", "s-1");
+    fs::create_dir_all(intent.join("states")).unwrap();
+    // A name that no job can have is sent by no engine.
+    fs::write(intent.join("states/.DS_Store"), "x").unwrap();
+    silent("SessionStart", "s-1");
+    fs::write(intent.join("states/map"), "now: Drawing.\n").unwrap();
+    let (line, notice) = m.said("UserPromptSubmit", "s-1", "go on");
+    assert!(line.contains(&format!("does not send {state},")) && !line.contains("{file}"), "{line}");
+    assert_eq!(notice, None);
+    silent("UserPromptSubmit", "s-1");
+    assert_eq!(m.said("SessionStart", "s-2", "").0, line);
+    // One that gives no such list, as where no remote is, says nothing of what it can send.
+    engine(r#"{"remote": null}"#);
+    silent("SessionStart", "s-3");
+    engine(&format!(r#"{{"uncommitted": ["{state}"]}}"#));
+    silent("SessionStart", "s-3");
+    // What a commit holds already is no matter of this machine.
+    engine(old);
+    let git = |args: &[&str]| {
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        let o = Command::new("git").args(who).args(args).current_dir(m.at(PROJECT)).output().unwrap();
+        assert!(o.status.success(), "{o:?}");
+    };
+    git(&["add", "-f", state]);
+    git(&["commit", "-q", "-m", "state"]);
+    silent("SessionStart", "s-4");
 }

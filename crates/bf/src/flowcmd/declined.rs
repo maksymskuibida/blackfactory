@@ -2,7 +2,7 @@
 
 use super::clauses::clauses_of;
 use super::said::caution_of;
-use super::word::{left_out_of, refuse_ids, refuse_without_text, WordIn};
+use super::word::{left_out_of, refuse_entries, refuse_ids, refuse_without_text, WordIn};
 use crate::events::Place;
 use crate::flow::decide::{Act, Open, Standing};
 use crate::refusal::{from_key, Fail, R};
@@ -10,6 +10,7 @@ use crate::rulefiles::ask::{named_since, refuse_older};
 use crate::rulefiles::quick::{said_at, Message};
 use crate::rulefiles::seen::Seen;
 use crate::rulefiles::{list as rules, plain_answer};
+use crate::state::own_words;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
@@ -55,8 +56,7 @@ impl Left {
     /// What the answer of the command says of them.
     pub(super) fn lines(&self) -> Vec<String> {
         let line = |key: &str, ids: &[String]| {
-            let ids = ids.join(", ");
-            (!ids.is_empty()).then(|| t(key, &[("ids", &ids)]))
+            (!ids.is_empty()).then(|| t(key, &[("ids", &own_words::entries(ids))]))
         };
         let both = [
             line("rules.answer.left_open", &self.unanswered),
@@ -168,7 +168,7 @@ pub(super) fn closed_as_seen<'a>(
         ([], []) if came_later.iter().all(|id| gone.contains(id)) => {
             refuse_without_text(&came_later)
         }
-        ([], []) => refuse_ids("flowcmd.word.list_later", &came_later),
+        ([], []) => refuse_entries("flowcmd.word.list_later", &came_later),
         ([], named) => refuse_named(named),
         (open, _) => refuse_ids("rules.answer.seen", open),
     })

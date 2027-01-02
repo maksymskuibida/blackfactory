@@ -1,6 +1,6 @@
 # `bf decision add`: filing a decision that was made without the human.
-"flowcmd.decision.added.important" = "Filed {id}. It is important, so it goes in front of the human on the open list."
-"flowcmd.decision.added.note" = "Filed {id}. It is a note, so it goes behind a fold."
+"flowcmd.decision.added.important" = "Filed the decision {id}. It is important, so it goes in front of the human on the open list."
+"flowcmd.decision.added.note" = "Filed the decision {id}. It is a note, so it goes behind a fold."
 "flowcmd.decision.missing.because" = "a decision needs {part}, and it was empty"
 "flowcmd.decision.missing.do_this.1" = "Run the command again and give {part}."
 "flowcmd.decision.missing.refused" = "file the decision"

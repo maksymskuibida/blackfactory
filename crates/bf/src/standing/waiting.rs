@@ -3,6 +3,7 @@
 
 use super::glossary::Glossary;
 use crate::flow::decide::{Open, Standing};
+use crate::state::own_words::with_capital;
 use crate::strings::t;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,7 +70,10 @@ pub fn sentence(w: &Wait, names: &Glossary) -> String {
         Wait::GateNoLink(g) => t("around.wait.gate.nolink", &[("gate", g)]),
         Wait::Build(g) => t("around.wait.build", &[("gate", g)]),
         Wait::Change(id) => t("around.wait.change", &[("id", &names.named(id))]),
-        Wait::Entry(id) => t("around.wait.entry", &[("id", &names.named(id))]),
+        Wait::Entry(id) => {
+            let entry = with_capital(&names.named_entry(id));
+            t("around.wait.entry", &[("id", &entry)])
+        }
         Wait::Ledger { id, sentence } if id.is_empty() => sentence.clone(),
         Wait::Ledger { id, sentence } => {
             t("around.wait.ledger", &[("id", id), ("sentence", sentence)])

@@ -9,6 +9,8 @@
 "flowcmd.page.not_counted" = "Not approved yet: your last yes on this gate does not count. The reason at that time: {why}. This page shows it as it is now, and it needs a new yes."
 "flowcmd.page.earlier" = "Earlier rounds of this gate stand in the old page `{page}`, so this page does not mark what changed since them."
 "flowcmd.page.question" = "Do you approve what this page lists as promises?"
+"flowcmd.page.question.final" = "Do you accept the finished work? Your yes covers exactly the files and the promises that this page shows. What it closes of the open list is said there."
+"flowcmd.page.question.final_of_nothing" = "Do you accept the finished work? Your yes covers exactly the files that this page shows. The work holds no promise, so nothing was checked. What your yes closes of the open list is said there."
 "flowcmd.page.open.title" = "Open list"
 "flowcmd.page.open.note" = "These are the changes and decisions that wait for your word. A yes to this gate keeps all of them as they stand here and closes them. If you want one of them otherwise, say that instead of a yes."
 "flowcmd.page.open.note_but" = "These are the changes and decisions that wait for your word. A yes to this gate keeps them as they stand here and closes them, but not {ids}: each of these needs an answer of its own. If you want one of them otherwise, say that instead of a yes."
@@ -162,6 +164,7 @@
 "flowcmd.outdated.redo" = "the human asked for a redo before the word was recorded"
 "flowcmd.outdated.next.verify" = "Settle this, verify what is there then, and open the gate again."
 "flowcmd.outdated.next.open" = "Settle this, and open the gate again."
+"flowcmd.gate.show.promises.one" = "1 promise in the snapshot"
 "flowcmd.gate.show.promises" = "{count} promises in the snapshot"
 "flowcmd.gate.show.page" = "Page: {url}"
 "flowcmd.gate.show.no_page" = "Page: not linked yet. Publish it, then `bf page set gate-{name} URL`, or show the whole text in the chat and run `bf page set gate-{name} --chat`."
@@ -171,6 +174,7 @@
 "flowcmd.gate.show.data" = "Page data: {path}"
 
 # What `bf gate open` prints when it opened a gate.
+"flowcmd.gate.opened.line.one" = "Opened the {kind} gate {name}, round {round}, with 1 promise."
 "flowcmd.gate.opened.line" = "Opened the {kind} gate {name}, round {round}, with {count} promises."
 "flowcmd.gate.opened.data" = "Page data: {path}"
 "flowcmd.gate.opened.next" = "Next: write the page of this gate as an article, with the skill `design-page` (a final gate takes `final-page` too), and check it with `python3 .claude/skills/factory/page/article.py ARTICLE.html {path} --name {page} --out .bf/pages`. Publish `.bf/pages/{page}/index.html` (the first time with the capabilities `db` and `comments`, which its marks and its buttons need), record its link with `bf page set gate-{name} URL --built .bf/pages/{page}`, then show it to the human. Only where no article can be written, build the page with `python3 .claude/skills/factory/page/build.py {path} --name {page} --out .bf/pages` instead, and record its link without `--built`. Where no page can be published, show the whole text of {text} in the chat, and then run `bf page set gate-{name} --chat`."
@@ -184,7 +188,7 @@
 "flowcmd.entry.policy_way" = "The section on the way of building in the policy file was changed.\nKeep leaves the policy file as it stands now."
 "flowcmd.entry.policy_gone" = "This text cannot be shown. The log holds only its hash, because it is larger than 256 KB or an older engine noted it, and it is not the policy text in force."
 "flowcmd.entry.policy_later" = "{text} The entry {id} on this list is about a later edit."
-"flowcmd.entry.without_text" = "{id}: {text} A yes to a gate does not close it. `Keep {id}` does."
+"flowcmd.entry.without_text" = "{what}: {text} A yes to a gate does not close it. `Keep {id}` does."
 "flowcmd.entry.policy_empty" = "The policy file was empty at this edit."
 "flowcmd.entry.policy_was_empty" = "The policy file was empty."
 "flowcmd.entry.redo_asked" = "You asked to redo this; it waits until Claude says it is redone."
@@ -288,6 +292,7 @@
 "flowcmd.kept_page.not_kept" = "The yes counts. What stood on the article could not be kept, because its manifest is not in the data folder any more. When the gate is opened again, nobody can mark by script what changed since this yes. The next article says so, and you mark it there by hand."
 "flowcmd.kept_page.gone" = "The manifest of the article that was approved last is not at {path} as it was then, so the page tool marks nothing as changed since the last yes. Put the file back from git and open the gate again, or mark the changes in the article by hand."
 "flowcmd.kept_rounds.other_text" = "What is kept of version {version} of this page is not at {path} as it was then, so the page data gives no text for it. Put the file back from git and open the gate again."
+"flowcmd.kept_rounds.linked_changed" = "The file of the linked article, {path}, was changed since its link, so the page data gives no text for version {version} of this page. Put the file back from git and open the gate again."
 
 # A gate that is shown in the chat, where no page can be published.
 "flowcmd.chat.set" = "{page} counts as shown in the chat, as it was opened last. Open the gate again when something changes, and show it again."

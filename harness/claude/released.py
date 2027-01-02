@@ -10,6 +10,7 @@ hand, `panel` for a file in the folder of the old panel that is not as the facto
 keep as it is or gone. Then the hash of the shipped file, `-` for a retired one, and the path.
 python3 released.py --fits   reads what `bf harness check --json --files` says, and prints `yes` when this folder ships the
 same files with the same texts, no more and no fewer, and has the same lists
+python3 released.py --same   does the same for a folder that is no factory yet too
 
 The folder comes from the tag of the release, for example with `git archive v0.1.3 harness/claude | tar -x -C <empty folder>`.
 Run it when the version is raised, for the release before. A second run with the same folder changes nothing.
@@ -97,10 +98,12 @@ def behind_a_link(claude, path):
     return any(os.path.islink(os.path.join(claude, *parts[: n + 1])) for n in range(len(parts)))
 
 
-def fits():
+def fits(is_factory):
     try:
         said = json.load(sys.stdin)
-        files, lists, _ = said["files"], said["lists"], said["folder"]
+        files, lists = said["files"], said["lists"]
+        if is_factory:
+            said["folder"]
     except (ValueError, KeyError, TypeError):
         return "no_answer"
     have = {path: digest(data) for path, data in sources(HERE).items()}
@@ -112,7 +115,8 @@ def fits():
 
 
 def changed_in_old_panel(claude, known):
-    """The files of the old panel's folder that are not as the factory wrote them. A link counts, a copy of the installer does not."""
+    """The files of the old panel's folder that are not as the factory wrote them. A link counts, and so does what is no file at all,
+    such as a named pipe, which is never opened: that would wait for a writer. A copy of the installer does not."""
     top = os.path.join(claude, OLD_PANEL)
     if os.path.islink(top) or behind_a_link(claude, OLD_PANEL):
         return [OLD_PANEL]
@@ -124,6 +128,9 @@ def changed_in_old_panel(claude, known):
             if os.path.islink(path):
                 found.append(rel)
             elif name in names and name != ".DS_Store" and not re.search(r"\.bak(\.\d+)?$", name):
+                if not os.path.isfile(path):
+                    found.append(rel)
+                    continue
                 with open(path, "rb") as f:
                     if digest(f.read()) not in known(rel):
                         found.append(rel)
@@ -143,6 +150,8 @@ def judge(claude):
         listed = {}
 
     def installed(path):
+        if not os.path.isfile(os.path.join(claude, path)):
+            return None
         try:
             with open(os.path.join(claude, path), "rb") as f:
                 return f.read()
@@ -205,8 +214,8 @@ def add_settings(version, root):
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--judge":
         return judge(sys.argv[2])
-    if sys.argv[1:] == ["--fits"]:
-        return print(fits())
+    if sys.argv[1:] in (["--fits"], ["--same"]):
+        return print(fits(sys.argv[1] == "--fits"))
     if sys.argv[1:] == ["--paths"]:
         return print("\n".join(sorted(list(sources(HERE)) + list(rows("retired.txt")))))
     if len(sys.argv) != 3 or not re.fullmatch(r"\d+\.\d+\.\d+", sys.argv[1]) or not os.path.isdir(os.path.join(sys.argv[2], "skills")):

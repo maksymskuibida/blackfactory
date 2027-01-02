@@ -39,12 +39,13 @@ export function waitsOnGate(): Scenario {
       space: 'default',
       intent: 'first',
       events: 40,
+      texts: 'd1',
       progress: 'design open · clean 1',
       waiting: ['The gate design waits for your approval.'],
       checklist: ['On the cleanup list, not yet gone and not marked as staying: C-1 (worktree /work/c-1).'],
       open: [],
       notes: { count: 0, entries: [] },
-      gates: [{ name: 'design', page_linked: true, approved: false }],
+      gates: [{ name: 'design', page_linked: true, approved: false, page: 'https://example.org/design' }],
       design_approved: false,
       final_approved: false,
       absent: false,
@@ -112,6 +113,138 @@ export function full(): Scenario {
   return s
 }
 
+// The time at which the clock of the tests starts, and a time before it as the engine writes one.
+export const NOW = Date.parse('2026-05-12T14:30:00Z')
+export function before(minutes: number): string {
+  return new Date(NOW - minutes * 60_000).toISOString()
+}
+
+// A ledger or a state file as the engine reads it.
+export function note(title: string, head: [string, string][], sections: Obj[] = []): Obj {
+  const items = sections.flatMap(s => (s.groups as Obj[]).flatMap(g => g.items as Obj[]))
+  return { contract: 'ledger/1', title, head, waiting_for_you: items.filter(i => i.waits_for_you === true), sections }
+}
+
+export function section(name: string, items: Obj[], draw = ''): Obj {
+  return { name, draw, groups: [{ name: '', items }] }
+}
+
+// A build with several sessions: one at work, one handed back, one with old news and one that nobody took.
+export function several(): Scenario {
+  const s = waitsOnGate()
+  const job = (name: string, title: string, over: Obj = {}): Obj => ({ name, title, for: null, branch: null, waits: null, open: true, read: null, handback: null, state: null, ...over })
+  const question = item('', 'How long is a seat held when nobody comes?', [
+    ['waits', 'you'],
+    ['', 'my pick: 15 minutes, as the desk does it today'],
+    ['link', 'https://example.org/questions answer on the page'],
+  ], '')
+  s.status = {
+    ...s.status,
+    intent: 'seat-booking',
+    events: 300,
+    texts: 'a1',
+    progress: 'design ✓ · 2 open · clean 3',
+    progress_plain: 'design approved, 2 things left, not verified yet, 3 to clean up',
+    waiting: ['How long is a seat held when nobody comes?'],
+    checklist: ['The last verification is missing.', 'The job sign-in is handed back and still open.'],
+    gates: [{ name: 'design', page_linked: true, approved: true, page: 'https://example.org/design' }],
+  }
+  s.ledger = {
+    ...note(
+      'Seat booking for the reading room',
+      [['now', 'Reading the sign-in work before it lands'], ['next', 'Put the seat map and the sign-in together'], ['progress', '3 of 7']],
+      [
+        section('Build', [
+          item('S-1', 'Visitors see which seats are free.', [['state', 'running'], ['who', 'seat-map'], ['progress', '2 of 3']], 'step'),
+          item('S-2', 'Visitors sign in with their library card.', [['state', 'waiting for a reader'], ['who', 'sign-in'], ['link', 'https://example.org/pulls/12 the change']], 'step'),
+          item('S-3', 'A reminder goes out one hour before.', [['state', 'blocked'], ['who', 'reminders'], ['since', '11:20'], ['why', 'The test mail server refuses every message.']], 'step'),
+          item('S-4', 'The librarian can close a room for a day.', [['state', 'planned']], 'step'),
+        ]),
+        section('For you', [question]),
+        section('Done', [item('', 'The data model for rooms and seats.', [['state', 'done']], ''), item('', 'The import of the old bookings.', [['state', 'done, 2 rows skipped'], ['tone', 'waiting']], '')], 'folded'),
+      ],
+    ),
+    ledger: { written: before(6), worked_after: false },
+    jobs: [
+      job('print', 'The printed day list'),
+      job('reminders', 'Reminders by mail', {
+        read: before(240),
+        state: { ...note('Reminders by mail', [['now', 'Looking for why the test mail server refuses'], ['state', 'blocked']]), written: before(180), worked_after: true },
+      }),
+      job('seat-map', 'The seat map', {
+        for: 'a builder',
+        branch: 'seat-map',
+        read: before(50),
+        state: {
+          ...note('The seat map', [['now', 'Drawing the second floor'], ['next', 'Try the map on a small phone'], ['progress', '2 of 3']], [
+            section('', [item('', 'The ground floor and the first floor work.', [['state', 'done']], ''), item('', 'The lift hides two seats on a narrow screen.', [['state', 'open']], '')]),
+          ]),
+          written: before(4),
+          worked_after: false,
+        },
+      }),
+      job('sign-in', 'Sign in with the library card', { handback: { state: 'done', at: before(40), waits: 'a reader' } }),
+      job('model', 'The data model', { open: false, handback: { state: 'done', at: before(600), waits: null } }),
+    ],
+    states_without_job: [],
+    checks: [{ name: 'All tests', passed: true, at: before(25) }, { name: 'Style', passed: false, at: before(8) }],
+    session: { job: null, own: true },
+  }
+  s.cleanup = { entries: [entry('C-1'), entry('C-2'), entry('C-3')], nobodys: [], ignored: [] }
+  return s
+}
+
+// The same, seen by the session that works on the seat map.
+export function asWorker(): Scenario {
+  const s = several()
+  s.ledger = { ...s.ledger, session: { job: 'seat-map', own: false } }
+  return s
+}
+
+// A small fix: two plain sentences.
+export function smallFix(): Scenario {
+  const s = quiet()
+  s.status = { ...s.status, intent: 'invoices', texts: 'b1', progress_plain: 'design approved' }
+  s.ledger = {
+    ...note('The invoice total is one cent off', [['now', 'Running the tests of the invoice page']], [
+      section('', [item('', 'Tax was rounded for each line and not once for the sum.', [['state', 'fixed']], ''), item('', 'An invoice with 40 lines now gives the right total.', [['state', 'running']], '')]),
+    ]),
+    ledger: { written: before(1), worked_after: false },
+    checks: [{ name: 'All tests', passed: true, at: before(120) }],
+    session: { job: null, own: true },
+  }
+  return s
+}
+
+// Research without code. Two lines have no known form and stand as they were written.
+export function research(): Scenario {
+  const s = quiet()
+  s.status = { ...s.status, intent: 'hall-heating', texts: 'c1', progress: 'design open', progress_plain: 'design not approved yet', gates: [], waiting: ['Q-4: Should the old boiler stay as a reserve?'] }
+  const loose = { ...item('', 'The hall is used on three evenings a week, which decides most of this.', [], ''), as_written: true }
+  s.ledger = {
+    ...note('Which heating for the village hall', [['now', 'Comparing what the hall would cost to run per year'], ['next', 'Write the two pages for the council'], ['progress', '60%']], [
+      section('', [loose]),
+      section('Questions', [
+        item('Q-1', 'Is the roof strong enough for solar panels?', [['state', 'answered'], ['answer', 'Yes, up to 20 kg for each square metre.'], ['link', 'https://example.org/roof the survey']], 'question'),
+        item('Q-2', 'Does the grid connection allow a heat pump?', [['state', 'waiting for the grid company'], ['since', 'Monday']], 'question'),
+        item('', 'Q-3 | Is the noise at night a problem for the neighbours', [], ''),
+        item('Q-4', 'Should the old boiler stay as a reserve?', [['waits', 'you']], 'question'),
+      ]),
+      {
+        name: 'What I found so far',
+        groups: [
+          { name: 'Heat pump', items: [item('', 'Cheapest to run, dearest to buy.', [['state', 'leading']], '')] },
+          { name: 'Wood pellets', items: [item('', 'Needs a store room that the hall does not have.', [['state', 'dropped']], '')] },
+        ],
+      },
+      section('Sources', [item('', 'The energy report of the hall.', [], ''), item('', 'Price lists of four makers.', [], ''), item('', 'A talk with the caretaker.', [], '')], 'folded'),
+    ]),
+    ledger: { written: before(20), worked_after: false },
+    session: { job: null, own: true },
+  }
+  return s
+}
+
 // A finished intent.
 export function finished(): Scenario {
   const s = quiet()
@@ -136,7 +269,7 @@ export function noIntent(): Scenario {
 
 // The states the frames run draws when it has no captures.
 export function frameStates(): Record<string, Scenario> {
-  return { 'gate-waits': waitsOnGate(), quiet: quiet(), full: full(), finished: finished(), 'no-intent': noIntent() }
+  return { 'gate-waits': waitsOnGate(), quiet: quiet(), full: full(), finished: finished(), 'no-intent': noIntent(), several: several(), worker: asWorker(), 'small-fix': smallFix(), research: research() }
 }
 
 export type Answer = { exitCode: number; stdout: string; stderr: string }
@@ -150,7 +283,8 @@ function measured(cleanup: Obj): Obj {
 }
 
 export function answer(s: Scenario, argv: readonly string[]): Answer {
-  const args = argv.slice(1).join(' ')
+  // Every read of the panel says whose it is, and an engine that does not know the word passes over it.
+  const args = argv.slice(1).filter(a => a !== '--panel').join(' ')
   const ok = (v: unknown): Answer => ({ exitCode: 0, stdout: JSON.stringify(v), stderr: '' })
   const where = { space: s.status.space, intent: s.status.intent }
   if (args === 'status --json') return ok(s.status)

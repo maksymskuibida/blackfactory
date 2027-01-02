@@ -14,7 +14,6 @@ use crate::store::Project;
 use crate::strings::t;
 use crate::util;
 use serde_json::{json, Value};
-use std::io::Write;
 
 /// The cap on the lock waits of `bf hook <event>`, in milliseconds, or `None` for an event the adapter
 /// does not name: a quarter of the hook's limit, for all its locks together on every thread, so a wait
@@ -37,20 +36,23 @@ fn journal_path(p: &Project) -> std::path::PathBuf {
     p.intent_state_file("waits.journal")
 }
 
-/// The last lines of the journal of notices that a session waits for input.
-pub fn journal_tail(p: &Project, n: usize) -> Vec<String> {
-    let text = std::fs::read_to_string(journal_path(p)).unwrap_or_default();
-    let lines: Vec<String> = text.lines().map(String::from).collect();
-    lines[lines.len().saturating_sub(n)..].to_vec()
+/// The last lines of the journal of notices that a session waits for input, and how many of all its lines are passed over:
+/// one that does not begin with its time, and a last one without its end, were cut off when the engine was stopped.
+pub fn journal_tail(p: &Project, n: usize) -> (Vec<String>, usize) {
+    let text = util::lines_text(&journal_path(p));
+    let is_timed = |l: &str| util::secs_of(l.split(' ').next().unwrap_or("")).is_some();
+    let all = text.split_inclusive('\n').filter(|l| !l.trim().is_empty());
+    let (whole, torn): (Vec<&str>, Vec<&str>) = all.partition(|l| l.ends_with('\n') && is_timed(l));
+    let last = &whole[whole.len().saturating_sub(n)..];
+    (
+        last.iter().map(|l| l.trim_end().to_string()).collect(),
+        torn.len(),
+    )
 }
 
 fn append_journal(p: &Project, line: &str) -> R<()> {
     std::fs::create_dir_all(journal_path(p).parent().unwrap())?;
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(journal_path(p))?;
-    writeln!(f, "{}", line.replace('\n', " "))?;
+    util::append_line(&journal_path(p), &line.replace('\n', " "))?;
     Ok(())
 }
 

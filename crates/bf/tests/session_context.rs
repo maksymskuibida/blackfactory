@@ -124,6 +124,63 @@ fn the_start_is_written_as_the_harness_writes_it_in_utc() {
 
 // ---- the walk --------------------------------------------------------------------------------------
 
+/// The start of this process in clock ticks, as the harness writes it on Linux.
+#[cfg(target_os = "linux")]
+fn my_ticks() -> String {
+    let stat = fs::read_to_string("/proc/self/stat").unwrap();
+    let rest = &stat[stat.rfind(')').unwrap() + 1..];
+    rest.split_whitespace().nth(19).unwrap().to_string()
+}
+
+/// The harness runs the panel's reads with no variable of the session, and they find it all the same. Every other command
+/// looks where it looked in 0.1.9, so its answer is the same with such a file as with none.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_start_in_clock_ticks_names_the_session_to_the_panels_reads_alone() {
+    let (pid, ticks) = (std::process::id(), my_ticks());
+    let (fx, home) = (Fx::new(), Home::new());
+    let has_file = |id: &str| files::read(&fx.project(), id).unwrap().is_some();
+    let plain = ["status", "next", "waiting", "progress", "ledger", "doctor", "job list", "gate open design"];
+    let answers = || {
+        let one = |line: &&str| {
+            let o = run(&fx, &home, &line.split(' ').collect::<Vec<_>>(), &[]);
+            (o.code, o.stdout, o.stderr)
+        };
+        plain.iter().map(one).collect::<Vec<_>>()
+    };
+    let without = answers();
+    home.put(pid, &format!("{ticks}1"), "sess-gone");
+    run(&fx, &home, &["status", "--json", "--panel"], &[]);
+    assert!(!has_file("sess-gone"), "another process that had this number before");
+    home.put(pid, &ticks, "sess-ticks");
+    for (line, (now, before)) in plain.iter().zip(answers().iter().zip(&without)) {
+        assert_eq!(now, before, "{line}");
+    }
+    assert!(!has_file("sess-ticks"));
+    let o = run(&fx, &home, &["status", "--json", "--panel"], &[]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(has_file("sess-ticks"));
+}
+
+/// The harness gives a command its id in a variable, and the file of its process can name another: a shell that runs on in
+/// the background after `/clear` or `/branch` keeps the old id, and a start hook after `--continue` has the new one before
+/// the file does. The variable counts, for the panel's reads too. Measured on Claude Code 2.1.358.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_start_in_clock_ticks_refuses_no_command_that_has_a_variable() {
+    for variable in ["CLAUDE_CODE_SESSION_ID", "BF_SESSION"] {
+        for args in [&["next"][..], &["status", "--json", "--panel"]] {
+            let (fx, home) = (Fx::new(), Home::new());
+            home.put(std::process::id(), &my_ticks(), "sess-after-clear");
+            let o = run(&fx, &home, args, &[(variable, "sess-before-clear")]);
+            assert_eq!(o.code, 0, "{variable}: {}", o.all());
+            let has_file = |id: &str| files::read(&fx.project(), id).unwrap().is_some();
+            assert!(has_file("sess-before-clear"), "it belongs to the session that started it");
+            assert!(!has_file("sess-after-clear"));
+        }
+    }
+}
+
 // ---- the fallback ----------------------------------------------------------------------------------
 
 #[test]

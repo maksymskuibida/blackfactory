@@ -98,8 +98,6 @@ pub(super) fn table_of(table: &Value) -> Value {
         layout::engine_places(Path::new(root))
     };
     t["protected"] = json!(closed);
-    // Not fenced, and still a place where the engine runs a command it is given.
-    t["runs_in"] = table["repos"].clone();
     t
 }
 

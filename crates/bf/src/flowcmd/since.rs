@@ -200,6 +200,7 @@ pub fn section(g: &Gathered, raw: &[Value], places: &[Place]) -> R<Option<Sectio
     }
     Ok(Some(Section {
         answered: false,
+        as_written: false,
         name: t(title, &[]),
         note,
         entries,

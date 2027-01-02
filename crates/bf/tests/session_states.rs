@@ -162,9 +162,9 @@ fn a_job_or_an_intent_named_once_ties_the_panels_reads() {
     for words in [&["status"][..], &["progress"], &["waiting"], &["ledger"], &["cleanup", "list"]] {
         assert_eq!(panel(&w, WORKER, words)["intent"], "alpha", "{words:?}");
     }
-    assert_eq!(panel(&w, WORKER, &["ledger"])["session"], json!({"job": null}), "it only looked");
+    assert_eq!(panel(&w, WORKER, &["ledger"])["session"], json!({"job": null, "own": false}), "it only looked");
     says(&w, "now: Drawing.\n");
-    assert_eq!(panel(&w, WORKER, &["ledger"])["session"], json!({"job": "map"}));
+    assert_eq!(panel(&w, WORKER, &["ledger"])["session"], json!({"job": "map", "own": false}));
     // A command that names another intent moves the tie and leaves the job where it is.
     ok(by(&w, WORKER, &["next", "--intent", "beta"]));
     let moved = panel(&w, WORKER, &["ledger"]);
@@ -186,7 +186,7 @@ fn the_tie_for_reading_grants_nothing() {
         &["word", "--quote", "Yes."],
         &["word", "--absent"],
         &["verdict", "give", "P-1", "--kind", "fix"],
-        &["change", "list"],
+        &["change", "file", "P-1", "--undo", "x", "--redo-cost", "y"],
         &["decision", "add", "--note", "--what", "x"],
         &["verify", "start"],
         &["cleanup", "add", "other", "x", "--why", "y"],
@@ -200,7 +200,13 @@ fn the_tie_for_reading_grants_nothing() {
     for words in commands {
         let as_ever = by(&w, "never-tied", words);
         // With the panel's flag too: it is for the reads alone, and for those only as data.
+        let is_read = matches!(words, ["status"] | ["ledger"]);
         for more in [&[][..], &["--panel"]] {
+            if !more.is_empty() && !is_read {
+                let o = by(&w, WORKER, &[words, more].concat());
+                assert!(o.code == 2 && o.all().contains("no option"), "{words:?}: {}", o.all());
+                continue;
+            }
             let tied = by(&w, WORKER, &[words, more].concat());
             assert_eq!((tied.code, tied.all()), (as_ever.code, as_ever.all()), "{words:?} {more:?}");
             assert!(!tied.all().contains("intent: alpha"), "{words:?} {more:?}: {}", tied.all());
@@ -224,7 +230,7 @@ fn the_sessions_own_tie_wins_and_a_gone_intent_ties_nobody() {
     };
     bf::session::files::write(&p, WORKER, &own).unwrap();
     let v = panel(&w, WORKER, &["ledger"]);
-    assert_eq!((&v["intent"], &v["session"]["job"]), (&json!("beta"), &Value::Null));
+    assert_eq!((&v["intent"], &v["session"]), (&json!("beta"), &json!({"job": null, "own": true})));
     let tie = w.root.join(".bf/reading").join("lost.json");
     fs::write(tie, r#"{"space":"default","intent":"gone"}"#).unwrap();
     assert!(panel(&w, "lost", &["status"])["intent"].is_null());
@@ -426,4 +432,25 @@ fn a_read_of_the_panel_uses_up_no_news_of_a_changed_job() {
     let said = own();
     assert!(said.contains("map") && said.contains("diff"), "{said}");
     assert!(!own().contains("diff"), "once for each text");
+}
+
+#[test]
+fn the_panels_reads_give_the_line_in_plain_words_the_page_of_a_gate_and_the_last_runs() {
+    let fx = Fx::light_intent();
+    let records = fx.project().records_dir();
+    fs::create_dir_all(&records).unwrap();
+    fs::write(records.join("a.md"), "# A\n\n## S\n\n- N-1 | promise | It works.\n").unwrap();
+    fx.must(&["gate", "open", "plan", "--kind", "design"]);
+    let status = || fx.must(&["status", "--json"]).json();
+    assert!(status()["gates"][0]["page"].is_null());
+    fx.must(&["page", "set", "gate-plan", "https://example.com/pages/plan"]);
+    assert_eq!(status()["gates"][0]["page"], "https://example.com/pages/plan");
+    assert!(status()["progress_plain"].as_str().unwrap().starts_with("design not approved yet"));
+    let checks = || fx.must(&["ledger", "--json"]).json()["checks"].clone();
+    assert_eq!(checks(), json!([]));
+    fx.must(&["pulse", "record", "style", "passed"]);
+    fx.must(&["pulse", "record", "style", "failed"]);
+    let last = checks();
+    assert_eq!((&last[0]["name"], &last[0]["passed"]), (&json!("style"), &json!(false)), "{last}");
+    assert!(last[0]["at"].is_string() && last[1].is_null());
 }

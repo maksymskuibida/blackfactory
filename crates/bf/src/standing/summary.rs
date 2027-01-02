@@ -197,6 +197,7 @@ pub fn list(cx: &mut Cx) -> R<Vec<IntentRow>> {
             nothing_checked: d.nothing_checked,
         });
     }
+    super::left_behind::mark(cx, &mut out);
     Ok(out)
 }
 

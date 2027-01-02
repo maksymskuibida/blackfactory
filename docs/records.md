@@ -29,6 +29,7 @@ approve: decision
 - Some lines would drop words of a promise without a sign, so they count as a line that cannot be parsed: an item that is indented, an item with no id, kind or sentence, a sentence that goes on at the left edge, and a part that an unindented line has cut off from its item. Below `quote:`, `more:`, `code:` and `steps:` a line may look like an item.
 - A record that cannot be parsed, or an id used twice, is an input error: the command that needed the records stops and names the file and the line. Nothing else is affected.
 - The ledger and the state files are notes and are read softly: a line with no known form stands as it was written, and `- One sentence.` is an item.
+- On the page of a final gate a link, a picture or options of the ledger that the page cannot show stand as text. In a record the page tool refuses them.
 - Claude never tells the engine that it edited a record. The engine reads the records again when a gate opens, when a verification starts or is recorded, and for the checklist, and sees what changed.
 
 ## Where the files are

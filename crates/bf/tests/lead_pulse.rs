@@ -133,10 +133,10 @@ fn pulse_counts_receipts_and_recorded_remote_checks() {
         &["pulse", "record", "x", "passed", "--minutes", "-1"],
         &["pulse", "record", "x", "passed", "--minutes", "soon"],
         &["pulse", "record", "x", "passed", "--repo", "other"],
-        &["pulse", "nonsense"],
     ] {
         assert_eq!(fx.bf(bad).code, 1, "{bad:?}");
     }
+    assert_eq!(fx.bf(&["pulse", "nonsense"]).code, 2);
     assert_eq!(lines(), 3);
     // A machine without the key cannot record one, and says so with the fixed "no".
     let o = reader(&fx, &["pulse", "record", "x", "passed", "--intent", "first"]);

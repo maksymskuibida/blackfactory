@@ -1,28 +1,37 @@
-import type { FactoryPanelTab } from '../../types'
 import { ink, space } from '../theme'
 import { olderLine } from '../panel'
+import type { FactoryPanelModel } from '../../types'
 import { t } from '../strings'
-import type { StringKey } from '../strings'
-import { noop } from './context'
+import { widthOf } from './context'
 import type { Ctx, Kids } from './context'
-import { button, dim, heading } from './parts'
-import { cleanupTab } from './cleanup'
-import { ledgerTab } from './ledger'
-import { errorLine, foot, header, overview } from './overview'
+import { heading } from './parts'
+import { cleanupCard } from './cleanup'
+import { ledgerCards } from './ledger'
+import { checksCard, errorLine, foot, header, leftCard, notesCard, openIntents, waitingCard } from './overview'
+import { hereCards, sessionsCard } from './work'
 
-const TABS: [FactoryPanelTab, StringKey][] = [
-  ['overview', 'tabOverview'],
-  ['ledger', 'tabLedger'],
-  ['cleanup', 'tabCleanup'],
-]
-
-function tabs(ctx: Ctx) {
-  const { Box } = ctx.ui
-  return (
-    <Box key="tabs" flexDirection="row" flexWrap="wrap" gap={space(2)}>
-      {TABS.map(([id, word]) => button(ctx, `tab:${id}`, t(word), noop, { primary: ctx.choices.tab === id }))}
+// The whole on one page: what this session does, what waits for the person, the other sessions, the ledger, and what the
+// engine knows. A wide pane has the ledger beside the rest.
+function page(ctx: Ctx, m: FactoryPanelModel): Kids {
+  const { Box, Text } = ctx.ui
+  const top = (c: Ctx): Kids => [...hereCards(c, m), waitingCard(c, m), sessionsCard(c, m)]
+  const facts = (c: Ctx): Kids => [leftCard(c, m), notesCard(c, m), checksCard(c, m), cleanupCard(c, m)]
+  const unchecked = m.checked ? null : <Text key="unchecked" color={ink.muted}>{t('notChecked')}</Text>
+  const hasLedger = ledgerCards(ctx, m).length > 0
+  if (widthOf(ctx.cols) !== 'wide' || !hasLedger) return [unchecked, ...top(ctx), ...ledgerCards(ctx, m), ...facts(ctx)]
+  const column: Ctx = { ...ctx, cols: Math.floor((ctx.cols - 2) / 2), isColumn: true }
+  const side = (key: string, cards: Kids) => (
+    <Box key={key} flexDirection="column" gap={space(3)} width="49%">
+      {cards}
     </Box>
   )
+  return [
+    unchecked,
+    <Box key="columns" flexDirection="row" justifyContent="space-between" alignItems="flex-start">
+      {side('work', [...top(column), ...facts(column)])}
+      {side('ledger', ledgerCards(column, m))}
+    </Box>,
+  ]
 }
 
 function placeholder(ctx: Ctx) {
@@ -38,7 +47,7 @@ function placeholder(ctx: Ctx) {
   )
 }
 
-// What the pane draws: the header, the tab row and the screen of the chosen tab.
+// What the pane draws: the header, what could not be read, and the page.
 export function pane(ctx: Ctx) {
   const { Box, Text } = ctx.ui
   const d = ctx.data
@@ -55,10 +64,9 @@ export function pane(ctx: Ctx) {
     if (m === null) {
       if (d.phase === 'loading') rows.push(placeholder(ctx))
     } else if (m.intent !== '') {
-      rows.push(tabs(ctx))
-      const tab = ctx.choices.tab
-      if (tab !== 'overview' && d.unread.includes(tab)) rows.push(<Box key="unread">{dim(ctx, t('partUnread'))}</Box>)
-      else rows.push(tab === 'ledger' ? ledgerTab(ctx, m) : tab === 'cleanup' ? cleanupTab(ctx, m) : overview(ctx, m))
+      rows.push(...page(ctx, m))
+    } else {
+      rows.push(openIntents(ctx, m))
     }
     rows.push(foot(ctx))
   }

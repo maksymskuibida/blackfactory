@@ -84,6 +84,19 @@
 "security.no.aside_below.do_this.2" = "Otherwise report to the main session what you know of the finding, and why."
 "security.no.aside_below.worked_when" = "`bf decision list` shows what was decided about the finding."
 
+# Words for a finding that name it without its id or what was found.
+"security.finding_words" = "security|finding|findings|fault|faults|vulnerability|vulnerabilities"
+"security.no.word_older.refused" = "set the security finding {id} aside on these words"
+"security.no.word_older.because" = "the human wrote them before the finding was recorded, so they cannot be about it: {saw}"
+"security.no.word_older.do_this.1" = "Tell the human what was found and ask whether {id} can wait, and quote their answer."
+"security.no.word_older.do_this.2" = "The main session may also decide it itself, without `--quote`. The page then says that it was its own decision."
+"security.no.word_older.worked_when" = "`bf decision list` shows that the finding was set aside."
+"security.no.word_unnamed.refused" = "set the security finding {id} aside on these words"
+"security.no.word_unnamed.because" = "they do not name the finding, and nothing that this session wrote right before them does: {saw}"
+"security.no.word_unnamed.do_this.1" = "Quote the words that are about it. When there are none, ask the human whether {id} can wait, and quote their answer."
+"security.no.word_unnamed.do_this.2" = "The main session may also decide it itself, without `--quote`. The page then says that it was its own decision."
+"security.no.word_unnamed.worked_when" = "`bf decision list` shows that the finding was set aside."
+
 "security.no.finding.refused" = "set the security finding `{given}` aside"
 "security.no.finding.because" = "no finding of that id is open in this intent. Open now: {ids}"
 "security.no.finding.none" = "none"
@@ -107,3 +120,46 @@
 "security.no.finding_fixed.because" = "no finding of that id is open or set aside in this intent. Open or set aside now: {ids}"
 "security.no.finding_fixed.do_this.1" = "Give the id of an open finding or of one that was set aside: `bf check security fixed ID --why \"..\"`."
 "security.no.finding_fixed.worked_when" = "`bf decision list` shows the finding as fixed."
+
+# How an answer about a finding is read (`words/waits.rs`), each list apart by `|`. The first says that the finding waits. A
+# word of `turns` before one of its words turns it around: "do not leave it".
+"security.words.waits" = "wait|waits|waiting|aside|for later|leave|leaving|stay open|stays open|staying open|postpone|postponed|defer|deferred|put off|put it off|put that off|park|skip|ignore|backlog|on the list|live with|go on without|release without|ship without|accept the risk|kann warten|lass es|peut attendre|puede esperar|може почекати"
+# These say that it waits as they stand, though they hold a word that turns another one around.
+"security.words.calm" = "not urgent|isn't urgent|no rush|no hurry|not important|not a blocker|does not matter|doesn't matter|not a big deal"
+# These say that it does not wait as they stand.
+"security.words.never" = "not an option|no option|leave nothing|leave none|no later than|until it is fixed|until that is fixed|too risky|too dangerous|not acceptable|unacceptable"
+"security.words.fixes" = "fix|fixing|repair|mend|solve|resolve"
+"security.words.fixed" = "be fixed|it fixed|that fixed|this fixed|be done"
+"security.words.urgent" = "urgent"
+"security.words.now" = "now|right now|right away|at once|immediately|first"
+"security.words.not_now" = "not now|not yet|not today|not right now|not at the moment|not this time|nicht jetzt|noch nicht|pas maintenant|ahora no|не зараз"
+"security.words.later" = "later|tomorrow|someday|eventually|afterwards|after the|another time|some other time|next time|next week|next version|next release|später|plus tard|más tarde|пізніше"
+# Beside an order to fix it these give it a time that is not now.
+"security.words.dates" = "before|when|once|until|soon|by"
+# A no that stands alone or leads what follows, the clauses that are nothing but a no, and the words that can stand beside it.
+"security.words.noes" = "no|nope|nah|nay|never|negative|nein|nö|nee|nie|niemals|nej|non|jamais|nunca|não|ні|нет|нєт|👎|❌|🚫|⛔"
+"security.words.whole_noes" = "no thanks|no thank you|no please|please no|no way|no sorry|don't|do not|please don't|please do not|absolutely not|certainly not|definitely not|of course not|rather not|better not|i'd rather not|not at all|it may not|it can not|it cannot|it can't|it must not|it should not|it shouldn't|you may not|i don't want that|i do not want that|i don't think so|i do not think so|i'd say no|i would say no|i say no|i said no|the answer is no|my answer is no|that's a no|that is a no|hell no|not ok|not okay|not fine|not good|under no circumstances|by no means|no chance|never mind|stop|stop it|don't do it|do not do it|don't do that|do not do that|nein danke|auf keinen fall|auf gar keinen fall|keinesfalls|non merci|en aucun cas|surtout pas|en ningún caso|de ninguna manera|ні в якому разі|в жодному разі|не треба|не надо|ни в коем случае"
+"security.words.polite" = "thanks|thank you|please|sorry|danke|merci|gracias|дякую"
+"security.words.yes" = "yes|yep|yeah|ok|okay|sure|fine|right|correct|agreed|please do|do it|do that|go on|go ahead|ja|oui|sí|так"
+"security.words.turns" = "not|no|never|cannot|dont|cant|wont|nothing|nobody|none|nor|without|hardly|nicht|kein|keine|keinen|pas|не"
+# Behind one of these a word that turns does not reach on.
+"security.words.breaks" = "and|but|or|so|because|then|if|when|und|aber|oder|et|mais|ou"
+# Words that tell what was done. They order nothing.
+"security.words.past" = "did not|didn't|have not|haven't|has not|hasn't"
+"security.words.leads" = "sorry|well|hm|hmm|hmmm|um|uh|oh|ah|please|but|and|so|actually|honestly"
+"security.words.behind_no" = "it|that|this|set|leave|put|skip|fix|later|not|don't|do|we|you|i|please|just|let|keep|wait|postpone|ignore"
+"security.words.pronouns" = "it|this|that|them|they|both|the fix|the thing|the whole thing|the problem|the issue|the bug|the risk"
+"security.words.articles" = "the|my|our|your"
+# Phrases that hold a word of a no and say nothing against it.
+"security.words.harmless" = "no problem|no problems|no worries|no objection|no objections|don't mind|do not mind|nothing against|no reason not to|don't care|do not care|not a problem|don't worry|do not worry|no harm|why not|no doubt|leave it to you|leave that to you|leave it up to you"
+
+"security.no.word_not.refused" = "set the security finding {id} aside on these words"
+"security.no.word_not.because" = "they say that it shall not wait: \"{words}\"{asked}"
+"security.no.word_not.do_this.1" = "Fix it, as `bf next` says, and do not set it aside."
+"security.no.word_not.do_this.2" = "When the human means something else, ask \"May {id} wait?\" and quote the answer."
+"security.no.word_not.worked_when" = "`bf next` names the finding until a clean pass is recorded or it is marked as fixed."
+"security.no.word_unclear.refused" = "set the security finding {id} aside on these words"
+"security.no.word_unclear.because" = "they do not say that it can wait, and the engine does not guess: \"{words}\"{asked}"
+"security.no.word_unclear.do_this.1" = "Ask the human \"May {id} wait?\" and quote the answer. A yes to that question does it, and so do words such as \"Set {id} aside\"."
+"security.no.word_unclear.worked_when" = "`bf decision list` shows that the finding was set aside, or `bf next` still names it."
+"security.no.word_asked" = ", to the question \"{question}\""

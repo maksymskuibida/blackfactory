@@ -13,7 +13,7 @@ Write the one piece of work your prompt describes, prove that it works, and hand
 
 ## What is fixed
 
-- Your prompt is your job: what to write, where, and what done means. When it leaves out something you need, take the sensible reading and say so in your closing message.
+- Your prompt is your job: what to write, where, and what done means. When it leaves out something you need, take the sensible reading and say so in your closing message. Name there too whatever you shortened or left out of something that it gives as the human's own words or wish.
 - A promise the human approved is not yours to change. When one is wrong or cannot be kept, say so, propose the text, and go on with what does not depend on it. Why: every edit of a promise is judged, and a changed one goes back to the human.
 - Only the human's own words approve something. Never write that they agreed, and ask them nothing yourself: put the question, the options and your pick into your closing message. The question and each option show the thing itself (`.claude/rules/factory.md`, "Show the thing").
 - Build your pick at once and do not wait for a ruling, unless it changes a promise, cannot be undone or would be costly to redo. Silence from the one who started you means go on. It is never an approval.

@@ -61,6 +61,10 @@ d = {"title": "Gate plan", "version": n, "sections": [{"name": "Promises", "item
     "press": {"gate": f"design gate plan of shop, round {n}", "note": "Note:", "promises": 3}}
 if n > 1 and os.environ.get("FIX"):
     d["sections"].append({"name": "Notes", "items": [{"id": "fix-P-3-0123456789ab", "kind": "fix", "text": "P-3 was edited.", "facts": [{"k": "was", "value": "- P-3 | promise | The clock stays on the screen.\n  why: Nobody waits."}, {"k": "now", "value": "- P-3 | promise | The clock runs down on the screen.\n  why: Nobody waits."}]}]})
+if n > 1 and os.environ.get("GONE"):
+    del d["sections"][0]["items"][2]
+    d["sections"].insert(0, {"name": "Open list", "items": [{"id": "chg-P-3", "kind": "change", "text": "P-3 is gone since you last approved.", "facts": [{"k": "was", "label": "Approved text", "value": "The clock stays on the screen."}, {"k": "now", "value": "Removed."}]}]})
+    d["removed"] = [{"id": "P-3", "item": "chg-P-3"}]
 if was:
     shutil.copy(was, f"{work}/approved-gate-plan.json")
     d["approved_page"] = {"file": "approved-gate-plan.json", "sha256": hashlib.sha256(open(was, "rb").read()).hexdigest()}
@@ -85,8 +89,10 @@ TAIL=' The desk is open on every working day of the week, and who comes late is 
 pair() {
   for n in a b; do
     local body=$2
+    local rest="P-1 P-2 P-3"
     [ "$n" = a ] || body=$3
-    printf '<title>Small</title><h1>Small</h1><div data-kit="news"></div>\n%s\n<p data-point="rest" data-promise="P-1 P-2 P-3">The rest.</p><div data-kit="everything"></div>\n' "${body//TAIL/$TAIL}" >"$WORK/$1.$n.html"
+    if [ "$n" = b ] && [ -n "${GONE:-}" ]; then rest="P-1 P-2"; fi
+    printf '<title>Small</title><h1>Small</h1><div data-kit="news"></div>\n%s\n<p data-point="rest" data-promise="%s">The rest.</p><div data-kit="everything"></div>\n' "${body//TAIL/$TAIL}" "$rest" >"$WORK/$1.$n.html"
   done
   mkdir -p "$WORK/pairs/$1"
   python3 -I "$TOOL" "$WORK/$1.a.html" "$WORK/gate1.json" --name "$1-a" --out "$WORK/pairs" >/dev/null
@@ -134,9 +140,33 @@ pair wordless '<figure data-point="x"><svg width="20" height="20"><circle r="4"/
 CHANGED=P-3 pair bothways '<p data-point="x" data-promise="P-3">It opens at eight.TAIL</p>' '<p data-point="x" data-promise="P-3">It opens at nine.TAIL</p>'
 CHANGED=P-3 FIX=1 pair bothfix '<p data-point="x" data-promise="P-3">It opens at eight.TAIL</p>' '<p data-point="x" data-promise="P-3">It opens at nine.TAIL</p>'
 pair onlysentence '<p data-point="x" data-promise="P-3">It opens at eight.TAIL</p>' '<p data-point="x" data-promise="P-3">It opens at nine.TAIL</p>'
+# A promise that is gone: its entry in the point that rested on it, beside another promise in a fold of that point, and in another point.
+GONE=1 pair gone '<div data-point="x" data-promise="P-3"><p>There is a clock.TAIL</p></div>' '<div data-point="x"><p>There is no clock.TAIL</p><div data-item="chg-P-3"></div></div>'
+GONE=1 pair gonefold '<div data-point="x" data-promise="P-2 P-3"><p>There is a clock.TAIL</p></div>' '<div data-point="x" data-promise="P-2"><p>There is a clock.TAIL</p><details><summary>What went</summary><div data-item="chg-P-3"></div></details></div>'
+GONE=1 pair goneelse '<div data-point="x" data-promise="P-3"><p>There is a clock.TAIL</p></div>' '<div data-point="x"><p>There is a clock.TAIL</p></div><div data-point="list"><p>What went.</p><div data-item="chg-P-3"></div></div>'
+# That entry where the style of the page hides it, in each of these ways, also in a fold.
+for how in 'display:none' 'visibility:hidden' 'opacity:0' 'height:0;overflow:hidden' 'position:absolute;left:-9999px'; do
+  GONE=1 pair "hidden-${how//[^a-z]/}" '<div data-point="x" data-promise="P-3"><p>There is a clock.TAIL</p></div>' "<style>.off{$how}</style><div data-point=\"x\"><p>There is no clock.TAIL</p><details><summary>More</summary><div class=\"off\"><div data-item=\"chg-P-3\"></div></div></details><div class=\"off\"><div data-item=\"chg-P-3\"></div></div></div>"
+done
 pair foldrewritten '<details><summary>More</summary><p data-point="x">Old bookings move to a list.</p></details>' '<details><summary>More</summary><p data-point="x">The search finds each visit by its name.</p></details>'
 pair foldnew '<p>One.</p>' '<details><summary>More</summary><p data-point="x">The search finds each visit by its name.</p></details>'
 pair foldsame '<details><summary>More</summary><p data-point="x">Old bookings move to a list.</p></details>' '<details><summary>More</summary><p data-point="x">Old bookings move to a list.</p></details>'
+# Tables of two and of three columns: cells that changed, a row that came or went, words within a cell, and a changed sentence beside a table that stayed.
+SCREEN='<tr><td>17</td><td>taken</td><td>free</td></tr><tr><td>18</td><td>taken now</td><td>yours</td></tr>'
+NAMES='<tr><td>17</td><td>Anna K.</td><td>free</td></tr><tr><td>18</td><td>Cleo M.</td><td>yours</td></tr>'
+LIST='<tr><th>Case</th><th>What happens</th></tr><tr><td>No phone</td><td>The desk calls them</td></tr>'
+table() { echo "<div data-point=\"x\"><p>$1</p><table>$2</table><p>$3.TAIL</p></div>"; }
+pair cells "$(table See: "$SCREEN" Press)" "$(table See: "$NAMES" Press)"
+pair cells2 "$(table See: "$LIST" Press)" "$(table See: "${LIST//desk calls/clerk writes to}" Press)"
+pair cells3 "$(table See: "$LIST" Press)" "$(table See: "${LIST//No phone/Nothing}" Press)"
+pair rowcame "$(table See: "$LIST" Press)" "$(table See: "$LIST<tr><td>No mail</td><td>A letter goes out</td></tr>" Press)"
+pair rowwent "$(table See: "$SCREEN" Press)" "$(table See: "${SCREEN%%</tr>*}</tr>" Press)"
+pair alike "$(table See: "${LIST/<tr><td>/<tr><td>No mail</td><td>A letter goes out</td></tr><tr><td>}" Press)" "$(table See: "$LIST" Press)"
+pair beside "$(table 'One day is shown.' "$SCREEN" Press)" "$(table 'One week is shown.' "$SCREEN" Press)"
+pair after "$(table See: "$SCREEN" Press)" "$(table See: "$SCREEN" Touch)"
+pair byhand "$(table See: "$SCREEN" Press)" "$(table See: "${SCREEN/<td>taken</<td data-was=\"taken\">Anna K.<}" Press)"
+pair somebyhand "$(table See: "$SCREEN" Press)" "$(table See: "${NAMES/<td>Anna K.</<td data-was=\"taken\">Anna K.<}" Press)"
+pair row "<table><tr data-point=\"x\"><td>No phone</td><td>The desk calls</td><td>at nine</td></tr></table>" "<table><tr data-point=\"x\"><td>No mail</td><td>The desk calls</td><td>at ten</td></tr></table>"
 # An example to try in the point: another one with the same words, the same one beside other words, and one that opens a dialog by itself beside a fold.
 echo '<button>Take the slot</button>' >"$WORK/old.example.html"
 echo '<button>Keep the slot</button>' >"$WORK/new.example.html"

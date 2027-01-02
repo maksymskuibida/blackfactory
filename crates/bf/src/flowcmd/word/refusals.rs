@@ -15,6 +15,7 @@ use crate::rulefiles::list::joins;
 use crate::strings::t;
 use crate::words::asks::Asks;
 use crate::words::refuses::{is_whole_no, Refuses};
+use crate::words::waits::is_only_no;
 use std::collections::BTreeSet;
 
 /// Refuse a message that names another thing than the command settles and not all of what it settles: "N-2 is
@@ -440,7 +441,8 @@ pub(super) fn refuse_refusing(
         };
         entries.iter().all(|id| w.decline.contains(id))
     };
-    if is_whole_no(message) && !acts.iter().all(is_declined) {
+    let is_no = is_whole_no(message) || is_only_no(message);
+    if is_no && !acts.iter().all(is_declined) {
         let of = [("word", message.trim())];
         return Err(from_key("flowcmd.word.refusing", &of));
     }

@@ -123,6 +123,15 @@ pub(crate) fn holds_a_line(log: &Path) -> bool {
     fs::metadata(log).is_ok_and(|m| m.len() > 0)
 }
 
+/// Whether an intent of the folder has a log with something in it, and whether the workspace has one.
+pub(crate) fn logs_that_hold_lines(root: &Path) -> (bool, bool) {
+    let of_intents = layout::intents_of(root).into_iter().any(|(space, intent)| {
+        let l = layout::Layout::new(root.to_path_buf()).with_intent(&space, &intent);
+        l.is_ok_and(|l| holds_a_line(&l.log_file()))
+    });
+    (of_intents, holds_a_line(&layout::workspace_log(root)))
+}
+
 /// Whether the state folder says nothing of a project that has a log. The caller knows that this machine has the
 /// key. While the head of the workspace log is there, this is one look at the folder.
 pub fn is_due_at(state: &Path, root: &Path) -> bool {

@@ -190,6 +190,13 @@ fn add(args: &Args, cx: &mut Cx, p: &Project, asker: &Asker) -> R<()> {
     if let Some(e) = table::not_offered(&new) {
         return Err(add_error(e));
     }
+    if let Action::Command { argv } = &new.action {
+        // What is wrong with the entry itself is said first. A hook runs the command in the folder of the project.
+        table::add(&mut Table::default(), new.clone()).map_err(add_error)?;
+        if let Some(why) = crate::guard::no_to_line(p, argv, &p.root) {
+            return Err(refusal("guard", &[("why", &why)]));
+        }
+    }
     let for_role = matches!(new.scope, Scope::Role { .. });
     let by_path = !new.path.is_empty();
     let mut who = Map::new();

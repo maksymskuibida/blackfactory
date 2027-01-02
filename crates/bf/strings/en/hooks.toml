@@ -22,6 +22,10 @@
 "doctor.hooks.not_counted" = "not known on this machine: it does not hold the project's key, and the hooks leave no mark here"
 "doctor.hooks.never" = "the harness has not called these yet: {events}. A hook is called at its first event, so this is no problem in a new project."
 
+# The row of `bf doctor` for a `bf` with no key while Claude Code's sandbox is on.
+"doctor.claude_sandbox.name" = "Claude Code's sandbox"
+"doctor.claude_sandbox.no_key" = "it is on in the settings and this bf sees no key: leave it off, for the reason in harness/claude/README.md of Black Factory"
+
 # What the hook after a tool says of a press that the session read in the thread of a page.
 "hook.pressed.notice" = "This notice can be one press on a page or several. Read all that waits, then each thread of a page that it names before anything else, the oldest first and all of them before you record a yes, with `read_comments` of `claude-artifacts`, the page's address as `slug` and the thread's id as `thread`: only that brings a press to the engine. When you cannot, record nothing and ask the human to type the answer in the chat."
 "hook.pressed.answers" = "What the human sent with Done was taken from this thread (comment {comment}) and is recorded as their message. Quote from it as from a typed one with `bf word`. It approves no gate. Read every other comment of the thread first: the engine takes none that was typed there, so ask in the chat about a condition or a stop in one."

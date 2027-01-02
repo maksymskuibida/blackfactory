@@ -6,7 +6,7 @@
 //! receipt counts is judged elsewhere, from those sealed fields.
 
 use super::{
-    exec_capture, failing_tests, keep_outputs_bounded, machine_load, sandbox_name,
+    exec_capture, failing_tests, keep_outputs_bounded, machine_load, put_receipt, sandbox_name,
     shell_operator_word, write_output_ignore, write_receipt, CHECK_SHELL,
 };
 use crate::refusal::{refuse, R};
@@ -182,6 +182,7 @@ fn run_with(cx: &mut Cx, ask: &FreeRun, more: &[(&str, Value)]) -> R<Value> {
         p.policy.evidence.tail_bytes,
         Some(&pending),
     )?;
+    crate::base::crash::at("receipt", "ran");
     let after = files_of(p, ask.dir)?;
     if before != after {
         let _ = fs::remove_file(&pending);
@@ -255,10 +256,13 @@ fn run_with(cx: &mut Cx, ask: &FreeRun, more: &[(&str, Value)]) -> R<Value> {
 
 /// A reader's receipt: no seal, it says so, and its name cannot meet a sealed receipt's or another clone's.
 fn write_unsealed(p: &crate::store::Project, mut v: Value) -> R<Value> {
-    v["id"] = json!(["from", &util::random_hex(4)?].join("-"));
     v["sealed"] = json!(false);
-    let file = [v["id"].as_str().unwrap_or(""), "toml"].join(".");
-    let text = toml::to_string_pretty(&crate::store::strip_nulls(v.clone()))?;
-    fs::write(p.receipts_dir().join(file), text)?;
-    Ok(v)
+    loop {
+        let id = ["from", &util::random_hex(4)?].join("-");
+        v["id"] = json!(id);
+        // A name that is taken is no place for this one.
+        if put_receipt(p, &id, &v)? {
+            return Ok(v);
+        }
+    }
 }

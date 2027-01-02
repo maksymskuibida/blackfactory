@@ -2,8 +2,8 @@
 //! and the engine takes it only where nothing speaks against it, and shows the human what it took.
 //!
 //! Such a tie approves nothing, archives nothing and leaves the message free. A yes in the same message counts only when the
-//! message itself names the intent or a gate that waits there (`speaks`). It is made only by the main session, which the
-//! caller of this module has checked. A move away from an intent takes its name or a pick, but for one: a tie of this kind that
+//! message itself names the intent or a gate that waits there (`speaks`). It is made only by the main session, or by one under another
+//! in which the human typed, which the caller of this module has checked. A move away from an intent takes its name or a pick, but for one: a tie of this kind that
 //! was a mistake is moved once on words without a name, while nothing was decided in that intent.
 
 use crate::context::ties::{self, Guess};
@@ -15,6 +15,7 @@ use crate::refusal::{from_key, Fail, R};
 use crate::session::files::{self, Place};
 use crate::session::notice::{about, short};
 use crate::session::Ctx;
+use crate::standing::left_behind;
 use crate::standing::summary::{self, State};
 use crate::state::fold::{Turn, BY_MEANING, CARRIED_FROM};
 use crate::state::said_when::{came_at, second_of};
@@ -35,6 +36,8 @@ pub struct Known {
     pub name: String,
     pub about: String,
     pub is_unfinished: bool,
+    /// Its log says that it is finished, and it is not archived.
+    is_complete: bool,
 }
 
 impl Known {
@@ -77,6 +80,7 @@ pub fn known(cx: &mut Cx) -> R<Vec<Known>> {
             space: space.clone(),
             name: name.clone(),
             about: about(&lines, space, name),
+            is_complete: matches!(state, Some(Ok(State::Complete))),
             is_unfinished: state.is_some_and(|s| !s.is_ok_and(is_over)),
         }
     });
@@ -169,15 +173,20 @@ pub fn judge(
         leaves: left.map(Known::work),
         approvals: &p.policy.human.approval_words,
     };
+    // Nobody is told that it is finished while it left worktrees behind, and it can be taken up to settle them. Beside
+    // another intent it counts as over, so that it makes no message unclear.
+    let is_over = !chosen.is_unfinished
+        && !(chosen.is_complete
+            && left_behind::said(cx, space, name, State::Complete) != State::Complete);
     let is_newest = newest.is_none_or(|n| n == turn.seq);
-    let why = match chosen.is_unfinished {
+    let why = match is_over {
         _ if is_twin_unclear => Some(t(
             "cli.refusal.which_intent.why.twin",
             &[("name", name), ("space", space)],
         )),
         _ if !is_newest => Some(t("cli.refusal.which_intent.why.newer", &[])),
-        true => why_unsure(&turn.text, &choice).map(|u| why_of(&u, name)),
-        false => Some(t(
+        false => why_unsure(&turn.text, &choice).map(|u| why_of(&u, name)),
+        true => Some(t(
             "cli.refusal.which_intent.why.finished",
             &[("name", name)],
         )),

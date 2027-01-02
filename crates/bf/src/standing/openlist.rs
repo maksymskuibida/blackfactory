@@ -9,6 +9,7 @@ use super::pagedata::Entry;
 use crate::facts::gather::Gathered;
 use crate::flow::decide::{ChangeKind, Ev, Note, Open, OpenChange, Standing};
 use crate::state::flow::{Decoded, EntryText};
+use crate::state::own_words;
 use crate::state::snapshot::{take, Snap};
 use crate::state::way::split;
 use crate::store::accepted::is_raw;
@@ -173,7 +174,11 @@ pub fn both_texts(e: &Entry) -> Vec<String> {
         return match of("now").filter(|text| e.kind == "policy" && text.starts_with(&gone)) {
             Some(text) => vec![t(
                 "flowcmd.entry.without_text",
-                &[("id", &e.id), ("text", text)],
+                &[
+                    ("what", &own_words::at_start(&e.id)),
+                    ("id", &e.id),
+                    ("text", text),
+                ],
             )],
             None => folds_shown(&e.parts),
         };

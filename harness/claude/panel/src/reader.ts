@@ -1,4 +1,5 @@
 import { argv, isEngineName, isRead } from './reads'
+import { visible } from './visible'
 
 // The reader takes one port: how to run an argument list. Nothing else touches the host.
 export type RunResult = { exitCode: number; stdout: string; stderr: string }
@@ -31,7 +32,7 @@ export function createReader(run: RunPort, bf: string) {
   async function read(args: readonly string[]): Promise<ReadResult> {
     if (!isRead(args)) throw new ReadRefused(args)
     if (!isEngineName(bf)) {
-      return { ok: false, reason: 'no-engine', message: bf }
+      return { ok: false, reason: 'no-engine', message: visible(bf) }
     }
     let out: RunResult
     try {
@@ -68,17 +69,16 @@ export function classify(out: RunResult): ReadResult {
     const refused = text(refusal.refused)
     const error = text(refusal.error)
     const reason = because === NO_SUCH_COMMAND ? 'unknown' : 'failed'
-    return { ok: false, reason, message: because || refused || error || out.stderr.trim() }
+    return { ok: false, reason, message: because || refused || error || visible(out.stderr.trim()) }
   }
   const message = out.stderr.trim() || out.stdout.trim()
-  return { ok: false, reason: 'failed', message: message.slice(0, 400) }
+  return { ok: false, reason: 'failed', message: visible(message.slice(0, 400)) }
 }
 
 function text(v: unknown): string {
-  return typeof v === 'string' ? v : ''
+  return typeof v === 'string' ? visible(v) : ''
 }
 
 function errorText(err: unknown): string {
-  if (err instanceof Error) return err.message
-  return String(err)
+  return visible(err instanceof Error ? err.message : String(err))
 }

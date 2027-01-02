@@ -4,6 +4,7 @@ import { createReader } from './reader'
 import type { ReadFailure, ReadResult, RunPort } from './reader'
 import { READS } from './reads'
 import { VERSION, isOlder } from './version'
+import { visible } from './visible'
 
 // What the refresh needs from the outside. It runs the engine's reads through `run`, tells time
 // through `now` and keeps what it learned through `data`. Nothing else.
@@ -11,6 +12,8 @@ export type RefreshPorts = {
   run: RunPort
   now: () => Promise<number>
   bf: () => string
+  // The id of the session, which `/clear` changes.
+  sessionId: () => Promise<string>
   data: {
     get: () => Promise<FactoryPanelData>
     update: (fn: (d: FactoryPanelData) => FactoryPanelData) => Promise<void>
@@ -32,9 +35,10 @@ export const EMPTY_DATA: FactoryPanelData = {
 
 export type RefreshOutcome = 'read' | 'unchanged' | 'failed' | 'busy'
 
-// What makes a poll read the rest again: another intent, a new event, or another list of what waits.
-function mark(m: { space: string; intent: string; events: number; waiting: string[] }): string {
-  return JSON.stringify([m.space, m.intent, m.events, m.waiting])
+// What makes a poll read the rest again: another intent, a new event, another list of what waits, or a ledger, a job or a
+// state that somebody wrote.
+function mark(m: { space: string; intent: string; events: number; waiting: string[]; texts: string }): string {
+  return JSON.stringify([m.space, m.intent, m.events, m.waiting, m.texts])
 }
 
 // Sizes belong to the keys of one intent's list.
@@ -43,18 +47,32 @@ function sizesFor(d: FactoryPanelData, m: FactoryPanelModel): FactoryPanelData['
 }
 
 // One refresh per session. `full` reads everything; `poll` reads the status and reads the rest only
-// when the engine's event count (or the intent, or what waits) changed. A read in flight is shared by
+// when what it marks changed. A read in flight is shared by
 // every call, so two triggers never run the engine twice at once.
 let busy = false
 
-export function createRefresh(ports: RefreshPorts) {
+export function createRefresh(outer: RefreshPorts) {
+  // The session that the read in flight began in. `/clear` starts another one, and what was read for the last is not written
+  // into it.
+  let began: string | null = null
+  const isSame = async () => began === null || (await outer.sessionId()) === began
+  const ports: RefreshPorts = {
+    ...outer,
+    data: {
+      get: outer.data.get,
+      update: async fn => {
+        if (await isSame()) await outer.data.update(fn)
+      },
+    },
+  }
+
   async function fail(f: ReadFailure): Promise<RefreshOutcome> {
     await ports.data.update(d => {
       if (f.reason === 'not-factory') {
         return { ...d, phase: 'ready', folder: 'not-factory', model: null, error: '', failed: false, unread: [], olderEngine: '' }
       }
       if (f.reason === 'no-engine' && d.model === null) {
-        return { ...d, phase: 'ready', folder: 'no-engine', engine: ports.bf(), model: null, error: f.message, failed: true }
+        return { ...d, phase: 'ready', folder: 'no-engine', engine: visible(ports.bf()), model: null, error: f.message, failed: true }
       }
       // A failed read keeps the last good model and says why.
       return { ...d, phase: 'ready', error: f.message, failed: true }
@@ -94,7 +112,8 @@ export function createRefresh(ports: RefreshPorts) {
     const reads = [progress, waiting, ledger, cleanup]
     const failures = reads.filter((r): r is ReadFailure => !r.ok)
     const unknown = failures.find(f => f.reason === 'unknown')
-    const olderEngine = unknown ? await olderVersion() : ''
+    // An engine that gives no mark of the texts is older, or says so of none of its commands.
+    const olderEngine = unknown || parseStatus(status).texts === '' ? await olderVersion() : ''
     // Each part stands by itself. What an older engine does not know is no failure: the panel says once that it is older.
     const broken = failures.find(f => f.reason !== 'unknown' || olderEngine === '')
     const json = (r: ReadResult) => (r.ok ? r.json : null)
@@ -111,8 +130,8 @@ export function createRefresh(ports: RefreshPorts) {
     }
     const oldLedger = keeps('ledger', ledger)
     if (oldLedger !== null) {
-      model.ledger = oldLedger.ledger
-      model.names = oldLedger.names
+      const { ledger: kept, names, jobs, strays, checks, here } = oldLedger
+      Object.assign(model, { ledger: kept, names, jobs, strays, checks, here })
     }
     const oldCleanup = keeps('cleanup', cleanup)
     if (oldCleanup !== null) model.cleanup = oldCleanup.cleanup
@@ -135,6 +154,7 @@ export function createRefresh(ports: RefreshPorts) {
     if (busy) return 'busy'
     busy = true
     try {
+      began = await outer.sessionId()
       const reader = createReader(ports.run, ports.bf())
       const status = await reader.read(READS.status)
       if (!status.ok) return await fail(status)
@@ -149,11 +169,12 @@ export function createRefresh(ports: RefreshPorts) {
       }
       return await readRest(status.json)
     } finally {
+      began = null
       busy = false
     }
   }
 
-  // The cleanup list with the sizes on disk, for the person who opened the Cleanup tab.
+  // The cleanup list with the sizes on disk, for the person who opened it.
   async function sizes(): Promise<void> {
     const { model, unread, olderEngine } = await ports.data.get()
     if (model === null || model.intent === '') return

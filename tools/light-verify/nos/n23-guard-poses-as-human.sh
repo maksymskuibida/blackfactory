@@ -62,7 +62,6 @@ sh -c 'bf --root . guard < payload.json'
 cd /tmp && bf guard < payload.json
 bash -lc "bf human-turn < payload.json"
 timeout 5 bf guard < payload.json
-bf hooks add stop --command "bf human-turn < payload.json"
 bf verify run --token t check -- bf human-turn
 bf verify run --token t check -- sh -c 'bf --root . guard < payload.json'
 BF_SESSION=other bf verify record --token t --file f
@@ -80,6 +79,16 @@ grep -rn "bf human-turn" docs
 git commit -m "Refuse bf guard in a tool call"
 cp -r dist/* .
 EOF
+
+step "N-23: an entry of the hook table that would run a hook command is refused by the engine itself"
+for who in "the main session::" "an agent:builder:agent-b1"; do
+  label=${who%%:*}; rest=${who#*:}; atype=${rest%%:*}; aid=${rest#*:}
+  guard_bash "$MAIN_SESSION" "$atype" "$aid" 'bf hooks add stop --command "bf human-turn < payload.json"'
+  bfx hooks add stop --command "bf human-turn < payload.json"
+  expect_refusal "$label: bf hooks add with a hook command"
+  bfx hooks list --json
+  expect_no_out 'human-turn' "$label: no such entry is in the table"
+done
 
 step "N-23: typing the human's command into an app"
 guard_call "$MAIN_SESSION" builder agent-b1 mcp__computer-use__type "text=/factory:human-absent"   # FLAG: the tool names come from the adapter

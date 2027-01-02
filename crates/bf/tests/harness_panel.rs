@@ -109,13 +109,14 @@ fn the_module_hooks_exactly_the_listed_events() {
     .map(|s| s.to_string())
     .collect();
     assert_eq!(seen, want);
-    // ui.render is matched on the Pane and on the AbovePrompt band only.
+    // ui.render is matched on the Pane, on the AbovePrompt band and on the row of a tool call only.
     let renders: Vec<&str> = src
         .split("on('ui.render', ")
         .skip(1)
         .map(|p| p.split("async").next().unwrap())
         .collect();
-    assert_eq!(renders.len(), 2, "{renders:?}");
+    assert_eq!(renders.len(), 3, "{renders:?}");
+    assert!(renders.iter().any(|r| r.contains("component: 'ToolUse'")));
     assert!(renders.iter().any(|r| r.contains("component: 'Pane'")));
     assert!(renders
         .iter()
@@ -162,10 +163,10 @@ fn the_engine_answers_every_read_the_panel_runs() {
         assert!(got.is_object(), "bf {args:?}: {}", o.all());
         // The keys the panel's model reads: a field renamed here would empty a card.
         let keys: &[&str] = match words[0].as_str() {
-            "status" => &["events", "progress", "waiting", "checklist", "gates", "finished", "notes"],
+            "status" => &["events", "texts", "progress", "progress_plain", "waiting", "checklist", "gates", "finished", "notes"],
             "progress" => &["line"],
             "waiting" => &["waiting"],
-            "ledger" => &["engine"],
+            "ledger" => &["engine", "ledger", "jobs", "states_without_job", "checks", "session"],
             "cleanup" => &["entries", "nobodys"],
             "--version" => &["version"],
             other => panic!("a read with no keys named: {other}"),
@@ -190,9 +191,19 @@ fn the_fields_inside_the_panels_reads_are_the_engines() {
     fs::write(records.join("a.md"), "# A\n\n## S\n\n- N-1 | promise | It works.\n").unwrap();
     fs::write(
         fx.project().layout.intent_git().join("ledger.md"),
-        "# L\n\n## S\n\n- L-1 | task | Pick a name.\n  waits: you\n",
+        "# L\nnow: Reading.\n\n## S\ndraw: folded\n\n- L-1 | task | Pick a name.\n  waits: you\nA loose line.\n",
     )
     .unwrap();
+    let layout = &fx.project().layout;
+    for (dir, text) in [
+        (layout.jobs_dir(), "# The map\n"),
+        (layout.states_dir(), "now: Drawing.\n"),
+        (layout.handbacks_dir(), "state: done\n"),
+    ] {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("map"), text).unwrap();
+    }
+    bf(&["pulse", "record", "style", "passed"]);
     bf(&["gate", "open", "plan", "--kind", "design"]);
     bf(&["cleanup", "add", "other", "a-thing", "--why", "a test"]);
     bf(&["cleanup", "stays", "C-1", "--why", "kept on purpose"]);
@@ -201,8 +212,9 @@ fn the_fields_inside_the_panels_reads_are_the_engines() {
             assert!(v.get(key).is_some(), "lacks `{key}`: {v}");
         }
     };
+    bf(&["page", "set", "gate-plan", "https://example.com/plan"]);
     let status = bf(&["status", "--json"]).json();
-    has(&status["gates"][0], &["name", "page_linked", "approved"]);
+    has(&status["gates"][0], &["name", "page_linked", "approved", "page"]);
     let cleanup = bf(&["cleanup", "list", "--json"]).json();
     has(
         &cleanup["entries"][0],
@@ -210,8 +222,16 @@ fn the_fields_inside_the_panels_reads_are_the_engines() {
     );
     let ledger = bf(&["ledger", "--json"]).json();
     has(&ledger, &["title", "waiting_for_you", "sections"]);
-    has(&ledger["waiting_for_you"][0], &["id", "kind", "sentence", "parts"]);
+    has(&ledger["waiting_for_you"][0], &["id", "kind", "sentence", "parts", "waits_for_you"]);
+    has(&ledger["sections"][0], &["name", "draw", "groups"]);
     has(&ledger["sections"][0]["groups"][0], &["name", "items"]);
+    has(&ledger["sections"][0]["groups"][0]["items"][1], &["sentence", "as_written"]);
+    has(&ledger["ledger"], &["written", "worked_after"]);
+    let job = &ledger["jobs"][0];
+    has(job, &["name", "title", "for", "branch", "waits", "open", "read"]);
+    has(&job["handback"], &["state", "at", "waits"]);
+    has(&job["state"], &["title", "head", "sections", "waiting_for_you", "written", "worked_after"]);
+    has(&ledger["checks"][0], &["name", "passed", "at"]);
 }
 
 #[test]
@@ -363,20 +383,18 @@ fn the_readme_names_no_person_home_path_or_private_link() {
 fn the_panel_reads_what_waits_and_draws_it_from_keys_of_its_strings_file() {
     let reads = listed_reads();
     assert!(
-        reads.iter().any(|r| r == &["waiting", "--json"]),
+        reads.iter().any(|r| r == &["waiting", "--json", "--panel"]),
         "reads.ts lists bf waiting --json: {reads:?}"
     );
     let en = read(&format!("{PANEL}/src/strings/en.ts"));
     for key in [
-        "contextSpace",
-        "contextIntent",
         "contextNoIntent",
         "waitsOnYou",
         "nothingWaits",
         "leftToDo",
-        "gates",
-        "tabLedger",
-        "tabCleanup",
+        "checksAndGates",
+        "thisSession",
+        "sessions",
         "cleanupNobodys",
     ] {
         assert!(en.contains(&format!("  {key}:")), "{key} is missing from en.ts");

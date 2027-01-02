@@ -3,6 +3,7 @@
 //! stands on the latest content.
 
 use crate::common::*;
+use crate::parts::{in_parts, Part};
 use crate::verify_final::{approve, build_page, records, verified};
 use serde_json::{json, Value};
 use std::fs;
@@ -501,6 +502,96 @@ fn only_the_main_session_sets_a_finding_aside_and_gives_a_reason() {
     assert!(opens(&fx).1.contains("decided by the main session on the human's word."));
     // It is not open any more, so it is not set aside twice.
     fx.refused(&aside);
+}
+
+/// What the session wrote in the chat, as its transcript has it.
+fn session_writes(fx: &Fx, text: &str) {
+    let file = fx.transcript_root().join("typed/0b6f1c3e-aaaa-bbbb-cccc-1234567890ab.jsonl");
+    let row = json!({"type": "assistant", "timestamp": bf::util::rfc3339(bf::util::now_secs()), "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}});
+    let held = fs::read_to_string(&file).unwrap_or_default();
+    fs::write(&file, format!("{held}{row}\n")).unwrap();
+}
+
+#[test]
+fn quoted_words_for_a_finding_are_newer_than_it_and_about_it() {
+    let fx = near();
+    let says = |text: &str| assert_eq!(fx.human(text).code, 0);
+    let aside = |id: &str, text: &str| fx.in_harness("", &["check", "security", "aside", id, "--why", "x", "--quote", text]);
+    let refuses = |id: &str, text: &str, why: &str| {
+        let o = aside(id, text);
+        assert!(o.code == 2 && o.stderr.contains(why) && o.stderr.contains("without `--quote`"), "{text}: {}", o.all());
+    };
+    let later = || std::thread::sleep(std::time::Duration::from_millis(1100));
+    says("Leave the token for later.");
+    later();
+    let id = finds(&fx, "A token stands in the log.");
+    refuses(&id, "Leave the token for later.", "before the finding was recorded");
+    later();
+    says("The footer can wait.");
+    refuses(&id, "The footer can wait.", "do not name the finding");
+    // A plain answer counts behind the question, and behind that question alone.
+    later();
+    session_writes(&fx, &format!("May {id} wait?"));
+    says("Yes, later is fine.");
+    later();
+    says("Fine, go on.");
+    refuses(&id, "Fine, go on.", "do not name the finding");
+    let o = aside(&id, "Yes, later is fine.");
+    assert_eq!(o.code, 0, "{}", o.all());
+    for (saw, text) in [
+        ("The upload takes any file.", "The uploads can wait."),
+        ("The login has no limit.", "Put that security thing on the list for later."),
+    ] {
+        let id = finds(&fx, saw);
+        says(text);
+        let o = aside(&id, text);
+        assert_eq!(o.code, 0, "{text}: {}", o.all());
+    }
+}
+
+/// The same words say the opposite behind another question: each answer, typed and picked, and whether the finding waits.
+const ANSWERS: [(&str, &str, bool); 9] = [
+    ("May {id} wait?", "No.", false),
+    ("May {id} wait?", "Yes.", true),
+    ("May {id} wait?", "no, fix it", false),
+    ("May {id} wait?", "Not now.", false),
+    ("Shall I fix {id} now?", "No, set it aside.", true),
+    ("Shall I fix {id} now?", "No.", false),
+    ("Shall I fix {id} now?", "Later.", true),
+    ("Shall I fix {id} now?", "Yes.", false),
+    ("I found {id}.", "No.", false),
+];
+
+fn an_answer(part: Part) {
+    let fx = Fx::light_intent();
+    for (question, answer, waits) in part.cells(ANSWERS) {
+        for picked in [false, true] {
+            let id = finds(&fx, "A token stands in the log.");
+            let question = question.replace("{id}", &id);
+            if picked {
+                let asked = json!([{"question": question, "options": [{"label": answer}]}]);
+                let payload = json!({"session_id": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab", "cwd": fx.root, "tool_use_id": id,
+                    "hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": asked},
+                    "tool_response": {"questions": asked, "answers": {&question: answer}}});
+                let o = fx.bf_stdin(&fx.root, &["hook", "ask-answer"], &payload.to_string());
+                assert_eq!(o.code, 0, "{}", o.all());
+            } else {
+                // What the session wrote in the second of the message before counts for that one.
+                std::thread::sleep(std::time::Duration::from_millis(1100));
+                session_writes(&fx, &question);
+                assert_eq!(fx.human(answer).code, 0);
+            }
+            let o = fx.in_harness("", &["check", "security", "aside", &id, "--why", "x", "--quote", answer]);
+            let about = format!("{question} {answer}, picked: {picked}: {}", o.all());
+            assert_eq!(o.code, if waits { 0 } else { 2 }, "{about}");
+            // A refusal says what to do, and quotes what was answered.
+            assert!(waits || (o.stderr.contains(&format!("May {id} wait?")) && o.stderr.contains(answer)), "{about}");
+        }
+    }
+}
+
+in_parts! {
+    an_answer_is_read_with_its_question [one two three] => an_answer;
 }
 
 /// A session that another one started sets a finding aside on the words that the human typed there, and on nothing else.

@@ -37,6 +37,7 @@ A session that works on no intent, such as a conductor's or a verifier's, adds `
 | `bf verify abandon V-n --why T` | Give up a verification that was started and will not be recorded; until then the final gate stays shut | main session or conductor |
 | `bf verify show [V-n]` | Read a verification: who, content, each promise's result | anyone |
 | `bf cleanup add KIND TARGET [TARGET ..] --why ..` | Put a thing on the list, or several with one reason. KIND is `worktree`, `build`, `copy`, `clone`, `session`, `process` or `other`, which also takes a branch. `--key K` names the entry yourself. `--remote` says that the thing lives on the remote | anyone |
+| `bf cleanup add KIND PATH [PATH ..] --settle --why ..` | List each path in one step: as staying when it is still on the disk, as gone when it is not | anyone |
 | `bf cleanup done KEY [KEY ..]` / `bf cleanup stays KEY [KEY ..] --why ..` | Take an entry off, or mark that it stays, with a reason a human can read. `done` needs `--why` too for an entry of another machine, and for a key that starts with `from-` | anyone |
 | `bf cleanup list [--no-size]` | The list with sizes, and worktrees that no entry names | anyone |
 | `bf absent status` | Read the absent flag. Set or clear it through `bf word` | anyone |
@@ -73,7 +74,7 @@ A session that works on no intent, such as a conductor's or a verifier's, adds `
 | `bf head accept --quote ".."` | Take a log that does not match its head as it stands. Human's word |
 | `bf scan secrets\|licences` | Look for secrets in the files and the history, or check the licences of the dependencies |
 | `bf intent list [--all] [--all-spaces]` | The intents and what each waits for. `bf intent new` also takes `--do-not-make-current` |
-| `bf intent use\|archive\|unarchive NAME --quote ".."` | Work on an intent in this session, close one or bring it back. Human's word. For `use` the main session quotes words that mean the intent, also without its name; `unarchive`, and `archive` after such a tie, need the name in the words or in the question of a pick |
+| `bf intent use\|archive\|unarchive NAME --quote ".."` | Work on an intent in this session, close one or bring it back. Human's word. For `use` the main session, or one under another where the human typed, quotes words that mean the intent, also without its name; `unarchive`, and `archive` after such a tie, need the name in the words or in the question of a pick |
 | `bf space list`, `bf space show`, `bf space new\|use\|archive\|unarchive NAME --quote ".."` | Groups of intents. Changing them needs the human's word |
 | `bf init [--workspace] [--name NAME] [--new-key]` | Set up a project folder or a workspace. `--new-key` is for a project whose key is lost |
 | `bf repo add NAME PATH [--branch B] [--public true\|false]` / `bf repo list` / `bf repo sync [NAME] [--quote ".."]` | Add, show and update the code repositories of a workspace. `--public` says whether strangers can read it, for the notice before a push |

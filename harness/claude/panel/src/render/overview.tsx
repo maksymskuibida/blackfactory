@@ -1,47 +1,51 @@
-import type { FactoryPanelGate, FactoryPanelModel } from '../../types'
-import { ink, space } from '../theme'
+import type { FactoryPanelGate, FactoryPanelItem, FactoryPanelModel } from '../../types'
+import { ink, size, space } from '../theme'
 import { told } from '../names'
 import { t } from '../strings'
 import type { ToneName } from '../tokens'
+import { linkOf } from '../tones'
 import { VERSION } from '../version'
+import { gateOf, waitsOf } from '../waits'
 import { noop, widthOf } from './context'
 import type { Ctx, Kids } from './context'
-import { button, card, dim, heading, stamp, tag } from './parts'
+import { ago, button, card, dim, heading, link, partLine, rows, stamp } from './parts'
+import type { Row } from './parts'
 
-// The space and the intent the session speaks of. The names are data and wrap in a narrow pane.
+// What the panel speaks of: the title of the ledger or the name of the intent, then where the work stands in plain words.
 function context(ctx: Ctx, m: FactoryPanelModel) {
   const { Box, Text } = ctx.ui
   if (m.intent === '') return t('contextNoIntent') !== '' ? <Text key="no-intent">{t('contextNoIntent')}</Text> : null
-  const named = (key: 'contextSpace' | 'contextIntent', name: string) => (
-    <Box key={key} gap={space(1)} flexWrap="wrap" alignItems="center">
-      {t(key) !== '' ? <Text color={ink.muted}>{t(key)}</Text> : null}
-      <Text bold>{name}</Text>
-    </Box>
-  )
+  const name = m.space === '' || m.space === 'default' ? m.intent : `${m.space}/${m.intent}`
+  const title = m.ledger?.title ?? ''
+  const stands = [title === '' ? '' : name, m.plain || m.progress].filter(x => x !== '').join(' · ')
   return (
-    <Box key="context" gap={space(2)} flexWrap="wrap" alignItems="center">
-      {m.space !== '' ? named('contextSpace', m.space) : null}
-      {named('contextIntent', m.intent)}
+    <Box key="context" flexDirection="column">
+      <Text bold size={size.heading}>
+        {title === '' ? name : title}
+      </Text>
+      {dim(ctx, stands)}
     </Box>
   )
 }
 
+// The columns of the stamp and the button, with the gap before them.
+const BESIDE_TITLE = 28
+
 export function header(ctx: Ctx, m: FactoryPanelModel | null) {
   const { Box } = ctx.ui
-  const narrow = widthOf(ctx.cols) === 'narrow'
+  // The stamp and the button stand beside the title only where the title keeps its line.
+  const title = m?.ledger?.title || (m?.intent ?? '')
+  const narrow = widthOf(ctx.cols) === 'narrow' || [...title].length + BESIDE_TITLE > ctx.cols
   return (
     <Box
       key="header"
       flexDirection={narrow ? 'column' : 'row'}
-      flexWrap="wrap"
       justifyContent="space-between"
-      alignItems={narrow ? 'flex-start' : 'center'}
+      alignItems="flex-start"
       gap={space(2)}
     >
-      <Box gap={space(2)} flexWrap="wrap" alignItems="center">
-        {m ? context(ctx, m) : null}
-      </Box>
-      <Box gap={space(2)} alignItems="center">
+      <Box flexShrink={1}>{m ? context(ctx, m) : null}</Box>
+      <Box gap={space(2)} alignItems="center" flexShrink={0}>
         {dim(ctx, stamp(ctx))}
         {button(ctx, 'refresh', t('refresh'), noop, { primary: true, hotkey: 'r' })}
       </Box>
@@ -73,34 +77,55 @@ function idLines(ctx: Ctx, m: FactoryPanelModel, sentences: string[]): Kids {
   return told(sentences, '', m.names).map((line, i) => <Text key={`id-${i}`} color={ink.muted}>{line}</Text>)
 }
 
-function waitingCard(ctx: Ctx, m: FactoryPanelModel) {
+// An item that waits for the person, with every detail open and its link.
+function waitRow(ctx: Ctx, m: FactoryPanelModel, item: FactoryPanelItem, from: string) {
   const { Box, Text } = ctx.ui
-  const rows: Kids = [heading(ctx, t('waitsOnYou'))]
-  if (m.waiting.length === 0) rows.push(dim(ctx, t('nothingWaits')))
-  m.waiting.forEach((sentence, i) =>
-    rows.push(
-      <Box key={`wait-row-${i}`}>
-        <Text>{sentence}</Text>
-      </Box>,
-    ),
+  const parts = item.parts.filter(([name, text]) => !(name === 'waits' && text.trim().toLowerCase() === 'you') && !(name === 'link' && text !== ''))
+  const lines = [...parts.map(([name, text]) => partLine(name, text)), ...told([item.sentence, ...item.parts.map(p => p[1])], item.id, m.names)]
+  return (
+    <Box flexDirection="column" gap={space(1)}>
+      <Text>{item.sentence}</Text>
+      {from === '' ? null : dim(ctx, from)}
+      {lines.map((line, i) => <Text key={`line-${i}`} color={ink.muted}>{line}</Text>)}
+      {item.parts.filter(p => p[0] === 'link' && p[1] !== '').map((p, i) => link(ctx, p[1], `link-${i}`))}
+    </Box>
   )
-  rows.push(...idLines(ctx, m, m.waiting))
-  return card(ctx, m.waiting.length > 0 ? 'warn' : null, 'waiting', rows)
 }
 
-function leftCard(ctx: Ctx, m: FactoryPanelModel) {
+// What waits for the person, once and nowhere else: the engine's list, the items of the ledger with all they say, and what
+// a session asks in the state of its job.
+export function waitingCard(ctx: Ctx, m: FactoryPanelModel) {
+  const { Box, Text, Link } = ctx.ui
+  const { told: sentences, mine, asked } = waitsOf(m)
+  const shown: Kids = sentences.map(sentence => {
+    const gate = gateOf(m, sentence)
+    const page = gate === undefined ? null : linkOf(gate.page)
+    return (
+      <Box flexDirection="column" gap={space(1)}>
+        <Text>{sentence}</Text>
+        {told([sentence], '', m.names).map((line, i) => <Text key={`id-${i}`} color={ink.muted}>{line}</Text>)}
+        {gate === undefined || page === null ? null : <Link href={page.href} label={t('gatePage', { name: gate.name })} />}
+      </Box>
+    )
+  })
+  shown.push(...mine.map(item => waitRow(ctx, m, item, '')), ...asked.map(a => waitRow(ctx, m, a.item, a.from)))
+  if (shown.length === 0) return card(ctx, null, 'waiting', [dim(ctx, t('nothingWaits'))])
+  return card(ctx, 'warn', 'waiting', [heading(ctx, t('waitsOnYou')), ...shown.map((row, i) => <Box key={`wait-row-${i}`}>{row}</Box>)])
+}
+
+export function leftCard(ctx: Ctx, m: FactoryPanelModel) {
   const { Box, Text } = ctx.ui
-  const rows: Kids = [heading(ctx, t('leftToDo'))]
-  if (m.checklist.length === 0) rows.push(dim(ctx, t('nothingLeft')))
+  if (m.checklist.length === 0) return null
+  const inside: Kids = [heading(ctx, t('leftToDo'))]
   m.checklist.forEach((sentence, i) =>
-    rows.push(
+    inside.push(
       <Box key={`left-${i}`}>
         <Text>{sentence}</Text>
       </Box>,
     ),
   )
-  rows.push(...idLines(ctx, m, m.checklist))
-  return card(ctx, null, 'left', rows)
+  inside.push(...idLines(ctx, m, m.checklist))
+  return card(ctx, null, 'left', inside)
 }
 
 function gateTag(gate: FactoryPanelGate): { word: string; tone: ToneName } {
@@ -112,53 +137,45 @@ function gateTag(gate: FactoryPanelGate): { word: string; tone: ToneName } {
   return { word: t('gateNoLink'), tone: 'info' }
 }
 
-function gatesCard(ctx: Ctx, m: FactoryPanelModel) {
-  const { Box, Text } = ctx.ui
-  const rows: Kids = [heading(ctx, t('gates'))]
-  if (m.gates.length === 0) rows.push(dim(ctx, t('noGates')))
-  for (const gate of m.gates) {
+// The gates, then the last run of each check.
+export function checksCard(ctx: Ctx, m: FactoryPanelModel) {
+  const gates: Row[] = m.gates.map(gate => {
     const state = gateTag(gate)
-    rows.push(
-      <Box key={`gate-${gate.name}`} gap={space(2)} flexWrap="wrap" alignItems="center">
-        <Text bold>{gate.name}</Text>
-        {tag(ctx, state.tone, state.word)}
-      </Box>,
-    )
-  }
-  return card(ctx, null, 'gates', rows)
+    return { key: `gate-${gate.name}`, text: t('gateName', { name: gate.name }), word: state.word, tone: state.tone, under: [] }
+  })
+  const checks: Row[] = m.checks.map(c => ({
+    key: `check-${c.name}`,
+    text: c.name,
+    word: t(c.passed ? 'checkPassed' : 'checkFailed', { ago: ago(ctx, c.at) }),
+    tone: c.passed ? 'ok' : 'crit',
+    under: [],
+  }))
+  if (gates.length + checks.length === 0) return null
+  return card(ctx, null, 'checks', [heading(ctx, t('checksAndGates')), ...rows(ctx, [...gates, ...checks])])
 }
 
 // The notes wait behind a fold, with their number.
-function notesCard(ctx: Ctx, m: FactoryPanelModel) {
+export function notesCard(ctx: Ctx, m: FactoryPanelModel) {
   const { Text } = ctx.ui
   if (m.notes.length === 0) return null
   const open = ctx.choices.folds['notes'] === true
-  const rows: Kids = [heading(ctx, t('notes', { count: m.notes.length }))]
+  const inside: Kids = [heading(ctx, t('notes', { count: m.notes.length }))]
   if (open) {
-    m.notes.forEach((n, i) => rows.push(<Text key={`note-${i}`}>{`${n.id}: ${n.sentence}`}</Text>))
-    rows.push(...idLines(ctx, m, m.notes.map(n => `${n.id}: ${n.sentence}`)))
+    m.notes.forEach((n, i) => inside.push(<Text key={`note-${i}`}>{`${n.id}: ${n.sentence}`}</Text>))
+    inside.push(...idLines(ctx, m, m.notes.map(n => `${n.id}: ${n.sentence}`)))
   }
-  rows.push(button(ctx, 'fold:notes', open ? t('hideDetails') : t('showDetails'), noop, { plain: true }))
-  return card(ctx, null, 'notes', rows)
+  inside.push(button(ctx, 'fold:notes', open ? t('hideDetails') : t('showDetails'), noop, { plain: true }))
+  return card(ctx, null, 'notes', inside)
 }
 
 export function foot(ctx: Ctx) {
   return dim(ctx, t('version', { version: VERSION }))
 }
 
-// The overview: progress, what waits on the human, what is left to do and the gates.
-export function overview(ctx: Ctx, m: FactoryPanelModel) {
-  const { Box, Text } = ctx.ui
-  // With no intent chosen the engine has nothing to say about one.
-  if (m.intent === '') return null
-  return (
-    <Box key="overview" flexDirection="column" gap={space(3)}>
-      {m.checked ? null : dim(ctx, t('notChecked'))}
-      {m.progress !== '' ? <Text key="progress">{m.progress}</Text> : null}
-      {waitingCard(ctx, m)}
-      {leftCard(ctx, m)}
-      {notesCard(ctx, m)}
-      {gatesCard(ctx, m)}
-    </Box>
-  )
+// The intents that are open, for a session that works on none.
+export function openIntents(ctx: Ctx, m: FactoryPanelModel) {
+  const { Text } = ctx.ui
+  if (m.openIntents.length === 0) return null
+  const all: Row[] = m.openIntents.map(i => ({ key: `intent-${i.space}-${i.intent}`, text: i.space === 'default' ? i.intent : `${i.space}/${i.intent}`, isBold: true, word: i.state, tone: 'neutral', under: [] }))
+  return card(ctx, null, 'open-intents', [<Text key="say">{t('noIntentHere')}</Text>, ...rows(ctx, all)])
 }

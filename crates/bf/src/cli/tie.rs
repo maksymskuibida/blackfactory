@@ -1,5 +1,6 @@
-//! The ties of `bf intent use` on words that do not name the intent, and on a press on the page of a gate. Both are for the
-//! main session alone. Which session that is, the guard says: it saw the call.
+//! The ties of `bf intent use` on words that do not name the intent, and on a press on the page of a gate. A press ties the
+//! main session alone, and words without the name tie a session under another too, once the human typed there. Which session
+//! it is, the guard says: it saw the call.
 
 use super::Args;
 use crate::context::caller::{self, who, Told};
@@ -17,21 +18,36 @@ pub(super) struct Tied {
     pub(super) by_meaning: bool,
 }
 
-/// Whether the main session runs the command: the guard named its caller, it is no agent and under no other session, and this
-/// machine has the key. In doubt it is not, and then only words that name the intent tie.
-fn is_main_session(args: &Args, cx: &mut Cx) -> bool {
+/// Who runs the command, as far as it says which words tie.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Runs {
+    /// The main session: the guard named its caller, it is no agent and under no other session, and this machine has the key.
+    Main,
+    /// A session under another in which the human typed. Their words tie it without the name too.
+    TypedIn,
+    /// Any other caller, and every doubt. Only words that name the intent tie.
+    Other,
+}
+
+fn who_runs(args: &Args, cx: &mut Cx) -> Runs {
     let p = cx.project().clone();
-    match caller::told(&p, args) {
-        Told::By(c) if !crate::reader::is_reader(&p) => {
-            !who::under_another(cx, &who::of_caller(&c))
-        }
-        _ => false,
+    let who = match caller::told(&p, args) {
+        Told::By(c) if !crate::reader::is_reader(&p) => who::of_caller(&c),
+        _ => return Runs::Other,
+    };
+    if !who::under_another(cx, &who) {
+        return Runs::Main;
+    }
+    match who::human_typed_in(cx, &who) {
+        true => Runs::TypedIn,
+        false => Runs::Other,
     }
 }
 
 /// Tie the session to the intent, or move it there, on the quoted words.
 pub(super) fn tie(args: &Args, cx: &mut Cx, ctx: &Ctx, at: (&str, &str), quote: &str) -> R<Tied> {
-    let is_main = is_main_session(args, cx);
+    let runs = who_runs(args, cx);
+    let is_main = runs == Runs::Main;
     if let Some(said) = is_main
         .then(|| by_meaning::press(cx, ctx, at, quote, &is_of_an_open_page))
         .transpose()?
@@ -42,15 +58,15 @@ pub(super) fn tie(args: &Args, cx: &mut Cx, ctx: &Ctx, at: (&str, &str), quote: 
     let target = crate::decisions::Named::id(at.1);
     match intents::judge_move_cx(cx, ctx, &target, at.0, quote) {
         Ok(said) => {
-            let how = by_meaning::speaks(cx, at, &said).filter(|_| is_main);
+            let how = by_meaning::speaks(cx, at, &said).filter(|_| runs != Runs::Other);
             by_name(cx, ctx, at, said, how)
         }
-        Err(no) if is_main => without_the_name(cx, ctx, at, quote, no),
+        Err(no) if runs != Runs::Other => without_the_name(cx, ctx, at, quote, no),
         Err(no) => Err(no),
     }
 }
 
-/// The tie or move on words that name the intent. A message of the main session's human goes on in the log of the intent when it
+/// The tie or move on words that name the intent. A message that the human typed goes on in the log of the intent when it
 /// names what it is about, so that a yes in it counts there.
 fn by_name(cx: &mut Cx, ctx: &Ctx, at: (&str, &str), said: Said, how: Option<Speaks>) -> R<Tied> {
     let line = match how {

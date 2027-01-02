@@ -125,6 +125,27 @@ fn telling(text: &str, filler: &[String]) -> BTreeSet<String> {
         .collect()
 }
 
+/// Whether two texts are about the same thing, as far as a word of both says it: "the printing" and "It prints on one sheet."
+pub(crate) fn shares_a_word(text: &str, other: &str) -> bool {
+    !stems(text).is_disjoint(&stems(other))
+}
+
+/// The words of a text that say what it is about, each without its ending.
+pub(crate) fn stems(text: &str) -> BTreeSet<String> {
+    let filler = phrases("decisions.meaning.filler");
+    let words = words_of(text).into_iter();
+    let words = words.filter(|w| !filler.contains(w));
+    words.map(|w| without_ending(&w)).collect()
+}
+
+/// A word without one English ending, so that "printing" and "prints" are one.
+fn without_ending(word: &str) -> String {
+    let endings = ["ing", "ed", "es", "s", "e"].into_iter();
+    let mut bare = endings.filter_map(|end| word.strip_suffix(end));
+    let long = bare.find(|w| w.chars().count() >= 3 && !word.ends_with("ss"));
+    long.unwrap_or(word).to_string()
+}
+
 /// "No.", "No, wait": a part of the message that is nothing but a no.
 fn says_a_bare_no(text: &str, noes: &[String]) -> bool {
     let is_no = |clause: &&str| {
@@ -234,6 +255,17 @@ mod tests {
             "Go on with blog",
         ] {
             assert_eq!(of(text, &[BLOG]), named, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_word_in_another_form_is_shared_and_a_filler_is_not() {
+        let was = "It prints on one sheet.";
+        for text in ["keep the printing", "the sheets", "Printed?"] {
+            assert!(shares_a_word(text, was), "{text}");
+        }
+        for text in ["keep it on", "the one", "the footer", ""] {
+            assert!(!shares_a_word(text, was), "{text}");
         }
     }
 

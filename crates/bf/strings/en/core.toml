@@ -22,7 +22,3 @@
 "cli.state" = "{sign} {word}"
 
 # The command groups this version names and does not build.
-"cli.not_built.refused" = "run `bf {command}`"
-"cli.not_built.because" = "the command is not built in this version"
-"cli.not_built.do_this.1" = "Run `bf help` for the commands this version has."
-"cli.not_built.worked_when" = "`bf help` prints the usage."

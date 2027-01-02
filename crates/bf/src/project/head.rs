@@ -63,7 +63,8 @@ pub fn write_head_at(p: &Project, place: Place, h: &Head) -> R<()> {
     if let Some(dir) = place.head_path(p).parent() {
         fs::create_dir_all(dir)?;
     }
-    util::atomic_write(&place.head_path(p), serde_json::to_string(&v)?.as_bytes())?;
+    let text = serde_json::to_string(&v)?;
+    util::atomic_write_of("seal", &place.head_path(p), text.as_bytes())?;
     Ok(())
 }
 

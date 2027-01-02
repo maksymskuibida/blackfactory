@@ -4,12 +4,13 @@
 
 use crate::around::rule_words::{self, No, Rule, Said};
 use crate::base::args::Args;
-use crate::context::caller::origin::{self, Recorded, Transcripts};
+use crate::context::caller::origin::{self, spoken, Recorded, Transcripts};
 use crate::context::caller::who::{under_another, Who};
 use crate::context::caller::{self, Told};
 use crate::context::record::append_many_at;
-use crate::decisions::{asking_session, judge_words, Decide};
+use crate::decisions::{asking_session, first_hit, judge_words, Decide};
 use crate::events::{Place, SETTER_ADDED, SETTER_DROPPED};
+use crate::facts::security::Pass;
 use crate::flowcmd::events::{list_shown, LIST_SHOWN};
 use crate::flowcmd::renamed::Renamed;
 use crate::hook::shape;
@@ -17,7 +18,10 @@ use crate::refusal::{from_key, R};
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
+use crate::words::clauses::phrases;
+use crate::words::meaning::shares_a_word;
 use crate::words::thread::FROM_THREAD;
+use crate::words::waits::{self, is_only_no, Finding, Says};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 
@@ -57,6 +61,8 @@ impl Off<'_> {
 pub enum Act<'a> {
     /// Set a new rule. The texts are what it is about: its name, what it matches.
     Set(&'a [&'a str]),
+    /// Leave a security finding for later.
+    Aside(&'a Pass),
     TakeOff(Off<'a>),
     /// Let a file go that is lost with it. The words say that and nothing else.
     LetGo(Off<'a>),
@@ -368,6 +374,7 @@ fn word(cx: &mut Cx, who: &Who, quote: &str, act: &Act) -> R<Word> {
     let Some(session) = session else {
         return Err(from_key("around.setters.refuse.no_session", &[]));
     };
+    let in_hand = [p.space(), p.intent()].join("/");
     let is_own = |l: &Value| text(l, "session") == session;
     let mut turns: Vec<(&String, &Value)> = places
         .iter()
@@ -398,7 +405,7 @@ fn word(cx: &mut Cx, who: &Who, quote: &str, act: &Act) -> R<Word> {
             Act::TakeOff(off) | Act::LetGo(off) => {
                 own[..at].iter().any(|(_, newer)| stops(newer, off))
             }
-            Act::Set(_) => false,
+            Act::Set(_) | Act::Aside(_) => false,
         };
         // After a sync the id may stand for the entry of another machine, which the human was never shown.
         let unsure = match act {
@@ -419,6 +426,12 @@ fn word(cx: &mut Cx, who: &Who, quote: &str, act: &Act) -> R<Word> {
         let answer = match act {
             _ if taken_back => Err(from_key("around.setters.refuse.newer", &[])),
             Act::TakeOff(off) if unsure => Err(renamed(off.rule)),
+            Act::Aside(finding) => {
+                let by_line = (**log == in_hand).then(|| line["seq"].as_u64()).flatten();
+                let before = own.get(at + 1).map(|(_, l)| *l);
+                decides(&p, line, q, act)
+                    .and_then(|()| answers_finding(&p, (line, by_line), before, (finding, q)))
+            }
             _ => decides(&p, line, q, act),
         };
         match answer {
@@ -496,7 +509,25 @@ fn decides(p: &Project, line: &Value, quote: &str, act: &Act) -> R<()> {
             if !asked.is_empty() && !ways.any(|w| about.contains(*w)) {
                 return Err(asked_else(first));
             }
+            if is_only_no(&message) {
+                return Err(from_key(
+                    "around.setters.refuse.only_no",
+                    &[("words", &message)],
+                ));
+            }
             (rule_words::set(&said), first)
+        }
+        Act::Aside(finding) => {
+            let id = finding.id.as_str();
+            if !asked.is_empty() && ![asked.as_str(), &message].iter().any(|t| t.contains(id)) {
+                return Err(asked_else(id));
+            }
+            // What was picked is no part of a sentence. What it says of the finding is read with its question.
+            let words = match asked.is_empty() {
+                true => rule_words::set(&said),
+                false => Ok(()),
+            };
+            (words, id)
         }
         Act::TakeOff(off) => {
             if said_at(line).as_str() < off.since {
@@ -512,7 +543,7 @@ fn decides(p: &Project, line: &Value, quote: &str, act: &Act) -> R<()> {
             No::Unnamed if !asked.is_empty() => "picked",
             No::Unnamed => "unnamed",
             No::NoOff => "no_off",
-            No::Doubt if !matches!(act, Act::Set(_)) => "doubt_off",
+            No::Doubt if !matches!(act, Act::Set(_) | Act::Aside(_)) => "doubt_off",
             No::More => "more",
             No::Doubt => "doubt",
             No::Asks => "asks",
@@ -538,6 +569,68 @@ fn decides(p: &Project, line: &Value, quote: &str, act: &Act) -> R<()> {
         Some(why) => Err(why.refusal()),
         None => Ok(()),
     }
+}
+
+/// Whether a message lets a finding wait: it is newer, it names the finding or answers what the session wrote of it just
+/// before, and it does not say the opposite (`words/waits.rs`). `by_line`: the number of its line, when it lies in the log that the finding is in. `before`: the message before it.
+fn answers_finding(
+    p: &Project,
+    (line, by_line): (&Value, Option<u64>),
+    before: Option<&Value>,
+    (finding, quote): (&Pass, &str),
+) -> R<()> {
+    let second = |l: &Value| crate::util::secs_of(&said_at(l)).unwrap_or(0);
+    let of = [("id", finding.id.as_str()), ("saw", &finding.saw)];
+    // The clock of the machine that recorded the finding can be ahead, and the log knows the order.
+    let is_behind = by_line
+        .zip(finding.line_in_log())
+        .is_some_and(|(l, f)| l > f);
+    if second(line) < finding.second() && !is_behind {
+        return Err(from_key("security.no.word_older", &of));
+    }
+    let names_it = |text: &str| {
+        text.contains(&finding.id)
+            || shares_a_word(text, &finding.saw)
+            || first_hit(text, &phrases("security.finding_words")).is_some()
+    };
+    let message = text(line, "text");
+    let is_picked = line["picked"].is_array();
+    let asked = match is_picked {
+        true => crate::gates::question_of(line),
+        false => {
+            // What was written in the second of the message before stood there already.
+            let from = before.map_or(0, |l| second(l) + 1);
+            let session = text(line, "session");
+            spoken::between(p, &session, from, second(line)).unwrap_or_default()
+        }
+    };
+    // What was picked was held against its question before.
+    if !is_picked && !names_it(&message) && !names_it(&asked) {
+        return Err(from_key("security.no.word_unnamed", &of));
+    }
+    let about = Finding {
+        id: &finding.id,
+        saw: &finding.saw,
+    };
+    let human = p.policy.human.words();
+    let key = match waits::says((&message, quote), &asked, &about, &human) {
+        Says::Waits => return Ok(()),
+        // An answer in a box is short, so a word of refusal in it that the reading does not know can be the answer.
+        Says::Unread if !is_picked || human.refusal_in(&message).is_none() => return Ok(()),
+        Says::Not => "security.no.word_not",
+        Says::Unclear | Says::Unread => "security.no.word_unclear",
+    };
+    let asked = match is_picked {
+        true => t("security.no.word_asked", &[("question", &start_of(&asked))]),
+        false => String::new(),
+    };
+    let words = start_of(&message);
+    let of = [
+        ("id", finding.id.as_str()),
+        ("words", &words),
+        ("asked", &asked),
+    ];
+    Err(from_key(key, &of))
 }
 
 #[cfg(test)]

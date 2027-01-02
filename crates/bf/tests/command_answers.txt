@@ -52,11 +52,12 @@ duty drop: sealed, caller(duty drop: serves-its-line)
 duty prove: caller(duty prove: serves-its-line)
 duty run: caller(duty run: serves-its-line)
 evidence: gone
-gate: gone
+gate: as nosuch
 gate approve: whole-check-first, whole-check-step, work, sealed
 gate list: shows-a-run
 gate open: work, sealed
 gate show: shows-a-run
+gate status: gone
 glossary: shows-a-run
 guard: session-nothing, not-heard, state-as-it-is, no-state-needed, spool-stays
     guard --help:
@@ -97,7 +98,8 @@ judge: as nosuch
 knowledge: gone
 ledger: shows-a-run, caller(ledger: list)
     ledger --json: no caller(ledger: list)
-ledger nosuch: gone, caller(ledger: list)
+ledger nosuch:
+    ledger nosuch --json:
 legal: gone
 log: needs-no-intent
     log --whole: reads-an-intents-log
@@ -121,8 +123,7 @@ pulse: shows-a-run, caller(pulse: )
 pulse nosuch: caller(pulse: )
 pulse record: sealed, caller(pulse: )
 questions: gone
-record: gone
-record list:
+record: as nosuch
 render: gone, shows-a-run
 repair: gone
 repo: beside-an-old-run

@@ -75,18 +75,18 @@ fn a_yes_closes_what_the_page_showed_and_the_answer_names_each() {
     let o = r.word("Approved.", &["--gate", "plan"]);
     assert_eq!(o.code, 0, "{}", o.all());
     for line in [
-        "- P-1: The policy file differs from the one you accepted.",
-        "- P-2: The section on the way of building in the policy file was changed.",
-        "- D-1: Chose blue.",
-        &format!("- {hand}: CLAUDE.md was changed outside a turn and is not accepted"),
-        &format!("- {sight}: These rule files were taken as accepted as they stand: CLAUDE.md"),
+        "- The change of the policy, P-1: The policy file differs from the one you accepted.",
+        "- The change of the policy, P-2: The section on the way of building in the policy file was changed.",
+        "- The decision D-1: Chose blue.",
+        &format!("- The change of a rule file, {hand}: CLAUDE.md was changed outside a turn and is not accepted"),
+        &format!("- The rule files as first seen, {sight}: These rule files were taken as accepted as they stand: CLAUDE.md"),
         &format!("NOT in force: the change of the rule file behind {hand}."),
         &format!("`bf word --quote \"Keep {hand}\" --keep {hand}`"),
-        "Still open: RP-1.",
+        "Still open: the proposed rule RP-1.",
     ] {
         assert!(o.stdout.contains(line), "{line}\n{}", o.stdout);
     }
-    assert!(!o.stdout.contains("- RP-1:") && !o.stdout.contains("D-2"), "{}", o.stdout);
+    assert!(!o.stdout.contains(" RP-1:") && !o.stdout.contains("D-2"), "{}", o.stdout);
 
     let left = ids(&r.list());
     assert_eq!(left, ["D-2", "RP-1"].map(String::from).into());
@@ -145,8 +145,8 @@ fn the_list_as_seen_names_what_it_closed() {
         let o = r.word(words, flags);
         assert_eq!(o.code, code, "{words}: {}", o.all());
         for line in [
-            "- D-1: Chose blue.",
-            &format!("- {hand}: CLAUDE.md was changed outside a turn and is not accepted"),
+            "- The decision D-1: Chose blue.",
+            &format!("- The change of a rule file, {hand}: CLAUDE.md was changed outside a turn and is not accepted"),
             &format!("NOT in force: the change of the rule file behind {hand}."),
             &format!("`bf word --quote \"Keep {hand}\" --keep {hand}`"),
         ] {
@@ -177,7 +177,7 @@ fn the_page_says_which_entries_a_yes_leaves_open() {
     assert!(!waits(&open, "D-1") && !waits(&open, "chg-N-2"), "{open}");
     let o = r.word("Approved.", &["--gate", "plan"]);
     assert!(o.stdout.contains("- chg-N-2: N-2 is a new promise since you last approved."), "{}", o.all());
-    assert!(!o.stdout.contains("- D-1"), "{}", o.stdout);
+    assert!(!o.stdout.contains("D-1:"), "{}", o.stdout);
     assert_eq!(ids(&r.list()), ["D-1".to_string()].into());
 
     // The page of one record shows the change of the other one, and approves no text of it.
@@ -225,7 +225,7 @@ fn a_yes_leaves_a_proposal_that_can_no_longer_be_made() {
     assert!(waits(&open, "RP-1"), "{open}");
     let o = r.word("Approved.", &["--gate", "plan"]);
     assert_eq!(o.code, 0, "{}", o.all());
-    assert!(o.stdout.contains("Still open: RP-1."), "{}", o.stdout);
+    assert!(o.stdout.contains("Still open: the proposed rule RP-1."), "{}", o.stdout);
     assert!(r.row("RP-1").is_some(), "{}", json!(r.list()));
 }
 
@@ -275,10 +275,10 @@ fn a_yes_leaves_an_edit_of_the_policy_open_whose_text_the_page_could_not_show() 
             assert_eq!(o.code, 0, "{}", o.all());
             assert!(o.stdout.contains("Approved the gate plan."), "{}", o.all());
             for id in closed {
-                assert!(o.stdout.contains(&format!("- {id}: ")), "{}", o.all());
+                assert!(o.stdout.contains(&format!(" {id}: ")), "{}", o.all());
             }
-            assert!(!o.stdout.contains("- P-1: "), "{}", o.all());
-            assert!(o.stdout.contains("Still open: P-1. Its text could not be shown, so this word does not close it."), "{}", o.all());
+            assert!(!o.stdout.contains(", P-1: "), "{}", o.all());
+            assert!(o.stdout.contains("Still open: the change of the policy, P-1. Its text could not be shown, so this word does not close it."), "{}", o.all());
             assert_eq!(on_the_list(&r), BTreeSet::from(["P-1".to_string()]));
             // The way on that the answer names.
             let o = r.word("Keep P-1.", &["--keep", "P-1"]);
@@ -305,8 +305,8 @@ fn only_its_own_id_closes_an_edit_whose_text_could_not_be_shown() {
         assert!(o.all().contains("could not be shown to the human"), "{}", o.all());
         let o = r.word("I have seen the list.", &["--seen"]);
         assert_eq!(o.code, 0, "{}", o.all());
-        assert!(o.stdout.contains("- D-1: ") && !o.stdout.contains("- P-1: "), "{}", o.all());
-        assert_eq!(o.stdout.matches("Still open: P-1.").count(), 1, "{}", o.all());
+        assert!(o.stdout.contains("- The decision D-1: ") && !o.stdout.contains(", P-1: "), "{}", o.all());
+        assert_eq!(o.stdout.matches("Still open: the change of the policy, P-1.").count(), 1, "{}", o.all());
         assert_eq!(on_the_list(&r), left);
         // Nothing else is on the list now.
         let o = r.word("I have seen the list.", &["--seen"]);
@@ -334,7 +334,7 @@ fn the_list_as_seen_beside_a_yes_leaves_an_edit_open_whose_text_could_not_be_sho
             };
             assert_eq!(o.code, 0, "{}", o.all());
             match json {
-                false => assert_eq!(o.stdout.matches("Still open: P-1.").count(), 1, "{}", o.all()),
+                false => assert_eq!(o.stdout.matches("Still open: the change of the policy, P-1.").count(), 1, "{}", o.all()),
                 true => assert_eq!(o.json()["without_text"], json!(["P-1"]), "{}", o.all()),
             }
             assert_eq!(on_the_list(&r), BTreeSet::from(["P-1".to_string()]));
@@ -360,4 +360,31 @@ fn an_edit_whose_text_was_shown_once_is_closed_by_the_list_as_seen_and_by_no_yes
         assert_eq!(o.code, 0, "{}", o.all());
         assert_eq!(on_the_list(&r).contains("P-1"), is_left, "{}", o.all());
     }
+}
+
+/// A project can number its promises as the engine numbers the edits of the policy. Each is named as what it is.
+#[test]
+fn an_edit_of_the_policy_and_a_promise_of_the_same_id_are_told_apart() {
+    let r = with_a_list();
+    record(&r, "- P-1 | promise | It works.\n- P-2 | promise | It is fast.\n");
+    let next = r.fx.must(&["next"]).stdout;
+    assert!(next.contains("The change of the policy, P-1: The policy file differs"), "{next}");
+    let waits = r.fx.must(&["waiting"]).stdout;
+    assert!(waits.contains("The change of the policy, P-1 is on the open list"), "{waits}");
+    assert!(!waits.contains("P-1 (It works)"), "{waits}");
+
+    opens(&r, "plan");
+    let o = r.word("Approved.", &["--gate", "plan"]);
+    for line in ["- The change of the policy, P-1: The policy", "- The change of the policy, P-2: The section", "- The decision D-1: Chose"] {
+        assert!(o.stdout.contains(line), "{line}\n{}", o.all());
+    }
+
+    record(&r, "- P-1 | promise | It works well.\n");
+    let next = r.fx.must(&["next"]).stdout;
+    assert!(next.contains("P-1 (It works)") && next.contains("P-2 (It is fast)"), "{next}");
+    assert!(!next.contains("(An edit of the policy file)"), "{next}");
+    // The panel reads this one, and the twin under `list.` tells it that the id means two things.
+    let known = r.fx.must(&["ledger", "--json"]).json()["engine"]["glossary"]["ids"].clone();
+    assert_eq!(known["P-1"]["title"], "It works.", "{known}");
+    assert_eq!(known["list.P-1"]["label"], "Policy edit", "{known}");
 }

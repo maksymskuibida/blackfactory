@@ -27,6 +27,7 @@ Components alone do not tell a builder where a file goes or how an error is writ
 
 - **The approach and the patterns.** For each: what it means in general, for a reader who never heard its name; why it fits this job; where it stands in the tree; what it costs. "Ports and adapters: the core says what it needs, and small files at the edge know how to get it. Here the rules for late fees never learn that the loans lie in SQLite, so they are tested without a database. It costs one more file for each source." Leave out a pattern that solves nothing here. When you go without one that a reader would expect, say why.
 - **What data is kept, and in which form.** Show one real entry: a row, a file, a message. Say where it lies, who writes it, what tells two entries apart, how long it stays, and what happens to the old ones when the form changes.
+- **What is held while slow work runs.** For each use case with slow or outside work, such as the network, another program, a large file, a request body or a wait for a person, say what scarce and shared thing is held while it runs (a database connection or transaction, a lock, a place in a pool), best nothing. Where something must be held, say how many such steps can run at once, the time limit of each, and what a caller gets when every place is taken.
 - **How it is tested.** Which kind of test covers which part, where the tests stand, what is real in them and what is stood in for, and one test by its name with what it proves.
 
 Put trees and lines of code into the part `code:` of a record, which keeps the spaces.

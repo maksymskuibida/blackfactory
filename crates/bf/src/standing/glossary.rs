@@ -4,7 +4,7 @@
 use super::ledger::peek_ledger;
 use super::openlist::{kept_text, Lists, CHANGE_PREFIX};
 use super::own;
-use super::pagedata::{group_of, Entry};
+use super::pagedata::{group_of, row_id, Entry};
 use crate::events::hooklog;
 use crate::facts::gather::Gathered;
 use crate::facts::security::{passes, Pass};
@@ -14,11 +14,13 @@ use crate::refusal::R;
 use crate::rulefiles::{list as rules, of_intent};
 use crate::state::flow::{gate_kind_name, EntryText};
 use crate::state::hooks::{self, Action};
+use crate::state::own_words::{self, with_capital};
 use crate::state::receipts::Receipt;
 use crate::state::rulefiles::is_proposal;
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::t;
+use crate::util::without_controls;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
@@ -43,7 +45,11 @@ impl Term {
 
 /// Every id with what it stands for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Glossary(BTreeMap<String, Term>);
+pub struct Glossary {
+    ids: BTreeMap<String, Term>,
+    /// The engine's own entries, apart: a promise can have the same id, and neither gets the title of the other.
+    own: BTreeMap<String, Term>,
+}
 
 /// A title on one line, cut at a word.
 fn short(text: &str) -> String {
@@ -66,36 +72,41 @@ fn own_label(kind: &str) -> String {
     }
 }
 
-/// A kind that a record names is shown as it was written, with a capital: the record may mean something else by a word that
-/// the engine uses too.
-fn with_capital(kind: &str) -> String {
-    let mut signs = kind.chars();
-    let first = signs.next().map(|c| c.to_uppercase().to_string());
-    first.unwrap_or_default() + signs.as_str()
-}
-
 impl Glossary {
     /// Say what an id of the engine stands for. One that is known already keeps its meaning.
     pub fn add(&mut self, id: &str, kind: &str, title: &str) {
         self.put(id, kind, own_label(kind), title);
     }
 
-    /// The same for an item of a record or of the ledger.
+    /// The same for an item of a record or of the ledger. Its kind is shown as it was written, with a capital: the record may
+    /// mean something else by a word that the engine uses too.
     fn add_item(&mut self, id: &str, kind: &str, title: &str) {
         self.put(id, kind, with_capital(kind), title);
     }
 
     fn put(&mut self, id: &str, kind: &str, label: String, title: &str) {
-        let title = short(title);
-        if title.is_empty() || kind.is_empty() || !id_ok(id) {
-            return;
+        if let Some(term) = term(id, kind, label, title) {
+            self.ids.entry(id.to_string()).or_insert(term);
         }
-        let term = Term {
-            kind: kind.to_string(),
-            label,
-            title,
-        };
-        self.0.entry(id.to_string()).or_insert(term);
+    }
+
+    /// Say what an entry of the engine's own stands for. The last word on it counts.
+    fn add_own(&mut self, id: &str, kind: &str, title: &str) {
+        if let Some(term) = term(id, kind, own_label(kind), title) {
+            self.own.insert(id.to_string(), term);
+        }
+    }
+
+    /// Give the own entries a place among the ids. One whose id a record uses too stands under the id that it has on a page
+    /// beside that record.
+    fn place_own(&mut self) {
+        for (id, term) in &self.own {
+            let id = match self.ids.contains_key(id) {
+                true => row_id("list", id),
+                false => id.clone(),
+            };
+            self.ids.entry(id).or_insert_with(|| term.clone());
+        }
     }
 
     fn add_gate(&mut self, name: &str, kind: GateKind) {
@@ -105,8 +116,11 @@ impl Glossary {
 
     /// Take in what another glossary says of every id that this one does not know.
     pub fn fill(&mut self, other: Glossary) {
-        for (id, term) in other.0 {
-            self.0.entry(id).or_insert(term);
+        for (id, term) in other.ids {
+            self.ids.entry(id).or_insert(term);
+        }
+        for (id, term) in other.own {
+            self.own.entry(id).or_insert(term);
         }
     }
 
@@ -134,6 +148,11 @@ impl Glossary {
 
     /// Say what a row of the page stands for. One about a rule is told by the rule, whatever the row says around it.
     pub fn add_row(&mut self, e: &Entry) {
+        // A row that kept the id of its entry shares it with nothing on the page.
+        if let Some(own) = self.own.get(&e.id) {
+            self.ids.insert(e.id.clone(), own.clone());
+            return;
+        }
         let own = e.id.split_once('.').and_then(|(_, id)| self.get(id));
         let own = own.filter(|x| matches!(x.kind.as_str(), "proposal" | "intent_rule" | "rules"));
         let title = own.map_or(&e.sentence, |x| &x.title).clone();
@@ -175,33 +194,56 @@ impl Glossary {
 
     /// Leave out what this text does not name, so that a page does not carry the titles of everything the intent holds.
     pub fn used_in(mut self, text: &str) -> Glossary {
-        self.0.retain(|id, _| text.contains(id.as_str()));
+        self.ids.retain(|id, _| text.contains(id.as_str()));
         self
     }
 
     /// What the id stands for now.
     pub fn get(&self, id: &str) -> Option<&Term> {
-        self.0.get(id)
+        self.ids.get(id)
     }
 
-    /// The id with its title behind it, for the middle of a sentence. An id that is not known stands alone.
+    /// The id of a promise with its title behind it, for the middle of a sentence. An id that is not known, or known only as
+    /// an entry of the engine's own, stands alone.
     pub fn named(&self, id: &str) -> String {
-        let Some(term) = self.get(id) else {
-            return id.to_string();
-        };
-        let title = match term.title.ends_with("...") {
-            true => &term.title,
-            false => term.title.trim_end_matches('.'),
-        };
-        t("glossary.named", &[("id", id), ("title", title)])
+        let of_promise = |term: &&Term| self.own.get(id) != Some(*term);
+        match self.get(id).filter(of_promise) {
+            Some(term) => with_title(id, term),
+            None => id.to_string(),
+        }
+    }
+
+    /// An entry of the engine's own in words, with its title behind it.
+    pub fn named_entry(&self, id: &str) -> String {
+        let said = own_words::entry(id);
+        // The words for an edit of the policy say all that its title says.
+        match self.own.get(id).filter(|term| term.kind != "policy") {
+            Some(term) => with_title(&said, term),
+            None => said,
+        }
     }
 
     /// The form that the page tool and the panel read.
     pub fn json(&self) -> Value {
-        let ids = self.0.iter().map(|(id, term)| (id.clone(), term.json()));
+        let ids = self.ids.iter().map(|(id, term)| (id.clone(), term.json()));
         let ids: Map<String, Value> = ids.collect();
         json!({"contract": CONTRACT, "ids": ids})
     }
+}
+
+fn term(id: &str, kind: &str, label: String, title: &str) -> Option<Term> {
+    let title = short(&without_controls(title));
+    let [kind, label] = [kind, &label].map(without_controls);
+    let is_known = !title.is_empty() && !kind.is_empty() && id_ok(id);
+    is_known.then_some(Term { kind, label, title })
+}
+
+fn with_title(id: &str, term: &Term) -> String {
+    let title = match term.title.ends_with("...") {
+        true => &term.title,
+        false => term.title.trim_end_matches('.'),
+    };
+    t("glossary.named", &[("id", id), ("title", title)])
 }
 
 /// The kind of an entry that was filed without the human. The changes of rule files share one kind on the list.
@@ -224,7 +266,7 @@ fn of_text(text: &str) -> Option<(&str, &str)> {
 }
 
 /// What the records, the log, the lists and the ledger give an id to. An id that two of them use means what the first of
-/// these says: a gate, an entry of the log, an item of the records, a promise that is gone, an item of the ledger.
+/// these says: a gate, an item of the records, a promise that is gone, an entry of the log, an item of the ledger.
 ///
 /// A promise is told by the text that the human approved, also where the records say something else by now: a list must not
 /// bring the new text before them by the way, because their next yes would then stand beside words that no list counted.
@@ -241,8 +283,7 @@ pub fn of(g: &Gathered, st: &Standing, lists: &Lists, ledger: Option<&Value>) ->
             _ => continue,
         };
         let id = crate::flow::decide::abandoned_entry(*n);
-        out.0.remove(&id);
-        out.add(&id, "verification", &t(state, &[]));
+        out.add_own(&id, "verification", &t(state, &[]));
     }
     for (id, e) in &g.log.entries {
         let title = match e.kind.as_str() {
@@ -250,7 +291,9 @@ pub fn of(g: &Gathered, st: &Standing, lists: &Lists, ledger: Option<&Value>) ->
             _ if !e.title.is_empty() => e.title.clone(),
             _ => e.what.clone(),
         };
-        out.add(id, kind_of(id, e), &title);
+        if !out.own.contains_key(id) {
+            out.add_own(id, kind_of(id, e), &title);
+        }
     }
     for i in g.pages.iter().flat_map(|p| &p.items) {
         let approved = st.approved.get(&i.id);
@@ -266,6 +309,7 @@ pub fn of(g: &Gathered, st: &Standing, lists: &Lists, ledger: Option<&Value>) ->
             out.add_item(&s.id, kind, sentence);
         }
     }
+    out.place_own();
     for e in lists.open.iter().chain(&lists.notes) {
         // A change and a fix have the id of their promise in their own, and are told by what it says.
         let of = match e.kind.as_str() {

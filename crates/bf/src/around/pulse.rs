@@ -603,6 +603,36 @@ fn checks_of(runs: Vec<Run>) -> Vec<Check> {
     by.into_values().collect()
 }
 
+/// The newest run of each check that stands, and of each that was recorded from a remote machine, by name: whether it
+/// passed, and when. A check that never ran is not there.
+pub(crate) fn last_runs(cx: &mut Cx) -> R<Value> {
+    let log = cx.log_lines()?;
+    let book = crate::state::checks::fold(&log);
+    let receipts = cx.receipts()?;
+    let at = |v: &Value| v["at"].as_str().unwrap_or("").to_string();
+    let here = receipts.iter().filter_map(|r| {
+        let check = book.of_receipt(r).ok()?;
+        Some((check.name.clone(), r.v["exit"] == 0, at(&r.v)))
+    });
+    let remote = log.iter().filter(|e| e["kind"] == events::REMOTE_CHECK);
+    let remote = remote.filter(|e| !crate::facts::security::is_pass(e));
+    let remote = remote.filter_map(|e| {
+        let name = e["name"].as_str()?.to_string();
+        Some((name, e["result"] == PASSED, at(e)))
+    });
+    let mut last: BTreeMap<String, (bool, String)> = BTreeMap::new();
+    for (name, passed, at) in here.chain(remote) {
+        let run = last.entry(name).or_default();
+        if at >= run.1 {
+            *run = (passed, at);
+        }
+    }
+    let rows = last
+        .into_iter()
+        .map(|(name, (passed, at))| json!({"name": name, "passed": passed, "at": at}));
+    Ok(rows.collect())
+}
+
 // ---- the list of slowness ----
 
 /// The lines of the list that say no time after: `- what | time | cause | what was done | time after`.

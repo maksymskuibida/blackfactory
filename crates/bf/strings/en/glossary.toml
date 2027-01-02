@@ -28,3 +28,21 @@
 
 "glossary.line" = "{label} {id}: {title}"
 "glossary.none" = "No id is known yet."
+
+# An entry of the engine's own in words, because a record can use the same id.
+"entry.own.policy" = "the change of the policy, {ids}"
+"entry.own.policy.more" = "the changes of the policy, {ids}"
+"entry.own.decision" = "the decision {ids}"
+"entry.own.decision.more" = "the decisions {ids}"
+"entry.own.verification" = "the verification {ids}"
+"entry.own.verification.more" = "the verifications {ids}"
+"entry.own.proposal" = "the proposed rule {ids}"
+"entry.own.proposal.more" = "the proposed rules {ids}"
+"entry.own.rule_file" = "the change of a rule file, {ids}"
+"entry.own.rule_file.more" = "the changes of rule files, {ids}"
+"entry.own.taken" = "the rule files as first seen, {ids}"
+"entry.own.taken.more" = "the rule files as seen on other occasions, {ids}"
+"entry.own.settings" = "the change of the settings, {ids}"
+"entry.own.settings.more" = "the changes of the settings, {ids}"
+"entry.own.intent_rule" = "the rule of this intent, {ids}"
+"entry.own.intent_rule.more" = "the rules of this intent, {ids}"

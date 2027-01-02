@@ -122,6 +122,12 @@ fn has_entries(dir: &Path) -> bool {
 pub fn config_file(root: &Path) -> PathBuf {
     root.join(FACTORY).join("config.toml")
 }
+/// The config file of a project whose `bf init` has not ended. The last step of the command gives it its name, and
+/// until then the folder is no project. It holds the project's id, by which the next `bf init` finds the key and the log
+/// line that a stopped one made. The folder is the engine's own, so no file of somebody else has this name.
+pub fn config_begun(root: &Path) -> PathBuf {
+    root.join(DOT_BF).join("config.toml.new")
+}
 pub fn workspace_file(root: &Path) -> PathBuf {
     root.join(FACTORY).join("workspace.toml")
 }
@@ -408,6 +414,13 @@ pub fn find_roots(start: &Path) -> Option<(PathBuf, PathBuf)> {
         }
     }
     None
+}
+
+/// Whether the search above takes `dir`, the top of a repository, for the project once it has a config file, and not a
+/// workspace around it or the main checkout of its worktree.
+pub fn would_be_root(dir: &Path, workspace: bool) -> bool {
+    let is_linked = crate::missing::is_file(dir.join(".git")) && !has_git_elsewhere(dir);
+    workspace || (!is_linked && workspace_above(dir).is_none())
 }
 
 /// The linked worktree `start` lies in and the common folder of its repository, when nothing says where the main checkout is.

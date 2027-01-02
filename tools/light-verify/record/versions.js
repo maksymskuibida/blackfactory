@@ -194,6 +194,35 @@ const same = (what, seen, wanted) => ok(what, JSON.stringify(seen) === JSON.stri
   same('counts for the next one that is known', [(await r.legend()).map((x) => x.replace(/,.*/, '')), (await r.marks('x'))[0]], [['on: version 3', 'on: version 4'], '+3 and Tuesday, also late']);
   await r.end();
 
+  console.log('tables');
+  r = await open('screen', 4);
+  const before = () => r.p.evaluate(() => [...document.querySelectorAll('[data-point="x"] .bf-before')].map((e) => [e.dataset.v, e.hasAttribute('data-off'), e.querySelector('summary').textContent, e.querySelector('p').textContent.split(' The desk')[0]]));
+  const was = [['3 4', false, 'How it read before version 3', 'The week 1 2 17 taken free 18 taken taken'], ['2', true, 'How it read before version 2', 'The week 1 2 17 free free 18 taken free']];
+  same('a table in which cells changed stands plain, and what it said before stands in a fold of its version', [await r.state('x'), await r.p.locator('[data-point="x"] :is(ins, del)').count(), await before()], ['Changed in versions 3 and 4', 0, was]);
+  await r.p.screenshot({ path: path.join(work, 'screen.png'), fullPage: true }); await r.end();
+  r = await open('some-by-hand', 2);
+  same('where the writer marked only some cells, the fold beside the marks names its version', [await r.marks('x'), await before()], [['-2 taken', '+2 Anna K.'], [['2', false, 'How it read before version 2', was[0][3]]]]);
+  await r.end();
+  /* What the cells of the approved article held is read from its own page. A struck word stands in the cell that held it, or the point has no mark since the yes and the fold holds all of the approved words. */
+  let marked = 0, folds = 0; const torn = [];
+  for (let k = 1; k < 25; k += 1) {
+    const n = 2 + k % 3, yes = 1 + k % 2; if (yes >= n) continue;
+    const t = await open(`table${k}`, n), at = (v) => path.join(work, `table${k}`, v), old = JSON.parse(fs.readFileSync(at(`v${yes}/page/manifest.json`), 'utf8')).points.find((x) => x.id === 'x').text, now = JSON.parse(fs.readFileSync(at(`v${n}/page/manifest.json`), 'utf8')).points.find((x) => x.id === 'x').text;
+    for (let i = await t.p.locator('.bf-legend button[aria-pressed="false"]').count(); i > 0; i -= 1) await t.p.locator('.bf-legend button[aria-pressed="false"]').first().click();
+    const got = await t.p.evaluate(({ html, yes }) => {
+      const flat = (s) => s.replace(/\s+/g, '').trim(), e = document.querySelector('[data-point="x"]'), page = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-point="x"]');
+      const c = e.cloneNode(true), since = (x) => x.dataset.v.split(' ').some((v) => +v > yes); c.querySelectorAll('.bf-sr').forEach((x) => x.remove());
+      const fold = [...c.querySelectorAll('.bf-before')].filter(since).map((x) => x.querySelector('p').textContent), marks = [...c.querySelectorAll('ins, del')].filter(since).length;
+      c.querySelectorAll('ins, del').forEach((x) => x.replaceWith(since(x) === (x.localName === 'ins') ? ' ' : x.textContent));
+      const parts = (x) => [...x.querySelectorAll('td, p:not([data-bf], [data-bf] *)')].map((y) => flat(y.textContent)); return { fold, marks, then: parts(c), was: parts(page) };
+    }, { html: fs.readFileSync(at(`${yes}.html`), 'utf8'), yes });
+    const right = got.fold.length ? got.marks === 0 && got.fold.length === 1 && got.fold[0] === old : JSON.stringify(got.then) === JSON.stringify(got.was);
+    if (got.fold.length) folds += 1; else if (got.marks) marked += 1;
+    if (!right && !(old === now)) torn.push([k, got]); if (t.errs.length) torn.push([k, t.errs]); await t.c.close();
+  }
+  same('in tables of two and three columns each gone word stands in its own cell or in the fold', torn.slice(0, 2), []);
+  ok('and both ways came up', marked > 1 && folds > 5, [marked, folds]);
+
   console.log('sentences that were turned around');
   r = await open('turned', 3);
   same('words that are gone keep their distance', await r.p.evaluate(() => { const d = [...document.querySelectorAll('[data-point="y"] del')].pop(); return [d.classList.contains('bf-apart'), d.classList.contains('bf-close')]; }), [true, true]);
@@ -202,6 +231,11 @@ const same = (what, seen, wanted) => ok(what, JSON.stringify(seen) === JSON.stri
   await r.end();
 
   console.log('the same word again beside itself');
+  r = await open('gone', 3);
+  await r.p.locator('[data-point="x"] .bf-open').click();
+  const gone = await r.p.evaluate(() => { const e = document.querySelector('[data-point="x"]'); return [[...e.querySelectorAll('.bf-entry, .bf-words')].reduce((n, x) => n + x.textContent.split('The clock stays.').length - 1, 0), e.querySelectorAll('.bf-words del').length]; });
+  same('a promise that is gone stands once in its point, with the version in which it went', [gone, await r.state('x')], [[1, 0], 'Changed in version 2, exact words too']);
+  await r.end();
   r = await open('twice', 3);
   same('nobody can tell which came first, so both are of the last', await r.marks('x'), ['+3 late late']);
   await r.end();

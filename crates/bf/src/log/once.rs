@@ -72,6 +72,61 @@ pub fn last_in_git(p: &Project, path: &str) -> Option<String> {
     row.split_whitespace().nth(2).map(str::to_string)
 }
 
+/// Whether git is known to hold no other text of the file at `path` than the one that lies there, in its index, on any
+/// branch and in what a branch held before. Where a call of git fails, or the clone holds a part of the history alone,
+/// nobody can say that, and the answer is no. A project in no repository has nothing that could hold one.
+pub fn never_held_more(p: &Project, path: &str) -> bool {
+    if crate::project::factory::repository(&p.root).is_none() {
+        return true;
+    }
+    held_ids(p, path).is_some_and(|(now, held)| held.iter().all(|id| *id == now))
+}
+
+/// Git's id of the text at `path` as it lies there, and those of every text that git holds of it. None when git cannot say.
+fn held_ids(p: &Project, path: &str) -> Option<(String, Vec<String>)> {
+    let ask = |words: &[&str]| {
+        let said = gitx::run_how(&p.root, words, How::default()).ok();
+        said.filter(|o| o.ok).map(|o| o.stdout)
+    };
+    if ask(&["rev-parse", "--is-shallow-repository"])?.trim() != "false" {
+        return None;
+    }
+    let now = ask(&["hash-object", "--", path])?.trim().to_string();
+    let staged = ask(&["--literal-pathspecs", "ls-files", "-s", "--", path])?;
+    let all = [
+        "--literal-pathspecs",
+        "log",
+        "--all",
+        "--reflog",
+        "--full-history",
+        "-m",
+        "--root",
+        "--no-renames",
+        "--diff-filter=AMT",
+        "--raw",
+        "--no-abbrev",
+        "--format=",
+        "--",
+        path,
+    ];
+    let logged = ask(&all)?;
+    // A row of the index: `100644 <id> 0 path`. One of the log has the text before and the one after:
+    // `:100644 100644 <id> <id> M path`.
+    let word = |text: &str, n: usize| -> Vec<String> {
+        let words = text.lines().filter_map(|l| l.split_whitespace().nth(n));
+        words.map(str::to_string).collect()
+    };
+    Some((now, [word(&staged, 1), word(&logged, 3)].concat()))
+}
+
+/// The intent as the name of such a file begins with it: its space stands before it, but for the default one.
+pub fn shown_intent(p: &Project) -> String {
+    match p.space() == crate::store::layout::DEFAULT_SPACE {
+        true => p.intent().to_string(),
+        false => format!("{}/{}", p.space(), p.intent()),
+    }
+}
+
 /// The line that lets a file go: `lost` is git's id of the text that goes, and `was` says it in words.
 pub fn line(name: &str, path: &str, state: &str, lost: &str, was: &str) -> Value {
     json!({"name": name, "path": path, "state": state, "lost": lost, "was": was})

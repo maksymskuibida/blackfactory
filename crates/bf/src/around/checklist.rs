@@ -146,6 +146,8 @@ pub enum Line {
     /// The final gate is approved and something is still left.
     NotCleanedUp(Vec<String>),
     Nobodys(Vec<String>),
+    /// Worktrees that the approved intent made and that no cleanup entry names.
+    WorktreesLeft(Vec<String>),
     /// An old run whose move to this intent is not finished.
     HalfMoved(String),
     PolicyEdited,
@@ -205,7 +207,7 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
         });
     }
     for e in &s.redo_asked {
-        out.push(Line::RedoAsked(x.names.named(e)));
+        out.push(Line::RedoAsked(x.names.named_entry(e)));
     }
     if s.design_approved && !s.final_approved {
         match &s.verification {
@@ -273,6 +275,9 @@ pub fn checklist(s: &Standing, x: &Extra) -> Vec<Line> {
         } else {
             Line::CleanupLeft(named.collect())
         });
+    }
+    if !s.worktrees_left.is_empty() {
+        out.push(Line::WorktreesLeft(s.worktrees_left.clone()));
     }
     out.extend(s.half_moved.iter().cloned().map(Line::HalfMoved));
     if !x.nobodys.is_empty() {
@@ -363,6 +368,7 @@ pub fn sentence(l: &Line) -> String {
         Line::VerificationStale => t("around.check.verify.stale", &[]),
         Line::VerificationFailing => t("around.check.verify.failing", &[]),
         Line::VerificationOfNothing => t("around.check.verify.nothing", &[]),
+        Line::ListNotCovered(1) => t("around.check.list.one", &[]),
         Line::ListNotCovered(n) => t("around.check.list", &[("n", &n.to_string())]),
         Line::BuildWaits(g) => t("around.check.build_waits", &[("gate", g)]),
         Line::GateWaits(g) => t("around.check.gate.waits", &[("gate", g)]),
@@ -374,6 +380,16 @@ pub fn sentence(l: &Line) -> String {
         Line::CleanupLeft(keys) => t("around.check.cleanup", &[("keys", &keys.join(", "))]),
         Line::NotCleanedUp(keys) => t("around.check.not_cleaned", &[("keys", &keys.join(", "))]),
         Line::Nobodys(paths) => t("around.check.nobodys", &[("paths", &paths.join(", "))]),
+        Line::WorktreesLeft(paths) => {
+            let shown = paths.iter().map(|x| crate::util::shell_word(x));
+            let shown = shown.collect::<Vec<_>>().join(" ");
+            let n = paths.len().to_string();
+            let key = match paths.len() {
+                1 => "around.check.worktrees_left.one",
+                _ => "around.check.worktrees_left",
+            };
+            t(key, &[("n", &n), ("paths", &shown)])
+        }
         Line::HalfMoved(run) => t("around.check.half_moved", &[("run", run)]),
         Line::PolicyEdited => t("around.check.policy", &[]),
         Line::PolicyBroken => t("around.check.policy_broken", &[]),
@@ -555,12 +571,18 @@ mod tests {
             },
         ];
         let l = checklist(&stand(&events), &Extra::default());
-        assert!(l.contains(&Line::RedoAsked("D-1".into())), "{l:?}");
+        assert!(
+            l.contains(&Line::RedoAsked("the decision D-1".into())),
+            "{l:?}"
+        );
         events.push(Ev::Redone {
             entry: "D-1".into(),
         });
         let l = checklist(&stand(&events), &Extra::default());
-        assert!(!l.contains(&Line::RedoAsked("D-1".into())), "{l:?}");
+        assert!(
+            !l.contains(&Line::RedoAsked("the decision D-1".into())),
+            "{l:?}"
+        );
         assert!(l.contains(&Line::ListNotCovered(1)), "{l:?}");
     }
 

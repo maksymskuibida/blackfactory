@@ -43,6 +43,16 @@ impl Found {
     }
 }
 
+/// Whether the workspace log of `root` is the work of the key file in `state_dir`: the key sealed a line of it, or it
+/// holds no whole line yet.
+pub fn file_began_the_log(state_dir: &Path, root: &Path) -> bool {
+    let Ok(Some(key)) = in_file(state_dir) else {
+        return false;
+    };
+    let log = fs::read(layout::workspace_log(root)).unwrap_or_default();
+    !log.contains(&b'\n') || confirmed(root, &key) == Some(true)
+}
+
 /// The path of the key file of a state folder.
 pub fn file(state_dir: &Path) -> PathBuf {
     state_dir.join(FILE)
@@ -97,6 +107,48 @@ pub fn find(state_dir: &Path, root: &Path) -> Found {
         Some(false) => Found::Wrong,
         None => Found::Unconfirmed,
     }
+}
+
+/// A key of this machine that did not seal the newest line of a log.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unfit {
+    /// The key that is used. With the log.
+    Used(PathBuf),
+    /// The variable, beside a key file that fits and wins over it. It has one name for all projects, so it may hold the
+    /// key of another one, and nothing is wrong here.
+    Beside(PathBuf),
+    /// The variable on a machine with no key file, which is a reader as it would be without the variable.
+    Unused(PathBuf),
+}
+
+/// Which key of this machine does not fit the newest line of one of the logs, or none. That a key sealed some older
+/// line is not enough: it may be the one that was given up.
+pub fn unfit(state_dir: &Path, root: &Path, logs: &[PathBuf]) -> Option<Unfit> {
+    let wrong = |key: &str| {
+        let is_wrong = |log: &&PathBuf| newest_fits(log, key) == Some(false);
+        logs.iter().find(is_wrong).cloned()
+    };
+    let variable = in_variable();
+    let Some(used) = find(state_dir, root).text() else {
+        return wrong(&variable?).map(Unfit::Unused);
+    };
+    if let Some(log) = wrong(&used) {
+        return Some(Unfit::Used(log));
+    }
+    let other = variable.filter(|v| *v != used)?;
+    wrong(&other).map(Unfit::Beside)
+}
+
+/// Whether the key made the seal of the newest line of the log that can be read. `None` when there is no such line.
+fn newest_fits(log: &Path, key: &str) -> Option<bool> {
+    let text = fs::read(log).ok()?;
+    crate::base::opened::note_opened(log);
+    let is_line = |l: &&[u8]| {
+        let line = serde_json::from_slice::<Map<String, Value>>(l);
+        line.is_ok_and(|m| m.contains_key("h"))
+    };
+    let newest = text.rsplit(|b| *b == b'\n').find(is_line)?;
+    Some(sealed_line(newest, key))
 }
 
 /// The text of the key, or `None` on a reader.
@@ -216,18 +268,24 @@ pub fn make(state_dir: &Path, root: &Path) -> R<bool> {
     }
     let old = layout::workspace_bf_file(root, FILE);
     let text = match fs::read_to_string(&old) {
-        Ok(t) if !t.trim().is_empty() => {
-            let _ = fs::remove_file(&old);
-            t
-        }
-        _ => util::random_hex(32)?,
+        Ok(t) if !t.trim().is_empty() => Some(t),
+        _ => None,
+    };
+    let is_moved = text.is_some();
+    let text = match text {
+        Some(t) => t,
+        None => util::random_hex(32)?,
     };
     let path = file(state_dir);
-    fs::write(&path, text)?;
+    util::atomic_write_of("key", &path, text.as_bytes())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    }
+    // Only now: the old file held the only copy.
+    if is_moved {
+        let _ = fs::remove_file(&old);
     }
     Ok(true)
 }
@@ -258,6 +316,17 @@ mod tests {
         let f = d.path().join("log");
         fs::write(&f, text).unwrap();
         sealed_by(&f, key, &mut left)
+    }
+
+    #[test]
+    fn a_key_fits_by_the_newest_line_that_can_be_read() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("log");
+        assert_eq!(newest_fits(&f, "new"), None);
+        let text = [&line("old", "a"), &line("new", "b"), "{\"cut"].join("\n");
+        fs::write(&f, text).unwrap();
+        assert_eq!(newest_fits(&f, "new"), Some(true));
+        assert_eq!(newest_fits(&f, "old"), Some(false));
     }
 
     #[test]

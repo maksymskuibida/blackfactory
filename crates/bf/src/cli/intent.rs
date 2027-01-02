@@ -8,6 +8,7 @@ use crate::hook::MakeCx;
 use crate::intents::{self, Registry, Said, State};
 use crate::refusal::{from_key, R};
 use crate::session::Ctx;
+use crate::standing::left_behind;
 use crate::standing::stage::{Derived, BUILD};
 use crate::standing::summary::{self, IntentRow};
 use crate::statecache::Cx;
@@ -179,7 +180,12 @@ fn waits_text(r: &IntentRow) -> String {
     if r.waits.is_empty() {
         return t("cli.intents.waits.nothing", &[]);
     }
-    r.waits
+    waits_words(&r.waits).join(", ")
+}
+
+/// What an intent waits for, in words, by the kinds of it.
+pub(crate) fn waits_words(kinds: &[String]) -> Vec<String> {
+    kinds
         .iter()
         .map(|k| {
             let w = t(&format!("cli.intents.waits.kind.{k}"), &[]);
@@ -189,8 +195,7 @@ fn waits_text(r: &IntentRow) -> String {
                 w
             }
         })
-        .collect::<Vec<_>>()
-        .join(", ")
+        .collect()
 }
 
 fn cmd_list(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
@@ -374,7 +379,7 @@ fn cmd_use(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
     }
     let tied = super::tie::tie(args, cx, ctx, (&space, &name), &quote)?;
     let (said, by_meaning) = (tied.said, tied.by_meaning);
-    let d = intents::derive(cx, &space, &name)?;
+    let d = left_behind::told(cx, &space, &name)?;
     let left = before.clone().and_then(|(s, i)| i.map(|i| (s, i)));
     let v = json!({
         "intent": name, "space": space, "state": d.state.word(),
@@ -506,7 +511,7 @@ fn cmd_unarchive(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
     } else {
         said.release();
     }
-    let d = intents::derive(cx, &space, &name)?;
+    let d = left_behind::told(cx, &space, &name)?;
     let v = json!({"unarchived": {"space": space, "intent": name, "state": d.state.word()},
         "quote": said.quote, "message": said.text, "session_moved": tied_nothing});
     out(args, &v, || {

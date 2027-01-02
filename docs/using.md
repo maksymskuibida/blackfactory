@@ -1,6 +1,6 @@
 # Using Black Factory
 
-This page takes you from nothing to a running factory on a project of your own. For a short checklist of the first run, see [first-run.md](first-run.md). You need Rust, Claude Code, `git` and `python3`.
+This page takes you from nothing to a running factory on a project of your own. For a short checklist of the first run, see [first-run.md](first-run.md). You need Claude Code, `git` and `python3`, and Rust only when you build the engine yourself.
 
 ## 1. How it works in one minute
 
@@ -11,7 +11,34 @@ You say what you want and make the design decisions. A Claude Code session plans
 - **Verification.** Someone who did not build it checks the result against the promises, with proof for each. Nothing is shown to you as done without it.
 - **Records.** Everything is stored as small text files, in git, inside your project or in a workspace of its own (section 3). The engine's secrets live outside, in a state folder (section 9).
 
-## 2. Build the engine
+## 2. Install the engine
+
+Take the released program, or build it.
+
+### The released program
+
+It needs no Rust. There is one for Linux x86-64 and one for a Mac with Apple silicon.
+
+1. Look up the newest version on the releases page of this repository. `<owner>/<repo>` are the last two parts of its address on GitHub. Clone that version: the installer of section 3 is in it, and it has to be of the same version as the program.
+   ```bash
+   version=<version>                       # the newest release, without the v
+   from=https://github.com/<owner>/<repo>
+   file=bf-x86_64-unknown-linux-gnu        # on a Mac with Apple silicon: bf-aarch64-apple-darwin
+   git clone --branch "v$version" "$from" blackfactory && cd blackfactory
+   ```
+2. Download the program and check it. The check has to print `OK` beside the file name.
+   ```bash
+   curl -fL --remote-name-all "$from/releases/download/v$version/$file" "$from/releases/download/v$version/SHA256SUMS"
+   grep " $file\$" SHA256SUMS | sha256sum -c -     # on a Mac: shasum -a 256 -c -
+   ```
+3. Put it on your `PATH`, for example:
+   ```bash
+   mkdir -p ~/.local/bin && install -m 755 "$file" ~/.local/bin/bf
+   bf --version
+   ```
+4. In section 3, add `--engine "$(command -v bf)"` right after `install.sh`, so that the installer builds nothing.
+
+### Or build it
 
 1. Clone this repository and go into it.
 2. Build:
@@ -45,6 +72,8 @@ Install the harness into the folder that holds the factory, never into a code re
 ```bash
 harness/claude/install.sh /path/to/your/project              # project folder
 harness/claude/install.sh --workspace /path/to/workspace     # workspace
+# with the released program, for example:
+harness/claude/install.sh --engine "$(command -v bf)" /path/to/your/project
 ```
 
 It copies the skills (`factory` for the main session, `conductor` for a conductor, and the knowledge skills a worker can load), the UI/UX guides, the agent files and the page tool into that folder's `.claude/`, takes out the files that the factory wrote for the earlier flow (leaving a file of your own with such a name), and adds the hooks and permission rules to `.claude/settings.json`. It touches nothing outside the folder and is safe to run again. It writes over a file only when that file is word for word the text of a release: one that you changed by hand stays, with the difference shown, until you say `--keep <file>` or `--replace <file>`. Rules of your own go into `CLAUDE.md`, `factory/policy.md` or another file in `.claude/rules`, which no update touches. It sets the status line (`bf progress`) when the project has none and keeps an existing one. The hooks and rules are explained in `harness/claude/README.md`. `bf harness check` tells you when a folder's `.claude` differs from what the engine ships, and changes nothing.
@@ -55,7 +84,7 @@ It copies the skills (`factory` for the main session, `conductor` for a conducto
 
 1. Get the project ready. It must be a git repository with one commit. Each code repository of a workspace needs one commit on its main branch and a `.gitignore` of its own. A receipt is bound to a hash of every file that is not ignored, so add build output (`target/`, `node_modules/`, `__pycache__/`) to `.gitignore`.
 2. Run `bf init` from a shell where the tools your project's checks need (`python3`, `cargo`, `node`) are on the `PATH`. It creates `factory/`, the derived folder `.bf/` (added to `.gitignore`) and the state folder. For a project folder: commit, install, `bf init --name <project>`, commit again, then start. For a workspace: `bf init --workspace --name <name>` (it also makes the folder a git repository if it is not one), add each code repository with `bf repo add`, install, commit.
-3. A workspace may have a remote of its own. It may be one that holds code too: the records then go to a branch without that code. Keep it private, because `bf sync` pushes the factory's own files there: the records, the jobs, the rules and the log, which quotes your words. It pushes the whole branch, so other commits on that branch go too, and it names them first. In a project folder it publishes no file of your product to the main branch: it sends nothing then, names the commits, and prints the push that sends them on purpose and the command that keeps them back. The session runs the command, after each piece of work and at least every 20 minutes when sessions on other machines take part. The one place the engine runs it by itself is the end of a turn on a cloud machine that has the key (section 9). `bf repo add` hides the code repository's folder from the workspace's git, so nothing of it is committed into the workspace. A code repository beside the workspace works too, but then the code is not in what you see. The engine reaches a code repository's own remote only through `bf repo sync [name]`, which only moves the main branch forward, so nobody runs `git fetch` and `git merge --ff-only` by hand. `bf repo list` shows the repositories.
+3. A workspace may have a remote of its own. It may be one that holds code too: the records then go to a branch without that code. Keep it private, because `bf sync` pushes the factory's own files there: the records, the jobs, the rules and the log, which quotes your words. It pushes the whole branch, so other commits on that branch go too, and it names them first. In a project folder it publishes no file of your product to the main branch: it sends nothing then, names the commits, and prints the push that sends them on purpose and the command that keeps them back. The session runs the command, after each piece of work and at least every 20 minutes when sessions on other machines take part. The one place the engine runs it by itself is the end of a turn on a cloud machine that has the key (section 9). `bf repo add` hides the code repository's folder from the workspace's git, so nothing of it is committed into the workspace. A code repository beside the workspace works too, but then the code is not in what you see. The engine reaches a code repository's own remote in two ways. `bf repo sync [name]` fetches it and only moves the main branch forward, so nobody runs `git fetch` and `git merge --ff-only` by hand. It is a step of an intent's work, so it is refused before the first intent is started, and in a session that works on none unless `--intent NAME` names one. `bf watch --remote` fetches its branches and moves nothing. `bf repo list` shows the repositories.
 4. Start Claude Code in the folder that holds `factory/` and `.claude/settings.json`, not the folder above and not a code repository. In another folder the hooks never load and none of your messages are recorded. Type `/factory` and describe what you want. When a tool call of a session goes through without the guard, `bf next`, `bf status`, `bf doctor` and `bf harness check` say so and name the folder to start it in. They stay silent for a session that never works inside the project, and for one in Claude Code's sandbox that was started in a folder below it.
 5. The main session starts an intent on your words (`bf intent new NAME --quote "<your words>"`), asks what it cannot settle itself and goes on from there.
 
@@ -126,7 +155,7 @@ The final gate opens only when a design gate was approved earlier, no edited pro
 
 **What your yes to the final gate covers.** Exactly the files and the promises that the page showed. Your yes is recorded and the gate does not count when something changed since the page was made, when a later verification is under way or failed, or when you still wait for a redo. The status says why. The session settles it, verifies again where that is needed, and brings you a new page. What changes after a yes that counted takes nothing back.
 
-**When the work is finished.** When the last final gate is approved and nothing on the cleanup list is left without a reason to stay. When it had no promises, your yes ends it too, and the status says that nothing was checked. Opening a final gate again, or a new entry on the cleanup list, makes it unfinished until that is settled.
+**When the work is finished.** When the last final gate is approved and nothing on the cleanup list is left without a reason to stay. When it had no promises, your yes ends it too, and the status says that nothing was checked. Opening a final gate again, or a new entry on the cleanup list, makes it unfinished until that is settled. A worktree that was made since the work began and that no list names holds the word back too: the status says that the work is approved and how many worktrees are still on the disk. Your yes stays. A worktree that you had before is yours and is only shown.
 
 ## 9. Where things are
 
@@ -135,7 +164,7 @@ The final gate opens only when a design gate was approved earlier, no edited pro
 - **Work for other machines:** `jobs/`, `handbacks/` and `states/` beside the records. `bf sync` carries the factory's own files to the remote and back, and `bf job list` shows what came back.
 - **The policy:** `factory/policy.md`, a rule file. A change you asked for is accepted and stands on your list, and one you did not ask for goes back (section 5, "Changing the rules").
 - **A machine without the key:** a fresh clone has no key and no `BF_PROJECT_KEY`, so it is a reader. You can read the records, the status and the checklist there, add a decision or a cleanup entry that is marked as not sealed, build, and hand back through files. The acts that need a seal stay with a machine that has the key.
-- **The engine's state:** a folder outside the project (`$BF_STATE_HOME`, else `$XDG_STATE_HOME/blackfactory`, else `~/.local/state/blackfactory`) with the key that seals the log, and quick copies of what the log says. The guard keeps every session out of it, and nobody edits it by hand. Do not delete it: it holds the key that seals the log and receipts. A cloned project has no key there, so without the key from the environment (below) old receipts cannot be verified and the checks must be run again.
+- **The engine's state:** a folder outside the project (`$BF_STATE_HOME`, else `$XDG_STATE_HOME/blackfactory`, else `~/.local/state/blackfactory`) with the key that seals the log, and quick copies of what the log says. The `~` here and in every path of the engine is the home folder of your account as the system knows it, and not the variable `HOME`: another `HOME` moves nothing, and `BF_STATE_HOME` moves the state folder. The guard keeps every session out of it, and nobody edits it by hand. Do not delete it: it holds the key that seals the log and receipts. A cloned project has no key there, so without the key from the environment (below) old receipts cannot be verified and the checks must be run again.
 
 ### A cloud machine with the key
 
@@ -179,15 +208,15 @@ The key is never written to a file or printed, and the engine takes the variable
 
 ## 10. Looking at status
 
-`bf status` shows where the intent stands, `bf waiting` what waits for you, `bf progress` the line the status bar shows, `bf ledger --json` the ledger with what waits for you and the checklist, and `bf hooks list` every registered hook. The panel, a plugin that you install once ([first-run.md](first-run.md), "Install the panel"), shows the same beside the chat. `bf doctor` checks the key, the log and the engine's own health, and `bf harness check` compares the folder's `.claude` with what the engine ships. `bf log --verify` checks the log, which is append-only. The page of a gate is built from the file that `bf gate open` writes, with the page tool the installer puts at `.claude/skills/factory/page/build.py`. `--json` prints data where a command offers it. `bf repo list` and `bf repo sync [name]` show and update the code repositories.
+`bf status` shows where the intent stands, `bf waiting` what waits for you, `bf progress` the line the status bar shows, which in a session that works on no intent names the open intents and what waits for you in each, `bf ledger --json` the ledger with what waits for you and the checklist, and `bf hooks list` every registered hook. The panel, a plugin that you install once ([first-run.md](first-run.md), "Install the panel"), shows the same beside the chat, with what each session does now. `bf doctor` checks the key, the log and the engine's own health, and `bf harness check` compares the folder's `.claude` with what the engine ships. `bf log --verify` checks the log, which is append-only. The page of a gate is built from the file that `bf gate open` writes, with the page tool the installer puts at `.claude/skills/factory/page/build.py`. `--json` prints data where a command offers it. `bf repo list` and `bf repo sync [name]` show and update the code repositories.
 
 ## 11. When something is refused
 
-The engine says "no" only to its own acts: opening a gate, recording a verification, calling an intent finished, a hand-back that lacks a firm duty and gives no reason, and a few plain input errors. It stops a command only where a lead put something off limits for the sessions and agents under it, and the answer says who set that rule and how to ask for a change. Each refusal says what, why, the steps to take and how to check. Do what the steps say. A refusal of a decision usually means the message did not reach the session: Claude Code was opened in the wrong folder and the hooks never loaded. Open it in the folder that holds `factory/` and `.claude/settings.json` and say "continue the build". A command of the earlier flow answers in one sentence that it is gone.
+The engine says "no" only to its own acts: opening a gate, recording a verification, calling an intent finished, a hand-back that lacks a firm duty and gives no reason, and a few plain input errors. Some commands also check who calls them ([engine.md](engine.md#who-may-run-a-command)). Beyond its own acts, the guard stops what would write the engine's log, state folder or keys, or pose as you. It also stops what a lead put off limits for the sessions and agents under it, and that answer says who set the rule and how to ask for a change. Each refusal says what, why, the steps to take and how to check. Do what the steps say. A refusal of a decision usually means the message did not reach the session: Claude Code was opened in the wrong folder and the hooks never loaded. Open it in the folder that holds `factory/` and `.claude/settings.json` and say "continue the build". A command of the earlier flow answers in one sentence that it is gone.
 
 ## 12. Clean up
 
-The cleanup list holds everything the work put on the disk: worktrees, build folders, copies, clones, sessions and processes. `bf cleanup list` shows it with sizes, and names git worktrees that no entry covers. The work is not called finished while an entry is left without a reason to stay. The final page shows what is left and its size.
+The cleanup list holds everything the work put on the disk: worktrees, build folders, copies, clones, sessions and processes. `bf cleanup list` shows it with sizes, and names git worktrees that no entry covers. The work is not called finished while an entry, or a worktree made since the work began, is left without a reason to stay. The final page shows what is left and its size.
 
 ## 13. Runs of the earlier flow
 
@@ -201,15 +230,15 @@ This engine no longer looks for approved files of an old run that no main branch
 
 ## 14. What the factory checks, and what it leaves to Claude Code
 
-The engine remembers six things and checks them: your word, the promises you approved and every edit of them, the final verification, the one design gate, the absent flag with the list for you, and cleanup. Everything else is the session's call. Nothing limits what it edits or runs, but a change of a rule file that you did not ask for is taken back. Claude Code's own permission checks and auto mode stay on and are the layer against deceptive behaviour. The factory does not claim to stop a determined agent. The state folder is closed to the guarded tools and by permission rules, not against an unrestricted shell under the same account. Claude Code's sandbox is not supported beside this harness yet, so leave it off: it hides the state folder, and the key file in it, from `bf`. For real separation use a host where only you merge. A script that poses as you is one of the things the engine cannot see: [engine.md](engine.md#known-limits) lists all known limits. A receipt proves what its command ran, so a check is only as good as the code it runs.
+The engine remembers six things and checks them: your word, the promises you approved and every edit of them, the final verification, the one design gate, the absent flag with the list for you, and cleanup. Everything else is the session's call. The limits are few. The engine's own log, state folder and keys are closed, what poses as you is refused, and a change of a rule file that you did not ask for is taken back. A lead session can also put something off limits for the sessions and agents under it. Claude Code's own permission checks and auto mode stay on and are the layer against deceptive behaviour. The factory does not claim to stop a determined agent. The state folder is closed to the guarded tools and by permission rules, not against an unrestricted shell under the same account. Claude Code's sandbox is not supported beside this harness yet, so leave it off: it hides the state folder, and the key file in it, from `bf`. For real separation use a host where only you merge. A script that poses as you is one of the things the engine cannot see: [engine.md](engine.md#known-limits) lists all known limits. A receipt proves what its command ran, so a check is only as good as the code it runs.
 
 ## 15. What is not built yet
 
-Plugins, an unattended supervisor, opening pull requests from the engine, other harnesses and other code hosts, team work, records outside git, and the operations phase (deploy and observe), which has no design yet. The final page shows when the verifier's session was first seen, and the engine checks nothing about it.
+Plugins that extend the engine, an unattended supervisor, opening pull requests from the engine, other harnesses and other code hosts, team work, records outside git, and the operations phase (deploy and observe), which has no design yet. The final page shows when the verifier's session was first seen, and the engine checks nothing about it.
 
 ## 16. Upgrade
 
-Upgrade when no gate is open or waits for another round, and no verification is under way. Pull the new version of this repository, build it (section 2) and run the installer again (section 3).
+Upgrade when no gate is open or waits for another round, and no verification is under way. Pull the new version of this repository, install its engine (section 2) and run the installer again (section 3).
 
 **The instructions follow by themselves.** After a new `bf`, a session brings the files in `.claude/` up to date at its start or before the next gate, and tells you in one line. It asks you only about a file that somebody changed by hand, with the difference, or when a verification or a final gate is open.
 

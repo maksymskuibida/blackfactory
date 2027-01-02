@@ -5,6 +5,7 @@ pub(crate) mod cleanup_kept;
 pub mod glossary;
 pub(crate) mod ledger;
 pub mod ledger_view;
+pub(crate) mod left_behind;
 pub mod old_places;
 pub mod old_runs;
 pub mod openlist;

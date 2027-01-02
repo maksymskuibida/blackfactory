@@ -3,6 +3,8 @@
 //! of the strings: `flow.help.text`, and `help.of.<command>` for one command.
 
 use super::Args;
+use crate::base::forms::Wrong;
+use crate::refusal::{from_key, Fail};
 use crate::strings::t;
 
 /// The help the arguments ask for. A command that has no help of its own, or that does not exist, gets the whole usage.
@@ -37,6 +39,53 @@ pub(crate) fn asked(args: &Args) -> bool {
 pub(crate) fn asked_of_a_command(args: &Args) -> bool {
     let word = args.pos.first().map(String::as_str).unwrap_or("");
     asked(args) && !t(&key_of(word), &[]).is_empty()
+}
+
+/// The "no" to a word that is no command, or to an option that the command does not take.
+pub(crate) fn no_such(wrong: &Wrong) -> Fail {
+    let quoted = |all: &[String]| {
+        let all: Vec<String> = all.iter().map(|x| ["`", x, "`"].concat()).collect();
+        all.join(", ")
+    };
+    let typed = |call: &str| ["bf", call].join(" ").trim_end().to_string();
+    match wrong {
+        Wrong::Word {
+            given,
+            nearest,
+            of_the_word,
+        } => {
+            let all: Vec<String> = of_the_word.iter().map(|c| typed(c)).collect();
+            let word = given.split(' ').next().unwrap_or("");
+            let (key, near) = match (nearest, all.is_empty()) {
+                (Some(near), _) => ("cli.unknown_command.near", typed(near)),
+                (None, false) if !given.contains(' ') => {
+                    ("cli.unknown_command.bare", String::new())
+                }
+                (None, false) => ("cli.unknown_command.of_word", String::new()),
+                (None, true) => ("cli.unknown_command", String::new()),
+            };
+            let all = quoted(&all);
+            let of = [
+                ("command", given.as_str()),
+                ("nearest", &near),
+                ("all", &all),
+                ("word", word),
+            ];
+            from_key(key, &of)
+        }
+        Wrong::Option { call, given, takes } => {
+            let key = match takes.is_empty() {
+                true => "cli.unknown_option.none",
+                false => "cli.unknown_option",
+            };
+            let of = [
+                ("command", typed(call)),
+                ("option", given.clone()),
+                ("takes", quoted(takes)),
+            ];
+            from_key(key, &of.each_ref().map(|(k, v)| (*k, v.as_str())))
+        }
+    }
 }
 
 /// The key of a command's help. A key takes no dash.

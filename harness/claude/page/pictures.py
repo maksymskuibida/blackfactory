@@ -8,13 +8,11 @@ import re
 from html import escape, unescape
 from urllib.parse import unquote
 
-from build import IMAGES, refuse
+from build import BEGINS, IMAGES, refuse
 
 MB = 1024 * 1024
 # A published page may hold 16 MB, and a picture grows by a third when it goes in. A phone has to load all of it before it can be read.
 ONE, ALL = 2 * MB, 8 * MB
-# How the files of each kind begin, so that a file that no browser shows is found here and not by the reader.
-BEGINS = {'image/png': rb'\x89PNG\r\n\x1a\n', 'image/jpeg': rb'\xff\xd8\xff', 'image/gif': rb'GIF8[79]a', 'image/webp': rb'RIFF.{4}WEBP', 'image/svg+xml': rb'(?s).{0,4096}?<svg[\s>]'}
 SMALLER = 'Make it smaller: twice the width at which it is shown is enough, and a photo is smallest as jpg or webp.'
 # The address in the tag, whatever stands around it.
 NAMES = {'img': 'src', 'source': 'srcset'}

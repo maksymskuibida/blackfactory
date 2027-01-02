@@ -108,6 +108,16 @@ impl Pass {
     pub fn is_finding(&self) -> bool {
         self.is_open
     }
+
+    /// The second in which it was recorded.
+    pub fn second(&self) -> u64 {
+        self.ms / 1000
+    }
+
+    /// The number of its line in the log of the intent. None when it lies in the file of a machine without the key.
+    pub fn line_in_log(&self) -> Option<u64> {
+        self.is_sealed.then_some(self.seq)
+    }
 }
 
 /// A pass as its caller gives it.

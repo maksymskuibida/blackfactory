@@ -85,6 +85,32 @@ fn alike<'a>(rounds: &'a [Round], gate: &str, is_final: bool) -> Vec<(&'a Round,
     of_gate[other.map_or(0, |at| at + 1)..].to_vec()
 }
 
+/// The line for the article that was linked last, when no text of it is kept because the file of the linked article was changed since.
+fn changed_link(p: &Project, gate: &str, rounds: &[Round], versions: &[Version]) -> Option<String> {
+    let of_gate = || rounds.iter().filter(|r| r.gate == gate);
+    let last = of_gate().rev().find(|r| hash_of(r).is_some())?;
+    let hash = hash_of(last)?;
+    // A text that is there and is another one is said of its own file.
+    if path_of(p, gate, hash).exists() {
+        return None;
+    }
+    let is_last = |(round, ..): &&Version| std::ptr::eq(*round, last);
+    let version = versions.iter().find(is_last)?.2.to_string();
+    let known: Vec<&str> = of_gate()
+        .flat_map(|r| &r.linked)
+        .map(|h| h.as_str())
+        .collect();
+    let path = kept_page::changed_link(p, gate, &known)?;
+    let of = [
+        ("version", &*version),
+        ("path", &path.display().to_string()),
+    ];
+    Some(t("flowcmd.kept_rounds.linked_changed", &of))
+}
+
+/// A round of which something was shown, with its number and that of the version.
+type Version<'a> = (&'a Round, u64, u64);
+
 /// The last versions before the round that opens now, for its page data, and a line for each file that holds another text than the log
 /// names.
 pub fn for_data(
@@ -95,12 +121,11 @@ pub fn for_data(
 ) -> (Vec<Value>, Vec<String>) {
     let (mut rows, mut said) = (Vec::new(), Vec::new());
     let alike = alike(rounds, gate, is_final);
-    let shown = alike
-        .iter()
-        .filter_map(|(r, n)| Some((r, n, r.shown.as_ref()?)));
-    let versions: Vec<_> = shown.zip(1u64..).collect();
+    let shown = alike.iter().filter(|(r, _)| r.shown.is_some()).zip(1u64..);
+    let versions: Vec<Version> = shown.map(|((r, n), v)| (*r, *n, v)).collect();
     let first = versions.len().saturating_sub(LISTED);
-    for ((round, number, shown), version) in &versions[first..] {
+    for (round, number, version) in &versions[first..] {
+        let Some(shown) = &round.shown else { continue };
         let mut row = json!({"version": version, "round": number, "at": shown.at});
         match hash_of(round).and_then(|h| Some((h, kept(p, gate, h)?))) {
             Some((hash, text)) => {
@@ -130,6 +155,7 @@ pub fn for_data(
         }
         rows.push(row);
     }
+    said.extend(changed_link(p, gate, rounds, &versions[first..]));
     (rows, said)
 }
 

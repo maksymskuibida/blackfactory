@@ -179,6 +179,14 @@ impl Asked {
                 same_wait,
                 settles: settles(acts),
                 reads_refusal: agrees(acts) || is_no,
+                // A no asks for putting the build off and for leaving an entry open. One to an approval is found by
+                // `refuse_refusing`, which says what the act needs.
+                takes_no: !acts.iter().any(|a| {
+                    matches!(
+                        a,
+                        Act::Redo { .. } | Act::RedoChanges { .. } | Act::SetAbsent { .. }
+                    )
+                }),
                 is_gate: acts.iter().any(|a| matches!(a, Act::ApproveGate { .. })),
                 takes_press: acts.iter().any(|a| {
                     matches!(

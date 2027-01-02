@@ -117,15 +117,42 @@ pub fn doctor(cx: &mut Cx) -> R<Value> {
     Ok(json!({"ok": ok, "checks": checks, "locks": locks_json(p)}))
 }
 
+/// Whether the key of this machine is the one that seals the log now.
+fn key(rows: &mut Rows, p: &Project) {
+    use crate::key::Unfit;
+    let mut logs = vec![crate::store::layout::workspace_log(&p.root)];
+    if p.layout.has_intent() {
+        logs.push(p.log_path());
+    }
+    let said = |key: &str, log: &std::path::Path| {
+        let log = p.layout.root_relative(log);
+        strings::t(key, &[("log", &log)])
+    };
+    match crate::key::unfit(&p.state_dir(), &p.root, &logs) {
+        Some(Unfit::Used(log)) => rows.add("key", false, said("key.doctor.unfit", &log), false),
+        Some(Unfit::Beside(log)) => {
+            rows.add("key", true, said("key.doctor.unfit_beside", &log), false);
+        }
+        Some(Unfit::Unused(log)) => {
+            rows.add("key", true, said("key.doctor.unfit_unused", &log), false);
+        }
+        None => rows.add(
+            "key",
+            evidence::read_key(p).is_some(),
+            t("sweep_core.doctor.doctor.1"),
+            true,
+        ),
+    }
+}
+
 /// The key, the session, the state folder and the programs.
 fn machine(rows: &mut Rows, cx: &mut Cx) {
     let p = &cx.project().clone();
-    rows.add(
-        "key",
-        evidence::read_key(p).is_some(),
-        t("sweep_core.doctor.doctor.1"),
-        true,
-    );
+    key(rows, p);
+    if evidence::read_key(p).is_none() && claude_sandbox_is_on(p) {
+        let name = t("doctor.claude_sandbox.name");
+        rows.add(&name, true, t("doctor.claude_sandbox.no_key"), false);
+    }
     for (name, note) in crate::session::doctor_lines() {
         rows.add(&name, true, note, false);
     }
@@ -165,6 +192,28 @@ fn machine(rows: &mut Rows, cx: &mut Cx) {
             false,
         );
     }
+}
+
+/// Whether the settings files of Claude Code turn its sandbox on: `sandbox.enabled` of the first of the
+/// project's local, the project's and the user's file that sets it. Managed settings and `--settings` are
+/// not read.
+fn claude_sandbox_is_on(p: &Project) -> bool {
+    let user = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| crate::session::home::account_home().map(|h| h.join(".claude")));
+    let project = p.root.join(".claude");
+    [
+        Some(project.join("settings.local.json")),
+        Some(project.join("settings.json")),
+        user.map(|dir| dir.join("settings.json")),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|file| std::fs::read_to_string(file).ok())
+    .filter_map(|text| serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok())
+    .find_map(|settings| settings["sandbox"]["enabled"].as_bool())
+        == Some(true)
 }
 
 /// The sandbox, the code repositories and what git is kept from.

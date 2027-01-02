@@ -81,7 +81,7 @@ async function page(b, mode, view) {
 async function both(b) {
   console.log(`${kind}: with the database and with sending`);
   const x = await page(b, 'ok');
-  ok('nothing is chosen for the reader', (await x.p.locator('input:checked').count()) === 0, 0);
+  ok('nothing is chosen for the reader', (await x.p.locator('input:checked:not(#qp-only)').count()) === 0, 0);
   await x.done();
   ok('Done with no answer sends nothing', !(await x.posted()).length && /Nothing is answered yet/.test(await x.told()), await x.told());
   await x.pick(ONE, 'ten minutes');
@@ -113,6 +113,7 @@ async function both(b) {
   ok('a newer answer from another device is shown', (await x.p.locator(`${at(ONE)} textarea`).inputValue()) === 'from the phone', 0);
   ok('text is text', (await x.p.locator(`${at(TWO)} textarea`).inputValue()) === 'only the desk <b>' && !(await x.p.evaluate(() => window.pwned)), 0);
 
+  if (!article) await x.p.locator('#qp-only').uncheck();
   console.log(`${kind}: long answers`);
   await x.type(THREE, 'long '.repeat(1800).trim());
   await x.done();
@@ -146,6 +147,40 @@ async function both(b) {
   await z.p.waitForTimeout(80);
   ok('the copy holds the answers', (await z.p.evaluate(() => window.copied)) === `${ONE}: A, five minutes`, await z.p.evaluate(() => window.copied));
   await z.c.close();
+}
+
+/* Unanswered only, which a question page alone has: on until the reader turns it off. */
+async function onlyOpen(b) {
+  for (const [mode, where] of [['ok', 'in the database'], ['', 'in this browser']]) {
+    console.log(`question: Unanswered only, with the choice kept ${where}`);
+    const x = await page(b, mode);
+    const on = () => x.p.locator('#qp-only').isChecked(), seen = () => x.p.evaluate(() => [...document.querySelectorAll('.qp-q')].filter((e) => e.getClientRects().length).map((e) => e.id));
+    const is = async (what, want) => { await x.p.waitForTimeout(80); const got = [await on(), await seen()]; ok(what, JSON.stringify(got) === JSON.stringify(want), got); };
+    await is('it starts on, and every question without an answer is there', [true, ['q-1', 'q-2', 'q-3']]);
+    await x.pick('1', 'five minutes');
+    await is('the one at hand stays once it is answered', [true, ['q-1', 'q-2', 'q-3']]);
+    await x.pick('2', 'all');
+    await is('and leaves when the reader goes on', [true, ['q-2', 'q-3']]);
+    await x.p.waitForTimeout(700);
+    await x.open();
+    await is('what was answered stays away after a reload', [true, ['q-3']]);
+    await x.p.locator('#qp-only').uncheck();
+    await is('a press shows all again', [false, ['q-1', 'q-2', 'q-3']]);
+    await x.p.waitForTimeout(200);
+    await x.open();
+    await is('and the page keeps that choice', [false, ['q-1', 'q-2', 'q-3']]);
+    await x.p.locator('#qp-only').check();
+    await x.p.waitForTimeout(200);
+    await x.open();
+    await is('also the other way round', [true, ['q-3']]);
+    await x.type('3', 'Slots');
+    await x.p.waitForTimeout(700);
+    await x.open();
+    await is('with all answered none is left', [true, []]);
+    ok('and the page says so', await x.p.locator('#qp-all').isVisible(), 0);
+    ok('no errors', !x.errs.length, x.errs);
+    await x.c.close();
+  }
 }
 
 /* What only the article has. */
@@ -267,7 +302,7 @@ async function inArticle(b) {
 (async () => {
   const b = await chromium.launch();
   await both(b);
-  if (article) await inArticle(b);
+  if (article) await inArticle(b); else await onlyOpen(b);
   await b.close();
   console.log(`PASS ${all - bad} / FAIL ${bad} / NOT BUILT 0`);
   process.exit(bad ? 1 : 0);

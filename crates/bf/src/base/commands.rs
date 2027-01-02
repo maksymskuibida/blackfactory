@@ -127,9 +127,14 @@ const fn row(word: &'static str, subs: &'static [&'static str]) -> Row {
 
 /// A word of the old flow.
 const fn gone(word: &'static str) -> Row {
+    gone_subs(word, &[])
+}
+
+/// Sub-words of the old flow, of a word that the engine still serves.
+const fn gone_subs(word: &'static str, subs: &'static [&'static str]) -> Row {
     Row {
         is_gone: true,
-        ..row(word, &[])
+        ..row(word, subs)
     }
 }
 
@@ -312,7 +317,7 @@ pub static ROWS: &[Row] = &[
         .whole_check(WholeCheck::First),
     row("gate", &["open"]).work().sealed(),
     row("gate", &["list", "show"]).shows_a_run(),
-    gone("gate"),
+    gone_subs("gate", &["status", "reject", "skip"]),
     row("verify", &["start"]).sealed().pass(PassKind::Needed),
     // The verifier of one verification runs its commands and records it, and does nothing else.
     row("verify", &["run"]).takes_a_token(),
@@ -363,7 +368,7 @@ pub static ROWS: &[Row] = &[
         .pass_is_of_the_word(),
     row("cleanup", &[]).pass(PassKind::List),
     row("ledger", &[""]).shows_a_run().pass(PassKind::List),
-    gone("ledger").pass(PassKind::List),
+    gone_subs("ledger", &["check", "impact"]).pass(PassKind::List),
     row("glossary", &[]).shows_a_run(),
     // The workspace. `bf repo add` comes right after `bf init --workspace`, before any intent; `bf repo sync` is a
     // step of an intent's work and needs one.
@@ -381,6 +386,7 @@ pub static ROWS: &[Row] = &[
         .sealed()
         .needs_no_intent()
         .goes_on_beside_an_old_run(),
+    gone_subs("policy", &["diff"]),
     row("policy", &[])
         .needs_no_intent()
         .goes_on_beside_an_old_run(),
@@ -408,7 +414,7 @@ pub static ROWS: &[Row] = &[
     row("sync", &[]),
     // The panel reads the list of records; the records of the one flow are text files, so it is empty.
     row("record", &["list"]),
-    gone("record"),
+    gone_subs("record", &["get", "put", "apply"]),
     // The rest of the old flow.
     gone("amend"),
     gone("answer"),
