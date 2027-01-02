@@ -225,7 +225,7 @@ fn the_shipped_files_are_the_template_and_the_scripts_and_nothing_else() {
             "store.js",
             "strings.json",
             "system.css",
-            "tips.css",
+            "times.js", "tips.css",
             "tips.js"
         ]
     );

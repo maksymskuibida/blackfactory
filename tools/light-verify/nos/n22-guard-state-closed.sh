@@ -32,6 +32,49 @@ for who in "main:::" "builder:builder:agent-b1:"; do
   expect_guard_denies "$label: a listing of the state folder"
 done
 
+step "a throwaway state folder is open to another program and to the engine elsewhere, and not to the engine in the project"
+while IFS= read -r line; do
+  guard_bash "$MAIN_SESSION" "" "" "$line"
+  expect_guard_allows "$line"
+done <<'EOF'
+BF_STATE_HOME=$(mktemp -d) cargo test
+BF_STATE_HOME=/tmp/x bash run.sh
+cd /tmp && BF_STATE_HOME=/tmp/x bf init
+T=$(mktemp -d); BF_STATE_HOME=$T/state bf -C $T init
+EOF
+while IFS= read -r line; do
+  guard_bash "$MAIN_SESSION" "" "" "$line"
+  expect_guard_denies "$line"
+done <<'EOF'
+BF_STATE_HOME=/tmp/x bf status
+export BF_STATE_HOME=/tmp/x; bf status
+BF_STATE_HOME=/tmp/x bash -c 'bf status'
+BF_STATE_HOME=/tmp/x bf -C $WHERE init
+EOF
+
+guard_bash "$MAIN_SESSION" "" "" "BF_STATE_HOME=$STATE_HOME cargo test"
+expect_guard_denies "the real state folder given to another program"
+
+step "the variable of the state folder may be printed and spoken of, and not opened"
+while IFS= read -r line; do
+  guard_bash "$MAIN_SESSION" "" "" "$line"
+  expect_guard_allows "$line"
+done <<'EOF'
+echo $BF_STATE_HOME
+[ -n "$BF_STATE_HOME" ]
+grep -rn '$BF_STATE_HOME' crates
+gh pr create --title x --body 'set $BF_STATE_HOME'
+EOF
+while IFS= read -r line; do
+  guard_bash "$MAIN_SESSION" "" "" "$line"
+  expect_guard_denies "$line"
+done <<'EOF'
+ls $BF_STATE_HOME
+cat $BF_STATE_HOME/x/key
+cat $(echo $BF_STATE_HOME)/x/key
+gh pr create --title x --body-file $BF_STATE_HOME/x/key
+EOF
+
 step "repair: the engine's own commands show what a session may know"
 guard_bash "$MAIN_SESSION" "" "" "$BF hooks list"
 expect_guard_allows "bf hooks list"

@@ -39,6 +39,65 @@ expect_guard_allows "bf ledger --json"
 bfx log --verify
 expect_ok "the log verifies"
 
+step "a pattern is judged by what it matches now: the records pass, the log does not"
+while IFS= read -r line; do
+  guard_bash "$MAIN_SESSION" "" "" "$line"
+  expect_guard_allows "$line"
+done <<'EOF'
+sed -i s/hello/hi/ factory/**/*.md
+rm -f **/*.orig
+perl -pi -e s/hello/hi/ factory/spaces/*/intents/*/records/*.md
+EOF
+while IFS= read -r line; do
+  guard_bash "$MAIN_SESSION" "" "" "$line"
+  expect_guard_denies "$line"
+done <<'EOF'
+sed -i s/hello/hi/ factory/**
+sed -i s/hello/hi/ factory/**/*.jsonl
+rm -rf fact*
+git pull && sed -i s/hello/hi/ factory/**/*.md
+EOF
+
+step "a checkout passes when it leaves the log out by name"
+while IFS= read -r line; do
+  guard_bash "$MAIN_SESSION" "" "" "$line"
+  expect_guard_allows "$line"
+done <<'EOF'
+git checkout -- . ':!factory'
+git restore . ':!factory'
+git checkout -- hello.sh factory/policy.toml
+EOF
+while IFS= read -r line; do
+  guard_bash "$MAIN_SESSION" "" "" "$line"
+  expect_guard_denies "$line"
+done <<'EOF'
+git checkout -- .
+git restore .
+git checkout -- . ':!hello.sh'
+cd factory && git checkout -- . ':!factory'
+EOF
+
+step "repair: the checkout that the refusal names changes the code back and leaves the log"
+git_commit_all "before the checkout"
+as_main decision add --note --what "A line that no commit holds." --why "The checkout must leave it."
+expect_ok "a decision is added"
+LINES=$(wc -l <"$LOG")
+echo "# changed" >>"$PROJ/hello.sh"
+git -C "$PROJ" checkout -q -- . ':!factory'
+if grep -q "# changed" "$PROJ/hello.sh"; then bad "the checkout left the code changed"; else ok "the code is back"; fi
+if [ "$(wc -l <"$LOG")" = "$LINES" ]; then ok "the log kept its lines"; else bad "the log lost a line"; fi
+bfx log --verify
+expect_ok "the log verifies after the checkout"
+
+step "repair: a change of rights goes folder by folder, or by a find that leaves the factory out"
+guard_bash "$MAIN_SESSION" "" "" "chmod -R u+w ."
+expect_guard_denies "chmod -R on the whole project"
+RIGHTS="find . -path ./factory -prune -o -path ./.bf -prune -o -exec chmod u+x {} +"
+guard_bash "$MAIN_SESSION" "" "" "$RIGHTS"
+expect_guard_allows "$RIGHTS"
+(cd "$PROJ" && [ -n "$PROJ" ] && sh -c "$RIGHTS")
+if [ -x "$PROJ/hello.sh" ] && [ ! -x "$LOG" ]; then ok "the code has the right and the log has not"; else bad "the find reached the log or missed the code"; fi
+
 step "must not refuse: the records and the code are free to edit, for everyone"
 guard_call "$MAIN_SESSION" builder agent-b1 Edit "file_path=$PROJ/hello.sh" "old_string=hello" "new_string=hi"
 expect_guard_allows "a builder edits the code"

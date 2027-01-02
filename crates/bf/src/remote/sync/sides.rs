@@ -57,7 +57,10 @@ impl Run<'_, '_> {
     fn guard_seals(&self, base: &str, tip: &str, path: &str) -> R<()> {
         let (was, now) = (self.f.blob(base, path)?, self.f.blob(tip, path)?);
         let (key, seq) = match self.bad_new(path, was.as_deref(), now.as_deref()) {
-            Some(seq) => ("join.refuse.seal_there", seq),
+            Some(seq) => (
+                self.doubt(base, tip)?.unwrap_or("join.refuse.seal_there"),
+                seq,
+            ),
             None => match self.odd_since(base, tip, path)? {
                 Some(line) => ("join.refuse.line_end_there", line),
                 None => return Ok(()),
@@ -74,6 +77,30 @@ impl Run<'_, '_> {
                 ("command", &command),
             ],
         ))
+    }
+
+    /// The "no" that doubts the key here and not at once a line on the remote without a good seal. Either the key sealed
+    /// no line of any log here. Or it sealed none of a log there that both sides have: so it looks after a change of the
+    /// key elsewhere, and also when somebody without the key put another log there. Every log counts, because the first
+    /// one with such a line may be new here.
+    fn doubt(&self, base: &str, tip: &str) -> R<Option<&'static str>> {
+        let Some(key) = self.f.p.read_key() else {
+            return Ok(None);
+        };
+        if crate::key::sealed_nothing_here(&self.f.p.root, &key) {
+            return Ok(Some("join.refuse.key_there"));
+        }
+        for path in self.between(base, tip)? {
+            if self.own.kind(&path) != Some(Kind::Log) {
+                continue;
+            }
+            let (was, now) = (self.f.blob(base, &path)?, self.f.blob(tip, &path)?);
+            let is_on_both = !lines(was.as_deref()).is_empty() && !lines(now.as_deref()).is_empty();
+            if is_on_both && !crate::key::sealed_a_line_of(now.as_deref().unwrap_or(""), &key) {
+                return Ok(Some("join.refuse.key_changed"));
+            }
+        }
+        Ok(None)
     }
 
     /// The number of the first line of the log at `path` that is new in `now` and that this project's key did not
@@ -251,6 +278,19 @@ impl Run<'_, '_> {
             let file = shown_dir(path.as_ref());
             let diff = self.command(&format!("diff {base} {tip} -- {file}"));
             let log = self.command(&format!("log {base}..{tip} -- {file}"));
+            // After a change of the key elsewhere every line there has a new seal.
+            if let (Some(seq), Some(key)) = (self.bad_new(path, None, now), self.doubt(base, tip)?)
+            {
+                return Err(from_key(
+                    key,
+                    &[
+                        ("path", path),
+                        ("seq", &seq.to_string()),
+                        ("remote", &self.up.remote),
+                        ("command", &diff),
+                    ],
+                ));
+            }
             return Err(from_key(
                 "sync.refuse.log_cut_there",
                 &[

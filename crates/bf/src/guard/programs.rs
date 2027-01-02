@@ -30,7 +30,7 @@ pub(super) fn commit_message_words(words: &[String]) -> Vec<usize> {
 /// The places of the words of a command that are text and name no file: a commit message, and what a search looks for.
 pub(super) fn text_words(words: &[String]) -> Vec<usize> {
     let mut out = commit_message_words(words);
-    out.extend(sought_word(words));
+    out.extend(sought_word(words).filter(|k| !words[*k].contains(['$', '`'])));
     out
 }
 
@@ -125,7 +125,7 @@ pub(super) fn ends_with_a_pattern(a: &str) -> bool {
 
 /// The place of the word that a search looks for: it is text, whatever it names. Only in the plain form, with options
 /// that take no value: elsewhere every word may be a file.
-fn sought_word(words: &[String]) -> Option<usize> {
+pub(super) fn sought_word(words: &[String]) -> Option<usize> {
     const LONG: [&str; 9] = [
         "--include=",
         "--exclude=",
@@ -149,8 +149,7 @@ fn sought_word(words: &[String]) -> Option<usize> {
         false => a[1..].chars().all(|c| "rRnilFEHhowsqc".contains(c)),
     };
     // A file has to follow, else the word may be one that a pipe of names was meant for.
-    let text = words[from..at].iter().all(plain) && !words[at].contains(['$', '`']);
-    text.then_some(at)
+    words[from..at].iter().all(plain).then_some(at)
 }
 
 /// Whether a bundle of short options holds `letter`, before any other that takes a value.

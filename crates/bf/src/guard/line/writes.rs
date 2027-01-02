@@ -3,9 +3,10 @@
 
 use super::super::archives::{unpack_dir, unpacks_unnamed};
 use super::super::find::find_filter_denial;
+use super::super::programs::basename;
 use super::super::refusals::{No, Reach};
 use super::super::state_reach::spellings;
-use super::super::targets::{covers_protected, judge_target, target_abs};
+use super::super::targets::{covers_protected, judge_target, leaves_closed_out, target_abs};
 use super::super::transfers::{
     brings_closed, goes_into_folder, landing_entries, transfer_parts, Transfer,
 };
@@ -31,7 +32,7 @@ pub(super) fn of_redirects(p: &Parsed) -> Vec<Write> {
 
 /// What the arguments name, once nothing closed goes along as a whole.
 pub(super) fn of_arguments(line: &Line, c: &Command) -> Result<Vec<Write>, No> {
-    let args = input::arguments(c);
+    let args = without_what_git_leaves_out(line, c, input::arguments(c));
     let tp = transfer_parts(&c.prog, &args);
     takes_a_folder(line, c, &args, &tp)?;
     copies_into_a_folder(line, c, &tp)?;
@@ -42,6 +43,45 @@ pub(super) fn of_arguments(line: &Line, c: &Command) -> Result<Vec<Write>, No> {
         no(find_filter_denial(line.table, c.args, &c.here.start))?;
     }
     Ok(targets(line, c, &args))
+}
+
+/// The arguments of `git checkout` and `git restore` without the folders whose closed places the call leaves out by name:
+/// `git checkout -- . ':!factory'`. Only an exclusion written in plain words counts.
+fn without_what_git_leaves_out(line: &Line, c: &Command, args: Vec<String>) -> Vec<String> {
+    let plain = |p: &str| {
+        let first = p.chars().next();
+        first.is_some_and(|f| f.is_alphanumeric() || matches!(f, '.' | '_'))
+            && !p.contains(['*', '?', '[', '\\', '$', '`', '{'])
+    };
+    let is_checkout = c.prog == "git"
+        && !input::via_xargs(c)
+        && matches!(
+            args.first().map(String::as_str),
+            Some("checkout" | "restore")
+        );
+    if !is_checkout {
+        return args;
+    }
+    let left_out: Vec<String> = args
+        .iter()
+        .filter_map(|a| {
+            a.strip_prefix(":!")
+                .or_else(|| a.strip_prefix(":^"))
+                .or_else(|| a.strip_prefix(":(exclude)"))
+        })
+        .filter(|p| plain(p))
+        .filter_map(|p| target_abs(p, &c.here.start))
+        .collect();
+    if left_out.is_empty() {
+        return args;
+    }
+    let is_left = |a: &String| {
+        target_abs(a, &c.here.start).is_some_and(|abs| {
+            covers_protected(line.table, &abs).is_some()
+                && leaves_closed_out(line.table, &abs, &left_out)
+        })
+    };
+    args.into_iter().filter(|a| !is_left(a)).collect()
 }
 
 /// A target that is a folder holding a protected place (the project's root, `.claude`,
@@ -223,10 +263,19 @@ fn reach_of(c: &Command, args: &[String]) -> Reach {
     }
 }
 
+/// Whether the command changes or removes files that are there, and makes none: a pattern among its words stands for them.
+fn edits_what_is_there(p: &Parsed) -> bool {
+    let program = crate::shell::program_index(&p.words);
+    program.is_some_and(|i| matches!(basename(&p.words[i]), "sed" | "perl" | "rm"))
+}
+
 /// Judge every target of a command.
 pub(super) fn judge(line: &Line, p: &Parsed, here: &Here, writes: Vec<Write>) -> Result<(), No> {
+    let edits = !line.brings_files && edits_what_is_there(p);
     for (t, part, reach) in with_parameters(line, p, writes) {
-        let found = judge_target(line.table, &t, &here.start, &part, reach, &line.readings)?;
+        let on_disk = edits && !p.redirects.contains(&t);
+        let reached = (reach, on_disk);
+        let found = judge_target(line.table, &t, &here.start, &part, reached, &line.readings)?;
         // Whatever the writer, a target that is a folder above a protected place (`.claude`,
         // `.bf`, the root) is made, replaced or filled whole: refused like a write inside it.
         if has_a_rule_of_its_own(&part, reach) {

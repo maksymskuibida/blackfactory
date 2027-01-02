@@ -88,6 +88,13 @@ def show(item, promise, edit, seen, shown, words):
     item['full'] = {'was': was, 'now': now}
 
 
+def tidy_engine(data):
+    """The same for the page of any other gate: who did a thing stands in a fold. The hash of a row stays, because it says the same as before."""
+    for s in data['sections']:
+        for item in (it for g in s['groups'] for it in g['items'] if s.get('engine')):
+            tidy(item, True)
+
+
 def tidy(item, by_engine):
     """Takes out of the open text what only the engine wrote there to keep track: who, pins and pointers. All of it stays in a fold."""
     facts = item.get('facts', [])

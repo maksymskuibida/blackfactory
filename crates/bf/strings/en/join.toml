@@ -41,6 +41,20 @@
 "join.refuse.seal_there.do_this.3" = "Run `bf sync` again after that."
 "join.refuse.seal_there.worked_when" = "`bf sync` ends with the commit it is at, and `bf log --verify` passes."
 
+"join.refuse.key_there.refused" = "The remote's commits were not brought in, and nothing was pushed."
+"join.refuse.key_there.because" = "Line {seq} of {path} on {remote} was not sealed with the key of this machine, and that key sealed no line of any log here either: it may be the key of another project."
+"join.refuse.key_there.do_this.1" = "Change nothing on {remote}: its lines may all be good."
+"join.refuse.key_there.do_this.2" = "Put the project's own key into the key file or the variable BF_PROJECT_KEY, from the machine that the project works on. `bf doctor` says which of the two is in use."
+"join.refuse.key_there.do_this.3" = "Run `bf sync` again after that: it checks the lines on {remote} with that key."
+"join.refuse.key_there.worked_when" = "`bf sync` ends with the commit it is at, and `bf log --verify` passes."
+
+"join.refuse.key_changed.refused" = "The remote's commits were not brought in, and nothing was pushed."
+"join.refuse.key_changed.because" = "Line {seq} of {path} on {remote} was not sealed with the key of this machine, and a log there that this machine has too holds no line with a seal of that key any more. Either the key of the project was changed on another machine, or somebody without the key put other logs on {remote}. From here both look the same."
+"join.refuse.key_changed.do_this.1" = "Before anything else ask the human: did you change the key of this project on another machine? Until they answer, pull nothing and change nothing on {remote}."
+"join.refuse.key_changed.do_this.2" = "When they did, put the new key into the key file or the variable BF_PROJECT_KEY, from that machine. Then run `git pull`, and `bf sync` after it, which asks once for the human's word to take the log here."
+"join.refuse.key_changed.do_this.3" = "When they did not, do not pull: the logs on {remote} have to be put back as they were, which is the human's to decide. See what changed with `{command}`, and run `bf sync` again after that."
+"join.refuse.key_changed.worked_when" = "`bf sync` ends with the commit it is at, and `bf log --verify` passes."
+
 "join.refuse.seal_here.refused" = "Nothing was pushed."
 "join.refuse.seal_here.because" = "Line {seq} of {path} here does not carry a good seal of this project's key, so it is not given a new one."
 "join.refuse.seal_here.do_this.1" = "Run `bf log --verify` and show the human what it says. Mending the log is theirs."

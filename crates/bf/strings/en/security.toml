@@ -5,6 +5,8 @@
 "security.none" = "Nobody has looked at this content for security faults yet."
 "security.as_begun" = "Nobody has looked at this content for security faults. The product's files are the same as at the start of this work."
 "security.clean" = "This content{of} was looked at for security faults, and nothing was left open. It was done by {who} at {at} and looked at: {saw}"
+# The same beside faults that were set aside, which the next sentence names.
+"security.clean.beside" = "This content{of} was looked at for security faults, and nothing was left open but what was set aside for later. It was done by {who} at {at} and looked at: {saw}"
 "security.settled" = "This content{of} was looked at for security faults by {who} at {at}, and what was found ({id}) was set aside."
 "security.settled.fixed" = "This content{of} was looked at for security faults by {who} at {at}, and what was found was marked as fixed."
 "security.older" = "Nobody has looked at the newest content{of} for security faults. The last look, by {who} at {at}, saw older content: {changed}."
@@ -15,10 +17,10 @@
 "security.open.other" = " They saw other content than this: {changed}."
 "security.unread" = "Nobody can tell whether this content was looked at for security faults, because it could not be read."
 
-"security.aside.one" = "1 security fault was set aside for later: {all}."
-"security.aside.many" = "{n} security faults were set aside for later: {all}."
-"security.aside.by" = "{id}, decided by {who}"
-"security.aside.on_word" = "{id}, decided by {who} on the human's word"
+"security.aside.one" = "1 known security fault stays in the product for now, because it was set aside for later: {all}."
+"security.aside.many" = "{n} known security faults stay in the product for now, because they were set aside for later: {all}."
+"security.aside.by" = "{saw} ({id}, set aside by {who})"
+"security.aside.on_word" = "{saw} ({id}, set aside on the human's word)"
 
 "security.of" = " of {repos}"
 "security.who.main" = "the main session"
@@ -128,6 +130,8 @@
 "security.words.calm" = "not urgent|isn't urgent|no rush|no hurry|not important|not a blocker|does not matter|doesn't matter|not a big deal"
 # These say that it does not wait as they stand.
 "security.words.never" = "not an option|no option|leave nothing|leave none|no later than|until it is fixed|until that is fixed|too risky|too dangerous|not acceptable|unacceptable"
+# Behind a word that says that it waits, these say that this is not all right: "Later is not ok."
+"security.words.denied" = "not ok|not okay|not fine|not good|not right|not acceptable|not possible|not allowed|not wanted|no good|isn't ok|isn't okay|isn't fine|isn't good|isn't right|isn't acceptable|isn't possible|isn't allowed|wrong|won't do|will not do|won't work|doesn't work|does not work|impossible"
 "security.words.fixes" = "fix|fixing|repair|mend|solve|resolve"
 "security.words.fixed" = "be fixed|it fixed|that fixed|this fixed|be done"
 "security.words.urgent" = "urgent"

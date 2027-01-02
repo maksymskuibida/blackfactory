@@ -383,7 +383,7 @@ pub(super) fn forbidden_abs(table: &Value, abs: &str) -> bool {
 }
 
 /// The folders of a run that only the engine writes.
-const ENGINE_FOLDERS: [&str; 3] = ["log", "receipts", "evidence"];
+pub(super) const ENGINE_FOLDERS: [&str; 3] = ["log", "receipts", "evidence"];
 
 /// Does a path below the project root lie in a place only the engine writes and trusts? Its private folder
 /// is closed but for the working copies an old run left and the folders of drafts and pages. Under

@@ -96,6 +96,7 @@ pair() {
   done
   mkdir -p "$WORK/pairs/$1"
   python3 -I "$TOOL" "$WORK/$1.a.html" "$WORK/gate1.json" --name "$1-a" --out "$WORK/pairs" >/dev/null
+  if [ -n "${OLD:-}" ]; then sed -i.orig -E 's/"cells": ?"[^"]*", ?//' "$WORK/pairs/$1-a/manifest.json"; fi
   WORK=$WORK/pairs/$1 data 2 "$WORK/pairs/$1-a/manifest.json"
   python3 -I "$TOOL" "$WORK/$1.b.html" "$WORK/pairs/$1/gate2.json" --name "$1-b" --out "$WORK/pairs" >"$WORK/pairs/$1/said.txt"
 }
@@ -166,6 +167,12 @@ pair beside "$(table 'One day is shown.' "$SCREEN" Press)" "$(table 'One week is
 pair after "$(table See: "$SCREEN" Press)" "$(table See: "$SCREEN" Touch)"
 pair byhand "$(table See: "$SCREEN" Press)" "$(table See: "${SCREEN/<td>taken</<td data-was=\"taken\">Anna K.<}" Press)"
 pair somebyhand "$(table See: "$SCREEN" Press)" "$(table See: "${NAMES/<td>Anna K.</<td data-was=\"taken\">Anna K.<}" Press)"
+# The words of a last cell that stand in the text beside it too, and of a table that is gone as a whole: also where the earlier article did not say which words stood in a table.
+SMALL='<tr><td>17</td><td>Press</td></tr>'
+pair lastcell "$(table See: "$SMALL" 'Press a slot')" "$(table See: "${SMALL/Press/}" 'Press a slot')"
+pair tablewent "$(table See: "$SMALL" 'Touch a slot')" '<div data-point="x"><p>See:</p><p>Touch a slot.TAIL</p></div>'
+OLD=1 pair tablewentold "$(table See: "$SMALL" 'Touch a slot')" '<div data-point="x"><p>See:</p><p>Touch a slot.TAIL</p></div>'
+pair textwent "$(table 'One day is shown.' "$SMALL" 'Touch a slot')" "$(table 'One is shown.' "$SMALL" 'Touch a slot')"
 pair row "<table><tr data-point=\"x\"><td>No phone</td><td>The desk calls</td><td>at nine</td></tr></table>" "<table><tr data-point=\"x\"><td>No mail</td><td>The desk calls</td><td>at ten</td></tr></table>"
 # An example to try in the point: another one with the same words, the same one beside other words, and one that opens a dialog by itself beside a fold.
 echo '<button>Take the slot</button>' >"$WORK/old.example.html"

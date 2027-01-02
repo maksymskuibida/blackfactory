@@ -1,6 +1,6 @@
 //! What in a message speaks against the acts that the command takes from it.
 
-use super::acts::refuse_ids;
+use super::acts::{refuse_entries, refuse_ids};
 use super::names::{is_said, named_beside, shown_as, Names};
 use super::WordIn;
 use crate::decisions::names::holds_name;
@@ -14,8 +14,8 @@ use crate::refusal::{from_key, R};
 use crate::rulefiles::list::joins;
 use crate::strings::t;
 use crate::words::asks::Asks;
-use crate::words::refuses::{is_whole_no, Refuses};
-use crate::words::waits::is_only_no;
+use crate::words::leave;
+use crate::words::refuses::Refuses;
 use std::collections::BTreeSet;
 
 /// Refuse a message that names another thing than the command settles and not all of what it settles: "N-2 is
@@ -91,6 +91,8 @@ pub(super) fn refuse_unnamed(words: &str, acts: &[Act], names: &Names) -> R<()> 
     if named.is_empty() || left.is_empty() {
         return Ok(());
     }
+    let [named, left] = [named, left].map(|ids| ids.iter().map(|id| names.in_words(id)).collect());
+    let (named, left): (Vec<String>, Vec<String>) = (named, left);
     Err(from_key(
         "flowcmd.word.only_some",
         &[("named", &named.join(", ")), ("ids", &left.join(", "))],
@@ -143,11 +145,8 @@ pub(super) fn refuse_seen_beyond(
     let named = named_beside(names, message, all_ids, &left_out);
     let is_left =
         |id: &&&String| !named.contains(**id) && !left_out.contains(**id) && !agreed.contains(**id);
-    let left: Vec<&str> = closed
-        .iter()
-        .filter(is_left)
-        .map(|id| id.as_str())
-        .collect();
+    let left = closed.iter().filter(is_left);
+    let left: Vec<String> = left.map(|id| names.in_words(id)).collect();
     if named.is_empty() || left.is_empty() {
         return Ok(());
     }
@@ -311,11 +310,12 @@ pub(super) fn takes_back(
     human: &crate::policy::HumanPol,
 ) -> bool {
     let of_rule = |text: &str| is_of_rule(text, all_ids, names);
-    if is_whole_no(message) {
-        return true;
-    }
     let asks = only_questions(message);
     let answers_another = names_another || of_rule(message);
+    let bare = message.trim().trim_end_matches(['.', '!']);
+    if leave::is_no(message) && !(answers_another && is_bare_no(bare)) {
+        return true;
+    }
     let counts = |a: &Against| {
         let puts_off = || {
             let text = without(&a.text, &human.harmless_phrases);
@@ -434,15 +434,9 @@ pub(super) fn refuse_refusing(
     if !agrees(acts) {
         return Ok(());
     }
-    // The answer to a proposed rule that the command declines is a no as it should be.
-    let is_declined = |a: &Act| {
-        let Act::Keep { entries, .. } = a else {
-            return matches!(a, Act::SetAbsent { .. });
-        };
-        entries.iter().all(|id| w.decline.contains(id))
-    };
-    let is_no = is_whole_no(message) || is_only_no(message);
-    if is_no && !acts.iter().all(is_declined) {
+    // "Drop it." can be the yes to a change that drops something.
+    let discards = w.gate.is_some() && w.changes.is_empty();
+    if leave::is_no_to_approval(message, discards) && !acts.iter().all(|a| is_declined(a, w)) {
         let of = [("word", message.trim())];
         return Err(from_key("flowcmd.word.refusing", &of));
     }
@@ -521,10 +515,18 @@ pub(super) fn refuse_refusing(
         // Words on what is left out say nothing of the rest, also with no word of refusal among them.
         None if !approving && !left.is_empty() => {
             let ids: Vec<String> = left.into_iter().cloned().collect();
-            Err(refuse_ids("flowcmd.word.only_left_out", &ids))
+            Err(refuse_entries("flowcmd.word.only_left_out", &ids))
         }
         _ => Ok(()),
     }
+}
+
+/// The answer to a proposed rule that the command declines is a no as it should be.
+fn is_declined(act: &Act, w: &WordIn) -> bool {
+    let Act::Keep { entries, .. } = act else {
+        return matches!(act, Act::SetAbsent { .. });
+    };
+    entries.iter().all(|id| w.decline.contains(id))
 }
 
 /// Refuse to take words about a part as words about a whole gate: "N-2 is fine" approves none. Every id the message

@@ -6,6 +6,9 @@ import type { PanelOptions } from '../src/panel'
 import { EMPTY_DATA } from '../src/refresh'
 import type { FactoryPanelChoices, FactoryPanelData, FactoryPanelSession } from '../types'
 
+// The test runner has it, and the types of a plugin name neither a browser nor Node.
+declare function setTimeout(done: (value: unknown) => void, ms: number): unknown
+
 // The panel's decisions, run on ports with no engine at all.
 function rig(over: { options?: Partial<PanelOptions>; surface?: null; run?: 'ok' | 'not-factory' | 'no-engine' } = {}) {
   const options: PanelOptions = { panel: 'auto', pollSeconds: 5, bf: 'bf', ...over.options }

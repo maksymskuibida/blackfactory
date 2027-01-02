@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 struct Net {
     fx: Fx,
     tmp: tempfile::TempDir,
+    /// Dropped last: the place of the kept start.
+    _place: Option<std::sync::Arc<Flock>>,
 }
 
 fn hermetic_git(dir: &Path, args: &[&str]) -> (bool, String) {
@@ -25,6 +27,19 @@ fn hermetic_git(dir: &Path, args: &[&str]) -> (bool, String) {
 
 /// A key machine whose repository tracks a bare one, before any sync.
 fn bare_net() -> Net {
+    of_start("sync_remote::bare_net", new_bare_net)
+}
+
+fn of_start(name: &str, build: fn() -> Net) -> Net {
+    let (fx, tmp) = kept_start(name, &|| {
+        let n = build();
+        (n.fx, Some(n.tmp))
+    });
+    Net { _place: fx.place(), fx, tmp: tmp.unwrap() }
+}
+
+/// The same, built through every call.
+fn new_bare_net() -> Net {
     let fx = Fx::light_intent();
     let tmp = tempfile::tempdir().unwrap();
     git(tmp.path(), &["init", "--bare", "-q", "bare.git"]);
@@ -36,12 +51,17 @@ fn bare_net() -> Net {
     let bare = tmp.path().join("bare.git");
     git(&fx.root, &["remote", "add", "origin", bare.to_str().unwrap()]);
     git(&bare, &["symbolic-ref", "HEAD", "refs/heads/main"]);
-    Net { fx, tmp }
+    Net { fx, tmp, _place: None }
 }
 
 /// The same after its first sync, with the state branch named.
 fn net() -> Net {
-    let n = bare_net();
+    of_start("sync_remote::net", new_net)
+}
+
+/// The same, built through every call.
+fn new_net() -> Net {
+    let n = new_bare_net();
     git(&n.fx.root, &["push", "-q", "-u", "origin", "main"]);
     n.sync();
     n

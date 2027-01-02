@@ -1,0 +1,53 @@
+name: tested
+
+# One answer for all who ask it: have exactly these files passed every required check, in this repository? `ci` asks
+# before its tests, `release` asks before it builds. In a pull request it is a dry run that says what the answer would be. What makes it a yes is written in tools/ci/tested.py.
+on:
+  workflow_call:
+    inputs:
+      asks:
+        description: before-the-tests or release
+        required: true
+        type: string
+    outputs:
+      tested:
+        description: true or false
+        value: ${{ jobs.ask.outputs.tested }}
+      kind:
+        description: of a no, not-green or unread
+        value: ${{ jobs.ask.outputs.kind }}
+      why:
+        description: one line
+        value: ${{ jobs.ask.outputs.why }}
+      commit:
+        description: the commit that was asked about
+        value: ${{ jobs.ask.outputs.commit }}
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  actions: read
+
+jobs:
+  ask:
+    # Said outright, so that a job that was skipped before the workflow that asks does not skip this one.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    outputs:
+      tested: ${{ steps.ask.outputs.tested }}
+      kind: ${{ steps.ask.outputs.kind }}
+      why: ${{ steps.ask.outputs.why }}
+      commit: ${{ steps.ask.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look for the green checks of these files
+        id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKS: ${{ inputs.asks }}
+        run: |
+          SHA="$(git rev-parse HEAD)"
+          TREE="$(git rev-parse 'HEAD^{tree}')"
+          export SHA TREE
+          python3 tools/ci/tested.py

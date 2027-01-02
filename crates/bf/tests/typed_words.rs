@@ -83,6 +83,11 @@ fn typed(fx: &Fx, args: &[&str], words: &str) {
 }
 
 fn gate() -> Fx {
+    Fx::kept("typed_words::gate", new_gate)
+}
+
+/// The same, built through every call.
+fn new_gate() -> Fx {
     let fx = Fx::light_intent();
     let dir = fx.project().records_dir();
     fs::create_dir_all(&dir).unwrap();
@@ -687,7 +692,12 @@ fn answers() -> Vec<(String, bool)> {
 
 /// The gate waits, and the decision D-1 stands on the list.
 fn gate_and_list() -> Fx {
-    let fx = gate();
+    Fx::kept("typed_words::gate_and_list", new_gate_and_list)
+}
+
+/// The same, built through every call.
+fn new_gate_and_list() -> Fx {
+    let fx = new_gate();
     fx.must(&["decision", "add", "--important", "--what", "A week.", "--why", "x", "--undo", "x", "--redo-cost", "x"]);
     // Opened again, so that the page shows the entry and a yes would close it.
     fx.must(&["gate", "open", "plan", "--kind", "design"]);

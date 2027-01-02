@@ -41,6 +41,15 @@
 "flowcmd.word.renamed.do_this.1" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own, and show the human the list. Tell them which ids changed, and ask again."
 "flowcmd.word.renamed.worked_when" = "`bf word` records a message that came after the list."
 
+# An entry that this session was not shown, and whose id the records have too.
+"flowcmd.word.unseen.refused" = "close {entry} with these words"
+"flowcmd.word.unseen.because" = "the records have this id too, and no list that the human read and no page had shown {entry} before the human wrote that message. So they may mean the other one. {id} is {entry}: \"{what}\" And it is {item}: \"{text}\""
+"flowcmd.word.unseen.do_this.1" = "Run `bf next` in the main session, or in any session that the human has typed in, as a plain line of its own, and show the human what it says of {entry}."
+"flowcmd.word.unseen.do_this.2" = "Ask which of the two they mean, and record the message that they write then."
+"flowcmd.word.unseen.worked_when" = "`bf word` records a message that came after the list."
+"flowcmd.word.unseen.promise" = "the promise {id}"
+"flowcmd.word.unseen.item" = "{id} in the records"
+
 "flowcmd.word.both.refused" = "agree to {ids} and leave it out with one word"
 "flowcmd.word.both.because" = "{ids} stands in `--change` or `--keep`, and in `--redo` or `--except` too"
 "flowcmd.word.both.do_this.1" = "Name it once, as the human's words say. When they say both, ask."

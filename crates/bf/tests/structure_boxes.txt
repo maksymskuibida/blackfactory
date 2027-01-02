@@ -58,9 +58,11 @@ words/clauses.rs
 words/decide.rs
 words/done.rs
 words/host.rs
+words/leave.rs
 words/meaning.rs
 words/mod.rs
 words/names.rs
+words/opposite.rs
 words/refuses.rs
 words/thread.rs
 words/waits.rs
@@ -352,6 +354,7 @@ flowcmd/word/by_line/handed.rs
 flowcmd/word/by_line/lines.rs
 flowcmd/word/by_line/ranges.rs
 flowcmd/word/sent.rs
+flowcmd/word/unseen.rs
 flowcmd/word/press.rs
 flowcmd/word/effect.rs
 flowcmd/word/elsewhere.rs
@@ -446,11 +449,13 @@ guard/line/whole.rs
 guard/line/words.rs
 guard/line/writes.rs
 guard/mod.rs
+guard/on_disk.rs
 guard/patterns.rs
 guard/places.rs
 guard/process.rs
 guard/programs.rs
 guard/refusals.rs
+guard/state_home.rs
 guard/state_reach.rs
 guard/table.rs
 guard/targets.rs

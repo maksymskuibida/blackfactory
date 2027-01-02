@@ -14,11 +14,17 @@ const BRAVE: &str = "# Rules\n\nBe brave.\n";
 pub struct Net {
     pub r: Rules,
     tmp: tempfile::TempDir,
+    /// Dropped last: the place of the kept start.
+    _place: Option<std::sync::Arc<Flock>>,
 }
 
 /// A key machine whose rule files had their first sight, synced with a bare repository.
 pub fn net() -> Net {
-    net_of(rules())
+    let (fx, tmp) = kept_start("rule_sync::net", &|| {
+        let n = net_of(rules());
+        (n.r.fx, Some(n.tmp))
+    });
+    Net { _place: fx.place(), r: Rules { fx }, tmp: tmp.unwrap() }
 }
 
 fn net_of(r: Rules) -> Net {
@@ -32,7 +38,7 @@ fn net_of(r: Rules) -> Net {
     git(&bare, &["symbolic-ref", "HEAD", "refs/heads/main"]);
     r.fx.commit_all("all");
     git(root, &["push", "-q", "-u", "origin", "main"]);
-    let n = Net { r, tmp };
+    let n = Net { r, tmp, _place: None };
     n.sync();
     n
 }
@@ -348,7 +354,7 @@ fn a_clone_whose_log_accepts_nothing_takes_nothing_back() {
     let tmp = tempfile::tempdir().unwrap();
     let from = r.fx.root.to_string_lossy().to_string();
     git(tmp.path(), &["clone", "-q", &from, "elsewhere"]);
-    let n = Net { r, tmp };
+    let n = Net { r, tmp, _place: None };
     n.hook_there("prompt", SESSION);
     let file = n.tmp.path().join("elsewhere/CLAUDE.md");
     fs::write(&file, BRAVE).unwrap();

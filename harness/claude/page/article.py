@@ -111,6 +111,8 @@ APPROVED, TITLE = 'approved_page', 70
 VERSIONS = 'versions_before'
 # What stands in a point and is none of its words when two versions are compared, but for what is struck out. template/kit.js leaves out the same.
 NO_WORDS = {'textarea', 'input', 'select', 'del'}
+# What holds the words of a table: what stands in one of these belongs to no text beside it.
+IN_TABLE = {'table', 'td', 'th'}
 # How deep elements may stand in each other. A browser flattens what is deeper than about 500.
 DEEP = 400
 # What a page loads by itself, by the tag and the attribute that names it.
@@ -306,6 +308,45 @@ def compared(n):
     return text_of(n, NO_WORDS, live=False)
 
 
+def cells_of(node):
+    """Which words of a point stand in a table, as `3-5 9-12`: places among the words of `compared`, the first is 0. template/kit.js writes the same of what it reads."""
+    spans, at = [], 0
+
+    def walk(n, inside):
+        nonlocal at
+        words = []
+
+        def flush():
+            nonlocal at
+            count = len(''.join(words).split())
+            if inside and count:
+                spans.append([at, at + count - 1])
+            at += count
+            words.clear()
+
+        def read(n):
+            for k in n.kids:
+                if isinstance(k, str):
+                    words.append(k)
+                elif k.tag not in UNSEEN and k.tag not in NO_WORDS and k.get('data-live') is None:
+                    if k.tag in BLOCK_TAGS:
+                        flush()
+                        walk(k, inside or k.tag in IN_TABLE)
+                    else:
+                        read(k)
+        read(n)
+        flush()
+
+    walk(node, node.tag == 'table')
+    out = []
+    for a, b in spans:
+        if out and out[-1][1] + 1 == a:
+            out[-1][1] = b
+        else:
+            out.append([a, b])
+    return ' '.join(f'{a}-{b}' for a, b in out)
+
+
 def marks_of(n):
     """The marks of a change that a point carries by hand, each with its words."""
     out = []
@@ -343,7 +384,7 @@ def points_of(tree, items):
             refuse(f'The point "{pid}" is not closed.', 'Nobody can tell which words belong to it, so every later change would bring it back as unread.', f'Write </{n.tag}> where it ends.', n.line)
         ties = ties_of(n)
         ids = sorted({i for l in ties.values() for i in l})
-        out[pid] = {'line': n.line, 'title': title_of(n), 'text': compared(n), 'drawn': hash_of(drawn(n)), 'marks': marks_of(n), 'ids': ids, 'ties': ties, 'shown': counted(n),
+        out[pid] = {'line': n.line, 'title': title_of(n), 'text': compared(n), 'cells': cells_of(n), 'drawn': hash_of(drawn(n)), 'marks': marks_of(n), 'ids': ids, 'ties': ties, 'shown': counted(n),
                     'h': hash_of({'text': text_of(n, {'del'}), 'drawn': drawn(n), 'ties': [[i, items[i]['h'] if i in items else ''] for i in ids]})}
     return out
 
@@ -603,7 +644,7 @@ def manifest_in(src, file, sha256):
     whole_letters(m)
     try:
         texts = lambda o, ks: {k: one_line(o.get(k)) for k in ks}
-        return {'points': {str(p['id']): {**texts(p, ('h', 'title', 'text', 'drawn')), 'ids': [str(i) for i in p['ids']], 'marks': [[str(k), str(t)] for k, t in p.get('marks', [])]} for p in m['points']},
+        return {'points': {str(p['id']): {**texts(p, ('h', 'title', 'text', 'cells', 'drawn')), 'ids': [str(i) for i in p['ids']], 'marks': [[str(k), str(t)] for k, t in p.get('marks', [])]} for p in m['points']},
                 'entries': {str(i): texts(e, ('h', 'text', 'fp')) for i, e in m['entries'].items()}, 'decided': [str(h) for h in m.get('decided', [])]}, m
     except (AttributeError, KeyError, TypeError, ValueError):
         return None, m
@@ -685,7 +726,7 @@ def by_version(points, items, prints, rows, was, approved, fixes):
             o, had = seen.get(i, (None, {}))
             if not o or o['h'] == p['h']:
                 continue
-            c = {'text': o['text']} if o['text'] != p['text'] else {}
+            c = said_before(o) if o['text'] != p['text'] else {}
             if o['drawn'] != p['drawn']:
                 c['drawn'] = True
             lists = {'came': [x for x in p['ids'] if x not in o['ids']], 'went': [[x, known.get(x, {}).get('text', '')] for x in o['ids'] if x not in p['ids']],
@@ -700,6 +741,11 @@ def by_version(points, items, prints, rows, was, approved, fixes):
     days = {r['v']: r['at'] for r in rows} | {n: day_of_build()}
     base = None if was or not snaps else next((m for v, m in reversed(snaps) if v <= upto), snaps[0][1])
     return {'n': n, 'before': first + 1, 'days': [[v, at, v <= upto] for v, at in days.items()], 'steps': steps}, {**since_yes(points, items, base, {}), 'marks': {}} if base else None
+
+
+def said_before(p):
+    """What a point said on an earlier article, and which of these words stood in a table. An article from before 0.1.11 does not say that."""
+    return {k: p[k] for k in ('text', 'cells') if k == 'text' or p[k]}
 
 
 def since_yes(points, items, was, prints):
@@ -725,7 +771,7 @@ def since_yes(points, items, was, prints):
         w = was['points'].get(i)
         if not w or w['h'] == p['h']:
             continue
-        told = {'text': w['text']} if w['text'] != p['text'] else {}
+        told = said_before(w) if w['text'] != p['text'] else {}
         lists = {'came': [x for x in p['ids'] if x not in w['ids']], 'went': [[x, was['entries'].get(x, {}).get('text', '')] for x in w['ids'] if x not in p['ids']],
                  'moved': [x for x in p['ids'] if x in w['ids'] and x in out['entries']]}
         told.update({k: v for k, v in lists.items() if v})
@@ -1046,7 +1092,7 @@ def needed(data, tree, points, facts, on):
 
 def kit_of(data):
     """The kit as it goes into the page: the data, then the script. The look goes in by itself, before the first style of the page."""
-    js = '\n'.join((TEMPLATE / f).read_text(encoding='utf-8') for f in ('store.js', *(['send.js'] if 'send' in data or 'press' in data else []), *(['answers.js'] if 'send' in data else []), *(['gate.js'] if 'press' in data else []), 'kit.js'))
+    js = '\n'.join((TEMPLATE / f).read_text(encoding='utf-8') for f in ('store.js', 'times.js', *(['send.js'] if 'send' in data or 'press' in data else []), *(['answers.js'] if 'send' in data else []), *(['gate.js'] if 'press' in data else []), 'kit.js'))
     held = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c')
     return f'<script type="application/json" id="kit-data">{held}</script>\n<script>\n{js}\n</script>\n'
 
@@ -1200,7 +1246,7 @@ def build(argv):
         if got.gate and not got.draft:
             held = {'contract': CONTRACT, 'name': key, 'title': title, 'gate': press['gate'] if press else '', 'page_data_hash': sha(Path(got.gate).read_bytes()), 'page': 'index.html', 'page_hash': sha(page.encode('utf-8')), 'answered': answered,
                     'entries': {i: {'h': items[i]['h'], 'text': items[i]['text'], **({'fp': data['prints'][i]} if i in data.get('prints', {}) else {})} for i in sorted({i for p in points.values() for i in p['ids']} & set(items))},
-                    'points': [{'id': i, 'h': p['h'], 'title': p['title'], 'text': p['text'], 'drawn': p['drawn'], 'marks': p['marks'], 'ids': p['ids'], 'promises': p['shown']['data-promise'], 'questions': p['shown']['data-question'], 'items': p['shown']['data-item']} for i, p in points.items()]}
+                    'points': [{'id': i, 'h': p['h'], 'title': p['title'], 'text': p['text'], **({'cells': p['cells']} if p['cells'] else {}), 'drawn': p['drawn'], 'marks': p['marks'], 'ids': p['ids'], 'promises': p['shown']['data-promise'], 'questions': p['shown']['data-question'], 'items': p['shown']['data-item']} for i, p in points.items()]}
             held.update({k: v for k, v in (('decided', [h for h, _ in decided]), ('removed', sorted(told_gone(tree, data['removed']))), ('press', page_id), ('checked', final.FORM if facts else ''), ('report', sha(report.encode('utf-8')) if report else '')) if v})
             manifest.write_text(json.dumps(held, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
         is_document = any(n.tag in ('html', 'body') for n in tree.top.all())

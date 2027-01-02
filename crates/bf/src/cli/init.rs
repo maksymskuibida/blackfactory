@@ -80,6 +80,10 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
         true => MainBranch::default(),
         false => main_branch(&dir, workspace)?,
     };
+    // Where the commands look for another project and there is none, this one would never be found.
+    if empty && !crate::store::layout::would_be_root(&dir, workspace) {
+        takes_a_line(&project_around(&dir)?)?;
+    }
     for d in folders {
         fs::create_dir_all(d)?;
     }
@@ -314,6 +318,39 @@ fn refuse_lost_config(dir: &Path) -> R<()> {
     Ok(())
 }
 
+/// The project that the commands find in a folder whose own files they pass over.
+fn project_around(dir: &Path) -> R<Project> {
+    use crate::store::layout;
+    if layout::find_roots(dir).is_none() {
+        if let Some(tree) = layout::linked_worktree(dir) {
+            let main = tree.main.to_string_lossy();
+            return Err(crate::refusal::from_key(
+                "cli.init.main_has_none",
+                &[("main", &main)],
+            ));
+        }
+    }
+    Project::discover_workspace(dir)
+}
+
+/// Whether the project around a new one can take the line about it. Asked before anything is made: with no key here, a new
+/// one would be made for a project that another machine holds the key of.
+fn takes_a_line(around: &Project) -> R<()> {
+    if crate::reader::is_reader(around) {
+        // A state folder that could not be made again, and a key that is there and cannot be used, have their own reasons.
+        let found = crate::key::find(&around.state_dir(), &around.root);
+        if !matches!(found, crate::key::Found::Missing) {
+            return Err(crate::reader::sealed_no(around, "init"));
+        }
+        let root = around.root.to_string_lossy();
+        return Err(crate::refusal::from_key(
+            "cli.init.around_is_read",
+            &[("root", &root)],
+        ));
+    }
+    events::require_writable(around, events::Place::Workspace)
+}
+
 /// Write a file of a new project whole or not at all. What a stopped write leaves has one name in the engine's own
 /// folder, and the next write goes over it. `what` is its name for a test of a crash.
 fn write_whole(what: &str, dir: &Path, file: &Path, text: &str) -> R<()> {
@@ -419,7 +456,8 @@ fn write_begun(args: &Args, dir: &Path, main: &MainBranch) -> R<String> {
 /// the workspace's log, the policy and the guard table. No intent is made. `main` has the line about the main branch.
 ///
 /// The config file says that the folder is a project, so it gets its name last. A command that is stopped before that
-/// leaves no project, and the next `bf init` goes over what it left. The line in the log comes before the files whose
+/// leaves no project, and the next `bf init` goes over what it left. In a linked worktree, a submodule or a repository inside
+/// a workspace only the key of the project comes before it. The line in the log comes before the files whose
 /// hashes it gives: by it the next one knows a policy of its own from one that came from elsewhere.
 fn begin(args: &Args, dir: &Path, main: &MainBranch, workspace: bool) -> R<()> {
     use crate::store::layout;
@@ -436,6 +474,8 @@ fn begin(args: &Args, dir: &Path, main: &MainBranch, workspace: bool) -> R<()> {
     let mut p = match is_found {
         true => Project::begun(dir, &config)?,
         false => {
+            // The config names a project of its own, which has its key before the file is there.
+            Project::begun(dir, &config)?.ensure_state()?;
             make_a_project()?;
             Project::discover_workspace(dir)?
         }

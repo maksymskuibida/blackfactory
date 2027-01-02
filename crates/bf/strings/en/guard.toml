@@ -9,3 +9,12 @@
 
 # A call of `bf` whose words hold a pattern group cannot be read.
 "guard.group.because" = "an unquoted `(` or `<->` in the words of `bf` is a pattern the shell may expand, drop or join with its neighbours"
+
+# A recursive change of rights or owner on a folder that holds the log: the forms that work.
+"guard.rights.step.folders" = "Name the folders you mean, for example `{prog} -R` with `src docs` in place of `{t}`."
+"guard.rights.step.find" = "Or let `find` leave the factory out, from the project's folder: `find . -path ./factory -prune -o -path ./.bf -prune -o -exec {prog} <mode or owner> {found} +`."
+
+# A checkout over a folder that holds the log: the forms that work.
+"guard.git.step.files" = "Name the files you mean, for example `git checkout -- src factory/policy.toml`. The records and the policy are free, by name."
+"guard.git.step.exclude" = "For everything but the factory, leave it out from the project's folder: `git checkout -- . ':!factory'`."
+"guard.git.worked" = "The command names paths that hold no such place, or leaves the factory out."

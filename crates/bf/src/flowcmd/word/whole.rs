@@ -157,7 +157,8 @@ pub(super) fn refuse_no_to_gate(cx: &mut Cx, w: &WordIn) -> R<()> {
     };
     // Whether it is a press on the page that is open is judged first, and with a yes again on the message that is taken.
     let all_ids = ids_ever(&asked.g, &asked.before, &asked.others);
-    let names = Names::new(all_ids.iter(), rules::FileNames::of(cx.project()));
+    let files = rules::FileNames::of(cx.project());
+    let names = Names::of(&asked.g, &asked.before, &asked.others, files);
     let human = &cx.project().policy.human;
     press::judge(&m, w, &asked.lines, (&all_ids, &names), human)?;
     match press_in(&m, &asked.lines) {

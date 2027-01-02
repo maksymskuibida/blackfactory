@@ -23,6 +23,8 @@ fn yes_to(address: &str) -> String {
 struct Net {
     fx: Fx,
     tmp: tempfile::TempDir,
+    /// Dropped last: the place of the kept start.
+    _place: Option<std::sync::Arc<Flock>>,
 }
 
 /// A machine with a state folder of its own, and the key in its environment or none.
@@ -34,6 +36,19 @@ struct Machine<'a> {
 }
 
 fn net() -> Net {
+    of_start("sync_state_branch::net", new_net)
+}
+
+fn of_start(name: &str, build: fn() -> Net) -> Net {
+    let (fx, tmp) = kept_start(name, &|| {
+        let n = build();
+        (n.fx, Some(n.tmp))
+    });
+    Net { _place: fx.place(), fx, tmp: tmp.unwrap() }
+}
+
+/// The same, built through every call.
+fn new_net() -> Net {
     let fx = Fx::light_intent();
     let tmp = tempfile::tempdir().unwrap();
     git(tmp.path(), &["init", "--bare", "-q", "-b", "main", "bare.git"]);
@@ -47,12 +62,17 @@ fn net() -> Net {
         git(&fx.root, &["commit", "-q", "-m", n]);
     }
     git(&fx.root, &["push", "-q", "-u", "origin", "main"]);
-    Net { fx, tmp }
+    Net { fx, tmp, _place: None }
 }
 
 /// The same with the factory committed and pushed by hand, so that `main` holds its log and nothing names a branch.
 fn by_hand() -> Net {
-    let n = net();
+    of_start("sync_state_branch::by_hand", new_by_hand)
+}
+
+/// The same, built through every call.
+fn new_by_hand() -> Net {
+    let n = new_net();
     n.fx.commit_all("the factory");
     git(&n.fx.root, &["push", "-q"]);
     n
@@ -60,7 +80,7 @@ fn by_hand() -> Net {
 
 /// The first machine and its remote, after the one question of a first sync.
 pub(crate) fn asked() -> (Fx, tempfile::TempDir, &'static str) {
-    let n = net();
+    let n = new_net();
     n.first().asked();
     let words = yes_to(n.bare().to_str().unwrap()).leak();
     (n.fx, n.tmp, words)

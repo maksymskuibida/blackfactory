@@ -170,7 +170,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from own_final import mend  # noqa: E402
+from own_final import mend, tidy_engine  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / 'template'
@@ -1368,6 +1368,10 @@ def build(argv):
         data['press'] = press
     data['stands'] = stands_of(data)
     removed_in(d, data)
+    if press:
+        for shown, given in zip(data['sections'], d['sections']):
+            if given.get('engine'):
+                shown['engine'] = True
     if press and press['gate'].startswith('final gate') and isinstance(d.get('final'), dict):
         answered = next((n for n, s in enumerate(d['sections']) if s.get('answered')), None)
         data['engine'] = [n for n, s in enumerate(d['sections']) if s.get('engine')]
@@ -1376,6 +1380,8 @@ def build(argv):
         data['which'] = d.get('which', [])
         for it in (it for s in data['sections'] for g in s['groups'] for it in g['items']):
             it['h'] = item_hash(it)
+    elif press:
+        tidy_engine(data)
     ids = glossary_of(d.get('glossary'))
     name = data['key'] = name_of(d, opt, data['title'])
     out = Path(opt.get('out') or 'out').resolve() / name
@@ -1388,7 +1394,7 @@ def build(argv):
     ids = {k: v for k, v in ids.items() if k in said}
     if ids:
         data['glossary'] = {'contract': CONTRACT, 'ids': ids}
-    page = page_of(data, 'shell.html', ('system.css', 'page.css', 'tips.css'), ('tips.js', 'send.js', 'store.js', 'page.js'))
+    page = page_of(data, 'shell.html', ('system.css', 'page.css', 'tips.css'), ('tips.js', 'times.js', 'send.js', 'store.js', 'page.js'))
 
     (out / 'index.html').write_text(page, encoding='utf-8')
     (out / 'data.json').write_text(json.dumps(data, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')

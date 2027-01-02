@@ -5,7 +5,8 @@ import { partOf } from './parts'
 
 // How much of a long text is drawn. The app draws nothing of the whole pane when it holds too much, and nobody reads
 // hundreds of lines beside a chat. So a section starts with its first items and each press opens the next ones, up to a
-// number for the whole file. What waits for the person and what is blocked or failed is drawn wherever it stands.
+// number for the whole file. What waits for the person and what is blocked or failed is drawn wherever it stands, unless
+// there are so many that the app would draw nothing of the pane: see fit.ts.
 export const STEP = 30
 export const MOST = 300
 
@@ -30,7 +31,7 @@ function countOf(section: FactoryPanelSection): number {
 // The cuts of the sections of one file. Each gets its first items before any gets its next ones, so that a press in one
 // takes nothing out of another. A section that is closed draws nothing and counts nothing.
 export function cutsOf(ctx: Ctx, sections: FactoryPanelSection[], atOf: (i: number) => string, isClosed: (s: FactoryPanelSection, i: number) => boolean): Cut[] {
-  let left = MOST
+  let left = Math.min(MOST, ctx.most ?? MOST)
   const take = (n: number): number => {
     const got = Math.min(n, left)
     left -= got
@@ -41,7 +42,8 @@ export function cutsOf(ctx: Ctx, sections: FactoryPanelSection[], atOf: (i: numb
   wanted.forEach((n, i) => {
     limits[i] = limits[i]! + take(Math.min(n - limits[i]!, STEP * stepsOf(ctx, atOf(i))))
   })
-  return limits.map(limit => ({ limit, hasMore: left > 0 }))
+  // Where the room is short, a press could open nothing more.
+  return limits.map(limit => ({ limit, hasMore: left > 0 && ctx.most === undefined }))
 }
 
 // Whether an item is drawn wherever it stands. The word counts also where its writer chose another colour for it.

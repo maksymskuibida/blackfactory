@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { asWorker, before, item, noIntent, note, quiet, section, several } from '../fixtures/factory'
 import type { Scenario } from '../fixtures/factory'
 import { isStateCall } from '../src/statecall'
-import { engine } from './support'
+import { BAND_FOR_TESTS, PANE, bandProps, engine, paneProps } from './support'
 
 const LEDGER = '/work/intents/rooms/ledger.md'
 
@@ -128,4 +128,52 @@ test('with the option off there is no card and nothing is read', { options: { pa
   const { row, world } = await phone($, on, several())
   expect((await row('one', edit(LEDGER))).card).toBe(undefined)
   expect(world.calls).toEqual([])
+})
+
+test('a read that failed is said on the card, above the last good view, until a read succeeds', async ($, on) => {
+  const { row, world } = await phone($, on, several())
+  expect((await row('one', edit(LEDGER))).all).not.toContain('The last read failed')
+  world.failWith = 'the engine broke'
+  await $.turn.complete({ text: 'done' } as never)
+  const failed = await row('one', edit(LEDGER))
+  for (const word of ['engine', 'The last read failed: the engine broke', 'Reading the sign-in work before it lands']) expect(failed.all).toContain(word)
+  world.failWith = null
+  await $.turn.complete({ text: 'done' } as never)
+  expect((await row('one', edit(LEDGER))).all).not.toContain('The last read failed')
+})
+
+test('a first read that failed gives a card that says so and nothing else', async ($, on) => {
+  const { world } = engine(on, several(), undefined, 'mobile')
+  world.failWith = 'the engine broke'
+  await $.session.start({ cwd: '/', surface: 'mobile', isInteractive: true })
+  const props = { tool_use_id: 'one', tool: 'Edit', input: edit(LEDGER), isRunning: false, isErrored: false, isInterrupted: false }
+  const ui = await $.ui.mount({ plugin: 'factory-panel', component: 'ToolUse', requestId: 'one', surface: 'mobile', props })
+  await $.turn.complete({ text: 'done' } as never)
+  expect(await ui.find({ key: 'state-card' })).toBeDefined()
+  const all = (await ui.findAll({ type: 'Text' })).map((x: any) => x.text ?? '').join('\n')
+  expect(all).toContain('engine')
+  expect(all).toContain('The last read failed: the engine broke')
+  expect(all).not.toContain('waits')
+  await ui.unmount()
+})
+
+test('a ledger that could not be read is said, and nothing says that nothing waits', async ($, on) => {
+  const { world } = engine(on, quiet(), undefined, ['mobile', 'terminal'])
+  world.unknown = ['ledger --json']
+  world.version = '0.0.9'
+  await $.session.start({ cwd: '/', surface: 'mobile', isInteractive: true })
+  const props = { tool_use_id: 'one', tool: 'Edit', input: edit(LEDGER), isRunning: false, isErrored: false, isInterrupted: false }
+  const card = await $.ui.mount({ plugin: 'factory-panel', component: 'ToolUse', requestId: 'one', surface: 'mobile', props })
+  await $.turn.complete({ text: 'done' } as never)
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal', props: paneProps(64) })
+  const band = await $.ui.mount({ ...BAND_FOR_TESTS, surface: 'terminal', props: bandProps() })
+  const textsOf = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((x: any) => x.text ?? '').join('\n')
+  for (const ui of [card, pane]) {
+    const all = await textsOf(ui)
+    expect(all).toContain('The ledger could not be read')
+    expect(all).not.toContain('Nothing waits')
+  }
+  expect((await band.find({ key: 'open-panel' }))!.text).toContain('ledger not read')
+  expect((await band.find({ key: 'open-panel' }))!.text).not.toContain('Nothing waits')
+  for (const ui of [card, pane, band]) await ui.unmount()
 })

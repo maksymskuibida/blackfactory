@@ -25,7 +25,7 @@ const OWN_WORDS_PROGRAMS: &[&str] = &[
 ];
 
 /// Whether the words after a program are its data, and never a command that it runs.
-fn takes_words_as_data(program: &str) -> bool {
+pub(super) fn takes_words_as_data(program: &str) -> bool {
     let b = basename(program);
     DATA_PROGRAMS.contains(&b) || OWN_WORDS_PROGRAMS.contains(&b)
 }
@@ -33,7 +33,7 @@ fn takes_words_as_data(program: &str) -> bool {
 /// Does a command hold the engine's name followed later by the word `human-turn`, as separate words,
 /// where the program is not one that only prints text? The engine's name may be a variable.
 pub(super) fn names_human_turn_call(words: &[String]) -> bool {
-    names_bf_word_call(words, "human-turn")
+    !is_help_command(words) && names_bf_word_call(words, "human-turn")
 }
 
 /// The same for any word of the engine's command line: the engine's name followed later by `word`.
@@ -51,6 +51,122 @@ fn names_bf_word_call(words: &[String], word: &str) -> bool {
     words[i..h]
         .iter()
         .any(|w| crate::shell::is_engine(w) || w.contains('$') || w.contains('`'))
+}
+
+/// Whether the engine reads these words, its own name first, as a request for its help: it prints it and runs nothing. A word
+/// that only the shell knows can be a `--`, after which the engine reads no option.
+fn is_help(words: &[String]) -> bool {
+    if words.iter().any(|w| w.contains(['$', '`'])) {
+        return false;
+    }
+    let args = engine_args(words);
+    args.asks_for_help() || args.pos.first().is_some_and(|w| w == "help")
+}
+
+/// The same for a call of the line. What `xargs`, `find` or a quoted line adds to its words is not known.
+pub(super) fn is_help_call(c: &crate::shell::Call) -> bool {
+    c.via.is_none() && !c.group && is_help(&c.words)
+}
+
+/// The same for a command of the line that is the engine itself, called plainly or through `cargo run`.
+pub(super) fn is_help_command(words: &[String]) -> bool {
+    const LEAD: [&str; 8] = ["do", "then", "else", "if", "while", "until", "{", "!"];
+    let Some(i) = crate::shell::program_index(words) else {
+        return false;
+    };
+    if !words[..i]
+        .iter()
+        .all(|w| LEAD.contains(&w.as_str()) || w.contains('='))
+    {
+        return false;
+    }
+    match crate::shell::cargo_run_args(words) {
+        Some(args) => is_help(&[vec!["bf".to_string()], args].concat()),
+        None => crate::shell::is_engine(&words[i]) && is_help(&words[i..]),
+    }
+}
+
+/// Whether a call with a variable in it asks for the help with every value the variable can have: `for c in hook guard; do
+/// bf $c --help; done`. Each value has to stand on the line, or one could be `human-turn --`, which runs.
+pub(super) fn asks_for_help_of_a_variable(c: &crate::shell::Call, parsed: &[Parsed]) -> bool {
+    let dynamic = |w: &str| w.contains(['$', '`']);
+    let Some(word) = c.words.iter().find(|w| dynamic(w)) else {
+        return false;
+    };
+    let inner = word.strip_prefix("${").and_then(|x| x.strip_suffix('}'));
+    let Some(name) = inner.or_else(|| word.strip_prefix('$')) else {
+        return false;
+    };
+    let is_name = !name.is_empty()
+        && !name.starts_with(|ch: char| ch.is_ascii_digit())
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+    // A second variable leaves a word that `is_help` does not take.
+    let with = |value: &str| -> Vec<String> {
+        let words = c.words.iter();
+        words
+            .map(|w| if w == word { value } else { w }.to_string())
+            .collect()
+    };
+    c.via.is_none()
+        && !c.group
+        && is_name
+        && values_on_the_line(parsed, name).is_some_and(|all| all.iter().all(|v| is_help(&with(v))))
+}
+
+/// Every value of a variable, when the line gives it nothing but plain words, before its first use and in the same shell.
+fn values_on_the_line(parsed: &[Parsed], name: &str) -> Option<Vec<String>> {
+    const SET_OTHERWISE: [&str; 10] = [
+        "read",
+        "mapfile",
+        "readarray",
+        "printf",
+        "eval",
+        "source",
+        ".",
+        "getopts",
+        "select",
+        "let",
+    ];
+    let plain = |v: &String| {
+        !v.is_empty()
+            && v.chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+    };
+    let of_name = |ch: char| ch.is_ascii_alphanumeric() || ch == '_';
+    let names = |w: &str| w.split(|ch| !of_name(ch)).any(|t| t == name || t == "IFS");
+    let mut values: Vec<String> = Vec::new();
+    for p in parsed {
+        if p.scope != 0 || !p.frame.is_empty() {
+            return None;
+        }
+        let program = crate::shell::program_index(&p.words);
+        if program.is_some_and(|i| SET_OTHERWISE.contains(&basename(&p.words[i]))) {
+            return None;
+        }
+        let given: Vec<String> = match p.words.as_slice() {
+            [f, n, i, list @ ..] if f == "for" && n == name && i == "in" => list.to_vec(),
+            [one] if one.starts_with(&format!("{name}=")) => {
+                vec![one[name.len() + 1..].to_string()]
+            }
+            words if values.is_empty() && words.iter().any(|w| names(w)) => return None,
+            // After that the name only stands where its value is read.
+            words => {
+                let used = [format!("${name}"), format!("${{{name}}}")];
+                let odd = |w: &String| names(w) && !used.contains(w);
+                if words.iter().any(odd) {
+                    return None;
+                }
+                continue;
+            }
+        };
+        if given.is_empty() || !given.iter().all(plain) {
+            return None;
+        }
+        values.extend(given);
+    }
+    (!values.is_empty()).then_some(values)
 }
 
 /// A call of `bf` that cannot be read, or that only the harness may make.
@@ -189,6 +305,26 @@ pub(super) fn with_values(w: &[String], readings: &[HashMap<String, String>]) ->
     out
 }
 
+/// The refusal of a word of the harness that a call gets from a variable. The shell splits a value without quotes into
+/// words, so `S='human-turn x'; bf $S` calls `human-turn`. The parse keeps no quotes, so a quoted value is split too.
+pub(super) fn word_of_a_variable(c: &crate::shell::Call, words: &[String]) -> Option<No> {
+    if !c.words.iter().any(|w| w.contains('$')) {
+        return None;
+    }
+    let split: Vec<String> = words
+        .iter()
+        .flat_map(|w| w.split_whitespace().map(str::to_string))
+        .collect();
+    if is_help(&split) {
+        return None;
+    }
+    match as_the_engine_reads(&split).first()?.as_str() {
+        "human-turn" | "hook" => Some(No::PosesAsHuman),
+        "guard" => Some(No::RunsGuard),
+        _ => None,
+    }
+}
+
 /// The words of a call as the engine itself reads them, without its program and its options, wherever those
 /// stand.
 pub(super) fn as_the_engine_reads(w: &[String]) -> Vec<String> {
@@ -232,6 +368,9 @@ pub(super) fn posing_denial(cmd: &str, parsed: &[Parsed]) -> Option<No> {
         let Some(i) = sp::program_index(&p.words) else {
             continue;
         };
+        if is_help_command(&p.words) {
+            continue;
+        }
         let words = own_words(&p.words);
         let w = &words[i..];
         let prog = basename(&w[0]);
@@ -263,7 +402,7 @@ pub(super) fn posing_denial(cmd: &str, parsed: &[Parsed]) -> Option<No> {
     }
     let through_cargo = sp::engine_calls(cmd)
         .iter()
-        .any(|c| c.cargo && hook_words(&c.words));
+        .any(|c| c.cargo && hook_words(&c.words) && !is_help_call(c));
     through_cargo.then_some(No::PosesAsHuman)
 }
 
@@ -273,7 +412,10 @@ pub(super) fn posing_denial(cmd: &str, parsed: &[Parsed]) -> Option<No> {
 pub(super) fn makes_a_pass(cmd: &str, parsed: &[Parsed]) -> bool {
     use crate::shell as sp;
     let is_guard = |w: &[String]| as_the_engine_reads(w).first().is_some_and(|s| s == "guard");
-    if sp::engine_calls(cmd).iter().any(|c| is_guard(&c.words)) {
+    if sp::engine_calls(cmd)
+        .iter()
+        .any(|c| is_guard(&c.words) && !is_help_call(c))
+    {
         return true;
     }
     let dynamic = |w: &str| w.contains(['$', '`']);
@@ -292,7 +434,7 @@ pub(super) fn makes_a_pass(cmd: &str, parsed: &[Parsed]) -> bool {
             return false;
         };
         let w = &p.words[i..];
-        if takes_words_as_data(&w[0]) {
+        if takes_words_as_data(&w[0]) || is_help_command(&p.words) {
             return false;
         }
         (0..w.len()).any(|k| {

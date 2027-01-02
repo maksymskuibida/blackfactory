@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The verification of record: every script, one after the other, with one line for each and everything kept in one folder.
 # Usage: BF=/path/to/bf record/run.sh DIR
-# BF is a plain engine named `bf`, built with `cargo build -p bf --bin bf`. DIR must not exist yet. It takes a few minutes.
+# BF is a plain engine named `bf`, built with `cargo build -p bf --bin bf`. DIR must not exist yet. It takes a few minutes, and two to five more
+# the first time, for the released engines that versions-meet.py builds.
 # VERIFY_BROWSER=/path/to/chrome opens the pages in that browser, where the one of Playwright is not installed.
 set -u -o pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -41,6 +42,7 @@ part() { # NAME COMMAND...
 part journeys "$HERE/journeys/run-all.sh"
 part noes "$HERE/nos/run-all.sh"
 part page "$HERE/record/page.sh"
+part own "$HERE/record/own.sh"
 part article "$HERE/record/article.sh"
 part unread "$HERE/record/unread.sh"
 part compare "$HERE/record/compare.sh"
@@ -50,6 +52,7 @@ part answers "$HERE/record/answers.sh"
 part example "$HERE/record/example.sh"
 part lines "$HERE/record/lines.sh"
 part press "$HERE/record/press.sh"
+part versions-meet "$HERE/record/versions-meet.py"
 part old-hooks "$HERE/harness/old-hooks-check.sh"
 part coverage-tool python3 -I "$HERE/rehearsal/selftest.py"
 P=$(find "$DIR/journeys" -maxdepth 1 -name 'j1-new-intent.*' -type d | head -1)

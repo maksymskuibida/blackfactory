@@ -1510,7 +1510,7 @@ fn words_on_one_entry_do_not_close_the_rest_of_the_list() {
     for words in ["D-1 is fine.", "I saw D-1.", "D-1 is fine, go on."] {
         say(&fx, words);
         let said = no(&fx, &["word", "--quote", words, "--seen"]);
-        assert!(said.contains("names D-1 and not D-2"), "{words}: {said}");
+        assert!(said.contains("names the decision D-1 and not the decision D-2"), "{words}: {said}");
     }
     assert_eq!(standing(&fx).open_list.len(), 2);
     ok(&fx, &["word", "--quote", "D-1 is fine", "--keep", "D-1"]);
@@ -1545,8 +1545,8 @@ fn words_on_a_removed_promise_or_a_kept_entry_reach_no_further() {
         assert!(said.contains(says), "{words}: {said}");
     };
     refused("N-2 may go.", &["--gate", "again", "--change", "N-2"], "approves a whole gate");
-    refused("D-1 is fine.", &["--seen", "--keep", "D-1"], "names D-1 and not D-2");
-    refused("N-2 may go.", &["--seen", "--change", "N-2"], "names N-2 and not D-1, D-2");
+    refused("D-1 is fine.", &["--seen", "--keep", "D-1"], "names the decision D-1 and not the decision D-2");
+    refused("N-2 may go.", &["--seen", "--change", "N-2"], "names N-2 and not the decision D-1, the decision D-2");
     // With a yes of its own for the list and for the gate all of it counts.
     say(&fx, "I saw the list and keep D-1.");
     ok(&fx, &["word", "--quote", "I saw the list", "--seen", "--keep", "D-1"]);

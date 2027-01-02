@@ -91,7 +91,7 @@ pub fn redone(cx: &mut Cx, entry: &str) -> R<()> {
     if !st.redo_asked.iter().any(|e| e == entry) {
         return Err(from_key(
             "flowcmd.decision.redone_unknown",
-            &[("id", entry)],
+            &[("entry", &own_words::entry(entry))],
         ));
     }
     append(cx, vec![(ENTRY_REDONE.to_string(), entry_redone(entry))])?;

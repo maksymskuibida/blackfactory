@@ -5,10 +5,10 @@ import { t } from '../strings'
 import type { ToneName } from '../tokens'
 import { linkOf } from '../tones'
 import { VERSION } from '../version'
-import { gateOf, waitsOf } from '../waits'
+import { gateOf, isWaitsUnread, waitsOf } from '../waits'
 import { noop, widthOf } from './context'
 import type { Ctx, Kids } from './context'
-import { ago, button, card, dim, heading, link, partLine, rows, stamp } from './parts'
+import { ago, button, capped, card, dim, heading, leftLine, link, partLine, rows, stamp } from './parts'
 import type { Row } from './parts'
 
 // What the panel speaks of: the title of the ledger or the name of the intent, then where the work stands in plain words.
@@ -97,7 +97,13 @@ function waitRow(ctx: Ctx, m: FactoryPanelModel, item: FactoryPanelItem, from: s
 export function waitingCard(ctx: Ctx, m: FactoryPanelModel) {
   const { Box, Text, Link } = ctx.ui
   const { told: sentences, mine, asked } = waitsOf(m)
-  const shown: Kids = sentences.map(sentence => {
+  // The engine's list comes first, then the items, until the room is full.
+  const first = capped(ctx, sentences)
+  const room: Ctx = ctx.most === undefined ? ctx : { ...ctx, most: ctx.most - first.shown.length }
+  const second = capped(room, mine)
+  const third = capped(ctx.most === undefined ? ctx : { ...ctx, most: room.most! - second.shown.length }, asked)
+  const left = first.left + second.left + third.left
+  const shown: Kids = first.shown.map(sentence => {
     const gate = gateOf(m, sentence)
     const page = gate === undefined ? null : linkOf(gate.page)
     return (
@@ -108,23 +114,29 @@ export function waitingCard(ctx: Ctx, m: FactoryPanelModel) {
       </Box>
     )
   })
-  shown.push(...mine.map(item => waitRow(ctx, m, item, '')), ...asked.map(a => waitRow(ctx, m, a.item, a.from)))
-  if (shown.length === 0) return card(ctx, null, 'waiting', [dim(ctx, t('nothingWaits'))])
-  return card(ctx, 'warn', 'waiting', [heading(ctx, t('waitsOnYou')), ...shown.map((row, i) => <Box key={`wait-row-${i}`}>{row}</Box>)])
+  shown.push(...second.shown.map(item => waitRow(ctx, m, item, '')), ...third.shown.map(a => waitRow(ctx, m, a.item, a.from)))
+  const unread = isWaitsUnread(ctx.data) ? <Text key="unread" color={ink.warn}>{t('waitsUnread')}</Text> : null
+  if (shown.length === 0) {
+    // After a failed read the last view can be stale, so it does not say that nothing waits.
+    if (unread !== null) return card(ctx, null, 'waiting', [unread])
+    return ctx.data.failed ? null : card(ctx, null, 'waiting', [dim(ctx, t('nothingWaits'))])
+  }
+  return card(ctx, 'warn', 'waiting', [heading(ctx, t('waitsOnYou')), ...shown.map((row, i) => <Box key={`wait-row-${i}`}>{row}</Box>), leftLine(ctx, left), unread])
 }
 
 export function leftCard(ctx: Ctx, m: FactoryPanelModel) {
   const { Box, Text } = ctx.ui
   if (m.checklist.length === 0) return null
   const inside: Kids = [heading(ctx, t('leftToDo'))]
-  m.checklist.forEach((sentence, i) =>
+  const { shown, left } = capped(ctx, m.checklist)
+  shown.forEach((sentence, i) =>
     inside.push(
       <Box key={`left-${i}`}>
         <Text>{sentence}</Text>
       </Box>,
     ),
   )
-  inside.push(...idLines(ctx, m, m.checklist))
+  inside.push(leftLine(ctx, left), ...idLines(ctx, m, shown))
   return card(ctx, null, 'left', inside)
 }
 
@@ -151,7 +163,8 @@ export function checksCard(ctx: Ctx, m: FactoryPanelModel) {
     under: [],
   }))
   if (gates.length + checks.length === 0) return null
-  return card(ctx, null, 'checks', [heading(ctx, t('checksAndGates')), ...rows(ctx, [...gates, ...checks])])
+  const { shown, left } = capped(ctx, [...gates, ...checks])
+  return card(ctx, null, 'checks', [heading(ctx, t('checksAndGates')), ...rows(ctx, shown), leftLine(ctx, left)])
 }
 
 // The notes wait behind a fold, with their number.
@@ -161,8 +174,9 @@ export function notesCard(ctx: Ctx, m: FactoryPanelModel) {
   const open = ctx.choices.folds['notes'] === true
   const inside: Kids = [heading(ctx, t('notes', { count: m.notes.length }))]
   if (open) {
-    m.notes.forEach((n, i) => inside.push(<Text key={`note-${i}`}>{`${n.id}: ${n.sentence}`}</Text>))
-    inside.push(...idLines(ctx, m, m.notes.map(n => `${n.id}: ${n.sentence}`)))
+    const { shown, left } = capped(ctx, m.notes)
+    shown.forEach((n, i) => inside.push(<Text key={`note-${i}`}>{`${n.id}: ${n.sentence}`}</Text>))
+    inside.push(leftLine(ctx, left), ...idLines(ctx, m, shown.map(n => `${n.id}: ${n.sentence}`)))
   }
   inside.push(button(ctx, 'fold:notes', open ? t('hideDetails') : t('showDetails'), noop, { plain: true }))
   return card(ctx, null, 'notes', inside)
@@ -177,5 +191,6 @@ export function openIntents(ctx: Ctx, m: FactoryPanelModel) {
   const { Text } = ctx.ui
   if (m.openIntents.length === 0) return null
   const all: Row[] = m.openIntents.map(i => ({ key: `intent-${i.space}-${i.intent}`, text: i.space === 'default' ? i.intent : `${i.space}/${i.intent}`, isBold: true, word: i.state, tone: 'neutral', under: [] }))
-  return card(ctx, null, 'open-intents', [<Text key="say">{t('noIntentHere')}</Text>, ...rows(ctx, all)])
+  const { shown, left } = capped(ctx, all)
+  return card(ctx, null, 'open-intents', [<Text key="say">{t('noIntentHere')}</Text>, ...rows(ctx, shown), leftLine(ctx, left)])
 }

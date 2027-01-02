@@ -118,6 +118,7 @@ a.d-ref .bf-id, .rv-go .bf-id { border-bottom: 0; }
 
 /* the lines under the title, a warning above the commits it is about */
 .d-top { display: block; }
+.d-top ~ .d-lbl, .d-lbl ~ .d-top { margin-top: 8px; }
 
 /* code, pictures, links */
 .d-code { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--raised); overflow-x: auto; font: 12px/1.5 var(--mono); tab-size: 4; color: var(--fg); max-width: 100%; }

@@ -151,6 +151,11 @@ const same = (what, seen, wanted) => ok(what, JSON.stringify(seen) === JSON.stri
   await told('cells that the writer marked by hand need nothing more', 'byhand', ['-taken', '+Anna K.']);
   await told('and where the writer left one out the fold has it', 'somebyhand', ['-taken', '+Anna K.'], fold);
   await told('a point that is a row of a table', 'row', [], fold);
+  await told('the words of a last cell never stand struck out in the text beside the table', 'lastcell', [], fold);
+  await told('nor do those of a table that is gone as a whole', 'tablewent', [], fold);
+  await told('an earlier article that does not say what stood in its table is read as before', 'tablewentold', ['-17 Press']);
+  await told('a word that went from the text beside a table is marked', 'textwent', ['-day']);
+  for (const name of ['lastcell', 'tablewent']) { const g = await pair(name, true); same(`the same for who read the earlier one (${name})`, [g.marks, g.told], [[], fold]); }
   await told('a word that both texts share is not struck again', 'hour', ['-an hour', '+an evening']);
   await told('nor "at"', 'eight', ['-at eight', '+at nine']);
   await told('nor with data-was', 'was', ['-an hour', '+an evening']);

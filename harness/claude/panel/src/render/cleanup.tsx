@@ -5,7 +5,7 @@ import { CLEANUP_FOLD } from '../panel'
 import { t } from '../strings'
 import type { ToneName } from '../tokens'
 import type { Ctx, Kids } from './context'
-import { card, dim, folded, heading, tag } from './parts'
+import { capped, card, dim, folded, heading, leftLine, tag } from './parts'
 
 export function sizeText(size: FactoryPanelSize): string {
   const b = size.bytes
@@ -57,12 +57,16 @@ export function cleanupCard(ctx: Ctx, m: FactoryPanelModel) {
   const { entries, nobodys } = m.cleanup
   if (entries.length + nobodys.length === 0) return null
   const count = entries.filter(e => e.state !== 'done' && e.state !== 'stays').length + nobodys.length
+  const listed = capped(ctx, entries)
+  const unnamed = capped(ctx, nobodys)
   const inside = (): Kids => [
-    ...entries.map(e => row(ctx, m, e)),
+    ...listed.shown.map(e => row(ctx, m, e)),
+    leftLine(ctx, listed.left),
     nobodys.length === 0 ? null : (
       <Box key="nobodys" flexDirection="column" gap={space(1)}>
         {heading(ctx, t('cleanupNobodys'))}
-        {nobodys.map((path, i) => <Text key={`nobody-${i}`}>{path}</Text>)}
+        {unnamed.shown.map((path, i) => <Text key={`nobody-${i}`}>{path}</Text>)}
+        {leftLine(ctx, unnamed.left)}
       </Box>
     ),
   ]

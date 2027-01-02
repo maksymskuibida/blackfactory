@@ -172,7 +172,7 @@
         if (k.localName === 'ins') fresh.push({ at, end: s.length, el: k });
       });
     })(root);
-    return { list: cut(s), spots, fresh, text: s.split(/\s+/).filter(Boolean).join(' ') };
+    return { list: cut(s), spots, fresh, raw: s, text: s.split(/\s+/).filter(Boolean).join(' ') };
   }
   /* The runs in which two lists of words differ: [from, to) of the new list, and [old, end) of the earlier one. Null when more than half is new,
      unless `any` is set. */
@@ -224,9 +224,9 @@
   }
   /* Whether new words that the article marks beside this place hold the run: then it stands there still. What is struck out between the two does not part them. */
   const stands = (r, then, now) => { const run = then.slice(r.old, r.end).map(x => x.w); return now.fresh.some(f => { const n = now.list.filter(x => x.end <= f.at).length, between = n < r.from ? now.list.slice(n, r.from) : now.list.slice(r.to, n); return between.every(x => x.del) && holds(f.words, run); }); };
-  /* An earlier text is known as its words alone, and not in which cell of a table each stood. So nobody can tell for sure in which cell a gone word stood, or which of two rows
-     with the same words is the new one. A text in which a change touches a table, or stands right beside one, is `torn`: it stands plain, with its earlier words in a fold.
-     `celled` finds the words that stand in a table, and `inTable` tells it of a word by its place. */
+  /* An earlier text is known as its words and which of them stood in a table, and not in which cell. So nobody can tell for sure in which cell a gone word stood, or which of two
+     rows with the same words is the new one. A text in which a change touches a table of now or of then, or stands right beside one, is `torn`: it stands plain, with its earlier
+     words in a fold. `celled` finds the words that stand in a table, `inTable` tells it of a word by its place, and `cellsThen` gives it for an earlier text. */
   function celled(root, { list, spots }) {
     let i = 0;
     list.forEach(x => {
@@ -234,12 +234,33 @@
       const e = spots[i].node.parentElement, c = e && e.closest('td, th, table'); x.cell = !!c && (c === root ? c.matches('table') : root.contains(c));
     });
   }
-  const torn = (runs, inTable) => runs.some(r => { for (let i = r.from - 1; i <= r.to; i++) if (inTable(i)) return true; return false; });
+  /* Which words of an element stand in a table, as `3-5 9-12`: places among the words between blanks, as article.py counts them (cells_of). */
+  function cellsOf(root, now) {
+    celled(root, now); const out = [], text = now.spots.length ? now.raw : ''; let n = 0, i = 0;
+    for (const m of text.matchAll(/\S+/g)) { while (i < now.list.length && now.list[i].end <= m.index) i++; if ((now.list[i] || {}).cell) { const x = out[out.length - 1]; if (x && x[1] === n - 1) x[1] = n; else out.push([n, n]); } n++; }
+    return out.map(x => x.join('-')).join(' ');
+  }
+  /* The earlier texts of points with their words in tables. Of an article from before 0.1.11 these are not known. Where two points said the same, the words of both count. */
+  const CELLS = new Map(), heldCells = x => { if (x && typeof x.text === 'string' && typeof x.cells === 'string' && x.cells) CELLS.set(x.text, (CELLS.get(x.text) || '') + ' ' + x.cells); };
+  [...Object.values(Y.points), ...STEPS.flatMap(s => Object.values(s.points))].forEach(heldCells);
+  function cellsThen(was, list, cells = CELLS.get(was)) {
+    const held = (cells || '').split(' ').map(x => x.split('-').map(Number)).filter(x => x.length === 2), at = Array.from(was.matchAll(/\S+/g), m => m.index); let n = 0;
+    const all = held.length ? list.map(x => { while (n < at.length - 1 && at[n + 1] <= x.at) n++; return held.some(([a, b]) => a <= n && n <= b); }) : []; return i => !!all[i];
+  }
+  /* Of equal words beside a run nobody can tell which went or came: the run could stand as far to either side as `slid` says. */
+  const slid = (r, n, runs, then, now) => {
+    const gone = r.to === r.from, l = gone ? then : now, a = gone ? r.old : r.from, z = gone ? r.end : r.to, p = runs[n - 1], q = runs[n + 1], room = [p ? r.from - p.to : r.from, q ? q.from - r.to : now.length - r.to]; if (!gone && r.end > r.old) return [0, 0];
+    let left = 0, right = 0; while (left < room[0] && l[a - 1 - left] === l[z - 1 - left]) left++; while (right < room[1] && l[a + right] === l[z + right]) right++; return [left, right];
+  };
+  const torn = (runs, then, now, inTable, wasInTable) => runs.some((r, n) => {
+    const [left, right] = slid(r, n, runs, then, now); for (let i = r.from - 1 - left; i <= r.to + right; i++) if (inTable(i)) return true;
+    for (let i = r.old - left; i < r.end + right; i++) if (wasInTable(i)) return true; return false;
+  });
   /* Marks what differs from the words that stood there. The words stay in their elements, each run is only wrapped. What is mostly new stays plain, with its earlier words in a fold, which `fold` makes of them. */
   function colour(root, was, put, fold = before) {
     const then = cut(was), now = beforeMarks(root, then), hand = !!root.querySelector('ins, del'), runs = now.runs && !hand ? calm(now.runs) : now.runs;
     celled(root, now); const left = (runs || []).map(r => r.end > r.old && stands(r, then, now) ? { ...r, old: r.end } : r).filter(size);
-    if (!runs || torn(left, i => (now.list[i] || {}).cell) || (!hand && runs.reduce((n, r) => n + r.to - r.from, 0) * 2 > now.list.length)) { put(fold(was)); return; }
+    if (!runs || torn(left, then.map(x => x.w), now.list.map(x => x.w), i => (now.list[i] || {}).cell, cellsThen(was, then)) || (!hand && runs.reduce((n, r) => n + r.to - r.from, 0) * 2 > now.list.length)) { put(fold(was)); return; }
     const edits = [];
     runs.forEach(r => {
       const at = now.list[r.from], end = now.list[r.from - 1];
@@ -291,8 +312,8 @@
   /* One comparison, as marks in the order of the words: { at, to, v } for new words of `is`, and { at, text, v } for words of `was` that stood before the word `at`. `goes` leads from a place
      in `was` to the one in `is`, and `kept` from a word to the same one there. Null when it is mostly new, or torn between the cells of a table. */
   function compare(was, is, { past }, inTable = i => (is[i] || {}).cell) {
-    const a = cut(was), got = differ(a.map(x => x.w), is.map(x => x.w)), runs = got && calm(got), t = trace(past, is), marks = [], kept = [];
-    if (!runs || torn(runs, inTable) || runs.reduce((n, r) => n + r.to - r.from, 0) * 2 > is.length) return null;
+    const a = cut(was), A = a.map(x => x.w), I = is.map(x => x.w), got = differ(A, I), runs = got && calm(got), t = trace(past, is), marks = [], kept = [];
+    if (!runs || torn(runs, A, I, inTable, cellsThen(was, a)) || runs.reduce((n, r) => n + r.to - r.from, 0) * 2 > is.length) return null;
     let i = 0, j = 0; const same = to => { while (i < to) kept[i++] = j++; };
     runs.forEach(r => {
       same(r.old); const known = [...new Set([...t.came.slice(r.from, r.to), ...Array.from({ length: r.end - r.old }, (_, n) => t.went[r.old + n])].filter(v => v !== undefined))], sure = v => v !== undefined ? v : known.length === 1 ? known[0] : t.last;
@@ -391,9 +412,9 @@
   $$('[data-point]').forEach(e => {
     const id = e.dataset.point; if (P[id] || !(id in D.points)) return;
     const ties = ['promise', 'question', 'item'].flatMap(k => [e, ...$$('[data-' + k + ']', e)].flatMap(x => (x.dataset[k] || '').split(/\s+/))).filter(x => ITEMS[x]);
-    const head = e.querySelector('h1, h2, h3, h4, h5, h6'), text = words(e).text;
+    const head = e.querySelector('h1, h2, h3, h4, h5, h6'), w = words(e), text = w.text, cells = cellsOf(e, w);
     if (!e.id && !document.getElementById(id)) e.id = id;
-    P[id] = { id, el: e, h: D.points[id], ties: [...new Set(ties)], text, shut: [], below: [], title: e.dataset.title || clip(head && words(head).text || text) || id }; IDS.push(id);
+    P[id] = { id, el: e, h: D.points[id], ties: [...new Set(ties)], text, cells, shut: [], below: [], title: e.dataset.title || clip(head && words(head).text || text) || id }; IDS.push(id);
   });
   /* Something about a point that is no word of it stands above its row, else at its end, or right after it where nothing may stand inside. */
   const atEnd = (p, n) => { if (p.el.matches('tr') && p.el.cells.length) p.el.cells[p.el.cells.length - 1].append(n); else if (p.el.matches('p, h1, h2, h3, h4, h5, h6, table, ul, ol, dl')) p.el.after(n); else p.el.append(n); };
@@ -415,7 +436,7 @@
      no longer does with what they said, those that say something else now, whether something without words changed, and what each entry said. */
   const sinceYes = p => { const y = Y.points[p.id]; return y ? { came: [], went: [], moved: [], ...y, was: Y.entries } : null; };
   function sinceLook(p, l) {
-    const had = lastOf(l), was = Object.create(null), d = { text: !l.text || l.text === p.text ? undefined : l.text, came: [], went: [], moved: [], was };
+    heldCells(l); const had = lastOf(l), was = Object.create(null), d = { text: !l.text || l.text === p.text ? undefined : l.text, came: [], went: [], moved: [], was };
     if (had) {
       Object.keys(had).forEach(i => { if (had[i] && typeof had[i].s === 'string') was[i] = had[i].s; });
       d.came = p.ties.filter(i => !had[i]); d.moved = p.ties.filter(i => had[i] && had[i].h !== ITEMS[i].h); d.went = Object.keys(had).filter(i => !p.ties.includes(i)).map(i => [i, was[i] || '']);
@@ -477,11 +498,11 @@
     $$('del', p.el).filter(e => !e.closest('[data-bf]')).forEach(e => { const w = cut(words(e).text.replace(/\s+/g, ' ')).map(x => x.w); brand(e, one(t ? t.lost.filter(x => { const l = cut(x.text).map(y => y.w); return holds(l, w) || holds(w, l); }).map(x => x.v) : [])); });
   }
   const texts = p => { const o = {}; p.ties.forEach(i => { o[i] = { h: ITEMS[i].h, s: ITEMS[i].text }; }); return JSON.stringify(o); };
-  const saw = p => ({ h: p.h, text: p.text, of: texts(p) });
+  const saw = p => ({ h: p.h, text: p.text, cells: p.cells, of: texts(p) });
 
   /* What the store holds is data from outside: only known fields of the known kinds are taken. */
   const taken = (texts, flags) => v => { const o = {}; if (v && typeof v === 'object') { texts.forEach(k => { if (typeof v[k] === 'string') o[k] = v[k]; }); flags.forEach(k => { if (typeof v[k] === 'boolean') o[k] = v[k]; }); } return o; };
-  const READ = ['read_h', 'read_text', 'read_of', 'was_h', 'was_text', 'was_of', 'read_at'], NOTE = ['note', 'note_h', 'note_sent', 'note_at'], SEEN = ['h', 'text', 'of', 'was_h', 'was_text', 'was_of', 'title', 'build', 'was_build', 'seen_at'];
+  const READ = ['read_h', 'read_text', 'read_cells', 'read_of', 'was_h', 'was_text', 'was_cells', 'was_of', 'read_at'], NOTE = ['note', 'note_h', 'note_sent', 'note_at'], SEEN = ['h', 'text', 'cells', 'of', 'was_h', 'was_text', 'was_cells', 'was_of', 'title', 'build', 'was_build', 'seen_at'];
   const drawn = Object.create(null); let ready = false; const known = id => id in P;
   const marks = bfStore({ key: 'bf-article-' + D.key, name: 'marks', known, clean: taken(READ.concat(NOTE, 'title'), ['read', 'note_done']), kinds: { read: ['read', ...READ], note: ['note_done', ...NOTE] }, paint: () => ready && paint(), status: () => ready && status() });
   const opened = bfStore({ key: 'bf-article-' + D.key + '-opened', name: 'opened', known, clean: taken(SEEN, ['fresh']), kinds: { seen: ['fresh', ...SEEN] }, paint: () => ready && visit(), status: () => ready && status() });
@@ -497,7 +518,7 @@
       const before = IDS.map(id => opened.M[id]).concat(Object.values(opened.rest)).filter(o => o && o.build && o.build !== D.build).sort((a, b) => a.seen_at < b.seen_at ? 1 : -1)[0];
       IDS.forEach(id => {
         const p = P[id], o = opened.M[id]; if (o && o.build === D.build) return;
-        const s = saw(p), w = o && o.h ? { was_h: o.h, was_text: o.text || '', was_of: o.of || '' } : { was_h: '', was_text: '', was_of: '' };
+        const s = saw(p), w = o && o.h ? { was_h: o.h, was_text: o.text || '', was_cells: o.cells || '', was_of: o.of || '' } : { was_h: '', was_text: '', was_cells: '', was_of: '' };
         opened.change(id, Object.assign(s, w, { title: p.title, build: D.build, was_build: before ? before.build : '', fresh: !o && !!before, seen_at: now() }));
       });
     }
@@ -505,7 +526,7 @@
   }
   /* The words the reader last looked at: those they marked as read, before a mark that they took back, or else the version opened before this one. */
   function last(id) {
-    const m = marks.M[id] || {}, o = opened.M[id] || {}, pick = (x, k) => x[k + '_h'] ? { h: x[k + '_h'], text: x[k + '_text'] || '', of: x[k + '_of'] || '' } : null;
+    const m = marks.M[id] || {}, o = opened.M[id] || {}, pick = (x, k) => x[k + '_h'] ? { h: x[k + '_h'], text: x[k + '_text'] || '', cells: x[k + '_cells'] || '', of: x[k + '_of'] || '' } : null;
     return m.read === true ? pick(m, 'read') : m.read === false ? pick(m, 'was') || pick(m, 'read') : o.build === D.build ? pick(o, 'was') : null;
   }
   /* What stands as it was at the last yes counts as seen. That is a rule of showing: no read mark is written. */
@@ -533,8 +554,8 @@
   const pieces = (k, l) => { const [a, z = ''] = T(k).split('{versions}'); return l.length === 1 ? [a, ver(l[0], T('versionSmall', { n: l[0] })), z] : [a, T('versionsSmall') + ' ', ...l.flatMap((v, i) => [i && (i === l.length - 1 ? ' ' + T('and') + ' ' : ', '), ver(v, String(v))]), z].filter(x => x !== 0); };
   const plainState = id => ({ read: () => marked(id) ? (P[id].reads.length ? '' : T('stateRead')) : T(Y.corrected.includes(id) ? 'stateCorrected' : 'stateApproved'), changed: () => T(again(id) ? 'stateAgain' : 'stateChanged'), unread: () => T(Y.new.includes(id) ? 'stateNew' : 'stateUnread') })[stateOf(id)]();
   function setRead(id, on) {
-    const p = P[id], s = saw(p), l = last(id), w = l && l.h !== p.h ? l : { h: '', text: '', of: '' };
-    marks.change(id, on ? { read: true, read_h: s.h, read_text: s.text, read_of: s.of, was_h: w.h, was_text: w.text, was_of: w.of, title: p.title, read_at: now() } : { read: false, read_at: now() });
+    const p = P[id], s = saw(p), l = last(id), w = l && l.h !== p.h ? l : { h: '', text: '', cells: '', of: '' };
+    marks.change(id, on ? { read: true, read_h: s.h, read_text: s.text, read_cells: s.cells, read_of: s.of, was_h: w.h, was_text: w.text, was_cells: w.cells, was_of: w.of, title: p.title, read_at: now() } : { read: false, read_at: now() });
   }
   /* the notes that no Reject took along yet, and what is kept once one did */
   const unsentNotes = () => IDS.filter(id => noteOf(id).trim() && marks.M[id].note_sent !== noteOf(id).trim()).map(id => ({ id, title: P[id].title, text: noteOf(id).trim(), old: !!marks.M[id].note_h && marks.M[id].note_h !== P[id].h }));
@@ -993,7 +1014,7 @@
       const d = own('details', 'bf-which', el('summary', '', T(w.of === 'records' ? 'whichRecords' : 'whichCommits')), ...paras(w.lines)); d.dataset.bf = ''; return [...paras(l), d];
     }));
     if (bad.length) b.append(el('p', '', el('strong', '', N('cautionsPromises', bad.length))), el('ul', '', ...bad.map(p => proved(p, 'li'))));
-    b.setAttribute('role', 'group'); b.setAttribute('aria-label', T('cautions')); s.append(b);
+    b.setAttribute('role', 'group'); b.setAttribute('aria-label', T('cautions')); bfTimes(b); s.append(b);
   });
 
   /* ---- Approve and Reject are made by gate.js, which only a page with a checked gate has. A draft has none. */

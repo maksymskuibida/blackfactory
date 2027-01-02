@@ -15,7 +15,7 @@
 "flowcmd.decision.weight.do_this.1" = "Give exactly one of `--important` and `--note`."
 "flowcmd.decision.weight.worked_when" = "`bf decision add` prints the id of the decision."
 
-"flowcmd.decision.redone_unknown.refused" = "record {id} as redone"
+"flowcmd.decision.redone_unknown.refused" = "record {entry} as redone"
 "flowcmd.decision.redone_unknown.because" = "the human did not ask to redo it, or it is recorded redone already"
 "flowcmd.decision.redone_unknown.do_this.1" = "Read the open list on the page of a gate and name an entry that says a redo was asked."
 "flowcmd.decision.redone_unknown.worked_when" = "`bf decision redone` says the entry waits for the human again."

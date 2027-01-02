@@ -51,7 +51,7 @@ fn told(fx: &Fx) -> Option<String> {
     status.into_iter().next()
 }
 
-/// Opens a final gate, builds its page and gives the answer and the one line of the page about the pass.
+/// Opens a final gate, builds its page and gives the answer and what the page says of the pass.
 fn opens(fx: &Fx, name: &str) -> (Out, String) {
     let o = fx.must(&["gate", "open", name, "--kind", "final"]);
     (o, page_line(fx, name))
@@ -63,8 +63,9 @@ fn page_line(fx: &Fx, name: &str) -> String {
     let data: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
     let intro = data["intro"].as_str().unwrap();
     let lines: Vec<&str> = intro.lines().filter(|l| l.contains("ecurity fault")).collect();
-    assert_eq!(lines.len(), 1, "{intro}");
-    lines[0].to_string()
+    // What was set aside stands on a line of its own.
+    assert!(lines.len() == 1 || lines.len() == 2 && lines[1].contains("set aside"), "{intro}");
+    lines.join("\n")
 }
 
 fn finds(fx: &Fx, args: &[&str]) -> String {

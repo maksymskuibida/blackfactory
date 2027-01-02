@@ -27,7 +27,7 @@ A page that answers these five in that spirit is finished. The first screen says
 - **What is different from the design they approved.** One sentence for each decision, with whose word it rests on, and a link to the design article, which marks what changed last. Do not tell them a second time at length. Hold a decision that was overturned on the way compared with their last yes, not the last version, and never word it looser than what they approved. One decision often edits many records: nine edits about the opening hours of a desk are one change. Say how many edits there are and how many decisions stand behind them. Where the design has no article, each sentence also says what was approved.
 - **What was decided without them,** with the other option.
 - **What can still go wrong,** each with what holds it back. Where nothing does, say so.
-- **Each security finding that was set aside,** in plain words beside `cautions`: what could happen and who set it aside, not its code alone. The engine's lines can say there that nothing was left open, so your sentence says what was set aside all the same.
+- **Each security finding that was set aside,** in plain words beside `cautions`: what could happen and who set it aside, not its code alone. The engine's line there gives the words of whoever found it, and not what could happen.
 - **What was not checked,** at the place it belongs to and once together: what was only imitated, measured somewhere else, or judged by the one who built it.
 - **What is left for them,** with a day or an occasion.
 - **What a yes does and what it does not:** what it covers, which open entries it closes, and whether it publishes, builds or deletes anything.

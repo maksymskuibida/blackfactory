@@ -2,7 +2,7 @@
 
 use super::clauses::clauses_of;
 use super::said::caution_of;
-use super::word::{left_out_of, refuse_entries, refuse_ids, refuse_without_text, WordIn};
+use super::word::{left_out_of, refuse_entries, refuse_without_text, WordIn};
 use crate::events::Place;
 use crate::flow::decide::{Act, Open, Standing};
 use crate::refusal::{from_key, Fail, R};
@@ -170,7 +170,7 @@ pub(super) fn closed_as_seen<'a>(
         }
         ([], []) => refuse_entries("flowcmd.word.list_later", &came_later),
         ([], named) => refuse_named(named),
-        (open, _) => refuse_ids("rules.answer.seen", open),
+        (open, _) => refuse_entries("rules.answer.seen", open),
     })
 }
 
@@ -178,13 +178,11 @@ pub(super) fn closed_as_seen<'a>(
 /// words that ask for it.
 pub(super) fn refuse_as_seen(named: &BTreeSet<&String>) -> R<()> {
     let proposed = named.iter().map(|id| id.as_str());
-    let proposed: Vec<&str> = proposed.filter(|id| rules::is_proposal(id)).collect();
+    let proposed = proposed.filter(|id| rules::is_proposal(id));
+    let proposed: Vec<String> = proposed.map(str::to_string).collect();
     match proposed.is_empty() {
         true => Ok(()),
-        false => Err(from_key(
-            "rules.answer.seen",
-            &[("ids", &proposed.join(", "))],
-        )),
+        false => Err(refuse_entries("rules.answer.seen", &proposed)),
     }
 }
 

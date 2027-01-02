@@ -141,9 +141,10 @@
 "rebuild.refuse.late.do_this.1" = "Run `bf status`."
 "rebuild.refuse.late.worked_when" = "It says that the state folder was made again."
 "rebuild.refuse.key.refused" = "make the state folder again from the log"
-"rebuild.refuse.key.because" = "the key of this machine sealed no line of the log {log}, so it is the key of another project or an older one. The key lies in the state folder {state}, or in the environment"
-"rebuild.refuse.key.do_this.1" = "Put the project's own key in its place, from the machine that the project works on."
-"rebuild.refuse.key.do_this.2" = "Only when that key is lost for good: move the file `key` in {state} aside, run `bf init --new-key`, and then the human writes \"take the logs\" and nothing else, for `bf head accept`."
+"rebuild.refuse.key.because" = "the key of this machine sealed no line of the log {log}, so it is newer than the log here, or it is the key of another project or an older one. The key lies in the state folder {state}, or in the environment"
+"rebuild.refuse.key.do_this.1" = "Bring the log up to date before anything else: when the key was changed on another machine, run `bf sync` there first if it has not sent the log yet, and then `git pull` here."
+"rebuild.refuse.key.do_this.2" = "Only when that changed nothing: put the project's own key in its place, from the machine that the project works on."
+"rebuild.refuse.key.do_this.3" = "Only when that key is lost for good: move the file `key` in {state} aside, run `bf init --new-key`, and then the human writes \"take the logs\" and nothing else, for `bf head accept`."
 "rebuild.refuse.key.worked_when" = "`bf doctor` says this machine holds the project's key."
 
 "rebuild.doctor.name" = "state folder"

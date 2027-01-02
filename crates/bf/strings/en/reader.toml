@@ -32,6 +32,7 @@
 "reader.unsealed.for" = "{named} in {who}"
 "reader.doctor.name" = "machine"
 "reader.doctor.reader" = "This machine does not hold the project's key: it is a reader. There is no key file, and the variable BF_PROJECT_KEY is not set."
+"reader.doctor.half_made" = "An earlier `bf init` was stopped here before it made the key: the folder `factory/spaces` that it made is still empty. When no other machine has the project either, move `factory/config.toml` out of the folder `factory` and run `bf init` again, with `--workspace` for a workspace."
 "reader.doctor.unchecked" = "not checked here: it needs the project's key"
 "reader.init" = """
 The project is already here, and this machine does not hold its key: it is a reader. No key was made. The variable BF_PROJECT_KEY, which may hold the key on a cloud machine, is not set.
